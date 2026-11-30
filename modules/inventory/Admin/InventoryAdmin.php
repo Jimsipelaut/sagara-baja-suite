@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Inventory\Admin;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Modules\Inventory\Seeders\DummyDataSeeder;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -100,6 +101,7 @@ class InventoryAdmin {
                         <th><?php esc_html_e( 'Nama Barang Material', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 130px;"><?php esc_html_e( 'Kategori', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 80px;"><?php esc_html_e( 'Satuan', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 140px;"><?php esc_html_e( 'Ketebalan', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 110px;"><?php esc_html_e( 'Harga Pokok', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 110px;"><?php esc_html_e( 'Eceran', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 110px;"><?php esc_html_e( 'Grosir', 'sagara-baja-suite' ); ?></th>
@@ -109,7 +111,7 @@ class InventoryAdmin {
                 </thead>
                 <tbody>
                     <?php if ( empty( $products ) ) : ?>
-                        <tr><td colspan="9"><?php esc_html_e( 'Belum ada barang terdaftar. Silakan klik tombol "Muat Data Dummy Material Bangunan" di atas.', 'sagara-baja-suite' ); ?></td></tr>
+                        <tr><td colspan="10"><?php esc_html_e( 'Belum ada barang terdaftar. Silakan klik tombol "Muat Data Dummy Material Bangunan" di atas.', 'sagara-baja-suite' ); ?></td></tr>
                     <?php else : ?>
                         <?php foreach ( $products as $p ) : ?>
                             <tr>
@@ -117,6 +119,17 @@ class InventoryAdmin {
                                 <td><?php echo esc_html( $p['name'] ); ?></td>
                                 <td><?php echo esc_html( $p['category_name'] ?? '-' ); ?></td>
                                 <td><?php echo esc_html( $p['unit_code'] ?? '-' ); ?></td>
+                                <td>
+                                    <?php $tcolor = ThicknessColorService::for_thickness( $p['thickness_mm'] ?? null ); ?>
+                                    <?php if ( isset( $p['thickness_mm'] ) && $p['thickness_mm'] !== null ) : ?>
+                                        <?php echo esc_html( number_format( (float) $p['thickness_mm'], 1, ',', '.' ) ); ?> mm
+                                        <?php if ( $tcolor ) : ?>
+                                            <span style="<?php echo esc_attr( ThicknessColorService::badge_style( $tcolor ) ); ?>"><?php echo esc_html( $tcolor['name'] ); ?></span>
+                                        <?php endif; ?>
+                                    <?php else : ?>
+                                        -
+                                    <?php endif; ?>
+                                </td>
                                 <td>Rp <?php echo number_format( (float) $p['cost_price'], 0, ',', '.' ); ?></td>
                                 <td><strong>Rp <?php echo number_format( (float) $p['sell_price_retail'], 0, ',', '.' ); ?></strong></td>
                                 <td>Rp <?php echo number_format( (float) $p['sell_price_wholesale'], 0, ',', '.' ); ?></td>

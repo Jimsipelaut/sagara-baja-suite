@@ -19,6 +19,11 @@ class ProductRepositoryTest {
         $this->test_create_product_success();
         $this->test_duplicate_sku_throws_exception();
         $this->test_pricing_tiers_integrity();
+        $this->test_create_with_thickness();
+        $this->test_thickness_unmapped_has_no_color();
+        $this->test_thickness_absent_is_null();
+        $this->test_thickness_negative_rejected();
+        $this->test_thickness_invalid_string_rejected();
     }
 
     public function test_create_product_success(): void {
@@ -68,5 +73,95 @@ class ProductRepositoryTest {
         assert( $wholesale === 77000, "Harga grosir harus 77.000. Didapat: " . $wholesale );
         assert( $project === 75000, "Harga proyek harus 75.000. Didapat: " . $project );
         echo "  [PASS] test_pricing_tiers_integrity\n";
+    }
+
+    public function test_create_with_thickness(): void {
+        // String berantakan '1,2 mm' harus tersimpan sebagai 1.2 + warna biru.
+        $id = $this->repo->create( [
+            'sku'          => 'SB-TBL-12',
+            'name'         => 'Hollo Hitam 20x20',
+            'base_unit_id' => 1,
+            'thickness_mm' => '1,2 mm',
+        ] );
+        assert( $id > 0, "ID produk ketebalan harus > 0." );
+
+        $product = $this->repo->find_by_sku( 'SB-TBL-12' );
+        assert( $product !== null, "Produk ketebalan harus ditemukan via SKU." );
+        assert( (float) $product['thickness_mm'] === 1.2, "thickness_mm harus 1.2. Didapat: " . var_export( $product['thickness_mm'] ?? null, true ) );
+        assert( $product['thickness_color'] === 'biru', "Warna 1,2 mm harus 'biru'. Didapat: " . var_export( $product['thickness_color'] ?? null, true ) );
+        assert( $product['thickness_color_hex'] === '#3B82F6', "Hex 1,2 mm harus '#3B82F6'." );
+
+        // Ketebalan putih (2 mm) juga tersimpan dengan warnanya.
+        $this->repo->create( [
+            'sku'          => 'SB-TBL-20',
+            'name'         => 'Hollo Hitam 30x30',
+            'base_unit_id' => 1,
+            'thickness_mm' => 2,
+        ] );
+        $white = $this->repo->find_by_sku( 'SB-TBL-20' );
+        assert( $white['thickness_color'] === 'putih', "Warna 2 mm harus 'putih'." );
+        assert( $white['thickness_color_hex'] === '#FFFFFF', "Hex 2 mm harus '#FFFFFF'." );
+        echo "  [PASS] test_create_with_thickness\n";
+    }
+
+    public function test_thickness_unmapped_has_no_color(): void {
+        $this->repo->create( [
+            'sku'          => 'SB-TBL-15',
+            'name'         => 'Hollo Hitam 25x25',
+            'base_unit_id' => 1,
+            'thickness_mm' => '1,5 mm',
+        ] );
+        $product = $this->repo->find_by_sku( 'SB-TBL-15' );
+        assert( (float) $product['thickness_mm'] === 1.5, "thickness_mm 1,5 harus tersimpan sebagai 1.5." );
+        assert( $product['thickness_color'] === null, "Ketebalan 1,5 mm tidak boleh punya warna." );
+        assert( $product['thickness_color_hex'] === null, "Hex 1,5 mm harus null." );
+
+        // find_by_id dan all() juga menyertakan warna (atau null).
+        $by_id = $this->repo->find_by_id( (int) $product['id'] );
+        assert( $by_id['thickness_color'] === null, "find_by_id 1,5 mm harus tanpa warna." );
+        $all = $this->repo->all();
+        $found = array_filter( $all, static fn( $p ) => $p['sku'] === 'SB-TBL-12' );
+        $found = array_values( $found );
+        assert( count( $found ) === 1 && $found[0]['thickness_color'] === 'biru', "all() harus menyertakan warna biru untuk SB-TBL-12." );
+        echo "  [PASS] test_thickness_unmapped_has_no_color\n";
+    }
+
+    public function test_thickness_absent_is_null(): void {
+        // Produk lama tanpa ketebalan: thickness null, tanpa warna.
+        $product = $this->repo->find_by_sku( 'SB-CNL-075' );
+        assert( ( $product['thickness_mm'] ?? null ) === null, "Produk tanpa ketebalan harus null." );
+        assert( $product['thickness_color'] === null, "Produk tanpa ketebalan harus tanpa warna." );
+        assert( $product['thickness_color_hex'] === null, "Hex produk tanpa ketebalan harus null." );
+        echo "  [PASS] test_thickness_absent_is_null\n";
+    }
+
+    public function test_thickness_negative_rejected(): void {
+        try {
+            $this->repo->create( [
+                'sku'          => 'SB-TBL-NEG',
+                'name'         => 'Produk Ketebalan Negatif',
+                'base_unit_id' => 1,
+                'thickness_mm' => -1,
+            ] );
+            assert( false, "Ketebalan negatif harus ditolak dengan InvalidArgumentException." );
+        } catch ( \InvalidArgumentException $e ) {
+            assert( true );
+        }
+        echo "  [PASS] test_thickness_negative_rejected\n";
+    }
+
+    public function test_thickness_invalid_string_rejected(): void {
+        try {
+            $this->repo->create( [
+                'sku'          => 'SB-TBL-OK',
+                'name'         => 'Produk Ketebalan OK',
+                'base_unit_id' => 1,
+                'thickness_mm' => 'ok',
+            ] );
+            assert( false, "Ketebalan 'ok' harus ditolak dengan InvalidArgumentException." );
+        } catch ( \InvalidArgumentException $e ) {
+            assert( true );
+        }
+        echo "  [PASS] test_thickness_invalid_string_rejected\n";
     }
 }

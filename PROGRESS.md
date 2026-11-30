@@ -1,7 +1,7 @@
 # PROGRESS
 
 Terakhir diperbarui: 2026-11-30
-Fase saat ini: **Sprint 4 berjalan — AP payment + Admin UI Purchasing selesai, umur piutang selesai (jatuh tempo kini 14 hari); bagan akun, jurnal, kas/bank, penutupan, laporan masih terbuka. 9 permintaan baru Owner (30 Nov 2026) disebar ke Sprint 0–7 di §2 — 1 diimplementasi (jatuh tempo 14 hari), 8 masih menunggu keputusan/data Owner/Naufal**
+Fase saat ini: **Sprint 4 berjalan — AP payment + Admin UI Purchasing selesai, umur piutang selesai (jatuh tempo kini 14 hari); bagan akun, jurnal, kas/bank, penutupan, laporan masih terbuka. 9 permintaan baru Owner (30 Nov 2026) disebar ke Sprint 0–7 di §2 — 2 diimplementasi (jatuh tempo 14 hari, kategori warna ketebalan), 7 masih menunggu keputusan/data Owner/Naufal**
 
 Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblokir
 
@@ -15,7 +15,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 | Desain arsitektur gabungan | Selesai (usulan) |
 | Kode | Sprint 0 (Core), Sprint 1 (Inventory), Sprint 2 (Sales/POS), Sprint 3 (Purchasing) Selesai; Sprint 4 parsial (AP payment + Admin UI Purchasing selesai) |
 | Klien: jawaban pertanyaan terbuka | Menunggu |
-| Permintaan baru 2026-11-30 | 9 butir disebar ke Sprint 0–7 (lihat §2); 1 diimplementasi — jatuh tempo piutang 30 → 14 hari (0.5.2); 8 masih menunggu keputusan/data Owner/Naufal |
+| Permintaan baru 2026-11-30 | 9 butir disebar ke Sprint 0–7 (lihat §2); 2 diimplementasi — jatuh tempo piutang 30 → 14 hari (0.5.2), kategori warna ketebalan (0.5.3); 7 masih menunggu keputusan/data Owner/Naufal |
 
 ## 2. Rencana Sprint
 
@@ -33,7 +33,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 - [x] Gudang dan kartu stok (sb_stock_moves)
 - [x] Impor Excel/CSV dengan validasi
 - [x] Stock opname dengan persetujuan
-- [ ] Kategori warna berdasarkan ketebalan bahan (permintaan 2026-11-30) — produk dikelompokkan/diwarnai menurut ketebalan bahannya. Butuh diputuskan: nilai ketebalan apa saja, warna apa untuk tiap ketebalan, dan siapa yang menentukan pemetaannya. Kemungkinan butuh kolom baru di master produk.
+- [x] Kategori warna berdasarkan ketebalan bahan (permintaan 2026-11-30) — DIIMPLEMENTASI 30 Nov 2026 (0.5.3): pemetaan resmi Owner — 0.8 mm kuning (#FACC15), 1 mm merah (#EF4444), 1.2 mm biru (#3B82F6), 1.6 mm oranye (#F97316), 2 mm putih (#FFFFFF). `Migration_007` tambah kolom `thickness_mm` DECIMAL(4,1) NULL di `wp_sb_products`; `ThicknessColorService` normalisasi input berantakan ('1,2 mm', '1,5MM', '0,8mm') dan kembalikan nama + hex; `ProductRepository` validasi (≥ 0, tolak negatif/non-angka) + sertakan `thickness_color`/`thickness_color_hex`; kolom Ketebalan + lencana warna di daftar produk admin dan kartu produk POS (lencana putih ber-border supaya terlihat). Ketebalan tak terpetakan (1.5, 3, 4 mm di data nyata) tampil tanpa warna — lihat pertanyaan terbuka §4.
 
 ### Sprint 2 - Sales, POS, Invoice
 - [x] Pelanggan dan supplier
@@ -111,6 +111,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 | 2026-11-27 | Migration_004 jalan ulang secara idempotent saat reaktivasi di runtime yang di-rebuild (schema_versions ter-reset oleh impor dump lama) — CREATE TABLE IF NOT EXISTS + seed-jika-belum-ada | Dump di repo diambil sebelum Sprint 3, jadi impor dump menimpa schema_versions dan document_sequences ke kondisi pra-Sprint 3; reaktivasi memperbaiki keduanya tanpa merusak data |
 | 2026-11-26 | Jatuh tempo piutang = sale_date + 30 hari (asumsi sementara; kolom jatuh tempo belum ada di sb_sales) | Asumsi dicatat, bukan ditebak diam-diam (SOUL 1.2). Service + tes umur piutang selesai dan lulus 77 tes |
 | 2026-11-30 | Jatuh tempo piutang DIUBAH 30 hari → 14 hari (2 minggu), permintaan Owner | Kebijakan toko. Diimplementasi 30 Nov 2026 (`ReceivablesAgingService::DUE_DAYS` = 14 + penyesuaian tes, suite 103/103 lulus) |
+| 2026-11-30 | Pemetaan warna ketebalan bahan: 0.8 kuning, 1 merah, 1.2 biru, 1.6 oranye, 2 putih | Pemetaan resmi Owner (pesan 30 Nov 2026). Diimplementasi 30 Nov 2026 (`Migration_007` + `ThicknessColorService` + lencana di admin/POS, suite 113/113 lulus). Ketebalan 1.5/3/4 mm belum diputuskan warnanya — tampil tanpa warna |
 | 2026-11-30 | Surat jalan & surat pre order diterbitkan dengan penomoran sendiri; semua surat tercantum logo toko | Kebutuhan dokumen toko; file logo belum ada — menunggu dari Owner |
 | 2026-11-30 | Surat ditandatangani oleh kasir yang menerbitkan | Penanggung jawab dokumen adalah kasir; bentuk tanda tangan (nama tercetak vs gambar) menunggu konfirmasi |
 | 2026-11-30 | Harga di kasir hanya boleh diedit Super Admin (diasumsikan = role `sb_owner`, perlu konfirmasi) | Kasir tidak boleh mengubah harga sendiri; perubahan harga harus lewat capability check |
@@ -126,7 +127,8 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 - [ ] File logo toko untuk semua surat? → **Belum ada di repo; menunggu file dari Owner.**
 - [ ] Super Admin untuk edit harga di kasir = role `sb_owner`? → **Asumsi awal ya; perlu konfirmasi Owner.**
 - [ ] Peran Marketing: role baru `sb_marketing` atau pakai role yang ada? (2 orang marketing untuk ikon dashboard)
-- [ ] Kategori warna berdasarkan ketebalan: nilai ketebalan & warna apa saja, siapa yang menentukan pemetaannya?
+- [x] Kategori warna berdasarkan ketebalan: nilai ketebalan & warna apa saja, siapa yang menentukan pemetaannya? → **DIJAWAB Owner 30 Nov 2026: 0.8 kuning, 1 merah, 1.2 biru, 1.6 oranye, 2 putih. Diimplementasi (0.5.3).**
+- [ ] Warna untuk ketebalan 1.5, 3, 4 mm? → **Data stok nyata (sheet RILLLL) juga punya 1.5 mm (17 baris), 3 mm (2), 4 mm (1) — ketiganya kini tampil tanpa warna. Perlu diputuskan Owner apakah diberi warna juga, dan warna apa.**
 - [ ] Bentuk tanda tangan kasir di surat: nama tercetak saja atau gambar tanda tangan?
 - [ ] Diskon per pelanggan: persen atau nominal, disimpan di mana, apakah digabung dengan harga bertingkat?
 - [ ] Metode stok: rata-rata atau FIFO?
@@ -151,6 +153,16 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 | assert() mati di php.ini production | `php tests/run.php` tampil "SEMUA LULUS" padahal assert() tidak dieksekusi sama sekali (zend.assertions=-1 di VM ini) | tests/run.php kini BERHENTI (exit 2) bila assert() tidak aktif dan memberi tahu perintah yang benar: `php -d zend.assertions=1 -d assert.exception=1 tests/run.php`. Risiko ini berlaku juga untuk suite lama, bukan hanya Sprint 3 |
 
 ## 6. Changelog
+
+### 0.5.3-warna-ketebalan (2026-11-30)
+- **Kategori warna berdasarkan ketebalan bahan — DIIMPLEMENTASI** (permintaan Owner 30 Nov 2026; pemetaan dijawab user hari yang sama: 0.8 kuning, 1 merah, 1.2 biru, 1.6 oranye, 2 putih).
+- `Migration_007_Thickness`: tambah kolom `thickness_mm` DECIMAL(4,1) NULL di `wp_sb_products` (guarded seperti Migration_006 — hanya bila belum ada; ditemukan otomatis oleh Migrator lewat glob, tidak ada daftar migrasi yang diedit). `database/plugin_tables_dump.sql` diperbarui (kolom di CREATE TABLE + daftar kolom eksplisit di INSERT agar impor tetap jalan); `sagara_baja_dump.sql` TIDAK disentuh — snapshot DB penuh 25 Nov yang INSERT-nya posisional dan schema_versions-nya berhenti di 005.
+- `ThicknessColorService` baru (`Modules/Inventory/Services`): pemetaan ketebalan → nama warna Indonesia + hex (kuning #FACC15, merah #EF4444, biru #3B82F6, oranye #F97316, putih #FFFFFF); normalisasi input berantakan dari data stok nyata ('1,2 mm', '1,5MM', '0,8mm', '2  MM'); nilai non-angka ('ok', 'besar', 'kecil') dan negatif → null; ketebalan tak terpetakan (1.5, 3, 4 mm) → null, TIDAK ditebak warnanya (pertanyaan terbuka §4). `badge_style()` memberi border abu-abu pada lencana putih supaya terlihat di latar terang.
+- `ProductRepository::create()` menerima + memvalidasi `thickness_mm` (angka ≥ 0, NULL bila kosong; tolak negatif/non-angka); kolom hanya ditulis bila ada nilainya (wpdb %f mengubah NULL jadi 0.0). `find_by_id`/`find_by_sku`/`all()` menyertakan `thickness_color` + `thickness_color_hex`.
+- UI: kolom Ketebalan + lencana warna di daftar produk admin (`InventoryAdmin`); lencana "Tebal X mm · warna" di kartu produk terminal POS (`PosFrontend`, query tambah `p.thickness_mm`).
+- Tes baru: `ThicknessColorTest` (5 tes: kelima nilai terpetakan, normalisasi string berantakan, tak terpetakan → null, input invalid → null, gaya lencana putih) + 5 tes ketebalan di `ProductRepositoryTest` (simpan/baca 1,2 mm → biru, 1,5 mm tanpa warna, tanpa ketebalan → null, negatif ditolak, 'ok' ditolak). Suite **113/113 lulus** (dari 103) dengan assert() aktif: `php -d zend.assertions=1 -d assert.exception=1 tests/run.php` (exit 0). `php -l` lolos pada 8 file yang diubah.
+- File referensi `DATA_STOK_BARANG_AutoRecovered.xlsx` (sheet RILLLL: 114 baris ber-TBL; 1.5 mm 17 baris, 3 mm 2, 4 mm 1, 'ok' 11) HANYA dipakai sebagai referensi pemetaan — datanya TIDAK diimpor dan file-nya TIDAK di-commit.
+- Verifikasi runtime VM: lihat laporan putaran ini (migrasi 007 terdaftar, produk uji 1.2 mm → biru, 1.5 mm → tanpa warna, produk uji dihapus).
 
 ### 0.5.2-rekonsiliasi-permintaan-baru (2026-11-30)
 - **Rekonsiliasi dokumen (bukan merge):** Naufal push commit `bb67497` ke branch `dev` (30 Nov 2026 09:51 WIB) berisi 9 permintaan baru Owner — tetapi berbasis PROGRESS.md lama (26 Nov) sehingga menghapus centang Sprint 0–3 dan changelog 0.5.0/0.5.1. Ke-9 permintaan dipindahkan manual ke dokumen develop saat ini: **semua centang `[x]`, changelog 0.5.0/0.5.1, angka tes 103/103, dan catatan AP payment + umur piutang + paket cacat logika dipertahankan utuh** (tidak ada satu pun item yang tadinya `[x]` jadi `[ ]`). Branch `dev` TIDAK di-merge.

@@ -7,6 +7,7 @@ use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -272,6 +273,7 @@ class PosFrontend {
 			$wpdb->prepare(
 				"SELECT p.id, p.sku, p.name, p.category_id, p.base_unit_id,
 				        p.cost_price, p.sell_price_retail, p.sell_price_wholesale, p.sell_price_project,
+				        p.thickness_mm,
 				        u.name as unit_name,
 				        c.name as category_name,
 				        COALESCE(b.qty, 0) as stock_qty
@@ -365,6 +367,14 @@ class PosFrontend {
 										</span>
 									</div>
 									<h4 style="font-size:14px;color:#f8fafc;font-weight:600;line-height:1.3;margin-bottom:6px;"><?php echo esc_html( $prod['name'] ); ?></h4>
+									<?php $tcolor = ThicknessColorService::for_thickness( $prod['thickness_mm'] ?? null ); ?>
+									<?php if ( isset( $prod['thickness_mm'] ) && $prod['thickness_mm'] !== null ) : ?>
+										<div style="margin-bottom:2px;">
+											<span style="<?php echo esc_attr( ThicknessColorService::badge_style( $tcolor ) ); ?>">
+												Tebal <?php echo esc_html( number_format( (float) $prod['thickness_mm'], 1, ',', '.' ) ); ?> mm<?php echo $tcolor ? ' · ' . esc_html( $tcolor['name'] ) : ''; ?>
+											</span>
+										</div>
+									<?php endif; ?>
 								</div>
 								<div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;border-top:1px dashed #1e293b;padding-top:10px;">
 									<span style="font-size:15px;font-weight:700;color:#38bdf8;">Rp <?php echo number_format( (int) $prod['sell_price_retail'], 0, ',', '.' ); ?></span>
