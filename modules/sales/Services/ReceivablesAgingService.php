@@ -15,8 +15,9 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * 1. Hanya dokumen 'terbit' yang masuk aging. Dokumen 'lunas' sudah tidak
  *    berpiutang, 'draft' belum diterbitkan, 'batal' sudah dibatalkan.
  * 2. Sisa piutang per dokumen = grand_total - paid_amount. Sisa <= 0 dilewati.
- * 3. Jatuh tempo = sale_date + 30 hari (DUE_DAYS). sb_sales belum punya kolom
- *    jatuh tempo; angka 30 hari adalah asumsi yang dicatat di PROGRESS.md.
+ * 3. Jatuh tempo = sale_date + 14 hari (DUE_DAYS). sb_sales belum punya kolom
+ *    jatuh tempo; angka 14 hari adalah keputusan Owner 30 Nov 2026
+ *    (sebelumnya 30 hari, asumsi 26 Nov 2026), dicatat di PROGRESS.md.
  * 4. Bucket menurut hari terlambat dari jatuh tempo ke tanggal acuan.
  * 5. Uang integer Rupiah, tidak pernah float.
  * 6. Semua tanggal dihitung sebagai tanggal saja (jam 00:00, Asia/Jakarta)
@@ -24,7 +25,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  */
 class ReceivablesAgingService {
 
-	public const DUE_DAYS = 30;
+	public const DUE_DAYS = 14;
 
 	public const BUCKET_NOT_DUE  = 'belum_jatuh_tempo';
 	public const BUCKET_1_30     = '1_30';

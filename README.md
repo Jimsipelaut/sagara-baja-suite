@@ -2,7 +2,7 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> Status: **Sprint 4 berjalan** — AP payment + Admin UI Purchasing dan laporan umur piutang selesai; bagan akun, jurnal, kas/bank, penutupan, dan laporan keuangan masih terbuka. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
+> Status: **Sprint 4 berjalan** — AP payment + Admin UI Purchasing dan laporan umur piutang selesai (jatuh tempo piutang kini 14 hari); bagan akun, jurnal, kas/bank, penutupan, dan laporan keuangan masih terbuka. Permintaan baru 2026-11-30 (9 butir) disebar ke Sprint 0–7 di [PROGRESS.md](PROGRESS.md) — 1 diimplementasi (jatuh tempo 14 hari), 8 masih menunggu keputusan/data Owner/Naufal. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
 
 ---
 
@@ -33,12 +33,12 @@ Satu sistem terpadu yang menghubungkan transaksi harian toko dengan stok, pembuk
 
 | Modul | Status | Cakupan |
 |---|---|---|
-| **Core** | ✅ Selesai | Peran & hak akses, audit log, penomoran dokumen, pengaturan toko |
-| **Inventory** | ✅ Selesai | Barang, satuan & konversi, harga bertingkat, multi-gudang, kartu stok, stock opname, impor CSV |
-| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi & nota non-resmi, pembayaran multi-metode, laporan umur piutang |
+| **Core** | ✅ Selesai | Peran & hak akses, audit log, penomoran dokumen, pengaturan toko; rencana: ikon dashboard per peran (kasir, 2 marketing, Super Admin, katalog produk) |
+| **Inventory** | ✅ Selesai | Barang, satuan & konversi, harga bertingkat, multi-gudang, kartu stok, stock opname, impor CSV; rencana: kategori warna berdasarkan ketebalan bahan |
+| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi & nota non-resmi, pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari); rencana: surat jalan & surat pre order berlogo dan ditandatangani kasir, harga POS dapat diedit Super Admin, diskon untuk customer tertentu, 6 data vendor menyusul |
 | **Purchasing** | ✅ Selesai (Sprint 3 + Sprint 4 slice) | PO (draft → disetujui → diterima/batal), penerimaan barang (sebagian/penuh, tolak over-receipt), hutang usaha tercatat; pembayaran hutang selesai di Sprint 4 (AP payment + Admin UI Purchasing, Migration_005, nomor BYR-SB/) |
 | Accounting | 🔲 Sprint 4 (parsial) | AP payment dan laporan umur piutang selesai; bagan akun, jurnal otomatis dan manual, kas & bank, laporan keuangan masih terbuka |
-| HR | 🔲 Sprint 5 | Profil karyawan, dokumen, riwayat jabatan dan gaji |
+| HR | 🔲 Sprint 5 | Profil karyawan, dokumen, riwayat jabatan dan gaji; rencana: 6 data karyawan menyusul dari Naufal (data belum dikirim) |
 | Attendance | 🔲 Sprint 5 | Absen HP/QR, shift, izin, cuti, rekap bulanan |
 | Payroll | 🔲 Sprint 6 | Komponen gaji, lembur, kasbon, potongan, slip gaji PDF |
 | Reports | 🔲 Sprint 7 | Dashboard, laporan stok, penjualan, piutang, gaji, ekspor Excel dan PDF |
@@ -58,11 +58,15 @@ Folder `database/` berisi dua file SQL yang dapat langsung diimport:
 
 **30 produk dummy** mencakup: Besi Beton Ulir/Polos SNI (6–16mm), Hollow Galvanis, Wiremesh M6/M8, Kanal C75, Reng Baja Ringan, Atap Spandek, Genteng Metal, Semen Tiga Roda 50kg, Semen Gresik 40kg, Mortar Perekat Hebel, Bata Ringan Hebel, Pasir Pasang, Batu Split, Triplek 9/12/18mm, Papan GRC, Baut Roofing, Paku Kayu.
 
+**Rencana:** 6 data vendor dan 6 data karyawan menyusul (data dari Owner/Naufal).
+
 ---
 
 ## 4. Invoice resmi dan non-resmi
 
 Dua jenis dokumen dengan penomoran terpisah. Keduanya **tetap tercatat penuh** di sistem (stok keluar, kas masuk, audit log). Sistem tidak menyediakan cara menyembunyikan transaksi nyata dari pembukuan. Penentuan perlakuan pajak ada pada Owner dan akuntan.
+
+Rencana: surat jalan dan surat pre order diterbitkan dengan penomoran sendiri; semua surat (surat jalan, surat pre order, invoice, nota) tercantum logo toko dan ditandatangani oleh kasir yang menerbitkan.
 
 ## 5. Arsitektur
 
@@ -98,6 +102,8 @@ sagara-baja-suite/
 | `sb_warehouse` | Stok masuk/keluar, opname, transfer gudang |
 | `sb_finance` | Invoice, jurnal, laporan keuangan dan piutang/hutang; Purchasing hanya lihat — pencatatan pembayaran hutang butuh Admin/Owner (`sb_manage_purchasing`) |
 | `sb_employee` | Data diri sendiri, slip gaji sendiri |
+
+Rencana: peran Marketing (2 orang) — bentuk role-nya (baru vs pakai yang ada) masih diputuskan. **Super Admin** untuk edit harga di kasir diasumsikan = `sb_owner` (perlu konfirmasi).
 
 ---
 

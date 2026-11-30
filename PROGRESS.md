@@ -1,7 +1,7 @@
 # PROGRESS
 
-Terakhir diperbarui: 2026-11-27
-Fase saat ini: **Sprint 4 berjalan — AP payment + Admin UI Purchasing selesai, umur piutang selesai; bagan akun, jurnal, kas/bank, penutupan, laporan masih terbuka**
+Terakhir diperbarui: 2026-11-30
+Fase saat ini: **Sprint 4 berjalan — AP payment + Admin UI Purchasing selesai, umur piutang selesai (jatuh tempo kini 14 hari); bagan akun, jurnal, kas/bank, penutupan, laporan masih terbuka. 9 permintaan baru Owner (30 Nov 2026) disebar ke Sprint 0–7 di §2 — 1 diimplementasi (jatuh tempo 14 hari), 8 masih menunggu keputusan/data Owner/Naufal**
 
 Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblokir
 
@@ -15,6 +15,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 | Desain arsitektur gabungan | Selesai (usulan) |
 | Kode | Sprint 0 (Core), Sprint 1 (Inventory), Sprint 2 (Sales/POS), Sprint 3 (Purchasing) Selesai; Sprint 4 parsial (AP payment + Admin UI Purchasing selesai) |
 | Klien: jawaban pertanyaan terbuka | Menunggu |
+| Permintaan baru 2026-11-30 | 9 butir disebar ke Sprint 0–7 (lihat §2); 1 diimplementasi — jatuh tempo piutang 30 → 14 hari (0.5.2); 8 masih menunggu keputusan/data Owner/Naufal |
 
 ## 2. Rencana Sprint
 
@@ -24,6 +25,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 - [x] Audit log (append-only)
 - [x] Penomoran dokumen (resmi, non-resmi, PO, dll.) tanpa celah dan aman dari race condition
 - [x] Halaman pengaturan (profil toko, zona waktu, mata uang)
+- [ ] Ikon dashboard per peran: kasir, 2 marketing, Super Admin, katalog produk (permintaan 2026-11-30) — dashboard menampilkan ikon/jalan pintas untuk kasir, 2 orang marketing, Super Admin, dan katalog produk. Peran Marketing belum ada di sistem (saat ini: `sb_owner`, `sb_admin`, `sb_cashier`, `sb_warehouse`, `sb_finance`, `sb_employee`) — perlu diputuskan apakah dibuat role baru `sb_marketing` atau memakai role yang ada. Terkait data 6 karyawan (Sprint 5).
 
 ### Sprint 1 - Inventory dan master data
 - [x] Barang, kategori, satuan dan konversi
@@ -31,6 +33,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 - [x] Gudang dan kartu stok (sb_stock_moves)
 - [x] Impor Excel/CSV dengan validasi
 - [x] Stock opname dengan persetujuan
+- [ ] Kategori warna berdasarkan ketebalan bahan (permintaan 2026-11-30) — produk dikelompokkan/diwarnai menurut ketebalan bahannya. Butuh diputuskan: nilai ketebalan apa saja, warna apa untuk tiap ketebalan, dan siapa yang menentukan pemetaannya. Kemungkinan butuh kolom baru di master produk.
 
 ### Sprint 2 - Sales, POS, Invoice
 - [x] Pelanggan dan supplier
@@ -39,12 +42,18 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 - [x] Halaman utama toko (`/pos/` & root `/`) otomatis terhubung ke antarmuka terminal POS Kasir responsif
 - [x] Invoice resmi dan nota non-resmi, cetak thermal struk & PDF browser-ready (Rp0)
 - [x] Pembayaran tunai/transfer/tempo, alokasi pembayaran, dan tracking status lunas/sebagian
+- [ ] Surat jalan dan surat pre order; semua surat tercantum logo (permintaan 2026-11-30) — jenis dokumen baru: surat jalan dan surat pre order, masing-masing dengan penomoran sendiri (SOUL: penomoran per jenis dokumen). Semua surat (surat jalan, surat pre order, invoice resmi, nota non-resmi) tercantum logo toko. File logo belum ada di repo — menunggu dari Owner.
+- [ ] Surat ditandatangani oleh kasir yang menerbitkan (permintaan 2026-11-30) — nama kasir tercetak di surat. Bentuk tanda tangan (nama tercetak saja vs gambar tanda tangan) menunggu konfirmasi Owner.
+- [ ] Harga di kasir bisa diedit Super Admin (permintaan 2026-11-30) — harga di terminal POS dapat diubah, tapi HANYA oleh Super Admin; kasir biasa tidak boleh mengubah harga. Super Admin diasumsikan = role `sb_owner` — perlu konfirmasi Owner. Implementasi memakai capability check di POS.
+- [ ] Diskon untuk customer tertentu (permintaan 2026-11-30) — pelanggan tertentu mendapat diskon (di luar harga bertingkat eceran/grosir/proyek yang sudah ada). Butuh diputuskan: diskon berupa persen atau nominal, disimpan di mana (di master pelanggan? per produk?), siapa yang boleh mengatur (Super Admin?), dan apakah diskon digabung dengan harga bertingkat atau menggantikannya.
 
 ### Sprint 3 - Pembelian, hutang, piutang
 - [x] PO dan penerimaan barang
 - [x] Hutang usaha dasar tercatat (grand_total − paid_amount; paid_amount tetap 0)
 - [x] Pembayaran hutang usaha (selesai di Sprint 4 — lihat Sprint 4)
-- [x] Piutang (umur piutang) — laporan umur piutang (ReceivablesAgingService + 5 tes)
+- [x] Piutang (umur piutang) — laporan umur piutang (ReceivablesAgingService + 5 tes); jatuh tempo kini 14 hari (diimplementasi 30 Nov 2026, lihat butir di bawah)
+- [x] Jatuh tempo piutang diubah 30 hari → 14 hari (permintaan 2026-11-30) — diimplementasi 30 Nov 2026: `ReceivablesAgingService::DUE_DAYS` 30 → 14, tanggal seed dan ekspektasi bucket di `ReceivablesAgingTest` disesuaikan (tiap bucket tetap terwakili), suite 103/103 lulus dengan assert() aktif.
+- [ ] Data 6 vendor (permintaan 2026-11-30) — vendor = supplier. Data dummy saat ini 4 supplier; ditambah jadi 6. Sumber data belum ditentukan — menunggu data dari Owner (nama, kontak, syarat pembayaran).
 
 ### Sprint 4 - Pembukuan
 - [x] Pembayaran hutang usaha (AP payment): SupplierPaymentService + Migration_005 (tabel sb_supplier_payments, sequence BYR-SB/), 14 tes baru
@@ -55,6 +64,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 - [ ] Laporan: laba rugi, neraca, arus kas, buku besar
 
 ### Sprint 5 - Karyawan dan absensi
+- [!] Masukkan 6 data karyawan (permintaan 2026-11-30) — TERBLOKIR: data ada di Naufal, belum dikirim. Setelah data diterima, dimasukkan sebagai master karyawan (nama, peran, kontak) dan dipakai untuk ikon dashboard/role (Sprint 0).
 - [ ] Data karyawan, dokumen, riwayat
 - [ ] Absen HP/QR, shift, izin, cuti
 - [ ] Rekap absensi bulanan
@@ -99,13 +109,26 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 | 2026-11-27 | Pembayaran hutang hanya metode tunai/transfer; pencatatan butuh capability sb_manage_purchasing (Admin/Owner) — peran Keuangan (sb_finance) hanya bisa melihat (sb_view_purchasing) | Sesuai lingkup slice + pemetaan peran yang sudah ada di Roles.php. Bila Owner ingin Keuangan bisa mencatat pembayaran, itu perubahan peran, bukan kode |
 | 2026-11-27 | Slice AP payment TIDAK membuat jurnal dan TIDAK menggerakkan kas/bank — yang tercatat hanya baris sb_supplier_payments + paid_amount di PO | Bagan akun + jurnal + kas/bank adalah sisa Sprint 4. Pembayaran tercatat tapi saldo kas belum berkurang sampai jurnal dibuat — jangan anggap laporan kas sudah benar |
 | 2026-11-27 | Migration_004 jalan ulang secara idempotent saat reaktivasi di runtime yang di-rebuild (schema_versions ter-reset oleh impor dump lama) — CREATE TABLE IF NOT EXISTS + seed-jika-belum-ada | Dump di repo diambil sebelum Sprint 3, jadi impor dump menimpa schema_versions dan document_sequences ke kondisi pra-Sprint 3; reaktivasi memperbaiki keduanya tanpa merusak data |
+| 2026-11-26 | Jatuh tempo piutang = sale_date + 30 hari (asumsi sementara; kolom jatuh tempo belum ada di sb_sales) | Asumsi dicatat, bukan ditebak diam-diam (SOUL 1.2). Service + tes umur piutang selesai dan lulus 77 tes |
+| 2026-11-30 | Jatuh tempo piutang DIUBAH 30 hari → 14 hari (2 minggu), permintaan Owner | Kebijakan toko. Diimplementasi 30 Nov 2026 (`ReceivablesAgingService::DUE_DAYS` = 14 + penyesuaian tes, suite 103/103 lulus) |
+| 2026-11-30 | Surat jalan & surat pre order diterbitkan dengan penomoran sendiri; semua surat tercantum logo toko | Kebutuhan dokumen toko; file logo belum ada — menunggu dari Owner |
+| 2026-11-30 | Surat ditandatangani oleh kasir yang menerbitkan | Penanggung jawab dokumen adalah kasir; bentuk tanda tangan (nama tercetak vs gambar) menunggu konfirmasi |
+| 2026-11-30 | Harga di kasir hanya boleh diedit Super Admin (diasumsikan = role `sb_owner`, perlu konfirmasi) | Kasir tidak boleh mengubah harga sendiri; perubahan harga harus lewat capability check |
 
 ## 4. Pertanyaan Terbuka (menunggu klien)
 
 - [x] Status PKP dan perlakuan PPN? → **Bukan PKP untuk sekarang. Kolom tax_amount disiapkan di skema tapi diisi 0. Dapat diaktifkan nanti tanpa migrasi ulang.**
 - [x] Definisi pasti invoice non-resmi dan siapa pemakainya? → **Keduanya: struk kasir tunai tanpa nama pelanggan, dan nota ke pelanggan langganan yang tidak minta invoice resmi.**
 - [x] Perlu mode offline di kasir? → **Tidak. Kasir selalu online.**
-- [ ] Jumlah SKU, karyawan, transaksi per hari, gudang?
+- [ ] Jumlah SKU, karyawan, transaksi per hari, gudang? → **Sebagian terjawab 2026-11-30: karyawan 6 orang (data menyusul dari Naufal), vendor 6 (data menyusul). Sisa: jumlah SKU, transaksi per hari, gudang.**
+- [ ] Data 6 karyawan (nama, peran, kontak)? → **Menunggu dari Naufal — datanya ada di Naufal, belum dikirim.**
+- [ ] Data 6 vendor (nama, kontak, syarat pembayaran)? → **Menunggu — sumber data belum ditentukan.**
+- [ ] File logo toko untuk semua surat? → **Belum ada di repo; menunggu file dari Owner.**
+- [ ] Super Admin untuk edit harga di kasir = role `sb_owner`? → **Asumsi awal ya; perlu konfirmasi Owner.**
+- [ ] Peran Marketing: role baru `sb_marketing` atau pakai role yang ada? (2 orang marketing untuk ikon dashboard)
+- [ ] Kategori warna berdasarkan ketebalan: nilai ketebalan & warna apa saja, siapa yang menentukan pemetaannya?
+- [ ] Bentuk tanda tangan kasir di surat: nama tercetak saja atau gambar tanda tangan?
+- [ ] Diskon per pelanggan: persen atau nominal, disimpan di mana, apakah digabung dengan harga bertingkat?
 - [ ] Metode stok: rata-rata atau FIFO?
 - [ ] Skema gaji (bulanan, mingguan, harian), aturan lembur, BPJS, PPh 21?
 - [ ] Cara absensi: HP, QR, atau mesin fingerprint?
@@ -128,6 +151,12 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 | assert() mati di php.ini production | `php tests/run.php` tampil "SEMUA LULUS" padahal assert() tidak dieksekusi sama sekali (zend.assertions=-1 di VM ini) | tests/run.php kini BERHENTI (exit 2) bila assert() tidak aktif dan memberi tahu perintah yang benar: `php -d zend.assertions=1 -d assert.exception=1 tests/run.php`. Risiko ini berlaku juga untuk suite lama, bukan hanya Sprint 3 |
 
 ## 6. Changelog
+
+### 0.5.2-rekonsiliasi-permintaan-baru (2026-11-30)
+- **Rekonsiliasi dokumen (bukan merge):** Naufal push commit `bb67497` ke branch `dev` (30 Nov 2026 09:51 WIB) berisi 9 permintaan baru Owner — tetapi berbasis PROGRESS.md lama (26 Nov) sehingga menghapus centang Sprint 0–3 dan changelog 0.5.0/0.5.1. Ke-9 permintaan dipindahkan manual ke dokumen develop saat ini: **semua centang `[x]`, changelog 0.5.0/0.5.1, angka tes 103/103, dan catatan AP payment + umur piutang + paket cacat logika dipertahankan utuh** (tidak ada satu pun item yang tadinya `[x]` jadi `[ ]`). Branch `dev` TIDAK di-merge.
+- **Jatuh tempo piutang 30 → 14 hari — DIIMPLEMENTASI.** `ReceivablesAgingService::DUE_DAYS` 30 → 14 (keputusan Owner 30 Nov 2026); tanggal seed dan ekspektasi bucket di `ReceivablesAgingTest` disesuaikan agar tiap bucket tetap terwakili pada tanggal acuan 2026-11-26 (NTA-001 jatuh tempo 2026-11-30, -4 hari; NTA-002 26 hari terlambat); ditambah assertion `DUE_DAYS === 14` sebagai pengunci aturan. Suite **103/103 lulus** dengan assert() aktif: `php -d zend.assertions=1 -d assert.exception=1 tests/run.php` (exit 0). `php -l` lolos pada kedua file yang diubah.
+- 9 permintaan baru: Sprint 0 ikon dashboard per peran, Sprint 1 kategori warna ketebalan, Sprint 2 surat jalan & surat pre order berlogo + tanda tangan kasir + harga POS Super Admin + diskon customer tertentu, Sprint 3 jatuh tempo piutang 14 hari (selesai) + 6 data vendor, Sprint 5 masukkan 6 data karyawan — 8 di antaranya masih menunggu keputusan/data (lihat §4): data 6 karyawan ada di Naufal (belum dikirim, TERBLOKIR), data 6 vendor, file logo, konfirmasi Super Admin = `sb_owner`?, role Marketing baru vs pakai yang ada, pemetaan warna/ketebalan, bentuk tanda tangan, aturan diskon.
+- Verifikasi runtime VM TIDAK dilakukan pada putaran ini: runtime di `~/workspace/sagara-wp` mati (VM diganti 30 Nov — biner MariaDB hilang, `/run/mysqld` tidak ada, `http://127.0.0.1:8080` tidak menjawab). Bukti tes unit di atas sudah cukup untuk push; verifikasi runtime menyusul setelah runtime dibangun ulang.
 
 ### 0.5.1-logic-defects (2026-11-27)
 Paket perbaikan cacat logika C-05, C-12, C-13, C-01 (disetujui user 27 Nov 2026 14:31 WIB). Suite: **103/103 lulus** (dari 91), dijalankan dengan assert() aktif: `php -d zend.assertions=1 -d assert.exception=1 tests/run.php` (exit 0).
