@@ -11,6 +11,7 @@ use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -927,7 +928,8 @@ class PosFrontend {
 
 		$numbering = new NumberingService( $wpdb );
 		$stock     = new StockService( $wpdb );
-		$sales     = new SaleService( $wpdb, $numbering, $stock );
+		$journal   = new JournalService( $wpdb, $numbering );
+		$sales     = new SaleService( $wpdb, $numbering, $stock, $journal );
 
 		try {
 			$sale_data = [
@@ -998,7 +1000,8 @@ class PosFrontend {
 		global $wpdb;
 		$numbering = new NumberingService( $wpdb );
 		$stock     = new StockService( $wpdb );
-		$sales     = new SaleService( $wpdb, $numbering, $stock );
+		$journal   = new JournalService( $wpdb, $numbering );
+		$sales     = new SaleService( $wpdb, $numbering, $stock, $journal );
 		$settings  = new SettingsRepository( $wpdb );
 		$customers = new CustomerRepository( $wpdb );
 		$pdf       = new PdfInvoiceService();

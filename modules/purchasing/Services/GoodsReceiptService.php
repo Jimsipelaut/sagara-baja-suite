@@ -5,6 +5,7 @@ use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -46,6 +47,7 @@ class GoodsReceiptService {
 	private NumberingService $numbering;
 	private StockService $stock;
 	private PurchaseOrderService $po_service;
+	private ?JournalService $journal;
 
 	private string $t_receipts;
 	private string $t_receipt_items;
@@ -55,12 +57,14 @@ class GoodsReceiptService {
 		\wpdb $wpdb,
 		NumberingService $numbering,
 		StockService $stock,
-		PurchaseOrderService $po_service
+		PurchaseOrderService $po_service,
+		?JournalService $journal = null
 	) {
 		$this->wpdb        = $wpdb;
 		$this->numbering   = $numbering;
 		$this->stock       = $stock;
 		$this->po_service  = $po_service;
+		$this->journal     = $journal;
 		$this->t_receipts      = $wpdb->prefix . 'sb_goods_receipts';
 		$this->t_receipt_items = $wpdb->prefix . 'sb_goods_receipt_items';
 		$this->t_po_items      = $wpdb->prefix . 'sb_purchase_items';
@@ -105,12 +109,13 @@ class GoodsReceiptService {
 			$po_items = $this->indexPoItems( $this->po_service->getItems( $po_id ) );
 			$clean    = $this->validateReceiptItems( $items, $po_items );
 
-			$receipt_no = $this->numbering->generate( 'goods_receipt' );
+			$receipt_no   = $this->numbering->generate( 'goods_receipt' );
+			$receipt_date = current_time( 'mysql' );
 
 			$ok = $this->wpdb->insert( $this->t_receipts, [
 				'po_id'          => $po_id,
 				'receipt_number' => $receipt_no,
-				'receipt_date'   => current_time( 'mysql' ),
+				'receipt_date'   => $receipt_date,
 				'warehouse_id'   => (int) $po['warehouse_id'],
 				'received_by'    => $received_by,
 				'notes'          => $notes,
@@ -168,6 +173,31 @@ class GoodsReceiptService {
 				[ 'po_id' => $po_id, 'po_number' => $po['doc_number'], 'status' => $po['status'] ],
 				[ 'receipt_id' => $receipt_id, 'status' => $new_status, 'received_by' => $received_by, 'items' => $clean ]
 			);
+
+			// Jurnal otomatis: persediaan bertambah, hutang usaha
+			// bertambah sebesar nilai penerimaan tanda terima ini
+			// (Σ qty_received × unit_cost per baris, dibulatkan per baris
+			// ke integer Rupiah). Kegagalan jurnal sengaja dibiarkan
+			// meledak — seluruh penerimaan ikut rollback.
+			if ( $this->journal !== null ) {
+				$total = 0;
+				foreach ( $clean as $line ) {
+					$total += (int) round( (float) $line['qty_received'] * (int) $po_items[ $line['po_item_id'] ]['unit_cost'] );
+				}
+				if ( $total > 0 ) {
+					$this->journal->post(
+						'goods_receipt',
+						$receipt_id,
+						substr( $receipt_date, 0, 10 ),
+						[
+							[ 'account_code' => '1104', 'debit' => $total, 'credit' => 0 ],
+							[ 'account_code' => '2101', 'debit' => 0, 'credit' => $total ],
+						],
+						'Penerimaan barang ' . $receipt_no,
+						$received_by
+					);
+				}
+			}
 
 			Transaction::commit( $this->wpdb );
 			return $receipt_id;

@@ -5,6 +5,7 @@ use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -34,9 +35,12 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * 7. Pembayaran dicatat di audit log. Pembayaran tidak bisa dihapus atau
  *    diedit — koreksi lewat pembayaran lawan / pembatalan beralasan di
  *    pekerjaan berikutnya (di luar slice ini).
- * 8. Slice ini TIDAK membuat jurnal dan TIDAK menggerakkan kas/bank.
- *    Yang dicatat hanya baris pembayaran + paid_amount. Jurnal otomatis
- *    dan kas/bank adalah sisa Sprint 4 dan tetap terbuka.
+ * 8. Jurnal otomatis (Slice A akuntansi): bila JournalService diteruskan
+ *    ke konstruktor, pembayaran juga diposting sebagai jurnal
+ *    Dr Hutang Usaha (2101) / Cr Kas (1101, tunai) atau Cr Bank (1102,
+ *    transfer) di dalam transaksi yang sama — saldo kas/bank dengan itu
+ *    bergerak mengikuti jurnal. Tanpa JournalService, perilaku lama
+ *    berlaku (hanya baris pembayaran + paid_amount, tanpa jurnal).
  * 9. Idempotensi (C-13): pemanggil boleh menyertakan 'idempotency_key'
  *    (satu token per pengiriman formulir). Pengiriman ulang dengan kunci
  *    yang sama mengembalikan pembayaran yang sudah tercatat, bukan
@@ -58,6 +62,7 @@ class SupplierPaymentService {
 	private NumberingService $numbering;
 	private PurchaseOrderService $po_service;
 	private SupplierRepository $suppliers;
+	private ?JournalService $journal;
 
 	private string $t_payments;
 	private string $t_pos;
@@ -66,12 +71,14 @@ class SupplierPaymentService {
 		\wpdb $wpdb,
 		NumberingService $numbering,
 		PurchaseOrderService $po_service,
-		SupplierRepository $suppliers
+		SupplierRepository $suppliers,
+		?JournalService $journal = null
 	) {
 		$this->wpdb        = $wpdb;
 		$this->numbering   = $numbering;
 		$this->po_service  = $po_service;
 		$this->suppliers   = $suppliers;
+		$this->journal     = $journal;
 		$this->t_payments  = $wpdb->prefix . 'sb_supplier_payments';
 		$this->t_pos       = $wpdb->prefix . 'sb_purchase_orders';
 	}
@@ -201,6 +208,25 @@ class SupplierPaymentService {
 			$this->wpdb->update( $this->t_pos, [
 				'paid_amount' => $new_paid,
 			], [ 'id' => $po_id ] );
+
+			// Jurnal otomatis: hutang berkurang, kas/bank berkurang.
+			// Kegagalan jurnal sengaja dibiarkan meledak — transaksi
+			// pembayaran ikut rollback (catch di bawah). Jalur replay
+			// idempotensi di atas sudah return lebih awal, jadi tidak
+			// sampai ke sini dan tidak membuat jurnal ganda.
+			if ( $this->journal !== null ) {
+				$this->journal->post(
+					'supplier_payment',
+					$payment_id,
+					substr( (string) $payment_date, 0, 10 ),
+					[
+						[ 'account_code' => '2101', 'debit' => $amount, 'credit' => 0 ],
+						[ 'account_code' => $method === 'tunai' ? '1101' : '1102', 'debit' => 0, 'credit' => $amount ],
+					],
+					'Pembayaran hutang ' . $payment_no,
+					(int) $payment['created_by']
+				);
+			}
 
 			$new_outstanding = (int) $po['grand_total'] - $new_paid;
 			$status = $new_outstanding === 0 ? 'lunas' : 'sebagian';

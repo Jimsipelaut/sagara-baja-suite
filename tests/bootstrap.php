@@ -208,6 +208,17 @@ class MockWPDB extends wpdb {
                     'last_period' => null,
                     'updated_at' => '2026-01-01 00:00:00',
                 ],
+                // Sesuai seed Migration_008 (journal).
+                'journal' => [
+                    'id' => 7,
+                    'doc_type' => 'journal',
+                    'prefix' => 'JUR-SB/',
+                    'current_number' => 0,
+                    'pad_length' => 5,
+                    'reset_period' => 'yearly',
+                    'last_period' => null,
+                    'updated_at' => '2026-01-01 00:00:00',
+                ],
             ],
             'wp_sb_categories' => [],
             'wp_sb_units' => [],
@@ -230,6 +241,10 @@ class MockWPDB extends wpdb {
             'wp_sb_goods_receipts' => [],
             'wp_sb_goods_receipt_items' => [],
             'wp_sb_supplier_payments' => [],
+            'wp_sb_accounts' => [],
+            'wp_sb_journals' => [],
+            'wp_sb_journal_lines' => [],
+            'wp_sb_period_closes' => [],
         ];
         $this->sequences =& $this->tables['wp_sb_document_sequences'];
         $this->insert_id = 10;
@@ -240,6 +255,10 @@ class MockWPDB extends wpdb {
 
     public function esc_like( string $text ): string {
         return addcslashes( $text, '_%\\' );
+    }
+
+    public function get_charset_collate(): string {
+        return '';
     }
 
     public function query( string $query ): bool {
@@ -330,6 +349,38 @@ class MockWPDB extends wpdb {
             return $this->tables['wp_sb_document_sequences'][ $m[1] ] ?? null;
         }
 
+        // Akun bagan akun by code (JournalService::getAccountByCode)
+        if ( preg_match( "/FROM [`]?wp_sb_accounts[`]? WHERE code = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_accounts'] as $acc ) {
+                if ( ( $acc['code'] ?? '' ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $acc : (object) $acc;
+                }
+            }
+            return null;
+        }
+
+        // Jurnal by ref_type + ref_id (JournalService::findByRef) — harus
+        // sebelum handler generik by-ID karena 'ref_id = N' ikut terbaca
+        // sebagai pola id oleh handler generik.
+        if ( preg_match( "/FROM [`]?wp_sb_journals[`]? WHERE ref_type = '([^']+)' AND ref_id = (\d+)/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_journals'] as $j ) {
+                if ( ( $j['ref_type'] ?? '' ) === $m[1] && (int) ( $j['ref_id'] ?? 0 ) === (int) $m[2] ) {
+                    return $output === 'ARRAY_A' ? $j : (object) $j;
+                }
+            }
+            return null;
+        }
+
+        // Jurnal pembalik by reversal_of (JournalService::findReversalOf)
+        if ( preg_match( "/FROM [`]?wp_sb_journals[`]? WHERE reversal_of = (\d+)/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_journals'] as $j ) {
+                if ( (int) ( $j['reversal_of'] ?? 0 ) === (int) $m[1] ) {
+                    return $output === 'ARRAY_A' ? $j : (object) $j;
+                }
+            }
+            return null;
+        }
+
         // Product by SKU
         if ( preg_match( "/FROM `wp_sb_products` WHERE sku = '([^']+)'/i", $query, $m ) ) {
             foreach ( $this->tables['wp_sb_products'] as $p ) {
@@ -397,6 +448,68 @@ class MockWPDB extends wpdb {
 
     public function get_var( string $query ) {
         $this->queries[] = $query;
+
+        // Tanggal tutup terbesar: MAX(period_end) penutupan periode (PeriodService/JournalService Slice C)
+        if ( preg_match( "/SELECT MAX\(period_end\) FROM [`]?wp_sb_period_closes[`]?/i", $query, $m ) ) {
+            $max = null;
+            foreach ( $this->tables['wp_sb_period_closes'] as $close ) {
+                if ( $max === null || (string) $close['period_end'] > $max ) {
+                    $max = (string) $close['period_end'];
+                }
+            }
+            return $max;
+        }
+
+        // Saldo periode akun: SUM(debit) − SUM(credit) JOIN header jurnal per rentang tanggal (PeriodService::accountPeriodBalance)
+        if ( preg_match( "/FROM [`]?wp_sb_journal_lines[`]? l\b.*JOIN [`]?wp_sb_journals[`]?.*l\.account_id = (\d+).*j\.journal_date <= '([^']+)'/is", $query, $m ) ) {
+            $aid  = (int) $m[1];
+            $to   = $m[2];
+            $from = null;
+            if ( preg_match( "/j\.journal_date > '([^']+)'/", $query, $fm ) ) {
+                $from = $fm[1];
+            }
+            $sum = 0;
+            foreach ( $this->tables['wp_sb_journal_lines'] as $line ) {
+                if ( (int) $line['account_id'] !== $aid ) {
+                    continue;
+                }
+                $j = $this->tables['wp_sb_journals'][ (int) $line['journal_id'] ] ?? null;
+                if ( $j === null ) {
+                    continue;
+                }
+                if ( (string) $j['journal_date'] > $to ) {
+                    continue;
+                }
+                if ( $from !== null && (string) $j['journal_date'] <= $from ) {
+                    continue;
+                }
+                $sum += (int) $line['debit'] - (int) $line['credit'];
+            }
+            return $sum;
+        }
+
+        // Saldo akun: SUM(debit) − SUM(credit) per account_id (JournalService::accountBalance)
+        if ( preg_match( "/SELECT COALESCE\(SUM\(debit\), 0\) - COALESCE\(SUM\(credit\), 0\) FROM [`]?wp_sb_journal_lines[`]? WHERE account_id = (\d+)/i", $query, $m ) ) {
+            $aid = (int) $m[1];
+            $sum = 0;
+            foreach ( $this->tables['wp_sb_journal_lines'] as $line ) {
+                if ( (int) $line['account_id'] === $aid ) {
+                    $sum += (int) $line['debit'] - (int) $line['credit'];
+                }
+            }
+            return $sum;
+        }
+
+        // Alokasi ref_id jurnal manual: MAX(ref_id) per ref_type (ExpenseService::recordExpense)
+        if ( preg_match( "/SELECT COALESCE\(MAX\(ref_id\), 0\) FROM [`]?wp_sb_journals[`]? WHERE ref_type = '([^']+)'/i", $query, $m ) ) {
+            $max = 0;
+            foreach ( $this->tables['wp_sb_journals'] as $j ) {
+                if ( ( $j['ref_type'] ?? '' ) === $m[1] ) {
+                    $max = max( $max, (int) ( $j['ref_id'] ?? 0 ) );
+                }
+            }
+            return $max;
+        }
 
         // Sequence number
         if ( preg_match( "/SELECT current_number FROM `[^`]+` WHERE doc_type = '([^']+)'/i", $query, $m ) ) {
@@ -536,6 +649,142 @@ class MockWPDB extends wpdb {
 
     public function get_results( string $query, string $output = 'OBJECT' ): array {
         $this->queries[] = $query;
+
+        // Baris jurnal gabungan header untuk laporan (ReportService::fetchLines) —
+        // dibedakan dari buku besar CashBankService oleh kolom j.ref_id AS ref_id
+        // dan TANPA filter l.account_id = N.
+        if ( str_contains( $query, 'wp_sb_journal_lines' ) && str_contains( $query, 'j.ref_id AS ref_id' ) ) {
+            $from = null;
+            $to   = null;
+            if ( preg_match( "/j\.journal_date >= '([^']+)'/", $query, $fm ) ) {
+                $from = $fm[1];
+            }
+            if ( preg_match( "/j\.journal_date <= '([^']+)'/", $query, $tm ) ) {
+                $to = $tm[1];
+            }
+            $rows = [];
+            foreach ( $this->tables['wp_sb_journal_lines'] as $line ) {
+                $j = $this->tables['wp_sb_journals'][ (int) $line['journal_id'] ] ?? null;
+                if ( $j === null ) {
+                    continue;
+                }
+                if ( $from !== null && (string) $j['journal_date'] < $from ) {
+                    continue;
+                }
+                if ( $to !== null && (string) $j['journal_date'] > $to ) {
+                    continue;
+                }
+                $rows[] = [
+                    'line_id'      => $line['id'],
+                    'journal_id'   => $line['journal_id'],
+                    'account_id'   => $line['account_id'],
+                    'debit'        => $line['debit'],
+                    'credit'       => $line['credit'],
+                    'journal_date' => $j['journal_date'],
+                    'journal_no'   => $j['journal_no'],
+                    'description'  => $j['description'] ?? null,
+                    'ref_type'     => $j['ref_type'],
+                    'ref_id'       => $j['ref_id'],
+                ];
+            }
+            usort( $rows, fn( $a, $b ) => [ $a['journal_date'], (int) $a['journal_id'], (int) $a['line_id'] ] <=> [ $b['journal_date'], (int) $b['journal_id'], (int) $b['line_id'] ] );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Buku besar akun: baris jurnal JOIN header jurnal (CashBankService::getLedger)
+        if ( preg_match( "/FROM [`]?wp_sb_journal_lines[`]? l\b.*JOIN [`]?wp_sb_journals[`]?.*l\.account_id = (\d+)/is", $query, $m ) ) {
+            $aid  = (int) $m[1];
+            $from = null;
+            $to   = null;
+            if ( preg_match( "/j\.journal_date >= '([^']+)'/", $query, $fm ) ) {
+                $from = $fm[1];
+            }
+            if ( preg_match( "/j\.journal_date <= '([^']+)'/", $query, $tm ) ) {
+                $to = $tm[1];
+            }
+            $rows = [];
+            foreach ( $this->tables['wp_sb_journal_lines'] as $line ) {
+                if ( (int) $line['account_id'] !== $aid ) {
+                    continue;
+                }
+                $j = $this->tables['wp_sb_journals'][ (int) $line['journal_id'] ] ?? null;
+                if ( $j === null ) {
+                    continue;
+                }
+                if ( $from !== null && (string) $j['journal_date'] < $from ) {
+                    continue;
+                }
+                if ( $to !== null && (string) $j['journal_date'] > $to ) {
+                    continue;
+                }
+                $rows[] = [
+                    'line_id'     => $line['id'],
+                    'journal_id'  => $line['journal_id'],
+                    'account_id'  => $line['account_id'],
+                    'debit'       => $line['debit'],
+                    'credit'      => $line['credit'],
+                    'journal_date' => $j['journal_date'],
+                    'journal_no'  => $j['journal_no'],
+                    'description' => $j['description'] ?? null,
+                    'ref_type'    => $j['ref_type'],
+                ];
+            }
+            usort( $rows, fn( $a, $b ) => [ $a['journal_date'], (int) $a['journal_id'], (int) $a['line_id'] ] <=> [ $b['journal_date'], (int) $b['journal_id'], (int) $b['line_id'] ] );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Daftar jurnal biaya operasional by ref_type (ExpenseService::listExpenses)
+        if ( preg_match( "/FROM [`]?wp_sb_journals[`]? WHERE ref_type = '([^']+)' ORDER BY journal_date DESC/i", $query, $m ) ) {
+            $rows = array_values( array_filter( $this->tables['wp_sb_journals'], fn( $j ) => ( $j['ref_type'] ?? '' ) === $m[1] ) );
+            usort( $rows, fn( $a, $b ) => (int) $b['id'] <=> (int) $a['id'] );
+            if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $rows = array_slice( $rows, 0, (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Baris jurnal by journal_id (JournalService::getLines)
+        if ( preg_match( "/FROM [`]?wp_sb_journal_lines[`]? WHERE journal_id = (\d+)/i", $query, $m ) ) {
+            $jid = (int) $m[1];
+            $lines = [];
+            foreach ( $this->tables['wp_sb_journal_lines'] as $line ) {
+                if ( (int) $line['journal_id'] === $jid ) {
+                    $lines[] = $output === 'ARRAY_A' ? $line : (object) $line;
+                }
+            }
+            usort( $lines, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $lines;
+        }
+
+        // Daftar jurnal terbaru dulu (JournalService::listJournals)
+        if ( preg_match( "/FROM [`]?wp_sb_journals[`]? ORDER BY journal_date DESC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_journals'] );
+            usort( $rows, fn( $a, $b ) => (int) $b['id'] <=> (int) $a['id'] );
+            if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $rows = array_slice( $rows, 0, (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Daftar penutupan periode urut period_end (PeriodService::getCloses)
+        if ( preg_match( "/FROM [`]?wp_sb_period_closes[`]? ORDER BY period_end ASC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_period_closes'] );
+            usort( $rows, fn( $a, $b ) => strcmp( (string) $a['period_end'], (string) $b['period_end'] ) );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Daftar akun bagan akun urut code (JournalService::listAccounts)
+        if ( preg_match( "/FROM [`]?wp_sb_accounts[`]?/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_accounts'] );
+            if ( str_contains( $query, 'is_active = 1' ) ) {
+                $rows = array_values( array_filter( $rows, fn( $r ) => (int) ( $r['is_active'] ?? 1 ) === 1 ) );
+            }
+            if ( str_contains( $query, "type IN ('revenue', 'expense')" ) ) {
+                $rows = array_values( array_filter( $rows, fn( $r ) => in_array( $r['type'] ?? '', [ 'revenue', 'expense' ], true ) ) );
+            }
+            usort( $rows, fn( $a, $b ) => strcmp( (string) $a['code'], (string) $b['code'] ) );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
 
         // Stock Opname Items
         if ( preg_match( "/FROM `wp_sb_stock_opname_items` WHERE opname_id = (\d+)/i", $query, $m ) ) {

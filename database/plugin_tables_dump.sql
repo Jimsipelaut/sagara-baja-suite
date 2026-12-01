@@ -16,6 +16,38 @@
 /*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;
 
 --
+-- Table structure for table `wp_sb_accounts`
+--
+
+DROP TABLE IF EXISTS `wp_sb_accounts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wp_sb_accounts` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `code` varchar(10) COLLATE utf8mb4_unicode_520_ci NOT NULL,
+  `name` varchar(100) COLLATE utf8mb4_unicode_520_ci NOT NULL,
+  `type` enum('asset','liability','equity','revenue','expense') COLLATE utf8mb4_unicode_520_ci NOT NULL,
+  `normal_balance` enum('debit','credit') COLLATE utf8mb4_unicode_520_ci NOT NULL,
+  `parent_id` bigint unsigned DEFAULT NULL,
+  `is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_accounts_code` (`code`),
+  KEY `idx_accounts_parent` (`parent_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=15 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `wp_sb_accounts`
+--
+
+LOCK TABLES `wp_sb_accounts` WRITE;
+/*!40000 ALTER TABLE `wp_sb_accounts` DISABLE KEYS */;
+INSERT INTO `wp_sb_accounts` VALUES (1,'1101','Kas','asset','debit',NULL,1,'2026-11-27 02:25:06'),(2,'1102','Bank','asset','debit',NULL,1,'2026-11-27 02:25:06'),(3,'1103','Piutang Usaha','asset','debit',NULL,1,'2026-11-27 02:25:06'),(4,'1104','Persediaan Barang','asset','debit',NULL,1,'2026-11-27 02:25:06'),(5,'2101','Hutang Usaha','liability','credit',NULL,1,'2026-11-27 02:25:06'),(6,'3101','Modal Owner','equity','credit',NULL,1,'2026-11-27 02:25:06'),(7,'3102','Laba Ditahan','equity','credit',NULL,1,'2026-11-27 02:25:06'),(8,'4101','Penjualan','revenue','credit',NULL,1,'2026-11-27 02:25:06'),(9,'5101','Harga Pokok Penjualan','expense','debit',NULL,1,'2026-11-27 02:25:06'),(10,'5102','Beban Gaji','expense','debit',NULL,1,'2026-11-27 02:25:06'),(11,'5103','Beban Operasional','expense','debit',NULL,1,'2026-11-27 02:25:06'),(12,'5104','Beban Sewa','expense','debit',NULL,1,'2026-11-27 02:25:06'),(13,'5105','Beban Transportasi','expense','debit',NULL,1,'2026-11-27 02:25:06'),(14,'5106','Beban Listrik, Air & Telepon','expense','debit',NULL,1,'2026-11-27 02:25:06');
+/*!40000 ALTER TABLE `wp_sb_accounts` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `wp_sb_audit_logs`
 --
 
@@ -167,7 +199,7 @@ CREATE TABLE `wp_sb_document_sequences` (
   `updated_at` datetime NOT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_doc_type` (`doc_type`)
-) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -176,7 +208,7 @@ CREATE TABLE `wp_sb_document_sequences` (
 
 LOCK TABLES `wp_sb_document_sequences` WRITE;
 /*!40000 ALTER TABLE `wp_sb_document_sequences` DISABLE KEYS */;
-INSERT INTO `wp_sb_document_sequences` VALUES (1,'invoice_resmi','INV-RES/',2,5,'yearly','2026','2026-11-25 13:40:46'),(2,'nota_non_resmi','NOT-NR/',5,5,'yearly','2026','2026-11-25 13:39:34'),(3,'purchase_order','PO-SB/',0,5,'yearly',NULL,'2026-11-25 03:07:42'),(4,'surat_jalan','SJ-SB/',0,5,'yearly',NULL,'2026-11-25 03:07:42'),(5,'stock_opname','SO-SB/',0,4,'yearly',NULL,'2026-11-25 03:07:42'),(6,'kasbon','KB-SB/',0,4,'yearly',NULL,'2026-11-25 03:07:42'),(8,'stock_transfer','TRF/',0,5,'yearly','2026','0000-00-00 00:00:00'),(9,'goods_receipt','GR-SB/',0,5,'yearly',NULL,'2026-11-27 02:25:06'),(10,'supplier_payment','BYR-SB/',0,5,'yearly',NULL,'2026-11-27 02:25:06');
+INSERT INTO `wp_sb_document_sequences` VALUES (1,'invoice_resmi','INV-RES/',2,5,'yearly','2026','2026-11-25 13:40:46'),(2,'nota_non_resmi','NOT-NR/',5,5,'yearly','2026','2026-11-25 13:39:34'),(3,'purchase_order','PO-SB/',0,5,'yearly',NULL,'2026-11-25 03:07:42'),(4,'surat_jalan','SJ-SB/',0,5,'yearly',NULL,'2026-11-25 03:07:42'),(5,'stock_opname','SO-SB/',0,4,'yearly',NULL,'2026-11-25 03:07:42'),(6,'kasbon','KB-SB/',0,4,'yearly',NULL,'2026-11-25 03:07:42'),(8,'stock_transfer','TRF/',0,5,'yearly','2026','0000-00-00 00:00:00'),(9,'goods_receipt','GR-SB/',0,5,'yearly',NULL,'2026-11-27 02:25:06'),(10,'supplier_payment','BYR-SB/',0,5,'yearly',NULL,'2026-11-27 02:25:06'),(11,'journal','JUR-SB/',0,5,'yearly',NULL,'2026-11-27 02:25:06');
 /*!40000 ALTER TABLE `wp_sb_document_sequences` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -243,6 +275,68 @@ LOCK TABLES `wp_sb_goods_receipts` WRITE;
 UNLOCK TABLES;
 
 --
+-- Table structure for table `wp_sb_journal_lines`
+--
+
+DROP TABLE IF EXISTS `wp_sb_journal_lines`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wp_sb_journal_lines` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `journal_id` bigint unsigned NOT NULL,
+  `account_id` bigint unsigned NOT NULL,
+  `debit` bigint NOT NULL DEFAULT '0',
+  `credit` bigint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `idx_journal_lines_journal` (`journal_id`),
+  KEY `idx_journal_lines_account` (`account_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `wp_sb_journal_lines`
+--
+
+LOCK TABLES `wp_sb_journal_lines` WRITE;
+/*!40000 ALTER TABLE `wp_sb_journal_lines` DISABLE KEYS */;
+/*!40000 ALTER TABLE `wp_sb_journal_lines` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `wp_sb_journals`
+--
+
+DROP TABLE IF EXISTS `wp_sb_journals`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wp_sb_journals` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `journal_no` varchar(30) COLLATE utf8mb4_unicode_520_ci NOT NULL,
+  `journal_date` date NOT NULL,
+  `ref_type` varchar(50) COLLATE utf8mb4_unicode_520_ci NOT NULL,
+  `ref_id` bigint unsigned NOT NULL,
+  `description` varchar(255) COLLATE utf8mb4_unicode_520_ci DEFAULT NULL,
+  `reversal_of` bigint unsigned DEFAULT NULL,
+  `created_by` bigint unsigned NOT NULL DEFAULT '0',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_journals_no` (`journal_no`),
+  UNIQUE KEY `uq_journals_ref` (`ref_type`, `ref_id`),
+  KEY `idx_journals_date` (`journal_date`),
+  KEY `idx_journals_reversal_of` (`reversal_of`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `wp_sb_journals`
+--
+
+LOCK TABLES `wp_sb_journals` WRITE;
+/*!40000 ALTER TABLE `wp_sb_journals` DISABLE KEYS */;
+/*!40000 ALTER TABLE `wp_sb_journals` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `wp_sb_payments`
 --
 
@@ -273,6 +367,33 @@ LOCK TABLES `wp_sb_payments` WRITE;
 /*!40000 ALTER TABLE `wp_sb_payments` DISABLE KEYS */;
 INSERT INTO `wp_sb_payments` VALUES (1,1,'2026-11-25 06:22:25','tunai',33000,NULL,'Pembayaran Kasir POS',1,'2026-11-25 13:22:25'),(2,2,'2026-11-25 06:28:14','tunai',35000,NULL,'Pembayaran Kasir POS',1,'2026-11-25 13:28:14'),(3,3,'2026-11-25 06:30:26','tunai',33000,NULL,'Pembayaran Kasir POS (Diterima: Rp 50.000, Kembali: Rp 17.000)',1,'2026-11-25 13:30:26'),(4,4,'2026-11-25 06:32:59','tunai',54000,NULL,'Pembayaran Kasir POS (Diterima: Rp 100.000, Kembali: Rp 46.000)',1,'2026-11-25 13:32:59'),(5,5,'2026-11-25 06:39:34','tunai',48000,NULL,'Pembayaran Kasir POS (Diterima: Rp 100.000, Kembali: Rp 52.000)',1,'2026-11-25 13:39:34'),(6,6,'2026-11-25 06:40:27','tunai',620000,NULL,'Pembayaran Kasir POS (Diterima: Rp 650.000, Kembali: Rp 30.000)',1,'2026-11-25 13:40:27'),(7,7,'2026-11-25 06:40:46','tunai',43000,NULL,'Pembayaran Kasir POS (Diterima: Rp 100.000, Kembali: Rp 57.000)',1,'2026-11-25 13:40:46');
 /*!40000 ALTER TABLE `wp_sb_payments` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `wp_sb_period_closes`
+--
+
+DROP TABLE IF EXISTS `wp_sb_period_closes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wp_sb_period_closes` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `period_end` date NOT NULL,
+  `closing_journal_id` bigint unsigned DEFAULT NULL,
+  `closed_by` bigint unsigned NOT NULL,
+  `closed_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_period_closes_end` (`period_end`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_520_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `wp_sb_period_closes`
+--
+
+LOCK TABLES `wp_sb_period_closes` WRITE;
+/*!40000 ALTER TABLE `wp_sb_period_closes` DISABLE KEYS */;
+/*!40000 ALTER TABLE `wp_sb_period_closes` ENABLE KEYS */;
 UNLOCK TABLES;
 
 --

@@ -10,6 +10,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Settings\SettingsRepository;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 /**
  * SalesAdmin
@@ -75,8 +76,9 @@ class SalesAdmin {
 		$stock       = new StockService( $wpdb );
 		$audit       = new AuditLogger( $wpdb );
 		$settings    = new SettingsRepository( $wpdb );
+		$journal     = new JournalService( $wpdb, $numbering );
 		return new self(
-			new SaleService( $wpdb, $numbering, $stock ),
+			new SaleService( $wpdb, $numbering, $stock, $journal ),
 			new ShiftService( $wpdb ),
 			new PdfInvoiceService(),
 			new CustomerRepository( $wpdb ),

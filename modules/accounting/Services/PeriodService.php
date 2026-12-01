@@ -1,0 +1,262 @@
+<?php
+namespace SagaraBaja\Modules\Accounting\Services;
+
+use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Audit\AuditLogger;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+	exit;
+}
+
+/**
+ * PeriodService — penutupan periode akuntansi (Slice C).
+ *
+ * Menutup periode sampai tanggal $period_end berarti:
+ * 1. Satu baris dicatat di sb_period_closes. Sejak baris itu ada,
+ *    JournalService menolak jurnal apa pun bertanggal <= period_end
+ *    (kecuali jurnal penutup itu sendiri) — periode terkunci.
+ * 2. Saldo periode (prev_locked, period_end] semua akun revenue dan
+ *    expense yang aktif dipindahkan ke Laba Ditahan (3102) lewat SATU
+ *    jurnal penutup bertanggal period_end (ref_type 'period_close',
+ *    ref_id = id baris penutupan). Setelah itu saldo periode akun-akun
+ *    tersebut nol — laporan periode berikutnya mulai bersih.
+ *
+ * Penutupan selalu maju: period_end harus lebih besar dari penutupan
+ * terbesar yang sudah ada, jadi aktivitas periode sebelumnya tidak
+ * pernah tertutup dua kali dan periode lama tidak bisa dibuka ulang.
+ *
+ * Perlakuan saldo berlawanan (SIMETRIS): akun revenue yang bersaldo
+ * debit bersih di periode itu (mis. pendapatan yang lebih banyak
+ * dibalik daripada diakui) ditutup dengan baris KREDIT, dan akun expense
+ * yang bersaldo kredit bersih dengan baris DEBIT — cermin persis dari
+ * perlakuan saldo normalnya. Dengan begitu setiap akun selalu dinolkan
+ * dan jurnal penutup selalu balance; kasus ini nyata (reversal), jadi
+ * tidak dilempar sebagai error.
+ */
+class PeriodService {
+
+	/** Kode akun tujuan selisih laba/rugi periode. */
+	public const CODE_LABA_DITAHAN = '3102';
+
+	private \wpdb $wpdb;
+	private JournalService $journal;
+
+	private string $t_accounts;
+	private string $t_journals;
+	private string $t_lines;
+	private string $t_closes;
+
+	public function __construct( \wpdb $wpdb, JournalService $journal ) {
+		$this->wpdb    = $wpdb;
+		$this->journal = $journal;
+		$this->t_accounts = $wpdb->prefix . 'sb_accounts';
+		$this->t_journals = $wpdb->prefix . 'sb_journals';
+		$this->t_lines    = $wpdb->prefix . 'sb_journal_lines';
+		$this->t_closes   = $wpdb->prefix . 'sb_period_closes';
+	}
+
+	// ── Baca ─────────────────────────────────────────────────────────────────
+
+	/**
+	 * Tanggal tutup terbesar (period_end) yang sudah ditutup, atau null
+	 * bila belum ada penutupan sama sekali.
+	 */
+	public function lockedThrough(): ?string {
+		$val = $this->wpdb->get_var(
+			"SELECT MAX(period_end) FROM {$this->t_closes}"
+		);
+		return $val !== null && $val !== '' ? substr( (string) $val, 0, 10 ) : null;
+	}
+
+	/**
+	 * Apakah tanggal ini (10 char Y-m-d) sudah masuk periode terkunci.
+	 */
+	public function isLocked( string $date ): bool {
+		$locked = $this->lockedThrough();
+		return $locked !== null && substr( $date, 0, 10 ) <= $locked;
+	}
+
+	/**
+	 * Semua baris penutupan, urut period_end menaik.
+	 */
+	public function getCloses(): array {
+		return (array) $this->wpdb->get_results(
+			"SELECT * FROM {$this->t_closes} ORDER BY period_end ASC",
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * Saldo bertanda satu akun dalam rentang jurnal (from_exclusive,
+	 * to_inclusive]: Σ(debit) − Σ(credit) atas baris jurnal yang headernya
+	 * bertanggal > $from_exclusive (null = dari awal) dan <= $to_inclusive.
+	 * Dipakai jurnal penutup di sini dan laporan Slice D nanti.
+	 */
+	public function accountPeriodBalance( int $account_id, ?string $from_exclusive, string $to_inclusive ): int {
+		$sql  = "SELECT COALESCE(SUM(l.debit), 0) - COALESCE(SUM(l.credit), 0) "
+			. "FROM {$this->t_lines} l "
+			. "INNER JOIN {$this->t_journals} j ON j.id = l.journal_id "
+			. "WHERE l.account_id = %d AND j.journal_date <= %s";
+		$args = [ $account_id, substr( $to_inclusive, 0, 10 ) ];
+		if ( $from_exclusive !== null ) {
+			$sql   .= " AND j.journal_date > %s";
+			$args[] = substr( $from_exclusive, 0, 10 );
+		}
+		$val = $this->wpdb->get_var( $this->wpdb->prepare( $sql, ...$args ) );
+		return $val !== null ? (int) $val : 0;
+	}
+
+	// ── Penutupan ────────────────────────────────────────────────────────────
+
+	/**
+	 * Tutup periode sampai $period_end (inklusif).
+	 *
+	 * @return array Baris penutupan (sb_period_closes) ditambah kunci
+	 *               'closing_journal' (array jurnal penutup atau null bila
+	 *               periode tidak punya aktivitas).
+	 * @throws \InvalidArgumentException Bila tanggal tidak valid / penutup kosong.
+	 * @throws \RuntimeException Bila periode itu sudah ditutup atau tulisan DB gagal.
+	 */
+	public function closePeriod( string $period_end, int $closed_by ): array {
+		// ── Validasi SEBELUM transaksi. ──
+		$period_end = substr( trim( $period_end ), 0, 10 );
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $period_end )
+			|| ! checkdate( (int) substr( $period_end, 5, 2 ), (int) substr( $period_end, 8, 2 ), (int) substr( $period_end, 0, 4 ) ) ) {
+			throw new \InvalidArgumentException( 'Tanggal akhir periode tidak valid (harus Y-m-d).' );
+		}
+		if ( $closed_by <= 0 ) {
+			throw new \InvalidArgumentException( 'Penutup periode wajib diisi.' );
+		}
+
+		$prev_locked = $this->lockedThrough();
+		if ( $prev_locked !== null && $period_end <= $prev_locked ) {
+			throw new \RuntimeException( 'Periode sampai tanggal itu sudah ditutup.' );
+		}
+
+		Transaction::begin( $this->wpdb );
+		try {
+			// a) Catat penutupan dulu (closing_journal_id menyusul) — baris
+			// ini sekaligus mengunci periode bagi jurnal lain.
+			$ok = $this->wpdb->insert( $this->t_closes, [
+				'period_end'         => $period_end,
+				'closing_journal_id' => null,
+				'closed_by'          => $closed_by,
+			] );
+			if ( $ok === false ) {
+				throw new \RuntimeException( 'Gagal mencatat penutupan periode: ' . $this->wpdb->last_error );
+			}
+			$close_id = (int) $this->wpdb->insert_id;
+
+			// b) Baris penutup per akun revenue/expense aktif. Saldo mentah
+			// B = Σdebit − Σcredit dalam rentang (prev_locked, period_end].
+			// Akun revenue normal-kredit: saldo kredit bersih = −B → ditutup
+			// Dr sebesar itu. Akun expense normal-debit: saldo debit bersih
+			// = B → ditutup Cr sebesar itu. Bila tandanya berlawanan
+			// (revenue B > 0 / expense B < 0), baris dibuat di sisi cermin
+			// (SIMETRIS — lihat docblock kelas) supaya akun tetap nol.
+			$lines          = [];
+			$total_revenue  = 0; // pendapatan bersih (kredit positif)
+			$total_expense  = 0; // beban bersih (debit positif)
+			foreach ( $this->closableAccounts() as $account ) {
+				$balance = $this->accountPeriodBalance( (int) $account['id'], $prev_locked, $period_end );
+				if ( $balance === 0 ) {
+					continue;
+				}
+				if ( $account['type'] === 'revenue' ) {
+					$net_credit      = -$balance;
+					$total_revenue  += $net_credit;
+					$lines[] = $net_credit > 0
+						? [ 'account_code' => (string) $account['code'], 'debit' => $net_credit, 'credit' => 0 ]
+						: [ 'account_code' => (string) $account['code'], 'debit' => 0, 'credit' => -$net_credit ];
+				} else { // expense
+					$net_debit       = $balance;
+					$total_expense  += $net_debit;
+					$lines[] = $net_debit > 0
+						? [ 'account_code' => (string) $account['code'], 'debit' => 0, 'credit' => $net_debit ]
+						: [ 'account_code' => (string) $account['code'], 'debit' => -$net_debit, 'credit' => 0 ];
+				}
+			}
+
+			// c) Selisih ke Laba Ditahan: laba → Cr, rugi → Dr. Tanpa baris
+			// penutup (tidak ada aktivitas) jurnal TIDAK diposting — post()
+			// menolak total 0 — dan closing_journal_id tetap NULL.
+			$profit           = $total_revenue - $total_expense;
+			$closing_journal  = null;
+			$closing_journal_id = null;
+			if ( $lines !== [] ) {
+				if ( $profit > 0 ) {
+					$lines[] = [ 'account_code' => self::CODE_LABA_DITAHAN, 'debit' => 0, 'credit' => $profit ];
+				} elseif ( $profit < 0 ) {
+					$lines[] = [ 'account_code' => self::CODE_LABA_DITAHAN, 'debit' => -$profit, 'credit' => 0 ];
+				}
+				// Profit tepat 0 dengan aktivitas non-nol: tidak perlu baris
+				// Laba Ditahan — baris-baris penutupnya sendiri sudah balance.
+
+				$closing_journal = $this->journal->post(
+					'period_close',
+					$close_id,
+					$period_end,
+					$lines,
+					'Jurnal penutup periode s.d. ' . $period_end,
+					$closed_by
+				);
+				$closing_journal_id = (int) $closing_journal['id'];
+
+				$ok = $this->wpdb->update(
+					$this->t_closes,
+					[ 'closing_journal_id' => $closing_journal_id ],
+					[ 'id' => $close_id ]
+				);
+				if ( $ok === false ) {
+					throw new \RuntimeException( 'Gagal menautkan jurnal penutup: ' . $this->wpdb->last_error );
+				}
+			}
+
+			// d) Audit.
+			AuditLogger::log(
+				'period_closed',
+				'sb_period_closes',
+				(string) $close_id,
+				[],
+				[
+					'period_end'         => $period_end,
+					'closing_journal_id' => $closing_journal_id,
+					'profit'             => $profit,
+				]
+			);
+
+			Transaction::commit( $this->wpdb );
+
+			$close = $this->getClose( $close_id );
+			if ( $close === null ) {
+				throw new \RuntimeException( 'Baris penutupan yang baru dicatat tidak ditemukan kembali.' );
+			}
+			$close['closing_journal'] = $closing_journal;
+			return $close;
+
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
+	}
+
+	// ── Helper Privat ─────────────────────────────────────────────────────────
+
+	/**
+	 * Akun revenue dan expense yang aktif — akun-akun yang saldonya
+	 * dipindahkan jurnal penutup.
+	 */
+	private function closableAccounts(): array {
+		return (array) $this->wpdb->get_results(
+			"SELECT * FROM {$this->t_accounts} WHERE is_active = 1 AND type IN ('revenue', 'expense') ORDER BY code ASC",
+			ARRAY_A
+		);
+	}
+
+	private function getClose( int $id ): ?array {
+		return $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->t_closes} WHERE id = %d", $id ),
+			ARRAY_A
+		) ?: null;
+	}
+}

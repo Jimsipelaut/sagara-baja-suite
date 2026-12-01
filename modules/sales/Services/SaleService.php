@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Sales\Services;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 /**
  * SaleService
@@ -24,6 +25,7 @@ class SaleService {
 	private \wpdb $wpdb;
 	private NumberingService $numbering;
 	private StockService $stock;
+	private ?JournalService $journal;
 
 	private string $t_sales;
 	private string $t_items;
@@ -32,11 +34,13 @@ class SaleService {
 	public function __construct(
 		\wpdb $wpdb,
 		NumberingService $numbering,
-		StockService $stock
+		StockService $stock,
+		?JournalService $journal = null
 	) {
 		$this->wpdb       = $wpdb;
 		$this->numbering  = $numbering;
 		$this->stock      = $stock;
+		$this->journal    = $journal;
 		$this->t_sales    = $wpdb->prefix . 'sb_sales';
 		$this->t_items    = $wpdb->prefix . 'sb_sale_items';
 		$this->t_payments = $wpdb->prefix . 'sb_payments';
@@ -148,6 +152,25 @@ class SaleService {
 			}
 
 			$this->wpdb->update( $this->t_sales, [ 'status' => 'terbit' ], [ 'id' => $sale_id ] );
+
+			// Jurnal otomatis: piutang usaha timbul, penjualan diakui.
+			// Jurnal HPP (5101) TIDAK dibuat di sini — costing stok
+			// (C-07) belum diputuskan Owner. Kegagalan jurnal sengaja
+			// dibiarkan meledak — penerbitan ikut rollback.
+			if ( $this->journal !== null && (int) $sale['grand_total'] > 0 ) {
+				$this->journal->post(
+					'sale',
+					$sale_id,
+					substr( (string) $sale['sale_date'], 0, 10 ),
+					[
+						[ 'account_code' => '1103', 'debit' => (int) $sale['grand_total'], 'credit' => 0 ],
+						[ 'account_code' => '4101', 'debit' => 0, 'credit' => (int) $sale['grand_total'] ],
+					],
+					'Penjualan ' . $sale['doc_number'],
+					(int) $sale['cashier_user_id']
+				);
+			}
+
 			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {
@@ -213,9 +236,10 @@ class SaleService {
 				throw new \RuntimeException( "Pembayaran hanya bisa ditambahkan ke dokumen berstatus 'terbit'. Status: {$sale['status']}." );
 			}
 
+			$payment_date = current_time( 'mysql' );
 			$ok = $this->wpdb->insert( $this->t_payments, [
 				'sale_id'      => $sale_id,
-				'payment_date' => current_time( 'mysql' ),
+				'payment_date' => $payment_date,
 				'method'       => $method,
 				'amount'       => $amount,
 				'reference'    => $payment['reference'] ?? null,
@@ -244,6 +268,28 @@ class SaleService {
 				'paid_amount' => $new_paid,
 				'status'      => $new_status,
 			], [ 'id' => $sale_id ] );
+
+			// Jurnal otomatis: kas/bank masuk, piutang berkurang.
+			// Pemetaan metode → akun: 'tunai' → 1101 Kas; 'transfer' dan
+			// 'qris' → 1102 Bank (penyelesaian QRIS masuk rekening).
+			// Metode 'kasbon' TIDAK membuat jurnal — tidak ada kas masuk;
+			// piutang tetap tercatat dari jurnal publish. Kegagalan jurnal
+			// sengaja dibiarkan meledak — pembayaran ikut rollback. Jalur
+			// replay C-13 di atas sudah return lebih awal, jadi tidak
+			// sampai ke sini dan tidak membuat jurnal ganda.
+			if ( $this->journal !== null && $method !== 'kasbon' ) {
+				$this->journal->post(
+					'sale_payment',
+					$payment_id,
+					substr( $payment_date, 0, 10 ),
+					[
+						[ 'account_code' => $method === 'tunai' ? '1101' : '1102', 'debit' => $amount, 'credit' => 0 ],
+						[ 'account_code' => '1103', 'debit' => 0, 'credit' => $amount ],
+					],
+					'Pembayaran penjualan ' . $sale['doc_number'],
+					(int) $payment['created_by']
+				);
+			}
 
 			Transaction::commit( $this->wpdb );
 			return $payment_id;
@@ -283,8 +329,10 @@ class SaleService {
 				throw new \RuntimeException( 'Dokumen lunas tidak bisa dibatalkan langsung. Buat nota retur.' );
 			}
 
+			$was_terbit = $sale['status'] === 'terbit';
+
 			// Balik stok hanya jika sudah diterbitkan (stok sudah berkurang)
-			if ( $sale['status'] === 'terbit' ) {
+			if ( $was_terbit ) {
 				$items = $this->getItems( $sale_id );
 				foreach ( $items as $item ) {
 					$this->stock->add_stock(
@@ -305,6 +353,25 @@ class SaleService {
 				'status'      => 'batal',
 				'void_reason' => $reason,
 			], [ 'id' => $sale_id ] );
+
+			// Jurnal pembalik: hanya dokumen yang sempat 'terbit' yang
+			// punya jurnal (draft tidak pernah diposting). Balik jurnal
+			// penjualan dan jurnal setiap pembayaran dokumen ini.
+			// Kegagalan reversal sengaja dibiarkan meledak — pembatalan
+			// ikut rollback.
+			if ( $this->journal !== null && $was_terbit ) {
+				$reversal_date = substr( current_time( 'mysql' ), 0, 10 );
+				$sale_journal = $this->journal->findByRef( 'sale', $sale_id );
+				if ( $sale_journal !== null ) {
+					$this->journal->reverse( (int) $sale_journal['id'], $reversal_date, 'Pembatalan penjualan ' . $sale['doc_number'], $voided_by );
+				}
+				foreach ( $this->getPayments( $sale_id ) as $payment_row ) {
+					$pay_journal = $this->journal->findByRef( 'sale_payment', (int) $payment_row['id'] );
+					if ( $pay_journal !== null ) {
+						$this->journal->reverse( (int) $pay_journal['id'], $reversal_date, 'Pembatalan pembayaran penjualan ' . $sale['doc_number'], $voided_by );
+					}
+				}
+			}
 
 			Transaction::commit( $this->wpdb );
 

@@ -1,0 +1,293 @@
+<?php
+namespace SagaraBaja\Modules\Accounting\Services;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+	exit;
+}
+
+/**
+ * ReportService — laporan keuangan (Slice D akuntansi).
+ *
+ * SEMUA angka di sini diturunkan dari sb_journal_lines + sb_journals
+ * saja — tidak ada tabel saldo atau ringkasan tersimpan. Setiap laporan
+ * mengambil baris jurnal gabungan headernya sekali (fetchLines()),
+ * lalu mengagregasinya di PHP per akun / per ref_type, mengikuti gaya
+ * CashBankService.
+ *
+ * Konvensi tanda (saldo mentah akun = Σdebit − Σcredit):
+ * - Akun normal-debit (asset, expense): jumlah laporan = saldo mentah.
+ * - Akun normal-kredit (liability, equity, revenue): jumlah laporan =
+ *   −saldo mentah (kredit positif).
+ *
+ * Neraca selalu balance selama jurnal-jurnalnya balance: total aset =
+ * hutang + modal + laba berjalan, karena Σ saldo mentah semua akun = 0.
+ * Laba berjalan dihitung dari SEMUA jurnal s.d. tanggal neraca —
+ * termasuk jurnal penutup. Sesudah penutupan, akun revenue/expense
+ * bersih nol dan labanya sudah pindah ke Laba Ditahan (3102), jadi
+ * laba berjalan menjadi 0 dan tidak terhitung dobel.
+ */
+class ReportService {
+
+	private \wpdb $wpdb;
+	private JournalService $journal;
+	private PeriodService $periods;
+
+	private string $t_journals;
+	private string $t_lines;
+
+	public function __construct( \wpdb $wpdb, JournalService $journal, PeriodService $periods ) {
+		$this->wpdb    = $wpdb;
+		$this->journal = $journal;
+		$this->periods = $periods;
+		$this->t_journals = $wpdb->prefix . 'sb_journals';
+		$this->t_lines    = $wpdb->prefix . 'sb_journal_lines';
+	}
+
+	// ── Laporan Laba Rugi ────────────────────────────────────────────────────
+
+	/**
+	 * Laba rugi untuk jurnal bertanggal $from s.d. $to (inklusif).
+	 *
+	 * @return array{
+	 *     from: string, to: string,
+	 *     revenues: array<int, array{account: array, amount: int}>,
+	 *     total_revenue: int,
+	 *     expenses: array<int, array{account: array, amount: int}>,
+	 *     total_expense: int,
+	 *     net_profit: int
+	 * }
+	 */
+	public function incomeStatement( string $from, string $to ): array {
+		$from = substr( $from, 0, 10 );
+		$to   = substr( $to, 0, 10 );
+		$agg  = $this->aggregateByAccount( $from, $to );
+
+		$revenues       = [];
+		$total_revenue  = 0;
+		$expenses       = [];
+		$total_expense  = 0;
+		foreach ( $this->journal->listAccounts() as $account ) {
+			$raw = $agg[ (int) $account['id'] ] ?? 0;
+			if ( $account['type'] === 'revenue' ) {
+				$amount = -$raw; // kredit positif
+				if ( $amount !== 0 ) {
+					$revenues[]     = [ 'account' => $account, 'amount' => $amount ];
+					$total_revenue += $amount;
+				}
+			} elseif ( $account['type'] === 'expense' ) {
+				$amount = $raw; // debit positif
+				if ( $amount !== 0 ) {
+					$expenses[]     = [ 'account' => $account, 'amount' => $amount ];
+					$total_expense += $amount;
+				}
+			}
+		}
+
+		return [
+			'from'          => $from,
+			'to'            => $to,
+			'revenues'      => $revenues,
+			'total_revenue' => $total_revenue,
+			'expenses'      => $expenses,
+			'total_expense' => $total_expense,
+			'net_profit'    => $total_revenue - $total_expense,
+		];
+	}
+
+	// ── Neraca ───────────────────────────────────────────────────────────────
+
+	/**
+	 * Neraca per tanggal $as_of: semua jurnal bertanggal <= $as_of.
+	 *
+	 * @return array{
+	 *     as_of: string,
+	 *     assets: array<int, array{account: array, amount: int}>,
+	 *     total_assets: int,
+	 *     liabilities: array<int, array{account: array, amount: int}>,
+	 *     total_liabilities: int,
+	 *     equities: array<int, array{account: array, amount: int}>,
+	 *     current_earnings: int,
+	 *     total_equity: int,
+	 *     balanced: bool
+	 * }
+	 */
+	public function balanceSheet( string $as_of ): array {
+		$as_of = substr( $as_of, 0, 10 );
+		$agg   = $this->aggregateByAccount( null, $as_of );
+
+		$assets           = [];
+		$total_assets     = 0;
+		$liabilities      = [];
+		$total_liabilities = 0;
+		$equities         = [];
+		$total_equity_acc = 0;
+		$revenue_net      = 0; // kredit positif
+		$expense_net      = 0; // debit positif
+		foreach ( $this->journal->listAccounts() as $account ) {
+			$raw = $agg[ (int) $account['id'] ] ?? 0;
+			switch ( $account['type'] ) {
+				case 'asset':
+					$assets[]      = [ 'account' => $account, 'amount' => $raw ];
+					$total_assets += $raw;
+					break;
+				case 'liability':
+					$amount            = -$raw;
+					$liabilities[]     = [ 'account' => $account, 'amount' => $amount ];
+					$total_liabilities += $amount;
+					break;
+				case 'equity':
+					$amount           = -$raw;
+					$equities[]       = [ 'account' => $account, 'amount' => $amount ];
+					$total_equity_acc += $amount;
+					break;
+				case 'revenue':
+					$revenue_net += -$raw;
+					break;
+				case 'expense':
+					$expense_net += $raw;
+					break;
+			}
+		}
+
+		$current_earnings = $revenue_net - $expense_net;
+		$total_equity     = $total_equity_acc + $current_earnings;
+
+		return [
+			'as_of'             => $as_of,
+			'assets'            => $assets,
+			'total_assets'      => $total_assets,
+			'liabilities'       => $liabilities,
+			'total_liabilities' => $total_liabilities,
+			'equities'          => $equities,
+			'current_earnings'  => $current_earnings,
+			'total_equity'      => $total_equity,
+			'balanced'          => $total_assets === $total_liabilities + $total_equity,
+		];
+	}
+
+	// ── Arus Kas ─────────────────────────────────────────────────────────────
+
+	/**
+	 * Arus kas: mutasi akun Kas (1101) + Bank (1102) pada rentang
+	 * $from s.d. $to (inklusif), dikelompokkan per ref_type jurnal.
+	 * Grup terurut alfabetis per ref_type agar deterministik.
+	 *
+	 * @return array{
+	 *     from: string, to: string,
+	 *     groups: array<int, array{ref_type: string, inflow: int, outflow: int, net: int}>,
+	 *     opening_balance: int, total_in: int, total_out: int,
+	 *     net: int, closing_balance: int
+	 * }
+	 */
+	public function cashFlow( string $from, string $to ): array {
+		$from = substr( $from, 0, 10 );
+		$to   = substr( $to, 0, 10 );
+
+		$cash_ids = [];
+		foreach ( [ CashBankService::CODE_KAS, CashBankService::CODE_BANK ] as $code ) {
+			$account = $this->journal->getAccountByCode( $code );
+			if ( $account !== null ) {
+				$cash_ids[ (int) $account['id'] ] = true;
+			}
+		}
+
+		// Saldo awal: saldo Kas+Bank sebelum $from, lewat saldo periode
+		// (from_exclusive = null, to_inclusive = sehari sebelum $from).
+		$day_before      = ( new \DateTimeImmutable( $from ) )->modify( '-1 day' )->format( 'Y-m-d' );
+		$opening_balance = 0;
+		foreach ( array_keys( $cash_ids ) as $account_id ) {
+			$opening_balance += $this->periods->accountPeriodBalance( $account_id, null, $day_before );
+		}
+
+		$groups    = [];
+		$total_in  = 0;
+		$total_out = 0;
+		foreach ( $this->fetchLines( $from, $to ) as $row ) {
+			if ( ! isset( $cash_ids[ (int) $row['account_id'] ] ) ) {
+				continue;
+			}
+			$ref_type = (string) $row['ref_type'];
+			if ( ! isset( $groups[ $ref_type ] ) ) {
+				$groups[ $ref_type ] = [ 'ref_type' => $ref_type, 'inflow' => 0, 'outflow' => 0, 'net' => 0 ];
+			}
+			$groups[ $ref_type ]['inflow']  += (int) $row['debit'];
+			$groups[ $ref_type ]['outflow'] += (int) $row['credit'];
+			$groups[ $ref_type ]['net']      = $groups[ $ref_type ]['inflow'] - $groups[ $ref_type ]['outflow'];
+			$total_in  += (int) $row['debit'];
+			$total_out += (int) $row['credit'];
+		}
+		ksort( $groups, SORT_STRING );
+
+		$net = $total_in - $total_out;
+		return [
+			'from'            => $from,
+			'to'              => $to,
+			'groups'          => array_values( $groups ),
+			'opening_balance' => $opening_balance,
+			'total_in'        => $total_in,
+			'total_out'       => $total_out,
+			'net'             => $net,
+			'closing_balance' => $opening_balance + $net,
+		];
+	}
+
+	// ── Buku Besar ───────────────────────────────────────────────────────────
+
+	/**
+	 * Buku besar satu akun — delegasi ke CashBankService::getLedger()
+	 * (query dan saldo berjalannya tidak diduplikasi di sini).
+	 *
+	 * @return array<int, array>
+	 */
+	public function generalLedger( int $account_id, ?string $from = null, ?string $to = null ): array {
+		$cash_bank = new CashBankService( $this->wpdb, $this->journal );
+		return $cash_bank->getLedger( $account_id, $from, $to );
+	}
+
+	// ── Helper Privat ────────────────────────────────────────────────────────
+
+	/**
+	 * Ambil baris jurnal gabungan headernya pada rentang tanggal jurnal
+	 * inklusif ($from/$to null = tanpa batas sisi itu), urut kronologis.
+	 *
+	 * @return array<int, array>
+	 */
+	private function fetchLines( ?string $from, ?string $to ): array {
+		$sql = "SELECT l.id AS line_id, l.journal_id AS journal_id, l.account_id AS account_id, "
+			. "l.debit AS debit, l.credit AS credit, "
+			. "j.journal_date AS journal_date, j.journal_no AS journal_no, "
+			. "j.description AS description, j.ref_type AS ref_type, j.ref_id AS ref_id "
+			. "FROM {$this->t_lines} l "
+			. "INNER JOIN {$this->t_journals} j ON j.id = l.journal_id "
+			. "WHERE 1 = 1";
+		$args = [];
+		if ( $from !== null && $from !== '' ) {
+			$sql   .= " AND j.journal_date >= %s";
+			$args[] = substr( $from, 0, 10 );
+		}
+		if ( $to !== null && $to !== '' ) {
+			$sql   .= " AND j.journal_date <= %s";
+			$args[] = substr( $to, 0, 10 );
+		}
+		$sql .= " ORDER BY j.journal_date ASC, j.id ASC, l.id ASC";
+
+		return (array) $this->wpdb->get_results(
+			$this->wpdb->prepare( $sql, ...$args ),
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * Saldo mentah (Σdebit − Σcredit) per account_id dari fetch gabungan.
+	 *
+	 * @return array<int, int> account_id => saldo mentah
+	 */
+	private function aggregateByAccount( ?string $from, ?string $to ): array {
+		$agg = [];
+		foreach ( $this->fetchLines( $from, $to ) as $row ) {
+			$account_id = (int) $row['account_id'];
+			$agg[ $account_id ] = ( $agg[ $account_id ] ?? 0 ) + (int) $row['debit'] - (int) $row['credit'];
+		}
+		return $agg;
+	}
+}

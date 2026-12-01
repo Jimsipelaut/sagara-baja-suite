@@ -38,6 +38,18 @@ require_once __DIR__ . '/Purchasing/GoodsReceiptTest.php';
 // Sprint 4 (slice AP payment + Admin UI Purchasing) Test Suites
 require_once __DIR__ . '/Purchasing/SupplierPaymentTest.php';
 
+// Slice A Accounting Test Suites
+require_once __DIR__ . '/Accounting/JournalServiceTest.php';
+
+// Slice B Accounting Test Suites (Kas & Bank + biaya operasional)
+require_once __DIR__ . '/Accounting/CashBankExpenseTest.php';
+
+// Slice C Accounting Test Suites (penutupan periode)
+require_once __DIR__ . '/Accounting/PeriodCloseTest.php';
+
+// Slice D Accounting Test Suites (laporan keuangan)
+require_once __DIR__ . '/Accounting/ReportServiceTest.php';
+
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
@@ -61,6 +73,10 @@ $tests = [
     'PurchaseOrderService' => new \SagaraBaja\Tests\Purchasing\PurchaseOrderTest(),
     'GoodsReceiptService'  => new \SagaraBaja\Tests\Purchasing\GoodsReceiptTest(),
     'SupplierPaymentService' => new \SagaraBaja\Tests\Purchasing\SupplierPaymentTest(),
+    'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),
+    'CashBankExpense'      => new \SagaraBaja\Tests\Accounting\CashBankExpenseTest(),
+    'PeriodClose'          => new \SagaraBaja\Tests\Accounting\PeriodCloseTest(),
+    'ReportService'        => new \SagaraBaja\Tests\Accounting\ReportServiceTest(),
 ];
 
 $failed = 0;

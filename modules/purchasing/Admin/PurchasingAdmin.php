@@ -8,6 +8,7 @@ use SagaraBaja\Modules\Purchasing\Services\GoodsReceiptService;
 use SagaraBaja\Modules\Purchasing\Services\PurchaseOrderService;
 use SagaraBaja\Modules\Purchasing\Services\SupplierPaymentService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 /**
  * PurchasingAdmin
@@ -60,8 +61,9 @@ class PurchasingAdmin {
 		$stock       = new StockService( $wpdb );
 		$suppliers   = new SupplierRepository( $wpdb );
 		$po_service  = new PurchaseOrderService( $wpdb, $numbering, $suppliers );
-		$gr_service  = new GoodsReceiptService( $wpdb, $numbering, $stock, $po_service );
-		$payments    = new SupplierPaymentService( $wpdb, $numbering, $po_service, $suppliers );
+		$journal     = new JournalService( $wpdb, $numbering );
+		$gr_service  = new GoodsReceiptService( $wpdb, $numbering, $stock, $po_service, $journal );
+		$payments    = new SupplierPaymentService( $wpdb, $numbering, $po_service, $suppliers, $journal );
 		return new self( $po_service, $gr_service, $payments, $suppliers );
 	}
 
