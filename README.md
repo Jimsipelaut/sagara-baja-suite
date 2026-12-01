@@ -2,7 +2,7 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> Status: **Sprint 4 selesai** — Pembukuan lengkap (0.6.0): bagan akun + jurnal otomatis, kas & bank, biaya operasional, penutupan periode, dan laporan keuangan (laba rugi, neraca, arus kas, buku besar) selesai dan terverifikasi runtime; C-11 ditutup. Jurnal HPP menunggu keputusan metode costing Owner (C-07). Permintaan baru 2026-11-30 (9 butir) disebar ke Sprint 0–7 di [PROGRESS.md](PROGRESS.md) — 2 diimplementasi (jatuh tempo 14 hari, kategori warna ketebalan), 7 masih menunggu keputusan/data Owner/Naufal. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
+> Status: **Sprint 4 selesai** — Pembukuan lengkap (0.6.0): bagan akun + jurnal otomatis, kas & bank, biaya operasional, penutupan periode, dan laporan keuangan (laba rugi, neraca, arus kas, buku besar) selesai dan terverifikasi runtime; C-11 ditutup. Invoice resmi diselaraskan ke format FKP/Faktur Penjualan standar (0.6.1). Jurnal HPP menunggu keputusan metode costing Owner (C-07). Permintaan baru 2026-11-30 (9 butir) disebar ke Sprint 0–7 di [PROGRESS.md](PROGRESS.md) — 2 diimplementasi (jatuh tempo 14 hari, kategori warna ketebalan), 7 masih menunggu keputusan/data Owner/Naufal. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
 
 ---
 
@@ -35,7 +35,7 @@ Satu sistem terpadu yang menghubungkan transaksi harian toko dengan stok, pembuk
 |---|---|---|
 | **Core** | ✅ Selesai | Peran & hak akses, audit log, penomoran dokumen, pengaturan toko; rencana: ikon dashboard per peran (kasir, 2 marketing, Super Admin, katalog produk) |
 | **Inventory** | ✅ Selesai | Barang, satuan & konversi, harga bertingkat, multi-gudang, kartu stok, stock opname, impor CSV; kategori warna berdasarkan ketebalan bahan (0,8 kuning; 1 merah; 1,2 biru; 1,6 oranye; 2 putih) |
-| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi & nota non-resmi, pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari); rencana: surat jalan & surat pre order berlogo dan ditandatangani kasir, harga POS dapat diedit Super Admin, diskon untuk customer tertentu, 6 data vendor menyusul |
+| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi berformat FKP (Faktur Penjualan standar) & nota non-resmi, pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari); rencana: surat jalan & surat pre order berlogo dan ditandatangani kasir, harga POS dapat diedit Super Admin, diskon untuk customer tertentu, 6 data vendor menyusul |
 | **Purchasing** | ✅ Selesai (Sprint 3 + Sprint 4 slice) | PO (draft → disetujui → diterima/batal), penerimaan barang (sebagian/penuh, tolak over-receipt), hutang usaha tercatat; pembayaran hutang selesai di Sprint 4 (AP payment + Admin UI Purchasing, Migration_005, nomor BYR-SB/) |
 | **Accounting** | ✅ Selesai (Sprint 4) | Bagan akun (COA standar 14 akun), jurnal otomatis dari penjualan/pembelian/pembayaran (idempoten per dokumen, nomor JUR-SB/), jurnal manual biaya operasional, kas & bank (saldo turunan jurnal), penutupan periode terkunci, laporan laba rugi/neraca/arus kas/buku besar; jurnal HPP menunggu keputusan costing Owner |
 | HR | 🔲 Sprint 5 | Profil karyawan, dokumen, riwayat jabatan dan gaji; rencana: 6 data karyawan menyusul dari Naufal (data belum dikirim) |
@@ -66,6 +66,8 @@ Folder `database/` berisi dua file SQL yang dapat langsung diimport:
 
 Dua jenis dokumen dengan penomoran terpisah. Keduanya **tetap tercatat penuh** di sistem (stok keluar, kas masuk, audit log). Sistem tidak menyediakan cara menyembunyikan transaksi nyata dari pembukuan. Penentuan perlakuan pajak ada pada Owner dan akuntan.
 
+Invoice resmi mengikuti format **FKP (Faktur Penjualan) standar** (sejak 0.6.1): judul FAKTUR PENJUALAN, nomor + tanggal faktur, jatuh tempo = tanggal jual + 14 hari, blok pembeli dari master pelanggan, tabel barang (ketebalan + warna kategori tampil di deskripsi bila ada), ringkasan Subtotal → Diskon (bila ada) → TOTAL **tanpa baris PPN** (toko non-PKP), status pembayaran LUNAS / BAYAR SEBAGIAN / BELUM BAYAR beserta sisa tagihan, syarat pembayaran, dan tanda tangan Hormat Kami dengan nama terang kasir penerbit. Logo toko dan info rekening belum tampil — Pengaturan belum punya field-nya; terbilang belum ada (belum ada helper-nya).
+
 Rencana: surat jalan dan surat pre order diterbitkan dengan penomoran sendiri; semua surat (surat jalan, surat pre order, invoice, nota) tercantum logo toko dan ditandatangani oleh kasir yang menerbitkan.
 
 ## 5. Arsitektur
@@ -84,7 +86,14 @@ sagara-baja-suite/
 ├── modules/
 │   ├── inventory/          # ProductRepository, StockService, StockOpnameService, CsvImport, Seeders
 │   ├── sales/              # CustomerRepository, SupplierRepository, ShiftService, SaleService, PdfInvoiceService, PosFrontend
-│   └── purchasing/         # PurchaseOrderService, GoodsReceiptService (tanpa admin UI di Sprint 3)
+│   ├── purchasing/         # PurchaseOrderService, GoodsReceiptService, SupplierPaymentService, PurchasingAdmin (Admin UI sejak slice Sprint 4)
+│   ├── accounting/         # JournalService, CashBankService, ExpenseService, PeriodService, ReportService, AccountingAdmin
+│   ├── hr/                 # Kerangka — Sprint 5
+│   ├── attendance/         # Kerangka — Sprint 5
+│   ├── payroll/            # Kerangka — Sprint 6
+│   ├── reports/            # Kerangka — Sprint 7
+│   ├── invoice/            # Kerangka — dokumen cetak saat ini di sales/PdfInvoiceService
+│   └── pos/                # Kerangka — terminal POS saat ini di sales/PosFrontend
 ├── assets/
 ├── database/               # SQL dump siap pakai
 └── tests/                  # Unit test mandiri (tanpa PHPUnit)
@@ -123,7 +132,7 @@ Konsep dan alur dipelajari dari proyek open source berikut. Kode tidak disalin.
 - Branch: `main` (stabil, selalu lulus test), `develop` (aktif).
 - Commit: `tipe(modul): ringkasan`, misalnya `feat(inventory): tambah konversi satuan`.
 - Jalankan `php -d zend.assertions=1 -d assert.exception=1 tests/run.php` sebelum setiap commit — harus exit 0. (Tanpa flag itu, `php tests/run.php` menolak jalan: assert() tidak aktif di php.ini production dan hasil "lulus" akan palsu.)
-- Setiap perubahan perilaku disertai tes dan pembaruan [PROGRESS.md](PROGRESS.md).
+- Setiap perubahan perilaku disertai tes dan pembaruan README.md + [PROGRESS.md](PROGRESS.md) dalam commit/push yang sama — dokumen tidak boleh tertinggal dari kode (keputusan 2026-12-01).
 
 ---
 
