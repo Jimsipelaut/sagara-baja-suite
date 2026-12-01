@@ -473,7 +473,10 @@ class SalesAdmin {
 		$store    = $this->settings->all();
 		$customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
 
-		echo $this->pdf_service->render( $sale, $items, $payments, $store, $customer );
+		$cashier      = ! empty( $sale['cashier_user_id'] ) ? get_userdata( (int) $sale['cashier_user_id'] ) : false;
+		$cashier_name = $cashier ? $cashier->display_name : null;
+
+		echo $this->pdf_service->render( $sale, $items, $payments, $store, $customer, $cashier_name );
 		exit;
 	}
 }

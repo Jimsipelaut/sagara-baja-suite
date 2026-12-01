@@ -8,7 +8,10 @@ namespace SagaraBaja\Modules\Sales\Services;
  * Tidak menggunakan library eksternal (Rp0 constraint).
  *
  * Menghasilkan dua template berbeda:
- *   - 'resmi'     : invoice formal dengan nomor INV-xxx, tanda tangan, peruntukan legal.
+ *   - 'resmi'     : Faktur Penjualan (FKP) standar — kop toko, blok pembeli,
+ *                   jatuh tempo +14 hari, status pembayaran, syarat pembayaran,
+ *                   tanda tangan Hormat Kami dengan nama terang kasir.
+ *                   Referensi: Format_Invoice_Faktur_Penjualan.md (1 Des 2026).
  *   - 'non_resmi' : nota/struk ringkas dengan nomor NTA-xxx.
  *
  * Output: string HTML UTF-8. Caller bertanggung jawab echo + wp_die() atau stream ke browser.
@@ -23,9 +26,247 @@ class PdfInvoiceService {
 	 * @param array $payments  Baris dari sb_payments.
 	 * @param array $store     Profil toko dari sb_settings (nama, alamat, telepon).
 	 * @param array|null $customer Baris dari sb_customers (null = umum / tanpa nama).
+	 * @param string|null $cashier_name Nama terang kasir penerbit (untuk blok Hormat Kami
+	 *                                  di faktur resmi; null = garis kosong).
 	 * @return string HTML siap tampil.
 	 */
-	public function render( array $sale, array $items, array $payments, array $store, ?array $customer = null ): string {
+	public function render( array $sale, array $items, array $payments, array $store, ?array $customer = null, ?string $cashier_name = null ): string {
+		if ( ( $sale['invoice_type'] ?? '' ) === 'resmi' ) {
+			return $this->renderFakturPenjualan( $sale, $items, $payments, $store, $customer, $cashier_name );
+		}
+		return $this->renderNota( $sale, $items, $payments, $store, $customer );
+	}
+
+	/**
+	 * Jatuh tempo faktur resmi: tanggal jual + DUE_DAYS hari.
+	 * Satu-satunya sumber angka tempo adalah ReceivablesAgingService::DUE_DAYS
+	 * (14 hari, keputusan Owner 30 Nov 2026) agar invoice dan laporan piutang
+	 * tidak pernah berbeda angka.
+	 */
+	public static function dueDate( string $sale_date ): string {
+		return ( new \DateTimeImmutable( $sale_date, new \DateTimeZone( 'Asia/Jakarta' ) ) )
+			->modify( '+' . ReceivablesAgingService::DUE_DAYS . ' days' )
+			->format( 'Y-m-d' );
+	}
+
+	/**
+	 * Status pembayaran yang diturunkan dari paid_amount vs grand_total
+	 * (bukan dari kolom status dokumen).
+	 *
+	 * @return array{label:string, outstanding:int}
+	 */
+	public static function paymentStatus( array $sale ): array {
+		$total = (int) ( $sale['grand_total'] ?? 0 );
+		$paid  = (int) ( $sale['paid_amount'] ?? 0 );
+		$sisa  = max( 0, $total - $paid );
+
+		if ( $total > 0 && $paid >= $total ) {
+			$label = 'LUNAS';
+		} elseif ( $paid > 0 ) {
+			$label = 'BAYAR SEBAGIAN';
+		} else {
+			$label = 'BELUM BAYAR';
+		}
+
+		return [ 'label' => $label, 'outstanding' => $sisa ];
+	}
+
+	/**
+	 * Render Faktur Penjualan (invoice resmi) mengikuti struktur FKP standar:
+	 * kop penjual → judul → nomor/tanggal/jatuh tempo → blok pembeli → tabel
+	 * barang → ringkasan (subtotal, diskon bila > 0, TOTAL; tanpa baris PPN —
+	 * Sagara Baja non-PKP, tax_amount selalu 0) → status pembayaran → syarat
+	 * pembayaran → tanda tangan.
+	 */
+	private function renderFakturPenjualan( array $sale, array $items, array $payments, array $store, ?array $customer, ?string $cashier_name ): string {
+		$doc_no = esc_html( $sale['doc_number'] );
+		$date   = esc_html( date( 'd/m/Y', strtotime( $sale['sale_date'] ) ) );
+		$due    = esc_html( date( 'd/m/Y', strtotime( self::dueDate( (string) $sale['sale_date'] ) ) ) );
+
+		$store_name    = esc_html( $store['store_name']    ?? 'Sagara Baja' );
+		$store_tagline = esc_html( $store['store_tagline'] ?? '' );
+		$store_address = esc_html( $store['store_address'] ?? '' );
+		$store_phone   = esc_html( $store['store_phone']   ?? '' );
+		$store_email   = esc_html( $store['store_email']   ?? '' );
+		// Pengaturan belum punya field logo maupun rekening bank: kop tampil
+		// sebagai teks dan info rekening dilewati tanpa baris kosong.
+
+		$cust_name  = $customer ? esc_html( $customer['name'] ) : 'Umum';
+		$cust_addr  = $customer ? esc_html( $customer['address'] ?? '' ) : '';
+		$cust_phone = $customer ? esc_html( $customer['phone'] ?? '' ) : '';
+
+		// ── Baris Barang ───────────────────────────────────────────────────
+		$rows_html = '';
+		$no = 1;
+		foreach ( $items as $item ) {
+			$desc = esc_html( $item['product_name'] ?? "Produk #{$item['product_id']}" );
+
+			// Ketebalan + warna kategori bila produk memilikinya (Migration_007).
+			$thickness = $item['product_thickness_mm'] ?? $item['thickness_mm'] ?? null;
+			if ( $thickness !== null && $thickness !== '' && is_numeric( $thickness ) && (float) $thickness > 0 ) {
+				$mm     = number_format( (float) $thickness, 1, ',', '' );
+				$desc  .= ' — Tebal ' . $mm . ' mm';
+				$color  = class_exists( \SagaraBaja\Modules\Inventory\Services\ThicknessColorService::class )
+					? \SagaraBaja\Modules\Inventory\Services\ThicknessColorService::color_name( $thickness )
+					: null;
+				if ( $color ) {
+					$desc .= ' (' . esc_html( ucfirst( $color ) ) . ')';
+				}
+			}
+
+			$unit_name = esc_html( $item['unit_name'] ?? "Sat.#{$item['unit_id']}" );
+			$qty       = number_format( (float) $item['qty'], 2 );
+			$price     = 'Rp ' . number_format( (int) $item['unit_price'], 0, ',', '.' );
+			$total     = 'Rp ' . number_format( (int) $item['line_total'], 0, ',', '.' );
+
+			$rows_html .= "
+			<tr>
+				<td>{$no}</td>
+				<td>{$desc}</td>
+				<td>{$qty} {$unit_name}</td>
+				<td style='text-align:right'>{$price}</td>
+				<td style='text-align:right'>{$total}</td>
+			</tr>";
+			$no++;
+		}
+
+		// ── Pembayaran ─────────────────────────────────────────────────────
+		$payments_html = '';
+		foreach ( $payments as $p ) {
+			$pdate  = esc_html( date( 'd/m/Y H:i', strtotime( $p['payment_date'] ) ) );
+			$method = esc_html( strtoupper( $p['method'] ) );
+			$amt    = 'Rp ' . number_format( (int) $p['amount'], 0, ',', '.' );
+			$payments_html .= "<tr><td>{$pdate}</td><td>{$method}</td><td style='text-align:right'>{$amt}</td></tr>";
+		}
+
+		// ── Angka Ringkasan + Status Pembayaran ────────────────────────────
+		$pay_status  = self::paymentStatus( $sale );
+		$status_lbl  = esc_html( $pay_status['label'] );
+		$subtotal    = 'Rp ' . number_format( (int) $sale['subtotal'], 0, ',', '.' );
+		$grand_total = 'Rp ' . number_format( (int) $sale['grand_total'], 0, ',', '.' );
+		$paid        = 'Rp ' . number_format( (int) $sale['paid_amount'], 0, ',', '.' );
+		$sisa        = 'Rp ' . number_format( $pay_status['outstanding'], 0, ',', '.' );
+
+		$discount_row = '';
+		if ( (int) ( $sale['discount_amount'] ?? 0 ) > 0 ) {
+			$discount     = 'Rp ' . number_format( (int) $sale['discount_amount'], 0, ',', '.' );
+			$discount_row = "<tr><td class='label'>Diskon</td><td style='text-align:right'>- {$discount}</td></tr>";
+		}
+
+		$sisa_row = '';
+		if ( $pay_status['outstanding'] > 0 ) {
+			$sisa_row = "<tr><td class='label'>Sisa Tagihan</td><td style='text-align:right'><strong>{$sisa}</strong></td></tr>";
+		}
+
+		// ── Tanda Tangan ───────────────────────────────────────────────────
+		$signer = $cashier_name !== null && trim( $cashier_name ) !== ''
+			? esc_html( $cashier_name )
+			: '____________________';
+		$ttd_block = "
+			<div style='display:flex;justify-content:space-between;margin-top:40px'>
+				<div style='text-align:center;width:200px'>
+					<p style='margin:0'>Penerima,</p>
+					<div style='height:60px'></div>
+					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
+				</div>
+				<div style='text-align:center;width:200px'>
+					<p style='margin:0'>Hormat Kami,</p>
+					<p style='margin:0'>{$store_name}</p>
+					<div style='height:60px'></div>
+					<p style='margin:0;border-top:1px solid #000'>( {$signer} )</p>
+				</div>
+			</div>";
+
+		$tempo_days = ReceivablesAgingService::DUE_DAYS;
+
+		return "<!DOCTYPE html>
+<html lang='id'>
+<head>
+<meta charset='UTF-8'>
+<title>FAKTUR PENJUALAN {$doc_no}</title>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 12px; color: #111; margin: 30px; }
+  h1   { font-size: 20px; margin: 0; }
+  h2   { font-size: 16px; margin: 0 0 4px; letter-spacing: 1px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { padding: 6px 8px; border: 1px solid #ccc; vertical-align: top; }
+  th { background: #f4f4f4; }
+  .summary td { border: none; }
+  .label { font-weight: bold; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px;
+           background: #e0f0e0; color: #165016; font-size: 11px; }
+  @media print { body { margin: 10px; } button { display: none; } }
+</style>
+</head>
+<body>
+<button onclick='window.print()' style='margin-bottom:12px;padding:6px 16px;cursor:pointer'>🖨 Cetak</button>
+
+<div style='display:flex;justify-content:space-between;align-items:flex-start'>
+  <div>
+    <h1>{$store_name}</h1>
+" . ( $store_tagline ? "    <p style='margin:4px 0'>{$store_tagline}</p>\n" : '' ) .
+"    <p style='margin:4px 0'>{$store_address}</p>
+" . ( $store_phone ? "    <p style='margin:4px 0'>Telp: {$store_phone}</p>\n" : '' ) .
+( $store_email ? "    <p style='margin:4px 0'>Email: {$store_email}</p>\n" : '' ) .
+"  </div>
+  <div style='text-align:right'>
+    <h2>FAKTUR PENJUALAN</h2>
+    <p style='margin:2px 0'>Invoice Resmi</p>
+    <p style='margin:2px 0'><strong>{$doc_no}</strong></p>
+    <p style='margin:2px 0'>Tanggal: {$date}</p>
+    <p style='margin:2px 0'>Jatuh Tempo: {$due}</p>
+    <span class='badge'>{$status_lbl}</span>
+  </div>
+</div>
+
+<hr>
+<p style='margin-bottom:2px'><strong>Dibuat untuk:</strong></p>
+<p style='margin:2px 0'><strong>{$cust_name}</strong></p>
+" . ( $cust_addr ? "<p style='margin:2px 0'>{$cust_addr}</p>" : '' ) .
+( $cust_phone ? "<p style='margin:2px 0'>Telp: {$cust_phone}</p>" : '' ) . "
+
+<table>
+  <thead>
+    <tr>
+      <th style='width:30px'>No</th>
+      <th>Deskripsi Barang</th>
+      <th>Jumlah</th>
+      <th>Harga Satuan</th>
+      <th>Subtotal</th>
+    </tr>
+  </thead>
+  <tbody>
+    {$rows_html}
+  </tbody>
+</table>
+
+<table class='summary' style='width:300px;margin-left:auto;margin-top:8px'>
+  <tr><td class='label'>Subtotal</td><td style='text-align:right'>{$subtotal}</td></tr>
+  {$discount_row}
+  <tr><td class='label' style='font-size:14px'>TOTAL</td><td style='text-align:right;font-size:14px'><strong>{$grand_total}</strong></td></tr>
+  <tr><td class='label'>Dibayar</td><td style='text-align:right'>{$paid}</td></tr>
+  {$sisa_row}
+</table>
+
+" . ( $payments_html ? "
+<h3 style='margin-top:20px'>Riwayat Pembayaran</h3>
+<table>
+  <thead><tr><th>Tanggal</th><th>Metode</th><th>Jumlah</th></tr></thead>
+  <tbody>{$payments_html}</tbody>
+</table>" : '' ) . "
+
+<p style='margin-top:20px'><strong>Syarat Pembayaran:</strong> Pembayaran paling lambat {$tempo_days} hari sejak tanggal faktur (jatuh tempo {$due}), tunai atau transfer sesuai kesepakatan.</p>
+
+{$ttd_block}
+</body>
+</html>";
+	}
+
+	/**
+	 * Render nota non-resmi (struk ringkas). Jalur ini tidak berubah oleh
+	 * penyelarasan FKP — hanya invoice resmi yang mengikuti format faktur.
+	 */
+	private function renderNota( array $sale, array $items, array $payments, array $store, ?array $customer = null ): string {
 		$is_resmi = $sale['invoice_type'] === 'resmi';
 		$title    = $is_resmi ? 'INVOICE' : 'NOTA';
 		$doc_no   = esc_html( $sale['doc_number'] );
