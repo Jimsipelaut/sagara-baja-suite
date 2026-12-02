@@ -28,6 +28,7 @@ final class Capabilities {
     public const CREATE_INVOICE_RESMI = 'sb_create_invoice_resmi';
     public const CREATE_NOTA_NONRESMI = 'sb_create_nota_nonresmi';
     public const VOID_TRANSACTION     = 'sb_void_transaction';
+    public const EDIT_POS_PRICE       = 'sb_edit_pos_price';
 
     // Pembelian & Supplier
     public const VIEW_PURCHASING      = 'sb_view_purchasing';
