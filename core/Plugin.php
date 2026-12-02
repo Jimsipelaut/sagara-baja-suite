@@ -7,6 +7,11 @@ use SagaraBaja\Core\Admin\AdminMenu;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Modules\Inventory\Admin\InventoryAdmin;
 use SagaraBaja\Modules\Purchasing\Admin\PurchasingAdmin;
+use SagaraBaja\Modules\Accounting\Admin\AccountingAdmin;
+use SagaraBaja\Modules\Hr\Admin\HrAdmin;
+use SagaraBaja\Modules\Attendance\Admin\AttendanceAdmin;
+use SagaraBaja\Modules\Payroll\Admin\PayrollAdmin;
+use SagaraBaja\Modules\Payroll\Admin\PayrollComponentAdmin;
 use SagaraBaja\Modules\Sales\Admin\SalesAdmin;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -40,6 +45,11 @@ class Plugin {
             InventoryAdmin::register();
             SalesAdmin::register();
             PurchasingAdmin::register();
+            AccountingAdmin::register();
+            HrAdmin::register();
+            AttendanceAdmin::register();
+            PayrollAdmin::register();
+            PayrollComponentAdmin::register();
         }
 
         // Registrasi antarmuka Kasir POS Frontend & Shortcode [sb_pos]

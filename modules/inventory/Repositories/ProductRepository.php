@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Inventory\Repositories;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -52,6 +53,16 @@ class ProductRepository {
             throw new \InvalidArgumentException( "Satuan dasar barang wajib dipilih." );
         }
 
+        // Ketebalan bahan (mm): angka ≥ 0, atau NULL bila tidak ada.
+        // Non-angka ('ok', 'besar') dan negatif ditolak — bukan ditebak.
+        $thickness = null;
+        if ( array_key_exists( 'thickness_mm', $data ) && $data['thickness_mm'] !== null && $data['thickness_mm'] !== '' ) {
+            $thickness = ThicknessColorService::normalize( $data['thickness_mm'] );
+            if ( $thickness === null ) {
+                throw new \InvalidArgumentException( "Ketebalan bahan harus angka ≥ 0 (mm) atau kosong." );
+            }
+        }
+
         $record = [
             'sku'                  => $sku,
             'barcode'              => ! empty( $data['barcode'] ) ? sanitize_text_field( $data['barcode'] ) : null,
@@ -68,10 +79,22 @@ class ProductRepository {
             'updated_at'           => current_time( 'mysql', true ),
         ];
 
+        // Kolom thickness_mm hanya ditulis bila ada nilainya: wpdb::prepare
+        // dengan %f akan mengubah NULL menjadi 0.0, jadi NULL dijaga dengan
+        // tidak menyertakan kolomnya sama sekali (default kolom = NULL).
+        $formats = [ '%s', '%s', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%f', '%d', '%s', '%s' ];
+        if ( $thickness !== null ) {
+            $pos = array_search( 'min_stock', array_keys( $record ), true ) + 1;
+            $record = array_slice( $record, 0, $pos, true )
+                + [ 'thickness_mm' => $thickness ]
+                + array_slice( $record, $pos, null, true );
+            array_splice( $formats, $pos, 0, [ '%f' ] );
+        }
+
         $inserted = $this->wpdb->insert(
             $this->table_products,
             $record,
-            [ '%s', '%s', '%s', '%d', '%d', '%d', '%d', '%d', '%d', '%f', '%d', '%s', '%s' ]
+            $formats
         );
 
         if ( ! $inserted ) {
@@ -118,7 +141,7 @@ class ProductRepository {
             $id
         ), \ARRAY_A );
 
-        return $row ?: null;
+        return $row ? self::with_thickness_color( $row ) : null;
     }
 
     public function find_by_sku( string $sku ): ?array {
@@ -127,7 +150,20 @@ class ProductRepository {
             $sku
         ), \ARRAY_A );
 
-        return $row ?: null;
+        return $row ? self::with_thickness_color( $row ) : null;
+    }
+
+    /**
+     * Tambahkan warna kategori ketebalan pada baris produk:
+     * thickness_color (nama Indonesia, mis. 'biru') dan
+     * thickness_color_hex (mis. '#3B82F6'); keduanya null bila ketebalan
+     * tidak ada atau tidak terpetakan.
+     */
+    private static function with_thickness_color( array $row ): array {
+        $color = ThicknessColorService::for_thickness( $row['thickness_mm'] ?? null );
+        $row['thickness_color']     = $color['name'] ?? null;
+        $row['thickness_color_hex'] = $color['hex'] ?? null;
+        return $row;
     }
 
     /**
@@ -171,6 +207,9 @@ class ProductRepository {
         }
 
         $results = $this->wpdb->get_results( $query, \ARRAY_A );
-        return is_array( $results ) ? $results : [];
+        if ( ! is_array( $results ) ) {
+            return [];
+        }
+        return array_map( [ self::class, 'with_thickness_color' ], $results );
     }
 }

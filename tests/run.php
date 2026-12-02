@@ -14,6 +14,7 @@ if ( (int) ini_get( 'zend.assertions' ) !== 1 ) {
 	exit( 2 );
 }
 require_once __DIR__ . '/Core/NumberingServiceTest.php';
+require_once __DIR__ . '/Core/TransactionTest.php';
 require_once __DIR__ . '/Core/AuditLoggerTest.php';
 require_once __DIR__ . '/Core/RolesTest.php';
 require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
@@ -22,12 +23,14 @@ require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
 require_once __DIR__ . '/Inventory/StockServiceTest.php';
 require_once __DIR__ . '/Inventory/ProductRepositoryTest.php';
+require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
 require_once __DIR__ . '/Inventory/StockOpnameTest.php';
 require_once __DIR__ . '/Inventory/DummyDataSeederTest.php';
 
 // Sprint 2 Sales Test Suites
 require_once __DIR__ . '/Sales/SalesTest.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
+require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -36,16 +39,45 @@ require_once __DIR__ . '/Purchasing/GoodsReceiptTest.php';
 // Sprint 4 (slice AP payment + Admin UI Purchasing) Test Suites
 require_once __DIR__ . '/Purchasing/SupplierPaymentTest.php';
 
+// Slice A Accounting Test Suites
+require_once __DIR__ . '/Accounting/JournalServiceTest.php';
+
+// Slice B Accounting Test Suites (Kas & Bank + biaya operasional)
+require_once __DIR__ . '/Accounting/CashBankExpenseTest.php';
+
+// Slice C Accounting Test Suites (penutupan periode)
+require_once __DIR__ . '/Accounting/PeriodCloseTest.php';
+
+// Slice D Accounting Test Suites (laporan keuangan)
+require_once __DIR__ . '/Accounting/ReportServiceTest.php';
+
+// Sprint 5 HR Test Suites
+require_once __DIR__ . '/HR/EmployeeRepositoryTest.php';
+require_once __DIR__ . '/HR/EmployeeSeederTest.php';
+require_once __DIR__ . '/HR/EmployeeDocumentRepositoryTest.php';
+require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
+
+// Sprint 5 Attendance Test Suites
+require_once __DIR__ . '/Attendance/AttendanceServiceTest.php';
+require_once __DIR__ . '/Attendance/BarcodeScanTest.php';
+
+// Sprint 6 Payroll Test Suites
+require_once __DIR__ . '/Payroll/PayrollServiceTest.php';
+require_once __DIR__ . '/Payroll/PayrollComponentTest.php';
+require_once __DIR__ . '/Payroll/PayrollReportServiceTest.php';
+
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
     'Roles & Capabilities' => new \SagaraBaja\Tests\Core\RolesTest(),
     'NumberingService'     => new \SagaraBaja\Tests\Core\NumberingServiceTest(),
+    'Transaction'          => new \SagaraBaja\Tests\Core\TransactionTest(),
     'AuditLogger'          => new \SagaraBaja\Tests\Core\AuditLoggerTest(),
     'SettingsRepository'   => new \SagaraBaja\Tests\Core\SettingsRepositoryTest(),
     'UnitConversion'       => new \SagaraBaja\Tests\Inventory\UnitConversionTest(),
     'StockService'         => new \SagaraBaja\Tests\Inventory\StockServiceTest(),
     'ProductRepository'    => new \SagaraBaja\Tests\Inventory\ProductRepositoryTest(),
+    'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),
     'StockOpname'          => new \SagaraBaja\Tests\Inventory\StockOpnameTest(),
     'DummyDataSeeder'      => new \SagaraBaja\Tests\Inventory\DummyDataSeederTest(),
     'CustomerRepository'   => new \SagaraBaja\Tests\Sales\CustomerRepositoryTest(),
@@ -53,10 +85,25 @@ $tests = [
     'ShiftService'         => new \SagaraBaja\Tests\Sales\ShiftServiceTest(),
     'SaleService'          => new \SagaraBaja\Tests\Sales\SaleServiceTest(),
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
+    'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
+    'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),
     'PurchaseOrderService' => new \SagaraBaja\Tests\Purchasing\PurchaseOrderTest(),
     'GoodsReceiptService'  => new \SagaraBaja\Tests\Purchasing\GoodsReceiptTest(),
     'SupplierPaymentService' => new \SagaraBaja\Tests\Purchasing\SupplierPaymentTest(),
+    'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),
+    'CashBankExpense'      => new \SagaraBaja\Tests\Accounting\CashBankExpenseTest(),
+    'PeriodClose'          => new \SagaraBaja\Tests\Accounting\PeriodCloseTest(),
+    'ReportService'        => new \SagaraBaja\Tests\Accounting\ReportServiceTest(),
+    'EmployeeRepository'         => new \SagaraBaja\Tests\Hr\EmployeeRepositoryTest(),
+    'EmployeeSeeder'             => new \SagaraBaja\Tests\Hr\EmployeeSeederTest(),
+    'EmployeeDocumentRepository' => new \SagaraBaja\Tests\Hr\EmployeeDocumentRepositoryTest(),
+    'EmployeeHistory'            => new \SagaraBaja\Tests\Hr\EmployeeHistoryTest(),
+    'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
+    'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),
+    'PayrollService'       => new \SagaraBaja\Tests\Payroll\PayrollServiceTest(),
+    'PayrollComponent'     => new \SagaraBaja\Tests\Payroll\PayrollComponentTest(),
+    'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
 ];
 
 $failed = 0;

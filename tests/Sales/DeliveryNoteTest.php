@@ -1,0 +1,257 @@
+<?php
+namespace SagaraBaja\Tests\Sales;
+
+require_once __DIR__ . '/../../tests/bootstrap.php';
+
+use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Sales\Services\SaleService;
+use SagaraBaja\Modules\Sales\Services\DeliveryNoteService;
+use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
+
+/**
+ * DeliveryNoteServiceTest — surat jalan (Sprint 2, 0.8.6).
+ *
+ * Penjualan dibangun lewat SaleService asli (pola SaleServiceTest):
+ * draft → publish. Surat jalan hanya boleh terbit atas penjualan
+ * berstatus 'terbit'/'lunas', maksimal satu aktif per penjualan,
+ * nomor sequence sendiri SJ-SB/.
+ */
+class DeliveryNoteServiceTest {
+	private SaleService $sales;
+	private DeliveryNoteService $notes;
+	private int $published_sale = 0;
+	private int $second_sale = 0;
+
+	public function run(): void {
+		global $wpdb;
+		$wpdb->reset();
+
+		$wpdb->insert( $wpdb->prefix . 'sb_units', [
+			'id'   => 1,
+			'code' => 'BTG',
+			'name' => 'Batang',
+		] );
+		$wpdb->insert( $wpdb->prefix . 'sb_products', [
+			'id'           => 1,
+			'sku'          => 'HLO-4040',
+			'name'         => 'Hollow Galvanis 40x40',
+			'base_unit_id' => 1,
+			'status'       => 'active',
+			'thickness_mm' => 1.2,
+		] );
+
+		$numbering = new NumberingService( $wpdb );
+		$stock     = new StockService( $wpdb );
+		$this->sales = new SaleService( $wpdb, $numbering, $stock );
+		$this->notes = new DeliveryNoteService( $wpdb, $numbering );
+		$stock->add_stock( 1, 1, 100.0, 'initial_stock', 'SEED/SJ', 1, 45000, 'Stok Awal Testing' );
+
+		$this->published_sale = $this->makePublishedSale();
+		$this->second_sale    = $this->makePublishedSale();
+
+		$this->test_create_from_published_sale();
+		$this->test_numbering_unique_and_sequential();
+		$this->test_second_active_rejected();
+		$this->test_create_from_draft_rejected();
+		$this->test_create_from_void_sale_rejected();
+		$this->test_create_from_missing_sale_rejected();
+		$this->test_void_then_recreate();
+		$this->test_void_requires_reason_and_rejects_double_void();
+	}
+
+	private function base_data(): array {
+		return [
+			'invoice_type'    => 'non_resmi',
+			'sale_date'       => date( 'Y-m-d' ),
+			'warehouse_id'    => 1,
+			'cashier_user_id' => 1,
+			'items'           => [
+				[ 'product_id' => 1, 'unit_id' => 1, 'qty' => 4, 'unit_price' => 50000, 'discount_amount' => 0 ],
+			],
+		];
+	}
+
+	private function makePublishedSale(): int {
+		$id = $this->sales->createDraft( $this->base_data() );
+		$this->sales->publish( $id );
+		return $id;
+	}
+
+	private function test_create_from_published_sale(): void {
+		$note = $this->notes->create( $this->published_sale, [
+			'vehicle_no'  => 'B 9413 FUD',
+			'driver_name' => 'Aziz',
+			'notes'       => 'PENGAMBILAN BARANG',
+		], 1 );
+		assert( (int) $note['id'] > 0, 'ID surat jalan harus positif.' );
+		assert( preg_match( '/^SJ-SB\/\d{4}\/00001$/', (string) $note['doc_number'] ) === 1, "Nomor harus SJ-SB/<tahun>/00001. Dapat: {$note['doc_number']}." );
+		assert( $note['status'] === 'issued', "Status awal harus 'issued'." );
+		assert( (int) $note['sale_id'] === $this->published_sale, 'sale_id harus menunjuk penjualan asal.' );
+		assert( $note['vehicle_no'] === 'B 9413 FUD' && $note['driver_name'] === 'Aziz', 'Kendaraan + supir harus tersimpan.' );
+		$active = $this->notes->findActiveBySale( $this->published_sale );
+		assert( $active !== null && (int) $active['id'] === (int) $note['id'], 'findActiveBySale harus menemukan surat jalan ini.' );
+		echo "  [PASS] test_create_from_published_sale\n";
+	}
+
+	private function test_numbering_unique_and_sequential(): void {
+		$note = $this->notes->create( $this->second_sale, [], 1 );
+		assert( preg_match( '/^SJ-SB\/\d{4}\/00002$/', (string) $note['doc_number'] ) === 1, "Nomor kedua harus urut 00002. Dapat: {$note['doc_number']}." );
+		echo "  [PASS] test_numbering_unique_and_sequential\n";
+	}
+
+	private function test_second_active_rejected(): void {
+		try {
+			$this->notes->create( $this->published_sale, [], 1 );
+			assert( false, 'Surat jalan aktif kedua untuk penjualan yang sama harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( str_contains( $e->getMessage(), 'sudah punya surat jalan aktif' ), 'Pesan harus menyebut surat jalan aktif yang ada.' );
+		}
+		echo "  [PASS] test_second_active_rejected\n";
+	}
+
+	private function test_create_from_draft_rejected(): void {
+		$draft = $this->sales->createDraft( $this->base_data() );
+		try {
+			$this->notes->create( $draft, [], 1 );
+			assert( false, 'Surat jalan dari draft harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_create_from_draft_rejected\n";
+	}
+
+	private function test_create_from_void_sale_rejected(): void {
+		$draft = $this->sales->createDraft( $this->base_data() );
+		$this->sales->void( $draft, 'Salah input', 1 );
+		try {
+			$this->notes->create( $draft, [], 1 );
+			assert( false, 'Surat jalan dari penjualan batal harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_create_from_void_sale_rejected\n";
+	}
+
+	private function test_create_from_missing_sale_rejected(): void {
+		try {
+			$this->notes->create( 999999, [], 1 );
+			assert( false, 'Surat jalan untuk penjualan yang tidak ada harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_create_from_missing_sale_rejected\n";
+	}
+
+	private function test_void_then_recreate(): void {
+		$active = $this->notes->findActiveBySale( $this->published_sale );
+		assert( $active !== null, 'Harus ada surat jalan aktif sebelum void.' );
+		$this->notes->void( (int) $active['id'], 'Supir berhalangan, ganti jadwal', 1 );
+
+		$voided = $this->notes->find( (int) $active['id'] );
+		assert( $voided['status'] === 'void', "Status harus 'void' setelah dibatalkan." );
+		assert( $voided['void_reason'] === 'Supir berhalangan, ganti jadwal', 'Alasan void harus tersimpan.' );
+		assert( $this->notes->findActiveBySale( $this->published_sale ) === null, 'Tidak boleh ada surat jalan aktif setelah void.' );
+
+		$new = $this->notes->create( $this->published_sale, [ 'vehicle_no' => 'B 1234 CD' ], 1 );
+		assert( preg_match( '/^SJ-SB\/\d{4}\/00003$/', (string) $new['doc_number'] ) === 1, "Surat jalan pengganti harus bernomor baru 00003. Dapat: {$new['doc_number']}." );
+		assert( count( $this->notes->listBySale( $this->published_sale ) ) === 2, 'Riwayat penjualan harus memuat 2 surat jalan (void + aktif).' );
+		echo "  [PASS] test_void_then_recreate\n";
+	}
+
+	private function test_void_requires_reason_and_rejects_double_void(): void {
+		$active = $this->notes->findActiveBySale( $this->second_sale );
+		assert( $active !== null, 'Penjualan kedua harus punya surat jalan aktif.' );
+
+		try {
+			$this->notes->void( (int) $active['id'], '  ', 1 );
+			assert( false, 'Void tanpa alasan harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+
+		$this->notes->void( (int) $active['id'], 'Dibatalkan pelanggan', 1 );
+		try {
+			$this->notes->void( (int) $active['id'], 'Sekali lagi', 1 );
+			assert( false, 'Void kedua atas surat jalan yang sama harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_void_requires_reason_and_rejects_double_void\n";
+	}
+}
+
+/**
+ * DeliveryNotePrintServiceTest — renderer HTML surat jalan memuat
+ * semua blok format contoh lapangan.
+ */
+class DeliveryNotePrintServiceTest {
+	public function run(): void {
+		$svc = new DeliveryNotePrintService();
+
+		$note = [
+			'doc_number'  => 'SJ-SB/2026/00001',
+			'sale_id'     => 7,
+			'issued_at'   => '2026-12-02 11:08:00',
+			'vehicle_no'  => 'B 9413 FUD',
+			'driver_name' => 'Aziz',
+			'notes'       => 'PENGAMBILAN BARANG',
+			'status'      => 'issued',
+			'created_by'  => 1,
+		];
+		$sale = [
+			'doc_number'  => 'NOT-NR/2026/00007',
+			'invoice_type' => 'non_resmi',
+			'sale_date'   => '2026-12-02',
+			'customer_id' => 3,
+			'status'      => 'terbit',
+		];
+		$items = [[
+			'product_id'           => 1,
+			'product_name'         => 'Hollow Galvanis 40x40',
+			'product_thickness_mm' => 1.2,
+			'unit_id'              => 1,
+			'unit_name'            => 'Batang',
+			'qty'                  => 4,
+			'unit_price'           => 50000,
+			'discount_amount'      => 0,
+			'line_total'           => 200000,
+		]];
+		$store = [
+			'store_name'    => 'Sagara Baja',
+			'store_tagline' => 'Toko Material & Logistik Bangunan',
+			'store_address' => 'Jl. Raya Bantar Gebang No 53, Setu, Bekasi',
+			'store_phone'   => '082127920930',
+			'store_email'   => '',
+		];
+		$customer = [
+			'code'    => 'CS26000359',
+			'name'    => 'Toko Berkah',
+			'phone'   => '08123456789',
+			'address' => 'Setu, Bekasi',
+		];
+
+		$html = $svc->render( $note, $sale, $items, $store, $customer, 'Dita' );
+
+		assert( str_contains( $html, 'SURAT JALAN' ), 'Judul harus SURAT JALAN.' );
+		assert( str_contains( $html, 'SJ-SB/2026/00001' ), 'Nomor surat jalan harus tampil.' );
+		assert( str_contains( $html, '02/12/2026' ) && str_contains( $html, '11:08:00' ), 'Tanggal + jam terbit harus tampil.' );
+		assert( str_contains( $html, 'CS26000359 - Toko Berkah' ), 'Pelanggan harus tampil sebagai kode - nama.' );
+		assert( str_contains( $html, '08123456789' ), 'Telepon pelanggan harus tampil.' );
+		assert( str_contains( $html, 'B 9413 FUD' ) && str_contains( $html, 'Aziz' ), 'Kotak kendaraan + supir harus tampil.' );
+		assert( str_contains( $html, 'Hollow Galvanis 40x40' ), 'Nama barang harus tampil.' );
+		assert( str_contains( $html, 'Tebal 1,2 mm' ) && str_contains( $html, '(Biru)' ), 'Ketebalan + warna kategori harus tampil seperti FKP.' );
+		assert( str_contains( $html, '4,00 Batang' ), 'Jumlah + satuan harus tampil.' );
+		assert( str_contains( $html, 'PENGAMBILAN BARANG' ), 'Keterangan harus tampil.' );
+		assert( str_contains( $html, 'Penerima' ) && str_contains( $html, 'Gudang' ) && str_contains( $html, 'Hormat Kami' ), 'Tanda tangan harus 3 pihak: Penerima, Gudang, Hormat Kami.' );
+		assert( str_contains( $html, '( Dita )' ), 'Nama terang penerbit harus tercetak di Hormat Kami.' );
+		assert( ! str_contains( $html, '<img' ), 'Tanpa pengaturan logo, kop tidak boleh memuat gambar.' );
+		echo "  [PASS] test_render_delivery_note_blocks\n";
+
+		// Dengan logo terisi di pengaturan, kop memuat gambar logo.
+		$store_logo = array_merge( $store, [ 'store_logo' => 'https://example.test/logo.png' ] );
+		$html_logo  = $svc->render( $note, $sale, $items, $store_logo, $customer, 'Dita' );
+		assert( str_contains( $html_logo, '<img' ) && str_contains( $html_logo, 'https://example.test/logo.png' ), 'Logo harus tampil bila pengaturan logo terisi.' );
+		echo "  [PASS] test_render_delivery_note_logo_slot\n";
+	}
+}

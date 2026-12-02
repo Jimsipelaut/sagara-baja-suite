@@ -1,0 +1,244 @@
+<?php
+namespace SagaraBaja\Modules\Attendance\Services;
+
+use SagaraBaja\Core\Settings\SettingsRepository;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+	exit;
+}
+
+/**
+ * ScanService
+ *
+ * Alur scan absensi dari HP karyawan, mengikuti aplikasi referensi
+ * absensi-karyawan-gps-barcode (konsep diadaptasi, kode tidak disalin).
+ * Service terpisah dari AttendanceService: validasi scan (GPS,
+ * barcode, jarak, jam buka, device) hanya berlaku di alur ini —
+ * checkIn admin tetap seperti semula supaya admin boleh mencatat
+ * susulan di luar jam mesin.
+ *
+ * Urutan validasi scanCheckIn (sama seperti referensi):
+ *   1. GPS karyawan ada; 2. barcode dikenal dan punya lat/lng;
+ *   3. device binding (scan pertama mengikat perangkat, scan dari
+ *   perangkat lain ditolak); 4. jarak haversine ≤ radius barcode;
+ *   5. jam buka mesin; 6. satu absen masuk per hari.
+ * Scan KEDUA di hari yang sama = pulang (check-out) — keputusan
+ * koordinator, karena referensi tidak punya alur check-out.
+ *
+ * Penyimpanan baris absensi didelegasikan ke AttendanceService
+ * (satu sumber kebenaran penulisan sb_attendances); service ini
+ * hanya menambahkan barcode_id + koordinat lokasi masuk.
+ */
+class ScanService {
+
+	public const COOKIE_NAME        = 'sb_device_token';
+	public const DEFAULT_OPEN_TIME  = '07:00';
+	public const OPEN_TIME_OPTION   = 'sb_attendance_open_time';
+
+	private \wpdb $wpdb;
+	private string $attendances;
+	private string $devices;
+
+	public function __construct( ?\wpdb $wpdb = null ) {
+		global $wpdb;
+		$this->wpdb        = $wpdb ?? $GLOBALS['wpdb'];
+		$this->attendances = $this->wpdb->prefix . 'sb_attendances';
+		$this->devices     = $this->wpdb->prefix . 'sb_employee_devices';
+	}
+
+	/**
+	 * Jam buka mesin absen dari konfigurasi (format H:i), default 07:00.
+	 */
+	public function openTime(): string {
+		$value = SettingsRepository::get( self::OPEN_TIME_OPTION, self::DEFAULT_OPEN_TIME );
+		if ( ! is_string( $value ) || ! preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $value ) ) {
+			return self::DEFAULT_OPEN_TIME;
+		}
+		return $value;
+	}
+
+	/**
+	 * Jarak garis lurus dua titik di permukaan bumi, dalam meter
+	 * (dibulatkan). Rumus haversine, tanpa library.
+	 */
+	public static function haversineMeters( float $lat1, float $lng1, float $lat2, float $lng2 ): int {
+		$earth_radius = 6371000;
+		$lat1_rad     = deg2rad( $lat1 );
+		$lat2_rad     = deg2rad( $lat2 );
+		$delta_lat    = deg2rad( $lat2 - $lat1 );
+		$delta_lng    = deg2rad( $lng2 - $lng1 );
+		$a            = sin( $delta_lat / 2 ) * sin( $delta_lat / 2 )
+			+ cos( $lat1_rad ) * cos( $lat2_rad ) * sin( $delta_lng / 2 ) * sin( $delta_lng / 2 );
+		$a            = min( 1, max( 0, $a ) );
+		return (int) round( 2 * $earth_radius * asin( sqrt( $a ) ) );
+	}
+
+	/**
+	 * Token perangkat acak baru (disimpan di cookie oleh handler).
+	 */
+	public static function newDeviceToken(): string {
+		if ( function_exists( 'wp_generate_password' ) ) {
+			return wp_generate_password( 32, false );
+		}
+		return bin2hex( random_bytes( 32 ) );
+	}
+
+	/**
+	 * Scan masuk/pulang satu karyawan.
+	 *
+	 * @return array{action:string, row:array, status:string, distance_m:int, barcode_id:int}
+	 * @throws \InvalidArgumentException
+	 * @throws \RuntimeException
+	 */
+	public function scanCheckIn( int $employeeId, string $barcodeValue, ?float $latitude, ?float $longitude, ?string $deviceToken, ?string $dateTime = null ): array {
+		if ( $latitude === null || $longitude === null ) {
+			throw new \RuntimeException( 'Lokasi GPS wajib ada. Aktifkan GPS di perangkat lalu coba lagi.' );
+		}
+		if ( $latitude < -90 || $latitude > 90 || $longitude < -180 || $longitude > 180 ) {
+			throw new \InvalidArgumentException( 'Koordinat GPS tidak valid.' );
+		}
+
+		$barcode = ( new BarcodeService( $this->wpdb ) )->findByValue( $barcodeValue );
+		if ( ! $barcode ) {
+			throw new \RuntimeException( 'Barcode tidak dikenal.' );
+		}
+		if ( $barcode['latitude'] === null || $barcode['longitude'] === null ) {
+			throw new \RuntimeException( 'Barcode belum dilengkapi lokasi (lintang/bujur). Hubungi admin.' );
+		}
+
+		$this->requireActiveEmployee( $employeeId );
+
+		$this->checkDeviceBinding( $employeeId, $deviceToken );
+
+		$distance = self::haversineMeters( $latitude, $longitude, (float) $barcode['latitude'], (float) $barcode['longitude'] );
+		$radius   = (int) $barcode['radius'];
+		if ( $distance > $radius ) {
+			throw new \RuntimeException( "Lokasi terlalu jauh: {$distance}m (Maks: {$radius}m)" );
+		}
+
+		$when = $this->normalizeDateTime( $dateTime );
+		$open = $this->openTime();
+		if ( $when->format( 'H:i' ) < $open ) {
+			throw new \RuntimeException( "Mesin absen baru buka pukul {$open}." );
+		}
+
+		$service   = new AttendanceService( $this->wpdb );
+		$work_date = $when->format( 'Y-m-d' );
+		$day       = $service->getDay( $employeeId, $work_date );
+
+		if ( $day && ! empty( $day['check_in'] ) && ! empty( $day['check_out'] ) ) {
+			throw new \RuntimeException( "Karyawan sudah tercatat pulang pada tanggal {$work_date}." );
+		}
+		if ( $day && ! empty( $day['check_in'] ) ) {
+			$row = $service->checkOut( $employeeId, $when->format( 'Y-m-d H:i:s' ) );
+			return [
+				'action'     => 'check_out',
+				'row'        => $row,
+				'status'     => (string) ( $row['status'] ?? '' ),
+				'distance_m' => $distance,
+				'barcode_id' => (int) $barcode['id'],
+			];
+		}
+		if ( $day && empty( $day['check_in'] ) ) {
+			$status = (string) ( $day['status'] ?? '' );
+			if ( str_starts_with( $status, 'pending_' ) ) {
+				throw new \RuntimeException( "Tanggal {$work_date} sudah tercatat sebagai pengajuan izin/cuti yang menunggu persetujuan." );
+			}
+			if ( $status === 'excused' || $status === 'sick' ) {
+				throw new \RuntimeException( "Tanggal {$work_date} sudah tercatat izin/cuti yang disetujui." );
+			}
+		}
+
+		$row = $service->checkIn( $employeeId, $when->format( 'Y-m-d H:i:s' ), 'qr' );
+		$this->wpdb->update( $this->attendances, [
+			'barcode_id' => (int) $barcode['id'],
+			'latitude'   => $latitude,
+			'longitude'  => $longitude,
+		], [ 'id' => (int) $row['id'] ] );
+		$row = $service->getDay( $employeeId, $work_date ) ?? $row;
+
+		return [
+			'action'     => 'check_in',
+			'row'        => $row,
+			'status'     => (string) ( $row['status'] ?? '' ),
+			'distance_m' => $distance,
+			'barcode_id' => (int) $barcode['id'],
+		];
+	}
+
+	/**
+	 * Perangkat yang terikat ke satu karyawan, null bila belum ada.
+	 */
+	public function findDevice( int $employeeId ): ?array {
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->devices} WHERE employee_id = %d", $employeeId ),
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
+	public function hasDevice( int $employeeId ): bool {
+		return $this->findDevice( $employeeId ) !== null;
+	}
+
+	/**
+	 * Lepas ikatan perangkat (karyawan ganti HP). Dipakai admin.
+	 */
+	public function resetDevice( int $employeeId ): int {
+		return (int) $this->wpdb->delete( $this->devices, [ 'employee_id' => $employeeId ] );
+	}
+
+	private function checkDeviceBinding( int $employeeId, ?string $deviceToken ): void {
+		if ( $deviceToken === null || trim( $deviceToken ) === '' ) {
+			throw new \InvalidArgumentException( 'Token perangkat wajib diisi.' );
+		}
+		$hash    = hash( 'sha256', trim( $deviceToken ) );
+		$current = $this->findDevice( $employeeId );
+		$now     = $this->now();
+		if ( ! $current ) {
+			$this->wpdb->insert( $this->devices, [
+				'employee_id'       => $employeeId,
+				'device_token_hash' => $hash,
+				'created_at'        => $now,
+				'last_seen_at'      => $now,
+			] );
+			return;
+		}
+		if ( ! hash_equals( (string) $current['device_token_hash'], $hash ) ) {
+			throw new \RuntimeException( 'Akun Anda sudah terikat di perangkat lain. Dilarang titip absen!' );
+		}
+		$this->wpdb->update( $this->devices, [ 'last_seen_at' => $now ], [ 'id' => (int) $current['id'] ] );
+	}
+
+	private function requireActiveEmployee( int $employeeId ): array {
+		if ( $employeeId <= 0 ) {
+			throw new \InvalidArgumentException( 'Karyawan tidak ditemukan.' );
+		}
+		$repo     = new EmployeeRepository( $this->wpdb );
+		$employee = $repo->find( $employeeId );
+		if ( ! $employee ) {
+			throw new \InvalidArgumentException( 'Karyawan tidak ditemukan.' );
+		}
+		if ( (int) ( $employee['is_active'] ?? 0 ) !== 1 ) {
+			throw new \InvalidArgumentException( 'Karyawan sudah tidak aktif, absensi tidak dapat dicatat.' );
+		}
+		return $employee;
+	}
+
+	private function normalizeDateTime( ?string $value ): \DateTimeImmutable {
+		if ( $value === null || trim( $value ) === '' ) {
+			$value = function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' );
+		}
+		$value = trim( (string) $value );
+		$when  = \DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', $value, new \DateTimeZone( 'Asia/Jakarta' ) );
+		if ( $when === false || $when->format( 'Y-m-d H:i:s' ) !== $value ) {
+			throw new \InvalidArgumentException( 'Waktu tidak valid. Gunakan format YYYY-MM-DD HH:MM:SS.' );
+		}
+		return $when;
+	}
+
+	private function now(): string {
+		return function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' );
+	}
+}

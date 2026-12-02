@@ -7,9 +7,11 @@ use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -272,6 +274,7 @@ class PosFrontend {
 			$wpdb->prepare(
 				"SELECT p.id, p.sku, p.name, p.category_id, p.base_unit_id,
 				        p.cost_price, p.sell_price_retail, p.sell_price_wholesale, p.sell_price_project,
+				        p.thickness_mm,
 				        u.name as unit_name,
 				        c.name as category_name,
 				        COALESCE(b.qty, 0) as stock_qty
@@ -365,6 +368,14 @@ class PosFrontend {
 										</span>
 									</div>
 									<h4 style="font-size:14px;color:#f8fafc;font-weight:600;line-height:1.3;margin-bottom:6px;"><?php echo esc_html( $prod['name'] ); ?></h4>
+									<?php $tcolor = ThicknessColorService::for_thickness( $prod['thickness_mm'] ?? null ); ?>
+									<?php if ( isset( $prod['thickness_mm'] ) && $prod['thickness_mm'] !== null ) : ?>
+										<div style="margin-bottom:2px;">
+											<span style="<?php echo esc_attr( ThicknessColorService::badge_style( $tcolor ) ); ?>">
+												Tebal <?php echo esc_html( number_format( (float) $prod['thickness_mm'], 1, ',', '.' ) ); ?> mm<?php echo $tcolor ? ' · ' . esc_html( $tcolor['name'] ) : ''; ?>
+											</span>
+										</div>
+									<?php endif; ?>
 								</div>
 								<div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;border-top:1px dashed #1e293b;padding-top:10px;">
 									<span style="font-size:15px;font-weight:700;color:#38bdf8;">Rp <?php echo number_format( (int) $prod['sell_price_retail'], 0, ',', '.' ); ?></span>
@@ -745,6 +756,15 @@ class PosFrontend {
 			btn.disabled = true;
 			txt.textContent = 'Memproses Transaksi & Mutasi Stok...';
 
+			// C-13: satu token idempotensi per percobaan checkout. Bila
+			// permintaan yang sama terkirim dua kali, pembayaran dicatat
+			// sekali saja (SaleService::addPayment mengembalikan pembayaran
+			// lama). Catatan: percobaan ulang setelah gagal jaringan tetap
+			// membuat dokumen penjualan baru — di luar cakupan C-13.
+			const idemKey = (window.crypto && crypto.randomUUID)
+				? crypto.randomUUID()
+				: ('pos-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+
 			const payload = {
 				action: 'sb_pos_checkout',
 				_nonce: checkoutNonce,
@@ -755,6 +775,7 @@ class PosFrontend {
 				discount_amount: disc,
 				payment_method: method,
 				paid_amount: paid,
+				idempotency_key: idemKey,
 				items: cart.map(i => ({
 					product_id: i.id,
 					unit_id: i.unit_id,
@@ -907,7 +928,8 @@ class PosFrontend {
 
 		$numbering = new NumberingService( $wpdb );
 		$stock     = new StockService( $wpdb );
-		$sales     = new SaleService( $wpdb, $numbering, $stock );
+		$journal   = new JournalService( $wpdb, $numbering );
+		$sales     = new SaleService( $wpdb, $numbering, $stock, $journal );
 
 		try {
 			$sale_data = [
@@ -939,19 +961,28 @@ class PosFrontend {
 					? (int) $sale['grand_total']
 					: $paid_amount;
 
-				$notes = 'Pembayaran Kasir POS';
-				if ( $method === 'tunai' && $paid_amount > (int) $sale['grand_total'] ) {
-					$notes .= ' (Diterima: Rp ' . number_format( $paid_amount, 0, ',', '.' ) . ', Kembali: Rp ' . number_format( $paid_amount - (int) $sale['grand_total'], 0, ',', '.' ) . ')';
+				// C-14: grand_total bisa 0 (diskon tertahan penuh). Nominal
+				// terapan 0 TIDAK dicatat sebagai pembayaran — addPayment
+				// menolak amount <= 0 dan akan menggagalkan checkout yang
+				// sebenarnya sudah terbit. Seluruh uang yang diserahkan
+				// kasir menjadi kembalian; dokumen Rp0 sudah 'lunas'
+				// dari publish().
+				if ( $applied_amount > 0 ) {
+					$notes = 'Pembayaran Kasir POS';
+					if ( $method === 'tunai' && $paid_amount > (int) $sale['grand_total'] ) {
+						$notes .= ' (Diterima: Rp ' . number_format( $paid_amount, 0, ',', '.' ) . ', Kembali: Rp ' . number_format( $paid_amount - (int) $sale['grand_total'], 0, ',', '.' ) . ')';
+					}
+
+					$sales->addPayment( $sale_id, [
+						'method'          => $method,
+						'amount'          => $applied_amount,
+						'created_by'      => $user_id,
+						'idempotency_key' => sanitize_text_field( $data['idempotency_key'] ?? '' ),
+						'notes'           => $notes,
+					] );
+
+					$sale = $sales->find( $sale_id );
 				}
-
-				$sales->addPayment( $sale_id, [
-					'method'     => $method,
-					'amount'     => $applied_amount,
-					'created_by' => $user_id,
-					'notes'      => $notes,
-				] );
-
-				$sale = $sales->find( $sale_id );
 			}
 
 			wp_send_json_success( [
@@ -977,7 +1008,8 @@ class PosFrontend {
 		global $wpdb;
 		$numbering = new NumberingService( $wpdb );
 		$stock     = new StockService( $wpdb );
-		$sales     = new SaleService( $wpdb, $numbering, $stock );
+		$journal   = new JournalService( $wpdb, $numbering );
+		$sales     = new SaleService( $wpdb, $numbering, $stock, $journal );
 		$settings  = new SettingsRepository( $wpdb );
 		$customers = new CustomerRepository( $wpdb );
 		$pdf       = new PdfInvoiceService();
@@ -992,7 +1024,10 @@ class PosFrontend {
 		$store    = $settings->all();
 		$customer = $sale['customer_id'] ? $customers->find( (int) $sale['customer_id'] ) : null;
 
-		echo $pdf->render( $sale, $items, $payments, $store, $customer );
+		$cashier      = ! empty( $sale['cashier_user_id'] ) ? get_userdata( (int) $sale['cashier_user_id'] ) : false;
+		$cashier_name = $cashier ? $cashier->display_name : null;
+
+		echo $pdf->render( $sale, $items, $payments, $store, $customer, $cashier_name );
 		exit;
 	}
 }

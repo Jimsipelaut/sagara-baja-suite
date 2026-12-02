@@ -1,0 +1,220 @@
+<?php
+namespace SagaraBaja\Modules\Sales\Services;
+
+/**
+ * DeliveryNotePrintService
+ *
+ * Menghasilkan HTML surat jalan yang siap dicetak / disimpan ke PDF
+ * via browser print. Tidak menggunakan library eksternal (Rp0
+ * constraint) — pola yang sama dengan PdfInvoiceService.
+ *
+ * Struktur mengikuti contoh surat jalan lapangan asli (Aneka Baja
+ * Padurenan + PT Star Prima Mandiri, diterima 1 Des 2026):
+ *   kop toko → judul SURAT JALAN + nomor + tanggal/jam → pelanggan
+ *   (kode — nama, telepon, alamat) → kotak No. Kendaraan + supir →
+ *   tabel barang (Nama & Ukuran | Jumlah + satuan) + total item →
+ *   keterangan → tanda tangan Penerima / Gudang / Hormat Kami
+ *   (nama terang kasir penerbit).
+ *
+ * Kop logo: ditampilkan HANYA bila pengaturan 'store_logo' terisi
+ * (URL gambar). Pengaturan saat ini belum punya field logo, jadi
+ * kop tampil sebagai teks — sama seperti contoh Aneka Baja.
+ *
+ * Output: string HTML UTF-8. Caller bertanggung jawab echo + exit.
+ */
+class DeliveryNotePrintService {
+
+	/**
+	 * Render HTML surat jalan.
+	 *
+	 * @param array $note    Baris dari sb_delivery_notes.
+	 * @param array $sale    Baris dari sb_sales (dokumen asal).
+	 * @param array $items   Baris dari sb_sale_items (dengan nama produk & satuan bila tersedia).
+	 * @param array $store   Profil toko dari sb_settings.
+	 * @param array|null $customer Baris dari sb_customers (null = umum).
+	 * @param string|null $issuer_name Nama terang penerbit (untuk blok Hormat Kami).
+	 */
+	public function render( array $note, array $sale, array $items, array $store, ?array $customer = null, ?string $issuer_name = null ): string {
+		$doc_no = esc_html( $note['doc_number'] );
+		$issued = strtotime( (string) ( $note['issued_at'] ?? $note['created_at'] ?? 'now' ) );
+		$date   = esc_html( date( 'd/m/Y', $issued ) );
+		$time   = esc_html( date( 'H:i:s', $issued ) );
+
+		$store_name    = esc_html( $store['store_name']    ?? 'Sagara Baja' );
+		$store_tagline = esc_html( $store['store_tagline'] ?? '' );
+		$store_address = esc_html( $store['store_address'] ?? '' );
+		$store_phone   = esc_html( $store['store_phone']   ?? '' );
+		$store_email   = esc_html( $store['store_email']   ?? '' );
+		$store_logo    = trim( (string) ( $store['store_logo'] ?? '' ) );
+
+		$logo_html = '';
+		if ( $store_logo !== '' ) {
+			$logo_html = "<img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:60px;max-width:180px;object-fit:contain'><br>";
+		}
+
+		// ── Pelanggan ──────────────────────────────────────────────────────
+		if ( $customer ) {
+			$code       = trim( (string) ( $customer['code'] ?? '' ) );
+			$cust_label = esc_html( $code !== '' ? $code . ' - ' . $customer['name'] : $customer['name'] );
+			$cust_addr  = esc_html( $customer['address'] ?? '' );
+			$cust_phone = esc_html( $customer['phone'] ?? '' );
+		} else {
+			$cust_label = 'Umum';
+			$cust_addr  = '';
+			$cust_phone = '';
+		}
+
+		// ── Kendaraan / Supir ──────────────────────────────────────────────
+		$vehicle = esc_html( $note['vehicle_no'] ?? '' );
+		$driver  = esc_html( $note['driver_name'] ?? '' );
+		$vehicle_line = trim( implode( ' — ', array_filter( [
+			$vehicle !== '' ? 'No. Kendaraan: ' . $vehicle : '',
+			$driver !== '' ? 'Supir: ' . $driver : '',
+		] ) ) );
+		if ( $vehicle_line === '' ) {
+			$vehicle_line = 'No. Kendaraan: — &nbsp;&nbsp; Supir: —';
+		}
+
+		// ── Baris Barang ───────────────────────────────────────────────────
+		$rows_html = '';
+		$no = 1;
+		$total_qty = 0.0;
+		foreach ( $items as $item ) {
+			$desc = esc_html( $item['product_name'] ?? "Produk #{$item['product_id']}" );
+
+			// Ketebalan + warna kategori bila produk memilikinya (pola FKP).
+			$thickness = $item['product_thickness_mm'] ?? $item['thickness_mm'] ?? null;
+			if ( $thickness !== null && $thickness !== '' && is_numeric( $thickness ) && (float) $thickness > 0 ) {
+				$mm    = number_format( (float) $thickness, 1, ',', '' );
+				$desc .= ' — Tebal ' . $mm . ' mm';
+				$color = class_exists( \SagaraBaja\Modules\Inventory\Services\ThicknessColorService::class )
+					? \SagaraBaja\Modules\Inventory\Services\ThicknessColorService::color_name( $thickness )
+					: null;
+				if ( $color ) {
+					$desc .= ' (' . esc_html( ucfirst( $color ) ) . ')';
+				}
+			}
+
+			$unit_name = esc_html( $item['unit_name'] ?? "Sat.#{$item['unit_id']}" );
+			$qty_val   = (float) $item['qty'];
+			$total_qty += $qty_val;
+			$qty = number_format( $qty_val, 2, ',', '.' );
+
+			$rows_html .= "
+			<tr>
+				<td>{$no}</td>
+				<td>{$desc}</td>
+				<td style='text-align:right'>{$qty} {$unit_name}</td>
+			</tr>";
+			$no++;
+		}
+		$total_qty_fmt = number_format( $total_qty, 2, ',', '.' );
+
+		// ── Keterangan ─────────────────────────────────────────────────────
+		$notes = trim( (string) ( $note['notes'] ?? '' ) );
+		$notes_html = $notes !== ''
+			? "<p style='margin-top:14px'><strong>Keterangan:</strong> " . esc_html( $notes ) . "</p>"
+			: '';
+
+		// ── Status void ────────────────────────────────────────────────────
+		$void_html = '';
+		if ( ( $note['status'] ?? 'issued' ) === 'void' ) {
+			$void_html = "<p style='margin-top:10px;color:#b00'><strong>DIBATALKAN</strong> — " . esc_html( $note['void_reason'] ?? '' ) . "</p>";
+		}
+
+		// ── Tanda Tangan (3 pihak) ─────────────────────────────────────────
+		$signer = $issuer_name !== null && trim( $issuer_name ) !== ''
+			? esc_html( $issuer_name )
+			: '____________________';
+		$ttd_block = "
+			<div style='display:flex;justify-content:space-between;margin-top:40px'>
+				<div style='text-align:center;width:200px'>
+					<p style='margin:0'>Penerima,</p>
+					<div style='height:60px'></div>
+					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
+				</div>
+				<div style='text-align:center;width:200px'>
+					<p style='margin:0'>Gudang,</p>
+					<div style='height:60px'></div>
+					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
+				</div>
+				<div style='text-align:center;width:200px'>
+					<p style='margin:0'>Hormat Kami,</p>
+					<p style='margin:0'>{$store_name}</p>
+					<div style='height:60px'></div>
+					<p style='margin:0;border-top:1px solid #000'>( {$signer} )</p>
+				</div>
+			</div>";
+
+		$sale_doc = esc_html( $sale['doc_number'] ?? '' );
+
+		return "<!DOCTYPE html>
+<html lang='id'>
+<head>
+<meta charset='UTF-8'>
+<title>SURAT JALAN {$doc_no}</title>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 12px; color: #111; margin: 30px; }
+  h1   { font-size: 20px; margin: 0; }
+  h2   { font-size: 16px; margin: 0 0 4px; letter-spacing: 1px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { padding: 6px 8px; border: 1px solid #ccc; vertical-align: top; }
+  th { background: #f4f4f4; }
+  .vehicle-box { border: 1px solid #111; padding: 8px 12px; margin-top: 12px; font-weight: bold; }
+  @media print { body { margin: 10px; } button { display: none; } }
+</style>
+</head>
+<body>
+<button onclick='window.print()' style='margin-bottom:12px;padding:6px 16px;cursor:pointer'>🖨 Cetak</button>
+
+<div style='display:flex;justify-content:space-between;align-items:flex-start'>
+  <div>
+    {$logo_html}
+    <h1>{$store_name}</h1>
+" . ( $store_tagline ? "    <p style='margin:4px 0'>{$store_tagline}</p>\n" : '' ) .
+"    <p style='margin:4px 0'>{$store_address}</p>
+" . ( $store_phone ? "    <p style='margin:4px 0'>Telp: {$store_phone}</p>\n" : '' ) .
+( $store_email ? "    <p style='margin:4px 0'>Email: {$store_email}</p>\n" : '' ) .
+"  </div>
+  <div style='text-align:right'>
+    <h2>SURAT JALAN</h2>
+    <p style='margin:2px 0'><strong>{$doc_no}</strong></p>
+    <p style='margin:2px 0'>Tanggal: {$date}</p>
+    <p style='margin:2px 0'>Jam: {$time}</p>
+    <p style='margin:2px 0'>Dari penjualan: {$sale_doc}</p>
+  </div>
+</div>
+
+<hr>
+<p style='margin-bottom:2px'><strong>Pelanggan:</strong></p>
+<p style='margin:2px 0'><strong>{$cust_label}</strong></p>
+" . ( $cust_addr ? "<p style='margin:2px 0'>{$cust_addr}</p>" : '' ) .
+( $cust_phone ? "<p style='margin:2px 0'>Telp: {$cust_phone}</p>" : '' ) . "
+
+<div class='vehicle-box'>{$vehicle_line}</div>
+
+<table>
+  <thead>
+    <tr>
+      <th style='width:30px'>No</th>
+      <th>Nama &amp; Ukuran Barang</th>
+      <th style='width:160px'>Jumlah</th>
+    </tr>
+  </thead>
+  <tbody>
+    {$rows_html}
+    <tr>
+      <td colspan='2' style='text-align:right'><strong>Total Item</strong></td>
+      <td style='text-align:right'><strong>{$total_qty_fmt}</strong></td>
+    </tr>
+  </tbody>
+</table>
+
+{$notes_html}
+{$void_html}
+
+{$ttd_block}
+</body>
+</html>";
+	}
+}

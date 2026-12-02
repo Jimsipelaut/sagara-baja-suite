@@ -1,8 +1,10 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 /**
  * SaleService
@@ -12,6 +14,9 @@ use SagaraBaja\Modules\Inventory\Services\StockService;
  *
  * Invariant yang dijaga:
  * 1. grand_total = subtotal − discount_amount + tax_amount (tax_amount=0 saat non-PKP).
+ *    Diskon (dokumen maupun per baris) EFEKTIF tertahan: tidak pernah
+ *    melebihi nilai yang didiskon, jadi grand_total tidak pernah negatif
+ *    — mentok di 0 (C-14). Yang disimpan adalah diskon efektif.
  * 2. Stok dikurangi tepat saat dokumen berstatus 'terbit', bukan draft.
  * 3. Pembatalan (void) membalik mutasi stok lewat StockService.
  * 4. Nomor dokumen resmi dan non-resmi tidak boleh berbagi sequence.
@@ -23,6 +28,7 @@ class SaleService {
 	private \wpdb $wpdb;
 	private NumberingService $numbering;
 	private StockService $stock;
+	private ?JournalService $journal;
 
 	private string $t_sales;
 	private string $t_items;
@@ -31,11 +37,13 @@ class SaleService {
 	public function __construct(
 		\wpdb $wpdb,
 		NumberingService $numbering,
-		StockService $stock
+		StockService $stock,
+		?JournalService $journal = null
 	) {
 		$this->wpdb       = $wpdb;
 		$this->numbering  = $numbering;
 		$this->stock      = $stock;
+		$this->journal    = $journal;
 		$this->t_sales    = $wpdb->prefix . 'sb_sales';
 		$this->t_items    = $wpdb->prefix . 'sb_sale_items';
 		$this->t_payments = $wpdb->prefix . 'sb_payments';
@@ -66,15 +74,16 @@ class SaleService {
 		$items = $this->validateItems( $data['items'] ?? [] );
 
 		$subtotal        = $this->calcSubtotal( $items );
-		$discount_amount = (int) ( $data['discount_amount'] ?? 0 );
 		$tax_amount      = 0; // Non-PKP — kolom siap, nilai 0
+		// C-14: diskon efektif tertahan di subtotal + pajak. Diskon yang
+		// diketik kasir melewati subtotal TIDAK ditolak dan TIDAK membuat
+		// total negatif — total mentok di 0 dan diskon yang tersimpan
+		// adalah diskon efektif (selaras tampilan POS yang sudah clamp).
+		$discount_amount = max( 0, (int) ( $data['discount_amount'] ?? 0 ) );
+		$discount_amount = min( $discount_amount, $subtotal + $tax_amount );
 		$grand_total     = $subtotal - $discount_amount + $tax_amount;
 
-		if ( $grand_total < 0 ) {
-			throw new \InvalidArgumentException( 'Total akhir tidak boleh negatif. Periksa diskon.' );
-		}
-
-		$this->wpdb->query( 'START TRANSACTION' );
+		Transaction::begin( $this->wpdb );
 		try {
 			$doc_type = $data['invoice_type'] === 'resmi' ? 'invoice_resmi' : 'nota_non_resmi';
 			$doc_no   = $this->numbering->generate( $doc_type );
@@ -103,11 +112,11 @@ class SaleService {
 			$sale_id = (int) $this->wpdb->insert_id;
 			$this->insertItems( $sale_id, $items );
 
-			$this->wpdb->query( 'COMMIT' );
+			Transaction::commit( $this->wpdb );
 			return $sale_id;
 
 		} catch ( \Throwable $e ) {
-			$this->wpdb->query( 'ROLLBACK' );
+			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
 	}
@@ -118,7 +127,7 @@ class SaleService {
 	 * @throws \RuntimeException jika status bukan 'draft' atau stok tidak cukup.
 	 */
 	public function publish( int $sale_id ): void {
-		$this->wpdb->query( 'START TRANSACTION' );
+		Transaction::begin( $this->wpdb );
 		try {
 			$sale = $this->wpdb->get_row(
 				$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE id = %d FOR UPDATE", $sale_id ),
@@ -146,11 +155,35 @@ class SaleService {
 				);
 			}
 
-			$this->wpdb->update( $this->t_sales, [ 'status' => 'terbit' ], [ 'id' => $sale_id ] );
-			$this->wpdb->query( 'COMMIT' );
+			// C-14: penjualan yang tertahan sampai Rp0 tidak punya sisa
+			// tagihan — langsung 'lunas' saat terbit (paid 0 >= total 0),
+			// tidak menggantung sebagai piutang. Dokumen Rp0 tetap tidak
+			// bisa di-void langsung, sama seperti dokumen lunas lain.
+			$publish_status = (int) $sale['grand_total'] === 0 ? 'lunas' : 'terbit';
+			$this->wpdb->update( $this->t_sales, [ 'status' => $publish_status ], [ 'id' => $sale_id ] );
+
+			// Jurnal otomatis: piutang usaha timbul, penjualan diakui.
+			// Jurnal HPP (5101) TIDAK dibuat di sini — costing stok
+			// (C-07) belum diputuskan Owner. Kegagalan jurnal sengaja
+			// dibiarkan meledak — penerbitan ikut rollback.
+			if ( $this->journal !== null && (int) $sale['grand_total'] > 0 ) {
+				$this->journal->post(
+					'sale',
+					$sale_id,
+					substr( (string) $sale['sale_date'], 0, 10 ),
+					[
+						[ 'account_code' => '1103', 'debit' => (int) $sale['grand_total'], 'credit' => 0 ],
+						[ 'account_code' => '4101', 'debit' => 0, 'credit' => (int) $sale['grand_total'] ],
+					],
+					'Penjualan ' . $sale['doc_number'],
+					(int) $sale['cashier_user_id']
+				);
+			}
+
+			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {
-			$this->wpdb->query( 'ROLLBACK' );
+			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
 	}
@@ -160,7 +193,15 @@ class SaleService {
 	/**
 	 * Tambah pembayaran ke dokumen. Otomatis tandai 'lunas' jika paid_amount ≥ grand_total.
 	 *
-	 * @param array{method:string, amount:int, reference?:string, notes?:string, created_by:int} $payment
+	 * Idempotensi (C-13): pemanggil boleh menyertakan 'idempotency_key'
+	 * (satu token per pengiriman formulir / per percobaan checkout).
+	 * Pengiriman ulang dengan kunci yang sama mengembalikan ID pembayaran
+	 * yang sudah tercatat, bukan mencatat yang baru — klik ganda tidak
+	 * menggandakan pembayaran. Kunci disimpan di kolom idempotency_key
+	 * dengan UNIQUE KEY sebagai pengaman terakhir di database; tanpa
+	 * kunci, perilaku lama berlaku.
+	 *
+	 * @param array{method:string, amount:int, reference?:string, notes?:string, idempotency_key?:string, created_by:int} $payment
 	 * @throws \InvalidArgumentException jika amount ≤ 0.
 	 * @throws \RuntimeException jika status bukan 'terbit'.
 	 */
@@ -170,13 +211,15 @@ class SaleService {
 			throw new \InvalidArgumentException( 'Jumlah bayar harus lebih dari nol.' );
 		}
 
+		$idem_key = self::normalizeIdempotencyKey( $payment['idempotency_key'] ?? null );
+
 		$allowed_methods = [ 'tunai', 'transfer', 'qris', 'kasbon' ];
 		$method = $payment['method'] ?? 'tunai';
 		if ( ! in_array( $method, $allowed_methods, true ) ) {
 			throw new \InvalidArgumentException( "Metode bayar '{$method}' tidak dikenali." );
 		}
 
-		$this->wpdb->query( 'START TRANSACTION' );
+		Transaction::begin( $this->wpdb );
 		try {
 			$sale = $this->wpdb->get_row(
 				$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE id = %d FOR UPDATE", $sale_id ),
@@ -185,20 +228,45 @@ class SaleService {
 			if ( ! $sale ) {
 				throw new \RuntimeException( "Dokumen ID {$sale_id} tidak ditemukan." );
 			}
+
+			// C-13: replay dicek SEBELUM cek status — pembayaran pertama
+			// bisa saja sudah membuat dokumen 'lunas', dan pengiriman ulang
+			// dengan kunci yang sama tetap harus mengembalikan pembayaran
+			// lama, bukan ditolak karena status sudah berubah.
+			if ( $idem_key !== null ) {
+				$existing = $this->findByIdempotencyKey( $sale_id, $idem_key );
+				if ( $existing !== null ) {
+					Transaction::commit( $this->wpdb );
+					return (int) $existing['id'];
+				}
+			}
+
 			if ( $sale['status'] !== 'terbit' ) {
 				throw new \RuntimeException( "Pembayaran hanya bisa ditambahkan ke dokumen berstatus 'terbit'. Status: {$sale['status']}." );
 			}
 
+			$payment_date = current_time( 'mysql' );
 			$ok = $this->wpdb->insert( $this->t_payments, [
 				'sale_id'      => $sale_id,
-				'payment_date' => current_time( 'mysql' ),
+				'payment_date' => $payment_date,
 				'method'       => $method,
 				'amount'       => $amount,
 				'reference'    => $payment['reference'] ?? null,
+				'idempotency_key' => $idem_key,
 				'notes'        => $payment['notes']     ?? null,
 				'created_by'   => (int) $payment['created_by'],
 			] );
 			if ( $ok === false ) {
+				// C-13: pengaman terakhir — bila dua pengiriman bersamaan
+				// sama-sama lolos cek di atas, UNIQUE KEY menolak yang kedua.
+				// Kembalikan pembayaran pertama, bukan error.
+				if ( $idem_key !== null && stripos( (string) $this->wpdb->last_error, 'Duplicate' ) !== false ) {
+					$existing = $this->findByIdempotencyKey( $sale_id, $idem_key );
+					if ( $existing !== null ) {
+						Transaction::commit( $this->wpdb );
+						return (int) $existing['id'];
+					}
+				}
 				throw new \RuntimeException( 'Gagal mencatat pembayaran: ' . $this->wpdb->last_error );
 			}
 			$payment_id = (int) $this->wpdb->insert_id;
@@ -210,11 +278,33 @@ class SaleService {
 				'status'      => $new_status,
 			], [ 'id' => $sale_id ] );
 
-			$this->wpdb->query( 'COMMIT' );
+			// Jurnal otomatis: kas/bank masuk, piutang berkurang.
+			// Pemetaan metode → akun: 'tunai' → 1101 Kas; 'transfer' dan
+			// 'qris' → 1102 Bank (penyelesaian QRIS masuk rekening).
+			// Metode 'kasbon' TIDAK membuat jurnal — tidak ada kas masuk;
+			// piutang tetap tercatat dari jurnal publish. Kegagalan jurnal
+			// sengaja dibiarkan meledak — pembayaran ikut rollback. Jalur
+			// replay C-13 di atas sudah return lebih awal, jadi tidak
+			// sampai ke sini dan tidak membuat jurnal ganda.
+			if ( $this->journal !== null && $method !== 'kasbon' ) {
+				$this->journal->post(
+					'sale_payment',
+					$payment_id,
+					substr( $payment_date, 0, 10 ),
+					[
+						[ 'account_code' => $method === 'tunai' ? '1101' : '1102', 'debit' => $amount, 'credit' => 0 ],
+						[ 'account_code' => '1103', 'debit' => 0, 'credit' => $amount ],
+					],
+					'Pembayaran penjualan ' . $sale['doc_number'],
+					(int) $payment['created_by']
+				);
+			}
+
+			Transaction::commit( $this->wpdb );
 			return $payment_id;
 
 		} catch ( \Throwable $e ) {
-			$this->wpdb->query( 'ROLLBACK' );
+			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
 	}
@@ -232,7 +322,7 @@ class SaleService {
 			throw new \InvalidArgumentException( 'Alasan pembatalan wajib diisi.' );
 		}
 
-		$this->wpdb->query( 'START TRANSACTION' );
+		Transaction::begin( $this->wpdb );
 		try {
 			$sale = $this->wpdb->get_row(
 				$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE id = %d FOR UPDATE", $sale_id ),
@@ -248,8 +338,10 @@ class SaleService {
 				throw new \RuntimeException( 'Dokumen lunas tidak bisa dibatalkan langsung. Buat nota retur.' );
 			}
 
+			$was_terbit = $sale['status'] === 'terbit';
+
 			// Balik stok hanya jika sudah diterbitkan (stok sudah berkurang)
-			if ( $sale['status'] === 'terbit' ) {
+			if ( $was_terbit ) {
 				$items = $this->getItems( $sale_id );
 				foreach ( $items as $item ) {
 					$this->stock->add_stock(
@@ -271,10 +363,29 @@ class SaleService {
 				'void_reason' => $reason,
 			], [ 'id' => $sale_id ] );
 
-			$this->wpdb->query( 'COMMIT' );
+			// Jurnal pembalik: hanya dokumen yang sempat 'terbit' yang
+			// punya jurnal (draft tidak pernah diposting). Balik jurnal
+			// penjualan dan jurnal setiap pembayaran dokumen ini.
+			// Kegagalan reversal sengaja dibiarkan meledak — pembatalan
+			// ikut rollback.
+			if ( $this->journal !== null && $was_terbit ) {
+				$reversal_date = substr( current_time( 'mysql' ), 0, 10 );
+				$sale_journal = $this->journal->findByRef( 'sale', $sale_id );
+				if ( $sale_journal !== null ) {
+					$this->journal->reverse( (int) $sale_journal['id'], $reversal_date, 'Pembatalan penjualan ' . $sale['doc_number'], $voided_by );
+				}
+				foreach ( $this->getPayments( $sale_id ) as $payment_row ) {
+					$pay_journal = $this->journal->findByRef( 'sale_payment', (int) $payment_row['id'] );
+					if ( $pay_journal !== null ) {
+						$this->journal->reverse( (int) $pay_journal['id'], $reversal_date, 'Pembatalan pembayaran penjualan ' . $sale['doc_number'], $voided_by );
+					}
+				}
+			}
+
+			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {
-			$this->wpdb->query( 'ROLLBACK' );
+			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
 	}
@@ -291,7 +402,7 @@ class SaleService {
 	public function getItems( int $sale_id ): array {
 		return (array) $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT i.*, p.name AS product_name, p.sku AS product_sku, u.name AS unit_name
+				"SELECT i.*, p.name AS product_name, p.sku AS product_sku, p.thickness_mm AS product_thickness_mm, u.name AS unit_name
 				 FROM {$this->t_items} i
 				 LEFT JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id
 				 LEFT JOIN {$this->wpdb->prefix}sb_units u ON u.id = i.unit_id
@@ -307,6 +418,42 @@ class SaleService {
 			$this->wpdb->prepare( "SELECT * FROM {$this->t_payments} WHERE sale_id = %d ORDER BY payment_date ASC", $sale_id ),
 			ARRAY_A
 		);
+	}
+
+	/**
+	 * Cari pembayaran atas dokumen ini berdasarkan kunci idempotensi.
+	 * Dipakai C-13 (pengiriman ulang) dan handler admin (hindari audit
+	 * ganda). Mengembalikan null bila kunci tidak pernah tercatat.
+	 */
+	public function findByIdempotencyKey( int $sale_id, string $key ): ?array {
+		$key = self::normalizeIdempotencyKey( $key );
+		if ( $key === null ) {
+			return null;
+		}
+		foreach ( $this->getPayments( $sale_id ) as $row ) {
+			if ( ( $row['idempotency_key'] ?? null ) === $key ) {
+				return $row;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Normalisasi kunci idempotensi: kosong → null (tanpa kunci, perilaku
+	 * lama); maks. 64 karakter [A-Za-z0-9_-]; selain itu ditolak.
+	 */
+	public static function normalizeIdempotencyKey( $key ): ?string {
+		if ( $key === null ) {
+			return null;
+		}
+		$key = trim( (string) $key );
+		if ( $key === '' ) {
+			return null;
+		}
+		if ( strlen( $key ) > 64 || ! preg_match( '/^[A-Za-z0-9_-]+$/', $key ) ) {
+			throw new \InvalidArgumentException( 'Kunci idempotensi tidak valid (maks. 64 karakter, huruf/angka/-/_).' );
+		}
+		return $key;
 	}
 
 	// ── Helper Privat ─────────────────────────────────────────────────────────
@@ -347,11 +494,12 @@ class SaleService {
 			if ( $price <= 0 ) {
 				throw new \InvalidArgumentException( "Baris {$line}: harga satuan harus lebih dari nol." );
 			}
-			$disc       = (int) ( $row['discount_amount'] ?? 0 );
-			$line_total = (int) round( $qty * $price ) - $disc;
-			if ( $line_total < 0 ) {
-				throw new \InvalidArgumentException( "Baris {$line}: total baris tidak boleh negatif." );
-			}
+			// C-14: diskon baris tertahan di nilai baris (qty × harga) dan
+			// tidak boleh negatif — total baris mentok di 0, tidak pernah
+			// negatif dan tidak pernah menggelembungkan total.
+			$gross      = (int) round( $qty * $price );
+			$disc       = max( 0, min( (int) ( $row['discount_amount'] ?? 0 ), $gross ) );
+			$line_total = $gross - $disc;
 			$clean[] = [
 				'product_id'      => (int) $row['product_id'],
 				'unit_id'         => (int) $row['unit_id'],

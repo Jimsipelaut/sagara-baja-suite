@@ -4,12 +4,15 @@ namespace SagaraBaja\Modules\Sales\Admin;
 use SagaraBaja\Modules\Sales\Services\SaleService;
 use SagaraBaja\Modules\Sales\Services\ShiftService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
+use SagaraBaja\Modules\Sales\Services\DeliveryNoteService;
+use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Settings\SettingsRepository;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 /**
  * SalesAdmin
@@ -31,6 +34,8 @@ class SalesAdmin {
 	private SaleService $sale_service;
 	private ShiftService $shift_service;
 	private PdfInvoiceService $pdf_service;
+	private DeliveryNoteService $delivery_notes;
+	private DeliveryNotePrintService $delivery_print;
 	private CustomerRepository $customers;
 	private SupplierRepository $suppliers;
 	private AuditLogger $audit;
@@ -43,7 +48,9 @@ class SalesAdmin {
 		CustomerRepository $customers,
 		SupplierRepository $suppliers,
 		AuditLogger $audit,
-		SettingsRepository $settings
+		SettingsRepository $settings,
+		?DeliveryNoteService $delivery_notes = null,
+		?DeliveryNotePrintService $delivery_print = null
 	) {
 		$this->sale_service  = $sale_service;
 		$this->shift_service = $shift_service;
@@ -52,6 +59,8 @@ class SalesAdmin {
 		$this->suppliers     = $suppliers;
 		$this->audit         = $audit;
 		$this->settings      = $settings;
+		$this->delivery_notes = $delivery_notes ?? new DeliveryNoteService( $GLOBALS['wpdb'], new NumberingService( $GLOBALS['wpdb'] ) );
+		$this->delivery_print = $delivery_print ?? new DeliveryNotePrintService();
 	}
 
 	public static function register(): void {
@@ -67,6 +76,10 @@ class SalesAdmin {
 		add_action( 'admin_post_sb_save_supplier', [ $instance, 'handleSaveSupplier' ] );
 		// Cetak invoice: GET param action=sb_print_invoice
 		add_action( 'admin_post_sb_print_invoice', [ $instance, 'handlePrintInvoice' ] );
+		// Surat jalan: buat / void (POST) + cetak (GET via admin-post)
+		add_action( 'admin_post_sb_delivery_note_create', [ $instance, 'handleDeliveryNoteCreate' ] );
+		add_action( 'admin_post_sb_delivery_note_void',   [ $instance, 'handleDeliveryNoteVoid' ] );
+		add_action( 'admin_post_sb_print_delivery_note',  [ $instance, 'handlePrintDeliveryNote' ] );
 	}
 
 	private static function boot(): self {
@@ -75,14 +88,17 @@ class SalesAdmin {
 		$stock       = new StockService( $wpdb );
 		$audit       = new AuditLogger( $wpdb );
 		$settings    = new SettingsRepository( $wpdb );
+		$journal     = new JournalService( $wpdb, $numbering );
 		return new self(
-			new SaleService( $wpdb, $numbering, $stock ),
+			new SaleService( $wpdb, $numbering, $stock, $journal ),
 			new ShiftService( $wpdb ),
 			new PdfInvoiceService(),
 			new CustomerRepository( $wpdb ),
 			new SupplierRepository( $wpdb ),
 			$audit,
-			$settings
+			$settings,
+			new DeliveryNoteService( $wpdb, $numbering ),
+			new DeliveryNotePrintService()
 		);
 	}
 
@@ -94,6 +110,7 @@ class SalesAdmin {
 		add_submenu_page( 'sagara-baja', 'Pelanggan',  'Pelanggan',  'sb_view_sales',     'sb-customers', [ $this, 'pageCustomers' ] );
 		add_submenu_page( 'sagara-baja', 'Supplier',   'Supplier',   'sb_view_sales',     'sb-suppliers', [ $this, 'pageSuppliers' ] );
 		add_submenu_page( 'sagara-baja', 'Shift Kasir','Shift Kasir','sb_manage_shifts',  'sb-shifts',    [ $this, 'pageShifts' ] );
+		add_submenu_page( 'sagara-baja', 'Surat Jalan','Surat Jalan','sb_view_sales',     'sb-delivery-notes', [ $this, 'pageDeliveryNotes' ] );
 	}
 
 	// ── Halaman: Daftar Penjualan ─────────────────────────────────────────────
@@ -120,7 +137,12 @@ class SalesAdmin {
 			echo '<td>' . esc_html( $s['customer_id'] ? "ID#{$s['customer_id']}" : 'Umum' ) . '</td>';
 			echo '<td>Rp ' . esc_html( number_format( (int) $s['grand_total'], 0, ',', '.' ) ) . '</td>';
 			echo '<td>' . esc_html( $s['status'] ) . '</td>';
-			echo '<td><a href="' . $print_url . '" target="_blank">Cetak</a></td>';
+			echo '<td><a href="' . $print_url . '" target="_blank">Cetak</a>';
+			if ( in_array( $s['status'], [ 'terbit', 'lunas' ], true ) ) {
+				$sj_url = esc_url( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $s['id'] ) );
+				echo ' | <a href="' . $sj_url . '">Surat Jalan</a>';
+			}
+			echo '</td>';
 			echo '</tr>';
 		}
 		echo '</tbody></table></div>';
@@ -289,6 +311,90 @@ class SalesAdmin {
 		echo '</div>';
 	}
 
+	// ── Halaman: Surat Jalan ──────────────────────────────────────────────────
+
+	public function pageDeliveryNotes(): void {
+		if ( ! current_user_can( 'sb_view_sales' ) ) {
+			wp_die( 'Akses ditolak.' );
+		}
+		$sale_id = (int) ( $_GET['sale_id'] ?? 0 );
+
+		echo '<div class="wrap"><h1>Surat Jalan</h1>';
+
+		if ( $sale_id > 0 ) {
+			$sale = $this->sale_service->find( $sale_id );
+			if ( ! $sale ) {
+				echo '<div class="notice notice-error"><p>Dokumen penjualan tidak ditemukan.</p></div>';
+			} else {
+				echo '<h2>Penjualan ' . esc_html( $sale['doc_number'] ) . ' (status: ' . esc_html( $sale['status'] ) . ')</h2>';
+				$active = $this->delivery_notes->findActiveBySale( $sale_id );
+				if ( $active ) {
+					$print_url = esc_url( admin_url( 'admin-post.php?action=sb_print_delivery_note&id=' . $active['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_sj_' . $active['id'] ) ) );
+					echo '<p>Surat jalan aktif: <strong>' . esc_html( $active['doc_number'] ) . '</strong> — <a href="' . $print_url . '" target="_blank">Cetak</a></p>';
+					echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:520px">';
+					echo '<h3 style="margin-top:0">Batalkan Surat Jalan</h3>';
+					echo '<input type="hidden" name="action" value="sb_delivery_note_void">';
+					echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_delivery_note_void' ) ) . '">';
+					echo '<input type="hidden" name="note_id" value="' . esc_attr( $active['id'] ) . '">';
+					echo '<p><label>Alasan pembatalan:</label><br><input type="text" name="void_reason" required style="width:100%"></p>';
+					echo '<button type="submit" class="button">Void Surat Jalan</button>';
+					echo '</form>';
+				} elseif ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
+					echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:520px">';
+					echo '<h3 style="margin-top:0">Buat Surat Jalan</h3>';
+					echo '<input type="hidden" name="action" value="sb_delivery_note_create">';
+					echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_delivery_note_create' ) ) . '">';
+					echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
+					echo '<p><label>No. Kendaraan:</label><br><input type="text" name="vehicle_no" style="width:100%"></p>';
+					echo '<p><label>Nama Supir:</label><br><input type="text" name="driver_name" style="width:100%"></p>';
+					echo '<p><label>Keterangan:</label><br><textarea name="notes" rows="2" style="width:100%"></textarea></p>';
+					echo '<button type="submit" class="button button-primary">Terbitkan Surat Jalan</button>';
+					echo '</form>';
+				} else {
+					echo '<div class="notice notice-warning"><p>Surat jalan hanya bisa dibuat dari penjualan yang sudah terbit.</p></div>';
+				}
+
+				$history = $this->delivery_notes->listBySale( $sale_id );
+				if ( $history ) {
+					echo '<h3>Riwayat Surat Jalan Penjualan Ini</h3>';
+					echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>No. Surat Jalan</th><th>Diterbitkan</th><th>Kendaraan</th><th>Supir</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+					foreach ( $history as $n ) {
+						$print_url = esc_url( admin_url( 'admin-post.php?action=sb_print_delivery_note&id=' . $n['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_sj_' . $n['id'] ) ) );
+						echo '<tr>';
+						echo '<td>' . esc_html( $n['doc_number'] ) . '</td>';
+						echo '<td>' . esc_html( $n['issued_at'] ) . '</td>';
+						echo '<td>' . esc_html( $n['vehicle_no'] ?? '-' ) . '</td>';
+						echo '<td>' . esc_html( $n['driver_name'] ?? '-' ) . '</td>';
+						echo '<td>' . esc_html( $n['status'] === 'issued' ? 'Aktif' : 'Void' ) . '</td>';
+						echo '<td><a href="' . $print_url . '" target="_blank">Cetak</a></td>';
+						echo '</tr>';
+					}
+					echo '</tbody></table>';
+				}
+			}
+		}
+
+		$notes = $this->delivery_notes->list( 100 );
+		echo '<h2 style="margin-top:24px">Daftar Surat Jalan</h2>';
+		echo '<table class="wp-list-table widefat fixed striped">';
+		echo '<thead><tr><th>No. Surat Jalan</th><th>Penjualan</th><th>Diterbitkan</th><th>Kendaraan</th><th>Supir</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+		foreach ( $notes as $n ) {
+			$sale      = $this->sale_service->find( (int) $n['sale_id'] );
+			$print_url = esc_url( admin_url( 'admin-post.php?action=sb_print_delivery_note&id=' . $n['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_sj_' . $n['id'] ) ) );
+			$view_url  = esc_url( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $n['sale_id'] ) );
+			echo '<tr>';
+			echo '<td>' . esc_html( $n['doc_number'] ) . '</td>';
+			echo '<td><a href="' . $view_url . '">' . esc_html( $sale['doc_number'] ?? ( '#' . $n['sale_id'] ) ) . '</a></td>';
+			echo '<td>' . esc_html( $n['issued_at'] ) . '</td>';
+			echo '<td>' . esc_html( $n['vehicle_no'] ?? '-' ) . '</td>';
+			echo '<td>' . esc_html( $n['driver_name'] ?? '-' ) . '</td>';
+			echo '<td>' . esc_html( $n['status'] === 'issued' ? 'Aktif' : 'Void' ) . '</td>';
+			echo '<td><a href="' . $print_url . '" target="_blank">Cetak</a></td>';
+			echo '</tr>';
+		}
+		echo '</tbody></table></div>';
+	}
+
 	// ── Handler POST ──────────────────────────────────────────────────────────
 
 	public function handleSaleDraft(): void {
@@ -359,13 +465,25 @@ class SalesAdmin {
 		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_add_payment' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
+		// C-13: bila pengiriman ini sudah pernah tercatat (klik ganda),
+		// langsung kembali tanpa audit log baru — service mengembalikan
+		// pembayaran lama, bukan mencatat yang baru.
+		$idem_key = sanitize_text_field( $_POST['idempotency_key'] ?? '' );
+		if ( $idem_key !== '' ) {
+			$existing = $this->sale_service->findByIdempotencyKey( $sale_id, $idem_key );
+			if ( $existing !== null ) {
+				wp_redirect( admin_url( 'admin.php?page=sb-sales&paid=' . $sale_id ) );
+				exit;
+			}
+		}
 		try {
 			$pid = $this->sale_service->addPayment( $sale_id, [
-				'method'     => sanitize_text_field( $_POST['method'] ?? 'tunai' ),
-				'amount'     => (int) ( $_POST['amount'] ?? 0 ),
-				'reference'  => sanitize_text_field( $_POST['reference'] ?? '' ),
-				'notes'      => sanitize_textarea_field( $_POST['notes'] ?? '' ),
-				'created_by' => get_current_user_id(),
+				'method'          => sanitize_text_field( $_POST['method'] ?? 'tunai' ),
+				'amount'          => (int) ( $_POST['amount'] ?? 0 ),
+				'reference'       => sanitize_text_field( $_POST['reference'] ?? '' ),
+				'notes'           => sanitize_textarea_field( $_POST['notes'] ?? '' ),
+				'idempotency_key' => $idem_key,
+				'created_by'      => get_current_user_id(),
 			] );
 			$this->audit->log( 'payment_added', 'sb_payments', $pid, null, [] );
 			wp_redirect( admin_url( 'admin.php?page=sb-sales&paid=' . $sale_id ) );
@@ -459,7 +577,65 @@ class SalesAdmin {
 		$store    = $this->settings->all();
 		$customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
 
-		echo $this->pdf_service->render( $sale, $items, $payments, $store, $customer );
+		$cashier      = ! empty( $sale['cashier_user_id'] ) ? get_userdata( (int) $sale['cashier_user_id'] ) : false;
+		$cashier_name = $cashier ? $cashier->display_name : null;
+
+		echo $this->pdf_service->render( $sale, $items, $payments, $store, $customer, $cashier_name );
+		exit;
+	}
+
+	public function handleDeliveryNoteCreate(): void {
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_delivery_note_create' );
+		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
+		try {
+			$note = $this->delivery_notes->create( $sale_id, [
+				'vehicle_no'  => sanitize_text_field( $_POST['vehicle_no'] ?? '' ),
+				'driver_name' => sanitize_text_field( $_POST['driver_name'] ?? '' ),
+				'notes'       => sanitize_textarea_field( $_POST['notes'] ?? '' ),
+			], get_current_user_id() );
+			wp_redirect( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $sale_id . '&sj_created=' . $note['id'] ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( 'Gagal membuat surat jalan: ' . $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public function handleDeliveryNoteVoid(): void {
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_delivery_note_void' );
+		$note_id = (int) ( $_POST['note_id'] ?? 0 );
+		$reason  = sanitize_textarea_field( $_POST['void_reason'] ?? '' );
+		try {
+			$note = $this->delivery_notes->find( $note_id );
+			$this->delivery_notes->void( $note_id, $reason, get_current_user_id() );
+			$sale_id = $note ? (int) $note['sale_id'] : 0;
+			wp_redirect( admin_url( 'admin.php?page=sb-delivery-notes' . ( $sale_id ? '&sale_id=' . $sale_id : '' ) . '&sj_voided=' . $note_id ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public function handlePrintDeliveryNote(): void {
+		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		$id = (int) ( $_GET['id'] ?? 0 );
+		check_admin_referer( 'sb_print_sj_' . $id );
+
+		$note = $this->delivery_notes->find( $id );
+		if ( ! $note ) wp_die( 'Surat jalan tidak ditemukan.' );
+
+		$sale = $this->sale_service->find( (int) $note['sale_id'] );
+		if ( ! $sale ) wp_die( 'Dokumen penjualan asal tidak ditemukan.' );
+
+		$items    = $this->sale_service->getItems( (int) $note['sale_id'] );
+		$store    = $this->settings->all();
+		$customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
+
+		$issuer      = ! empty( $note['created_by'] ) ? get_userdata( (int) $note['created_by'] ) : false;
+		$issuer_name = $issuer ? $issuer->display_name : null;
+
+		echo $this->delivery_print->render( $note, $sale, $items, $store, $customer, $issuer_name );
 		exit;
 	}
 }
