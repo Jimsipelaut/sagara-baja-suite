@@ -2,7 +2,7 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> Status: **Sprint 4 selesai** — Pembukuan lengkap (0.6.0): bagan akun + jurnal otomatis, kas & bank, biaya operasional, penutupan periode, dan laporan keuangan (laba rugi, neraca, arus kas, buku besar) selesai dan terverifikasi runtime; C-11 ditutup. Invoice resmi diselaraskan ke format FKP/Faktur Penjualan standar (0.6.1). Jurnal HPP menunggu keputusan metode costing Owner (C-07). Permintaan baru 2026-11-30 (9 butir) disebar ke Sprint 0–7 di [PROGRESS.md](PROGRESS.md) — 2 diimplementasi (jatuh tempo 14 hari, kategori warna ketebalan), 7 masih menunggu keputusan/data Owner/Naufal. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
+> Status: **Sprint 4 selesai** — Pembukuan lengkap (0.6.0): bagan akun + jurnal otomatis, kas & bank, biaya operasional, penutupan periode, dan laporan keuangan (laba rugi, neraca, arus kas, buku besar) selesai dan terverifikasi runtime; C-11 ditutup. Invoice resmi diselaraskan ke format FKP/Faktur Penjualan standar (0.6.1). **Sprint 5 (5/6) — HR (0.7.0–0.8.4): master data karyawan + seeder data contoh (0.7.0), absensi check-in/out, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), data karyawan + dokumen + riwayat (0.8.4). Sprint 6 selesai (0.8.0): lembur, komponen gaji, kasbon, proses gaji (pratinjau, kunci), slip gaji HTML siap cetak, jurnal penggajian. Sprint 7 Fase 4 — laporan penggajian (0.8.1): ringkasan gaji per periode + kasbon berjalan di tab Laporan halaman Penggajian; 4 butir proses Sprint 7 (UAT, pelatihan, paralel run, go-live) DITUNDA user 2 Des 2026 ke lain waktu. Revisi Attendance selesai (0.8.2): scan absensi HP dengan GPS + barcode + anti titip absen (device binding), izin/cuti via baris pending + ACC admin, laporan + export CSV, jam buka/terlambat bisa diubah di Pengaturan; semua pengaturan hanya dapat diubah Super Admin (sb_owner). Sprint 6 Fase 5 — komponen gaji sebagai data (0.8.3, usulan): CRUD komponen potongan/lembur oleh Super Admin + jenis lembur per pengajuan; perubahan komponen hanya memengaruhi periode berikutnya, periode terkunci tidak berubah.** Jurnal HPP menunggu keputusan metode costing Owner (C-07). Permintaan baru 2026-11-30 (9 butir) disebar ke Sprint 0–7 di [PROGRESS.md](PROGRESS.md) — 2 diimplementasi (jatuh tempo 14 hari, kategori warna ketebalan), 7 masih menunggu keputusan/data Owner/Naufal. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
 
 ---
 
@@ -38,10 +38,10 @@ Satu sistem terpadu yang menghubungkan transaksi harian toko dengan stok, pembuk
 | **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi berformat FKP (Faktur Penjualan standar) & nota non-resmi, pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari); rencana: surat jalan & surat pre order berlogo dan ditandatangani kasir, harga POS dapat diedit Super Admin, diskon untuk customer tertentu, 6 data vendor menyusul |
 | **Purchasing** | ✅ Selesai (Sprint 3 + Sprint 4 slice) | PO (draft → disetujui → diterima/batal), penerimaan barang (sebagian/penuh, tolak over-receipt), hutang usaha tercatat; pembayaran hutang selesai di Sprint 4 (AP payment + Admin UI Purchasing, Migration_005, nomor BYR-SB/) |
 | **Accounting** | ✅ Selesai (Sprint 4) | Bagan akun (COA standar 14 akun), jurnal otomatis dari penjualan/pembelian/pembayaran (idempoten per dokumen, nomor JUR-SB/), jurnal manual biaya operasional, kas & bank (saldo turunan jurnal), penutupan periode terkunci, laporan laba rugi/neraca/arus kas/buku besar; jurnal HPP menunggu keputusan costing Owner |
-| HR | 🔲 Sprint 5 | Profil karyawan, dokumen, riwayat jabatan dan gaji; rencana: 6 data karyawan menyusul dari Naufal (data belum dikirim) |
-| Attendance | 🔲 Sprint 5 | Absen HP/QR, shift, izin, cuti, rekap bulanan |
-| Payroll | 🔲 Sprint 6 | Komponen gaji, lembur, kasbon, potongan, slip gaji PDF |
-| Reports | 🔲 Sprint 7 | Dashboard, laporan stok, penjualan, piutang, gaji, ekspor Excel dan PDF |
+| HR | ✅ Selesai (Sprint 5, tahap 1) | Master data karyawan + seeder data contoh (0.7.0); 6 data asli dimasukkan via admin (menunggu koreksi), absensi, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), halaman detail karyawan: tab Data/Dokumen/Riwayat — dokumen KTP/KK/NPWP/Kontrak Kerja/Lainnya (maks 5 MB, pdf/jpg/png) + riwayat perubahan otomatis (0.8.4) |
+| Attendance | ✅ Selesai (Sprint 5) | Absensi check-in/out, izin/cuti, rekap bulanan selesai; revisi 0.8.2: scan HP (GPS + barcode + device binding anti titip absen, jam buka 07:00 / terlambat setelah 08:00 bisa diubah di Pengaturan), izin/cuti via baris pending + ACC admin + lampiran, laporan + export CSV; rekap tidak menghitung alpa (butuh kalender hari kerja); jadwal shift kerja karyawan belum dibangun |
+| Payroll | ✅ Selesai (Sprint 6) | Pengajuan/persetujuan lembur (tarif per jam = gaji pokok / 173, konfigurabel), komponen gaji + kasbon + potongan (BPJS/PPh 21 opsional, default nonaktif), proses gaji per periode (pratinjau, kunci), slip gaji HTML siap cetak, jurnal penggajian (Dr Beban Gaji / Cr Hutang Usaha sebesar bruto), laporan gaji per periode + kasbon berjalan (tab Laporan, 0.8.1), komponen gaji sebagai data yang bisa di-CRUD Super Admin dari halaman Komponen Gaji (0.8.3) |
+| Reports | 🔲 Sprint 7 (proses ditunda) | Laporan per modul sudah ada (laporan keuangan 0.6.0, laporan gaji 0.8.1, rekap absensi, kartu stok; umur piutang masih sebagai service tanpa tampilan); tersisa dashboard terpadu + ekspor Excel/PDF dan 4 butir proses UAT/pelatihan/paralel/go-live (DITUNDA user 2 Des 2026 ke lain waktu) |
 
 Spesifikasi lengkap ada di dokumen SRS (kebutuhan fungsional, non-fungsional, alur bisnis, pertanyaan terbuka).
 
@@ -58,7 +58,7 @@ Folder `database/` berisi dua file SQL yang dapat langsung diimport:
 
 **30 produk dummy** mencakup: Besi Beton Ulir/Polos SNI (6–16mm), Hollow Galvanis, Wiremesh M6/M8, Kanal C75, Reng Baja Ringan, Atap Spandek, Genteng Metal, Semen Tiga Roda 50kg, Semen Gresik 40kg, Mortar Perekat Hebel, Bata Ringan Hebel, Pasir Pasang, Batu Split, Triplek 9/12/18mm, Papan GRC, Baut Roofing, Paku Kayu.
 
-**Rencana:** 6 data vendor dan 6 data karyawan menyusul (data dari Owner/Naufal).
+**Rencana:** 6 data vendor menyusul (data dari Owner); 6 data karyawan sudah dimasukkan (Des 2026).
 
 ---
 
@@ -88,10 +88,10 @@ sagara-baja-suite/
 │   ├── sales/              # CustomerRepository, SupplierRepository, ShiftService, SaleService, PdfInvoiceService, PosFrontend
 │   ├── purchasing/         # PurchaseOrderService, GoodsReceiptService, SupplierPaymentService, PurchasingAdmin (Admin UI sejak slice Sprint 4)
 │   ├── accounting/         # JournalService, CashBankService, ExpenseService, PeriodService, ReportService, AccountingAdmin
-│   ├── hr/                 # Kerangka — Sprint 5
-│   ├── attendance/         # Kerangka — Sprint 5
-│   ├── payroll/            # Kerangka — Sprint 6
-│   ├── reports/            # Kerangka — Sprint 7
+│   ├── hr/                 # EmployeeRepository, EmployeeDocumentRepository, EmployeeHistoryRepository, EmployeeSeeder, HrAdmin (Sprint 5 selesai 0.8.4)
+│   ├── attendance/         # AttendanceService, BarcodeService, ScanService, AttendanceAdmin (Sprint 5 + revisi 0.8.2)
+│   ├── payroll/            # PayrollService, PayrollComponentService, PayslipService, PayrollReportService, PayrollAdmin, PayrollComponentAdmin (Sprint 6 + laporan gaji 0.8.1 + komponen gaji 0.8.3)
+│   ├── reports/            # Kerangka — Sprint 7 (dashboard + ekspor menyusul; laporan per modul ada di modul masing-masing)
 │   ├── invoice/            # Kerangka — dokumen cetak saat ini di sales/PdfInvoiceService
 │   └── pos/                # Kerangka — terminal POS saat ini di sales/PosFrontend
 ├── assets/
@@ -105,14 +105,14 @@ sagara-baja-suite/
 
 | Peran WordPress | Akses |
 |---|---|
-| `sb_owner` | Semua fitur termasuk laporan keuangan dan gaji |
-| `sb_admin` | Semua fitur kecuali pengaturan peran pengguna |
+| `sb_owner` (Super Admin) | Semua fitur termasuk laporan keuangan dan gaji; satu-satunya peran yang dapat mengubah pengaturan |
+| `sb_admin` | Dashboard, inventory, POS/penjualan, purchasing, karyawan, absensi; tanpa pengaturan toko, penggajian, dan akuntansi |
 | `sb_cashier` | Terminal POS, shift kasir, cetak struk |
 | `sb_warehouse` | Stok masuk/keluar, opname, transfer gudang |
-| `sb_finance` | Invoice, jurnal, laporan keuangan dan piutang/hutang; Purchasing hanya lihat — pencatatan pembayaran hutang butuh Admin/Owner (`sb_manage_purchasing`) |
-| `sb_employee` | Data diri sendiri, slip gaji sendiri |
+| `sb_finance` | Invoice, jurnal, laporan keuangan dan piutang/hutang, penggajian; Purchasing hanya lihat — pencatatan pembayaran hutang butuh Admin/Owner (`sb_manage_purchasing`) |
+| `sb_employee` | Hanya absensi + data diri sendiri; slip gaji sendiri BELUM bisa dilihat (belum ada halamannya — pekerjaan lanjutan) |
 
-Rencana: peran Marketing (2 orang) — bentuk role-nya (baru vs pakai yang ada) masih diputuskan. **Super Admin** untuk edit harga di kasir diasumsikan = `sb_owner` (perlu konfirmasi).
+Rencana: peran Marketing (2 orang) — bentuk role-nya (baru vs pakai yang ada) masih diputuskan. **Super Admin** untuk edit harga di kasir = `sb_owner` (dikonfirmasi user 2 Des 2026).
 
 ---
 
@@ -129,7 +129,7 @@ Konsep dan alur dipelajari dari proyek open source berikut. Kode tidak disalin.
 ## 8. Konvensi pengembangan
 
 - Seluruh aturan kerja dan standar mutu ada di [SOUL.md](SOUL.md). Wajib dibaca sebelum mengubah kode.
-- Branch: `main` (stabil, selalu lulus test), `develop` (aktif).
+- Branch: `main` (stabil, selalu lulus test), `develop` (aktif), `dev` (aktif, milik kontributor Naufal).
 - Commit: `tipe(modul): ringkasan`, misalnya `feat(inventory): tambah konversi satuan`.
 - Jalankan `php -d zend.assertions=1 -d assert.exception=1 tests/run.php` sebelum setiap commit — harus exit 0. (Tanpa flag itu, `php tests/run.php` menolak jalan: assert() tidak aktif di php.ini production dan hasil "lulus" akan palsu.)
 - Setiap perubahan perilaku disertai tes dan pembaruan README.md + [PROGRESS.md](PROGRESS.md) dalam commit/push yang sama — dokumen tidak boleh tertinggal dari kode (keputusan 2026-12-01).

@@ -40,6 +40,8 @@ class SettingsRepository {
             'decimal_places'  => 0,
             'vat_enabled'     => 0,
             'vat_rate_pct'    => 11,
+            'sb_attendance_open_time'  => '07:00',
+            'sb_attendance_start_time' => '08:00',
         ];
     }
 
@@ -77,8 +79,18 @@ class SettingsRepository {
             'decimal_places'  => max( 0, min( 4, (int) ( $data['decimal_places'] ?? $current['decimal_places'] ) ) ),
             'vat_enabled'     => ! empty( $data['vat_enabled'] ) ? 1 : 0,
             'vat_rate_pct'    => max( 0, (float) ( $data['vat_rate_pct'] ?? $current['vat_rate_pct'] ) ),
+            'sb_attendance_open_time'  => self::clean_time( $data['sb_attendance_open_time'] ?? $current['sb_attendance_open_time'] ?? '07:00', '07:00' ),
+            'sb_attendance_start_time' => self::clean_time( $data['sb_attendance_start_time'] ?? $current['sb_attendance_start_time'] ?? '08:00', '08:00' ),
         ];
 
         return update_option( self::OPTION_KEY, $clean );
+    }
+
+    private static function clean_time( mixed $value, string $fallback ): string {
+        $value = is_string( $value ) ? trim( $value ) : '';
+        if ( preg_match( '/^([01]\d|2[0-3]):[0-5]\d$/', $value ) ) {
+            return $value;
+        }
+        return $fallback;
     }
 }

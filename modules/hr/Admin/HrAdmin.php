@@ -1,0 +1,748 @@
+<?php
+namespace SagaraBaja\Modules\Hr\Admin;
+
+use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Modules\Attendance\Services\ScanService;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeHistoryRepository;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Hr\Seeders\EmployeeSeeder;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+	exit;
+}
+
+/**
+ * Halaman admin WordPress untuk master data karyawan:
+ * daftar + cari, tambah/ubah, nonaktifkan, dan seed data contoh.
+ * Halaman detail per karyawan memakai tab Data / Dokumen / Riwayat:
+ * dokumen diunggah ke uploads/sb-employee-docs (maks 5 MB, pdf/jpg/png)
+ * dan riwayat perubahan tercatat otomatis oleh repository.
+ * NIK lengkap hanya tampil di formulir tambah/ubah, tidak di tabel daftar.
+ */
+class HrAdmin {
+	public static function register(): void {
+		add_action( 'admin_menu', [ self::class, 'add_menus' ], 20 );
+		add_action( 'admin_post_sb_seed_employees', [ self::class, 'handle_seed_employees' ] );
+		add_action( 'admin_post_sb_save_employee', [ self::class, 'handle_save_employee' ] );
+		add_action( 'admin_post_sb_deactivate_employee', [ self::class, 'handle_deactivate_employee' ] );
+		add_action( 'admin_post_sb_reset_employee_device', [ self::class, 'handle_reset_employee_device' ] );
+		add_action( 'admin_post_sb_upload_employee_document', [ self::class, 'handle_upload_employee_document' ] );
+		add_action( 'admin_post_sb_delete_employee_document', [ self::class, 'handle_delete_employee_document' ] );
+		add_action( 'admin_post_sb_download_employee_document', [ self::class, 'handle_download_employee_document' ] );
+	}
+
+	public static function add_menus(): void {
+		add_submenu_page(
+			'sagara-baja',
+			__( 'Karyawan', 'sagara-baja-suite' ),
+			__( 'Karyawan', 'sagara-baja-suite' ),
+			Capabilities::VIEW_EMPLOYEES,
+			'sb-employees',
+			[ self::class, 'render_employees_page' ]
+		);
+	}
+
+	public static function handle_seed_employees(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_seed_employees_action', 'sb_seed_employees_nonce' );
+
+		$seeder = new EmployeeSeeder();
+		$result = $seeder->run();
+
+		AuditLogger::log(
+			'seed_employees',
+			'employee',
+			null,
+			null,
+			[ 'created' => $result['created'], 'skipped' => $result['skipped'] ]
+		);
+
+		wp_safe_redirect( add_query_arg(
+			[ 'page' => 'sb-employees', 'seeded' => '1', 'created' => $result['created'], 'skipped' => $result['skipped'] ],
+			admin_url( 'admin.php' )
+		) );
+		exit;
+	}
+
+	public static function handle_save_employee(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_employee_save_action', 'sb_employee_save_nonce' );
+
+		$repo = new EmployeeRepository();
+		$id   = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+
+		$data = [
+			'name'        => isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '',
+			'position'    => isset( $_POST['position'] ) ? sanitize_text_field( wp_unslash( $_POST['position'] ) ) : '',
+			'birth_place' => isset( $_POST['birth_place'] ) ? sanitize_text_field( wp_unslash( $_POST['birth_place'] ) ) : '',
+			'birth_date'  => isset( $_POST['birth_date'] ) ? sanitize_text_field( wp_unslash( $_POST['birth_date'] ) ) : '',
+			'gender'      => isset( $_POST['gender'] ) ? sanitize_text_field( wp_unslash( $_POST['gender'] ) ) : '',
+			'religion'    => isset( $_POST['religion'] ) ? sanitize_text_field( wp_unslash( $_POST['religion'] ) ) : '',
+			'address'     => isset( $_POST['address'] ) ? sanitize_textarea_field( wp_unslash( $_POST['address'] ) ) : '',
+			'nik'         => isset( $_POST['nik'] ) ? sanitize_text_field( wp_unslash( $_POST['nik'] ) ) : '',
+			'phone'       => isset( $_POST['phone'] ) ? sanitize_text_field( wp_unslash( $_POST['phone'] ) ) : '',
+		];
+
+		// Kolom kosong dari formulir berarti tidak diisi (NULL), bukan string kosong.
+		if ( $data['birth_date'] === '' ) {
+			$data['birth_date'] = null;
+		}
+		if ( $data['gender'] === '' ) {
+			$data['gender'] = null;
+		}
+		if ( $data['nik'] === '' ) {
+			$data['nik'] = null;
+		}
+
+		try {
+			if ( $id > 0 ) {
+				$existing = $repo->find( $id );
+				if ( ! $existing ) {
+					wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
+				}
+				$repo->update( $id, $data );
+				AuditLogger::log( 'update_employee', 'employee', (string) $existing['employee_code'], null, [ 'name' => $data['name'] ] );
+			} else {
+				$new_id  = $repo->create( $data );
+				$created = $repo->find( $new_id );
+				AuditLogger::log( 'create_employee', 'employee', (string) ( $created['employee_code'] ?? $new_id ), null, [ 'name' => $data['name'] ] );
+			}
+		} catch ( \InvalidArgumentException $e ) {
+			self::render_employee_form( $id > 0 ? $repo->find( $id ) : null, $e->getMessage(), $data );
+			return;
+		}
+
+		wp_safe_redirect( add_query_arg( [ 'page' => 'sb-employees', 'saved' => '1' ], admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	public static function handle_deactivate_employee(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_deactivate_employee_action', 'sb_deactivate_employee_nonce' );
+
+		$id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		if ( $id <= 0 ) {
+			wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+
+		$repo     = new EmployeeRepository();
+		$employee = $repo->find( $id );
+		if ( ! $employee ) {
+			wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+
+		$repo->deactivate( $id );
+		AuditLogger::log( 'deactivate_employee', 'employee', (string) $employee['employee_code'], [ 'is_active' => 1 ], [ 'is_active' => 0 ] );
+
+		wp_safe_redirect( add_query_arg( [ 'page' => 'sb-employees', 'deactivated' => '1' ], admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	public static function handle_reset_employee_device(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_reset_employee_device_action', 'sb_reset_employee_device_nonce' );
+
+		$id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		if ( $id <= 0 ) {
+			wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+
+		$repo     = new EmployeeRepository();
+		$employee = $repo->find( $id );
+		if ( ! $employee ) {
+			wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+
+		( new ScanService() )->resetDevice( $id );
+		AuditLogger::log( 'reset_employee_device', 'employee', (string) $employee['employee_code'] );
+
+		wp_safe_redirect( add_query_arg( [ 'page' => 'sb-employees', 'devicereset' => '1' ], admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	public static function handle_upload_employee_document(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_upload_employee_document_action', 'sb_upload_employee_document_nonce' );
+
+		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$repo        = new EmployeeRepository();
+		$employee    = $repo->find( $employee_id );
+		if ( ! $employee ) {
+			wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+
+		$doc_type = isset( $_POST['doc_type'] ) ? sanitize_text_field( wp_unslash( $_POST['doc_type'] ) ) : '';
+		$label    = isset( $_POST['label'] ) ? sanitize_text_field( wp_unslash( $_POST['label'] ) ) : '';
+		if ( $label === '' ) {
+			$label = $doc_type;
+		}
+
+		try {
+			$moved = self::handle_employee_document_upload();
+			( new EmployeeDocumentRepository() )->create( $employee_id, [
+				'doc_type'    => $doc_type,
+				'label'       => $label,
+				'file_path'   => $moved['file_path'],
+				'file_size'   => $moved['file_size'],
+				'mime_type'   => $moved['mime_type'],
+				'uploaded_by' => get_current_user_id(),
+			] );
+			AuditLogger::log( 'upload_employee_document', 'employee_document', (string) $employee['employee_code'], null, [ 'doc_type' => $doc_type, 'label' => $label ] );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			wp_safe_redirect( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'view', 'id' => $employee_id, 'tab' => 'dokumen', 'docerror' => rawurlencode( $e->getMessage() ) ], admin_url( 'admin.php' ) ) );
+			exit;
+		}
+
+		wp_safe_redirect( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'view', 'id' => $employee_id, 'tab' => 'dokumen', 'uploaded' => '1' ], admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	public static function handle_delete_employee_document(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_delete_employee_document_action', 'sb_delete_employee_document_nonce' );
+
+		$document_id = isset( $_POST['document_id'] ) ? (int) $_POST['document_id'] : 0;
+		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+
+		$deleted = ( new EmployeeDocumentRepository() )->delete( $document_id );
+		if ( ! $deleted ) {
+			wp_die( esc_html__( 'Dokumen tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+
+		// Hapus berkas fisiknya; kegagalan di sini tidak membatalkan
+		// penghapusan catatan (yang sudah tercatat di riwayat).
+		$uploads = wp_upload_dir();
+		$path    = rtrim( (string) $uploads['basedir'], '/' ) . '/' . ltrim( (string) $deleted['file_path'], '/' );
+		$real    = realpath( $path );
+		$base    = realpath( rtrim( (string) $uploads['basedir'], '/' ) );
+		if ( $real !== false && $base !== false && strpos( $real, $base ) === 0 && is_file( $real ) ) {
+			unlink( $real );
+		}
+
+		$employee = ( new EmployeeRepository() )->find( $employee_id );
+		AuditLogger::log( 'delete_employee_document', 'employee_document', $employee ? (string) $employee['employee_code'] : null, [ 'label' => (string) $deleted['label'] ], null );
+
+		wp_safe_redirect( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'view', 'id' => $employee_id, 'tab' => 'dokumen', 'deleted' => '1' ], admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	public static function handle_download_employee_document(): void {
+		if ( ! current_user_can( Capabilities::VIEW_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_download_employee_document_action', 'sb_download_employee_document_nonce' );
+
+		$document_id = isset( $_GET['document_id'] ) ? (int) $_GET['document_id'] : 0;
+		$doc         = ( new EmployeeDocumentRepository() )->find( $document_id );
+		if ( ! $doc ) {
+			wp_die( esc_html__( 'Dokumen tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+
+		$uploads = wp_upload_dir();
+		$base    = realpath( rtrim( (string) $uploads['basedir'], '/' ) );
+		$path    = rtrim( (string) $uploads['basedir'], '/' ) . '/' . ltrim( (string) $doc['file_path'], '/' );
+		$real    = realpath( $path );
+		if ( $real === false || $base === false || strpos( $real, $base ) !== 0 || ! is_file( $real ) ) {
+			wp_die( esc_html__( 'Berkas dokumen tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+
+		nocache_headers();
+		header( 'Content-Type: ' . (string) $doc['mime_type'] );
+		header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( basename( (string) $doc['file_path'] ) ) . '"' );
+		header( 'Content-Length: ' . (string) filesize( $real ) );
+		readfile( $real );
+		exit;
+	}
+
+	/**
+	 * Unggah dokumen karyawan ke subdirektori uploads/sb-employee-docs.
+	 * Pola sama seperti lampiran izin (AttendanceAdmin): wp_handle_upload
+	 * + filter upload_dir sementara + validasi tipe dan ukuran (maks 5 MB).
+	 *
+	 * @return array{file_path:string, file_size:int, mime_type:string}
+	 */
+	private static function handle_employee_document_upload(): array {
+		if ( empty( $_FILES['document_file'] ) || ! is_array( $_FILES['document_file'] ) ) {
+			throw new \InvalidArgumentException( 'Pilih berkas dokumen yang akan diunggah.' );
+		}
+		$file = $_FILES['document_file'];
+		if ( (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE ) === UPLOAD_ERR_NO_FILE ) {
+			throw new \InvalidArgumentException( 'Pilih berkas dokumen yang akan diunggah.' );
+		}
+		if ( (int) $file['error'] !== UPLOAD_ERR_OK ) {
+			throw new \RuntimeException( 'Gagal mengunggah dokumen.' );
+		}
+		if ( (int) $file['size'] > EmployeeDocumentRepository::MAX_SIZE ) {
+			throw new \InvalidArgumentException( 'Dokumen maksimal 5 MB.' );
+		}
+		$ext = strtolower( pathinfo( (string) $file['name'], PATHINFO_EXTENSION ) );
+		if ( ! in_array( $ext, [ 'jpg', 'jpeg', 'png', 'pdf' ], true ) ) {
+			throw new \InvalidArgumentException( 'Dokumen harus berupa file pdf, jpg, jpeg, atau png.' );
+		}
+		add_filter( 'upload_dir', [ self::class, 'employee_document_upload_dir' ] );
+		$moved = wp_handle_upload( $file, [
+			'test_form' => false,
+			'mimes'     => [ 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'pdf' => 'application/pdf' ],
+		] );
+		remove_filter( 'upload_dir', [ self::class, 'employee_document_upload_dir' ] );
+		if ( ! empty( $moved['error'] ) ) {
+			throw new \RuntimeException( (string) $moved['error'] );
+		}
+		self::ensure_employee_docs_protection();
+		$uploads = wp_upload_dir();
+		$base    = rtrim( (string) $uploads['basedir'], '/' ) . '/';
+		return [
+			'file_path' => ltrim( str_replace( $base, '', (string) $moved['file'] ), '/' ),
+			'file_size' => (int) $file['size'],
+			'mime_type' => (string) ( $moved['type'] ?? '' ),
+		];
+	}
+
+	public static function employee_document_upload_dir( array $dirs ): array {
+		$dirs['subdir'] = '/sb-employee-docs';
+		$dirs['path']   = $dirs['basedir'] . '/sb-employee-docs';
+		$dirs['url']    = $dirs['baseurl'] . '/sb-employee-docs';
+		return $dirs;
+	}
+
+	/**
+	 * Dokumen karyawan (KTP/KK/NPWP) sensitif: cegah penelusuran langsung
+	 * isi folder lewat index.php kosong + .htaccess (Apache). Unduhan
+	 * tetap lewat handler yang memeriksa capability + nonce.
+	 */
+	private static function ensure_employee_docs_protection(): void {
+		$uploads = wp_upload_dir();
+		$dir     = rtrim( (string) $uploads['basedir'], '/' ) . '/sb-employee-docs';
+		if ( ! is_dir( $dir ) ) {
+			return;
+		}
+		if ( ! file_exists( $dir . '/index.php' ) ) {
+			file_put_contents( $dir . '/index.php', "<?php\n// Mencegah penelusuran isi folder.\n" );
+		}
+		if ( ! file_exists( $dir . '/.htaccess' ) ) {
+			file_put_contents( $dir . '/.htaccess', "Options -Indexes\n<Files *>\n\tOrder Deny,Allow\n\tDeny from all\n</Files>\n" );
+		}
+	}
+
+	private static function render_employee_detail( array $employee ): void {
+		if ( ! current_user_can( Capabilities::VIEW_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Akses ditolak.', 'sagara-baja-suite' ) );
+		}
+
+		$tab = isset( $_GET['tab'] ) ? sanitize_text_field( wp_unslash( $_GET['tab'] ) ) : 'data';
+		if ( ! in_array( $tab, [ 'data', 'dokumen', 'riwayat' ], true ) ) {
+			$tab = 'data';
+		}
+		$employee_id = (int) $employee['id'];
+		$can_manage  = current_user_can( Capabilities::MANAGE_EMPLOYEES );
+		?>
+		<div class="wrap">
+			<h1><?php echo esc_html( $employee['name'] ); ?> <span style="color:#666; font-size:16px;">(<?php echo esc_html( $employee['employee_code'] ); ?>)</span></h1>
+			<p><a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees' ], admin_url( 'admin.php' ) ) ); ?>">&larr; <?php esc_html_e( 'Kembali ke daftar karyawan', 'sagara-baja-suite' ); ?></a></p>
+
+			<h2 class="nav-tab-wrapper">
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'view', 'id' => $employee_id, 'tab' => 'data' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab<?php echo $tab === 'data' ? ' nav-tab-active' : ''; ?>"><?php esc_html_e( 'Data', 'sagara-baja-suite' ); ?></a>
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'view', 'id' => $employee_id, 'tab' => 'dokumen' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab<?php echo $tab === 'dokumen' ? ' nav-tab-active' : ''; ?>"><?php esc_html_e( 'Dokumen', 'sagara-baja-suite' ); ?></a>
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'view', 'id' => $employee_id, 'tab' => 'riwayat' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab<?php echo $tab === 'riwayat' ? ' nav-tab-active' : ''; ?>"><?php esc_html_e( 'Riwayat', 'sagara-baja-suite' ); ?></a>
+			</h2>
+
+			<?php if ( $tab === 'data' ) : ?>
+				<?php self::render_employee_detail_data( $employee, $can_manage ); ?>
+			<?php elseif ( $tab === 'dokumen' ) : ?>
+				<?php self::render_employee_detail_documents( $employee, $can_manage ); ?>
+			<?php else : ?>
+				<?php self::render_employee_detail_history( $employee ); ?>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	private static function render_employee_detail_data( array $employee, bool $can_manage ): void {
+		$nik = (string) ( $employee['nik'] ?? '' );
+		?>
+		<table class="form-table">
+			<tr><th scope="row"><?php esc_html_e( 'Kode', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['employee_code'] ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Nama', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['name'] ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Jabatan', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['position'] ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Tempat Lahir', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['birth_place'] ?? '-' ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Tanggal Lahir', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['birth_date'] ?? '-' ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Jenis Kelamin', 'sagara-baja-suite' ); ?></th><td><?php echo ( $employee['gender'] ?? '' ) === 'L' ? esc_html__( 'Laki-laki', 'sagara-baja-suite' ) : ( ( $employee['gender'] ?? '' ) === 'P' ? esc_html__( 'Perempuan', 'sagara-baja-suite' ) : '-' ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Agama', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['religion'] ?? '-' ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Alamat', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['address'] ?? '-' ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'NIK', 'sagara-baja-suite' ); ?></th><td><?php echo $nik !== '' ? esc_html( str_repeat( '*', 12 ) . substr( $nik, -4 ) ) : '-'; ?> <span style="color:#666;">(<?php esc_html_e( 'NIK lengkap hanya terlihat di form Ubah', 'sagara-baja-suite' ); ?>)</span></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'No. Telepon', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['phone'] ?? '-' ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Gaji Pokok', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( 'Rp' . number_format( (int) ( $employee['base_salary'] ?? 0 ), 0, ',', '.' ) ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th><td><?php echo (int) ( $employee['is_active'] ?? 1 ) === 1 ? esc_html__( 'Aktif', 'sagara-baja-suite' ) : esc_html__( 'Nonaktif', 'sagara-baja-suite' ); ?></td></tr>
+		</table>
+		<?php if ( $can_manage ) : ?>
+			<p><a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'edit', 'id' => (int) $employee['id'] ], admin_url( 'admin.php' ) ) ); ?>" class="button"><?php esc_html_e( 'Ubah Data', 'sagara-baja-suite' ); ?></a></p>
+		<?php endif; ?>
+		<?php
+	}
+
+	private static function render_employee_detail_documents( array $employee, bool $can_manage ): void {
+		$employee_id = (int) $employee['id'];
+		$documents   = ( new EmployeeDocumentRepository() )->listByEmployee( $employee_id );
+		?>
+		<?php if ( isset( $_GET['uploaded'] ) ) : ?>
+			<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Dokumen berhasil diunggah.', 'sagara-baja-suite' ); ?></p></div>
+		<?php endif; ?>
+		<?php if ( isset( $_GET['deleted'] ) ) : ?>
+			<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Dokumen berhasil dihapus.', 'sagara-baja-suite' ); ?></p></div>
+		<?php endif; ?>
+		<?php if ( isset( $_GET['docerror'] ) ) : ?>
+			<div class="notice notice-error"><p><?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['docerror'] ) ) ); ?></p></div>
+		<?php endif; ?>
+
+		<?php if ( $can_manage ) : ?>
+			<h2><?php esc_html_e( 'Unggah Dokumen', 'sagara-baja-suite' ); ?></h2>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" enctype="multipart/form-data">
+				<input type="hidden" name="action" value="sb_upload_employee_document">
+				<input type="hidden" name="employee_id" value="<?php echo esc_attr( $employee_id ); ?>">
+				<?php wp_nonce_field( 'sb_upload_employee_document_action', 'sb_upload_employee_document_nonce' ); ?>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><label for="sb-doc-type"><?php esc_html_e( 'Jenis Dokumen', 'sagara-baja-suite' ); ?></label></th>
+						<td>
+							<select id="sb-doc-type" name="doc_type" required>
+								<?php foreach ( EmployeeDocumentRepository::DOC_TYPES as $type ) : ?>
+									<option value="<?php echo esc_attr( $type ); ?>"><?php echo esc_html( $type ); ?></option>
+								<?php endforeach; ?>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-doc-label"><?php esc_html_e( 'Judul', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="text" id="sb-doc-label" name="label" class="regular-text" placeholder="<?php esc_attr_e( 'Kosongkan untuk memakai jenis dokumen', 'sagara-baja-suite' ); ?>"></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-doc-file"><?php esc_html_e( 'Berkas (pdf/jpg/png, maks 5 MB)', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="file" id="sb-doc-file" name="document_file" accept=".pdf,.jpg,.jpeg,.png" required></td>
+					</tr>
+				</table>
+				<p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Unggah', 'sagara-baja-suite' ); ?></button></p>
+			</form>
+		<?php endif; ?>
+
+		<h2><?php esc_html_e( 'Daftar Dokumen', 'sagara-baja-suite' ); ?></h2>
+		<table class="wp-list-table widefat fixed striped table-view-list">
+			<thead>
+				<tr>
+					<th><?php esc_html_e( 'Judul', 'sagara-baja-suite' ); ?></th>
+					<th style="width:130px;"><?php esc_html_e( 'Jenis', 'sagara-baja-suite' ); ?></th>
+					<th style="width:100px;"><?php esc_html_e( 'Ukuran', 'sagara-baja-suite' ); ?></th>
+					<th style="width:150px;"><?php esc_html_e( 'Diunggah', 'sagara-baja-suite' ); ?></th>
+					<th style="width:150px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php if ( empty( $documents ) ) : ?>
+					<tr><td colspan="5"><?php esc_html_e( 'Belum ada dokumen untuk karyawan ini.', 'sagara-baja-suite' ); ?></td></tr>
+				<?php else : ?>
+					<?php foreach ( $documents as $doc ) : ?>
+						<tr>
+							<td><strong><?php echo esc_html( $doc['label'] ); ?></strong></td>
+							<td><?php echo esc_html( $doc['doc_type'] ); ?></td>
+							<td><?php echo esc_html( size_format( (int) $doc['file_size'] ) ); ?></td>
+							<td><?php echo esc_html( $doc['created_at'] ); ?></td>
+							<td>
+								<a href="<?php echo esc_url( wp_nonce_url( add_query_arg( [ 'action' => 'sb_download_employee_document', 'document_id' => (int) $doc['id'] ], admin_url( 'admin-post.php' ) ), 'sb_download_employee_document_action', 'sb_download_employee_document_nonce' ) ); ?>"><?php esc_html_e( 'Unduh', 'sagara-baja-suite' ); ?></a>
+								<?php if ( $can_manage ) : ?>
+									|
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+										<input type="hidden" name="action" value="sb_delete_employee_document">
+										<input type="hidden" name="document_id" value="<?php echo esc_attr( (int) $doc['id'] ); ?>">
+										<input type="hidden" name="employee_id" value="<?php echo esc_attr( $employee_id ); ?>">
+										<?php wp_nonce_field( 'sb_delete_employee_document_action', 'sb_delete_employee_document_nonce' ); ?>
+										<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Hapus dokumen ini beserta berkasnya?', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
+									</form>
+								<?php endif; ?>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+				<?php endif; ?>
+			</tbody>
+		</table>
+		<?php
+	}
+
+	private static function render_employee_detail_history( array $employee ): void {
+		$rows = ( new EmployeeHistoryRepository() )->listByEmployee( (int) $employee['id'] );
+		?>
+		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
+			<thead>
+				<tr>
+					<th style="width:160px;"><?php esc_html_e( 'Waktu', 'sagara-baja-suite' ); ?></th>
+					<th style="width:170px;"><?php esc_html_e( 'Peristiwa', 'sagara-baja-suite' ); ?></th>
+					<th><?php esc_html_e( 'Perubahan', 'sagara-baja-suite' ); ?></th>
+					<th style="width:140px;"><?php esc_html_e( 'Oleh', 'sagara-baja-suite' ); ?></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php if ( empty( $rows ) ) : ?>
+					<tr><td colspan="4"><?php esc_html_e( 'Belum ada riwayat untuk karyawan ini.', 'sagara-baja-suite' ); ?></td></tr>
+				<?php else : ?>
+					<?php foreach ( $rows as $row ) : ?>
+						<?php
+						$by  = (int) ( $row['changed_by'] ?? 0 );
+						$who = '-';
+						if ( $by > 0 ) {
+							$user = function_exists( 'get_userdata' ) ? get_userdata( $by ) : null;
+							$who  = $user ? (string) $user->display_name : ( 'Pengguna #' . $by );
+						}
+						$change = '-';
+						if ( $row['old_value'] !== null && $row['new_value'] !== null ) {
+							$change = (string) $row['old_value'] . ' → ' . (string) $row['new_value'];
+						} elseif ( $row['new_value'] !== null ) {
+							$change = (string) $row['new_value'];
+						} elseif ( $row['old_value'] !== null ) {
+							$change = (string) $row['old_value'];
+						}
+						?>
+						<tr>
+							<td><?php echo esc_html( $row['created_at'] ); ?></td>
+							<td><?php echo esc_html( EmployeeHistoryRepository::eventLabel( (string) $row['event'] ) ); ?></td>
+							<td><?php echo esc_html( $change ); ?><?php echo ! empty( $row['note'] ) ? ' <span style="color:#666;">(' . esc_html( $row['note'] ) . ')</span>' : ''; ?></td>
+							<td><?php echo esc_html( $who ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+				<?php endif; ?>
+			</tbody>
+		</table>
+		<?php
+	}
+
+	public static function render_employees_page(): void {
+		if ( ! current_user_can( Capabilities::VIEW_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Akses ditolak.', 'sagara-baja-suite' ) );
+		}
+
+		$action = isset( $_GET['action'] ) ? sanitize_text_field( wp_unslash( $_GET['action'] ) ) : '';
+		if ( $action === 'view' ) {
+			$repo     = new EmployeeRepository();
+			$employee = $repo->find( isset( $_GET['id'] ) ? (int) $_GET['id'] : 0 );
+			if ( ! $employee ) {
+				wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
+			}
+			self::render_employee_detail( $employee );
+			return;
+		}
+		if ( $action === 'new' || $action === 'edit' ) {
+			$employee = null;
+			if ( $action === 'edit' ) {
+				$repo     = new EmployeeRepository();
+				$employee = $repo->find( isset( $_GET['id'] ) ? (int) $_GET['id'] : 0 );
+				if ( ! $employee ) {
+					wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
+				}
+			}
+			self::render_employee_form( $employee );
+			return;
+		}
+
+		$repo   = new EmployeeRepository();
+		$search = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
+		$employees = $repo->list( $search );
+		?>
+		<div class="wrap">
+			<h1 class="wp-heading-inline"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></h1>
+
+			<?php if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) : ?>
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'new' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Tambah Karyawan', 'sagara-baja-suite' ); ?></a>
+			<?php endif; ?>
+
+			<?php if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) && empty( $employees ) && $search === '' ) : ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block; margin-left:15px;">
+					<input type="hidden" name="action" value="sb_seed_employees">
+					<?php wp_nonce_field( 'sb_seed_employees_action', 'sb_seed_employees_nonce' ); ?>
+					<button type="submit" class="button button-primary">
+						<?php esc_html_e( 'Muat Data Contoh', 'sagara-baja-suite' ); ?>
+					</button>
+				</form>
+			<?php endif; ?>
+
+			<?php if ( isset( $_GET['seeded'] ) ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php echo esc_html( sprintf( __( 'Data karyawan berhasil dimuat: %d baru, %d sudah ada.', 'sagara-baja-suite' ), (int) ( $_GET['created'] ?? 0 ), (int) ( $_GET['skipped'] ?? 0 ) ) ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( isset( $_GET['saved'] ) ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Data karyawan berhasil disimpan.', 'sagara-baja-suite' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( isset( $_GET['deactivated'] ) ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Karyawan berhasil dinonaktifkan.', 'sagara-baja-suite' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( isset( $_GET['devicereset'] ) ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Ikatan perangkat karyawan berhasil dilepas. Scan berikutnya dari HP baru akan mengikat perangkat baru.', 'sagara-baja-suite' ); ?></p></div>
+			<?php endif; ?>
+
+			<form method="get" style="margin-top: 15px;">
+				<input type="hidden" name="page" value="sb-employees">
+				<input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php esc_attr_e( 'Cari kode atau nama...', 'sagara-baja-suite' ); ?>">
+				<button type="submit" class="button"><?php esc_html_e( 'Cari', 'sagara-baja-suite' ); ?></button>
+			</form>
+
+			<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
+				<thead>
+					<tr>
+						<th style="width: 100px;"><?php esc_html_e( 'Kode', 'sagara-baja-suite' ); ?></th>
+						<th><?php esc_html_e( 'Nama', 'sagara-baja-suite' ); ?></th>
+						<th style="width: 160px;"><?php esc_html_e( 'Jabatan', 'sagara-baja-suite' ); ?></th>
+						<th style="width: 150px;"><?php esc_html_e( 'Telepon', 'sagara-baja-suite' ); ?></th>
+						<th style="width: 80px;"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th>
+						<th style="width: 170px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php if ( empty( $employees ) ) : ?>
+						<tr><td colspan="6"><?php esc_html_e( 'Belum ada karyawan terdaftar. Silakan klik tombol "Muat Data Contoh" di atas.', 'sagara-baja-suite' ); ?></td></tr>
+					<?php else : ?>
+						<?php foreach ( $employees as $emp ) : ?>
+							<tr>
+								<td><strong><?php echo esc_html( $emp['employee_code'] ); ?></strong></td>
+								<td><?php echo esc_html( $emp['name'] ); ?></td>
+								<td><?php echo esc_html( $emp['position'] ); ?></td>
+								<td><?php echo esc_html( $emp['phone'] ?? '-' ); ?></td>
+								<td><?php echo (int) ( $emp['is_active'] ?? 1 ) === 1 ? esc_html__( 'Aktif', 'sagara-baja-suite' ) : esc_html__( 'Nonaktif', 'sagara-baja-suite' ); ?></td>
+								<td>
+									<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'view', 'id' => (int) $emp['id'] ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Lihat', 'sagara-baja-suite' ); ?></a>
+									<?php if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) : ?>
+										|
+										<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'edit', 'id' => (int) $emp['id'] ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Ubah', 'sagara-baja-suite' ); ?></a>
+										|
+										<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+											<input type="hidden" name="action" value="sb_deactivate_employee">
+											<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
+											<?php wp_nonce_field( 'sb_deactivate_employee_action', 'sb_deactivate_employee_nonce' ); ?>
+											<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Nonaktifkan karyawan ini?', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Nonaktifkan', 'sagara-baja-suite' ); ?></button>
+										</form>
+										<?php if ( ( new ScanService() )->hasDevice( (int) $emp['id'] ) ) : ?>
+											|
+											<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+												<input type="hidden" name="action" value="sb_reset_employee_device">
+												<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
+												<?php wp_nonce_field( 'sb_reset_employee_device_action', 'sb_reset_employee_device_nonce' ); ?>
+												<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Lepas ikatan perangkat karyawan ini? Scan berikutnya dari HP baru akan mengikat perangkat baru.', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Reset Perangkat', 'sagara-baja-suite' ); ?></button>
+											</form>
+										<?php endif; ?>
+									<?php endif; ?>
+								</td>
+							</tr>
+						<?php endforeach; ?>
+					<?php endif; ?>
+				</tbody>
+			</table>
+		</div>
+		<?php
+	}
+
+	/**
+	 * @param array|null $employee Baris karyawan untuk mode ubah, null untuk tambah.
+	 * @param string $error Pesan error validasi untuk ditampilkan.
+	 * @param array $values Nilai isian yang sudah disubmit (dipakai saat validasi gagal).
+	 */
+	private static function render_employee_form( ?array $employee, string $error = '', array $values = [] ): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		$val = function ( string $key ) use ( $employee, $values ): string {
+			if ( array_key_exists( $key, $values ) ) {
+				return (string) $values[ $key ];
+			}
+			return (string) ( $employee[ $key ] ?? '' );
+		};
+
+		$is_edit = $employee !== null;
+		?>
+		<div class="wrap">
+			<h1><?php echo $is_edit ? esc_html__( 'Ubah Karyawan', 'sagara-baja-suite' ) : esc_html__( 'Tambah Karyawan', 'sagara-baja-suite' ); ?></h1>
+
+			<?php if ( $error !== '' ) : ?>
+				<div class="notice notice-error"><p><?php echo esc_html( $error ); ?></p></div>
+			<?php endif; ?>
+
+			<?php if ( $is_edit ) : ?>
+				<p><strong><?php esc_html_e( 'Kode:', 'sagara-baja-suite' ); ?></strong> <?php echo esc_html( $employee['employee_code'] ); ?></p>
+			<?php endif; ?>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="sb_save_employee">
+				<?php wp_nonce_field( 'sb_employee_save_action', 'sb_employee_save_nonce' ); ?>
+				<?php if ( $is_edit ) : ?>
+					<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $employee['id'] ); ?>">
+				<?php endif; ?>
+
+				<table class="form-table">
+					<tr>
+						<th scope="row"><label for="sb-emp-name"><?php esc_html_e( 'Nama Lengkap', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="text" id="sb-emp-name" name="name" value="<?php echo esc_attr( $val( 'name' ) ); ?>" class="regular-text" required></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-emp-position"><?php esc_html_e( 'Jabatan', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="text" id="sb-emp-position" name="position" value="<?php echo esc_attr( $val( 'position' ) ); ?>" class="regular-text" required></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-emp-birth-place"><?php esc_html_e( 'Tempat Lahir', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="text" id="sb-emp-birth-place" name="birth_place" value="<?php echo esc_attr( $val( 'birth_place' ) ); ?>" class="regular-text"></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-emp-birth-date"><?php esc_html_e( 'Tanggal Lahir', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="date" id="sb-emp-birth-date" name="birth_date" value="<?php echo esc_attr( $val( 'birth_date' ) ); ?>"></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-emp-gender"><?php esc_html_e( 'Jenis Kelamin', 'sagara-baja-suite' ); ?></label></th>
+						<td>
+							<select id="sb-emp-gender" name="gender">
+								<option value=""><?php esc_html_e( '— Pilih —', 'sagara-baja-suite' ); ?></option>
+								<option value="L" <?php selected( $val( 'gender' ), 'L' ); ?>><?php esc_html_e( 'Laki-laki', 'sagara-baja-suite' ); ?></option>
+								<option value="P" <?php selected( $val( 'gender' ), 'P' ); ?>><?php esc_html_e( 'Perempuan', 'sagara-baja-suite' ); ?></option>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-emp-religion"><?php esc_html_e( 'Agama', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="text" id="sb-emp-religion" name="religion" value="<?php echo esc_attr( $val( 'religion' ) ); ?>" class="regular-text"></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-emp-address"><?php esc_html_e( 'Alamat', 'sagara-baja-suite' ); ?></label></th>
+						<td><textarea id="sb-emp-address" name="address" rows="3" class="large-text"><?php echo esc_textarea( $val( 'address' ) ); ?></textarea></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-emp-nik"><?php esc_html_e( 'NIK', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="text" id="sb-emp-nik" name="nik" value="<?php echo esc_attr( $val( 'nik' ) ); ?>" class="regular-text" maxlength="16" inputmode="numeric"></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-emp-phone"><?php esc_html_e( 'No. Telepon', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="text" id="sb-emp-phone" name="phone" value="<?php echo esc_attr( $val( 'phone' ) ); ?>" class="regular-text"></td>
+					</tr>
+				</table>
+
+				<p class="submit">
+					<button type="submit" class="button button-primary"><?php esc_html_e( 'Simpan', 'sagara-baja-suite' ); ?></button>
+					<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees' ], admin_url( 'admin.php' ) ) ); ?>" class="button"><?php esc_html_e( 'Batal', 'sagara-baja-suite' ); ?></a>
+				</p>
+			</form>
+		</div>
+		<?php
+	}
+}

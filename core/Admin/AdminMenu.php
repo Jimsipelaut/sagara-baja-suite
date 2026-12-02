@@ -114,6 +114,8 @@ class AdminMenu {
                 </div>
             <?php endif; ?>
 
+            <p class="description"><?php esc_html_e( 'Halaman ini hanya dapat diubah Super Admin (sb_owner).', 'sagara-baja-suite' ); ?></p>
+
             <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="max-width: 800px; margin-top: 20px;">
                 <input type="hidden" name="action" value="sb_save_settings">
                 <?php wp_nonce_field( 'sb_save_settings_nonce', '_sb_nonce' ); ?>
@@ -144,6 +146,20 @@ class AdminMenu {
                         <td>
                             <input name="timezone" type="text" id="timezone" value="<?php echo esc_attr( $settings['timezone'] ); ?>" class="regular-text" readonly>
                             <p class="description"><?php esc_html_e( 'Sesuai standar operasional toko material (Asia/Jakarta, WIB).', 'sagara-baja-suite' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="sb_attendance_open_time"><?php esc_html_e( 'Jam Buka Mesin Absen', 'sagara-baja-suite' ); ?></label></th>
+                        <td>
+                            <input name="sb_attendance_open_time" type="time" id="sb_attendance_open_time" value="<?php echo esc_attr( $settings['sb_attendance_open_time'] ?? '07:00' ); ?>" required>
+                            <p class="description"><?php esc_html_e( 'Scan absensi ditolak sebelum jam ini. Default 07:00 (keputusan user 2 Des 2026).', 'sagara-baja-suite' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="sb_attendance_start_time"><?php esc_html_e( 'Batas Terlambat', 'sagara-baja-suite' ); ?></label></th>
+                        <td>
+                            <input name="sb_attendance_start_time" type="time" id="sb_attendance_start_time" value="<?php echo esc_attr( $settings['sb_attendance_start_time'] ?? '08:00' ); ?>" required>
+                            <p class="description"><?php esc_html_e( 'Masuk setelah jam ini dihitung terlambat. Default 08:00 (keputusan user 2 Des 2026).', 'sagara-baja-suite' ); ?></p>
                         </td>
                     </tr>
                     <tr>
