@@ -219,6 +219,17 @@ class MockWPDB extends wpdb {
                     'last_period' => null,
                     'updated_at' => '2026-01-01 00:00:00',
                 ],
+                // Sesuai seed Migration_010 (employee).
+                'employee' => [
+                    'id' => 8,
+                    'doc_type' => 'employee',
+                    'prefix' => 'KRY-',
+                    'current_number' => 0,
+                    'pad_length' => 3,
+                    'reset_period' => 'never',
+                    'last_period' => null,
+                    'updated_at' => '2026-01-01 00:00:00',
+                ],
             ],
             'wp_sb_categories' => [],
             'wp_sb_units' => [],
@@ -245,6 +256,20 @@ class MockWPDB extends wpdb {
             'wp_sb_journals' => [],
             'wp_sb_journal_lines' => [],
             'wp_sb_period_closes' => [],
+            'wp_sb_employees' => [],
+            'wp_sb_attendances' => [],
+            'wp_sb_leaves' => [],
+            'wp_sb_barcodes' => [],
+            'wp_sb_employee_devices' => [],
+            'wp_sb_payroll_periods' => [],
+            'wp_sb_payroll_items' => [],
+            'wp_sb_payroll_item_advances' => [],
+            'wp_sb_cash_advances' => [],
+            'wp_sb_overtime_requests' => [],
+            'wp_sb_payroll_components' => [],
+            'wp_sb_payroll_item_components' => [],
+            'wp_sb_employee_documents' => [],
+            'wp_sb_employee_history' => [],
         ];
         $this->sequences =& $this->tables['wp_sb_document_sequences'];
         $this->insert_id = 10;
@@ -341,6 +366,28 @@ class MockWPDB extends wpdb {
         return $count;
     }
 
+    public function delete( string $table, array $where, ?array $where_format = null ): int|false {
+        if ( ! isset( $this->tables[ $table ] ) ) {
+            return 0;
+        }
+
+        $count = 0;
+        foreach ( $this->tables[ $table ] as $key => $row ) {
+            $matches = true;
+            foreach ( $where as $w_k => $w_v ) {
+                if ( ! isset( $row[ $w_k ] ) || (string)$row[ $w_k ] !== (string)$w_v ) {
+                    $matches = false;
+                    break;
+                }
+            }
+            if ( $matches ) {
+                unset( $this->tables[ $table ][ $key ] );
+                $count++;
+            }
+        }
+        return $count;
+    }
+
     public function get_row( string $query, string $output = 'OBJECT' ) {
         $this->queries[] = $query;
 
@@ -421,6 +468,76 @@ class MockWPDB extends wpdb {
             $id = (int) $m[1];
             $row = $this->tables['wp_sb_stock_opnames'][ $id ] ?? null;
             return $row ? ( $output === 'ARRAY_A' ? $row : (object) $row ) : null;
+        }
+
+        // Employee by nik (EmployeeRepository::findByNik) — harus sebelum
+        // handler generik by-ID.
+        if ( preg_match( "/FROM [`]?wp_sb_employees[`]? WHERE nik = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_employees'] as $row ) {
+                if ( ( $row['nik'] ?? '' ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
+        // Employee by employee_code (EmployeeRepository::findByCode)
+        if ( preg_match( "/FROM [`]?wp_sb_employees[`]? WHERE employee_code = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_employees'] as $row ) {
+                if ( ( $row['employee_code'] ?? '' ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
+        // Absensi satu karyawan pada satu tanggal (AttendanceService::getDay)
+        // — harus sebelum handler generik by-ID: 'employee_id = N' ikut
+        // terbaca sebagai pola 'id = N' oleh handler generik.
+        if ( preg_match( "/FROM [`]?wp_sb_attendances[`]? WHERE employee_id = (\d+) AND work_date = '([^']+)'/i", $query, $m ) ) {
+            $eid  = (int) $m[1];
+            $date = $m[2];
+            foreach ( $this->tables['wp_sb_attendances'] as $row ) {
+                if ( (int) $row['employee_id'] === $eid && (string) $row['work_date'] === $date ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
+        // Periode gaji by period YYYY-MM (PayrollService::findPeriod) —
+        // harus sebelum handler generik by-ID.
+        if ( preg_match( "/FROM [`]?wp_sb_payroll_periods[`]? WHERE period = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_payroll_periods'] as $row ) {
+                if ( (string) $row['period'] === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
+        // Barcode by value (BarcodeService::findByValue) — harus sebelum
+        // handler generik by-ID.
+        if ( preg_match( "/FROM [`]?wp_sb_barcodes[`]? WHERE value = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_barcodes'] as $row ) {
+                if ( ( $row['value'] ?? '' ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
+        // Perangkat terikat satu karyawan (ScanService::findDevice) —
+        // harus sebelum handler generik by-ID: 'employee_id = N' ikut
+        // terbaca sebagai pola 'id = N' oleh handler generik.
+        if ( preg_match( "/FROM [`]?wp_sb_employee_devices[`]? WHERE employee_id = (\d+)/i", $query, $m ) ) {
+            $eid = (int) $m[1];
+            foreach ( $this->tables['wp_sb_employee_devices'] as $row ) {
+                if ( (int) $row['employee_id'] === $eid ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
         }
 
         // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
@@ -511,6 +628,19 @@ class MockWPDB extends wpdb {
             return $max;
         }
 
+        // Jumlah absensi yang memakai satu barcode
+        // (BarcodeService::delete — tolak hapus bila masih dipakai).
+        if ( preg_match( "/SELECT COUNT\(\*\) FROM [`]?wp_sb_attendances[`]? WHERE barcode_id = (\d+)/i", $query, $m ) ) {
+            $bid   = (int) $m[1];
+            $count = 0;
+            foreach ( $this->tables['wp_sb_attendances'] as $row ) {
+                if ( (int) ( $row['barcode_id'] ?? 0 ) === $bid ) {
+                    $count++;
+                }
+            }
+            return $count;
+        }
+
         // Sequence number
         if ( preg_match( "/SELECT current_number FROM `[^`]+` WHERE doc_type = '([^']+)'/i", $query, $m ) ) {
             return $this->tables['wp_sb_document_sequences'][ $m[1] ]['current_number'] ?? null;
@@ -536,6 +666,27 @@ class MockWPDB extends wpdb {
                 }
             }
             return $this->tables['wp_sb_products'][ $id ]['sku'] ?? null;
+        }
+
+        // Employee by employee_code (EmployeeRepository::create) — harus
+        // sebelum handler generik code karena kolomnya employee_code.
+        if ( preg_match( "/SELECT id FROM [`]?wp_sb_employees[`]? WHERE employee_code = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_employees'] as $row ) {
+                if ( ( $row['employee_code'] ?? '' ) === $m[1] ) {
+                    return $row['id'];
+                }
+            }
+            return null;
+        }
+
+        // Employee by nik (EmployeeRepository::create/update)
+        if ( preg_match( "/SELECT id FROM [`]?wp_sb_employees[`]? WHERE nik = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_employees'] as $row ) {
+                if ( ( $row['nik'] ?? '' ) === $m[1] ) {
+                    return $row['id'];
+                }
+            }
+            return null;
         }
 
         // Customer / Supplier code uniqueness check
@@ -919,6 +1070,41 @@ class MockWPDB extends wpdb {
             return $rows;
         }
 
+        // Daftar karyawan aktif, urut nama (EmployeeRepository::list)
+        if ( preg_match( "/FROM [`]?wp_sb_employees[`]?\s+WHERE\s+is_active\s*=\s*1/is", $query, $m ) ) {
+            $search = null;
+            if ( preg_match( "/LIKE '%([^%]*)%'/", $query, $lm ) ) {
+                $search = $lm[1];
+            }
+            $rows = [];
+            foreach ( $this->tables['wp_sb_employees'] as $row ) {
+                if ( (int) ( $row['is_active'] ?? 1 ) !== 1 ) {
+                    continue;
+                }
+                if ( $search !== null && $search !== '' ) {
+                    $hay_name = stripos( (string) ( $row['name'] ?? '' ), $search ) !== false;
+                    $hay_code = stripos( (string) ( $row['employee_code'] ?? '' ), $search ) !== false;
+                    if ( ! $hay_name && ! $hay_code ) {
+                        continue;
+                    }
+                }
+                $rows[] = $row;
+            }
+            usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
+            $limit  = null;
+            $offset = 0;
+            if ( preg_match( "/LIMIT (\d+) OFFSET (\d+)/i", $query, $lm ) ) {
+                $limit  = (int) $lm[1];
+                $offset = (int) $lm[2];
+            } elseif ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $limit = (int) $lm[1];
+            }
+            if ( $limit !== null ) {
+                $rows = array_slice( $rows, $offset, $limit );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
         // All Products
         if ( str_contains( $query, 'FROM `wp_sb_products` p' ) ) {
             $list = [];
@@ -936,6 +1122,317 @@ class MockWPDB extends wpdb {
                 $list[] = $output === 'ARRAY_A' ? $p : (object) $p;
             }
             return $list;
+        }
+
+        // Absensi satu karyawan dalam rentang tanggal
+        // (AttendanceService::listMonthAttendances / decideLeave).
+        if ( preg_match( "/FROM [`]?wp_sb_attendances[`]? WHERE employee_id = (\d+) AND work_date >= '([^']+)' AND work_date <= '([^']+)'/i", $query, $m ) ) {
+            $eid  = (int) $m[1];
+            $from = $m[2];
+            $to   = $m[3];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_attendances'] as $row ) {
+                if ( (int) $row['employee_id'] === $eid && (string) $row['work_date'] >= $from && (string) $row['work_date'] <= $to ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => strcmp( (string) ( (array) $a )['work_date'], (string) ( (array) $b )['work_date'] ) );
+            return $rows;
+        }
+
+        // Daftar absensi semua karyawan pada satu tanggal (AttendanceService::listDay).
+        if ( preg_match( "/FROM [`]?wp_sb_attendances[`]? WHERE work_date = '([^']+)'/i", $query, $m ) ) {
+            $date = $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_attendances'] as $row ) {
+                if ( (string) $row['work_date'] === $date ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $a )['employee_id'] <=> (int) ( (array) $b )['employee_id'] );
+            return $rows;
+        }
+
+        // Cuti yang disetujui untuk satu karyawan yang bersinggungan dengan
+        // rentang tanggal (AttendanceService::listApprovedLeavesForMonth).
+        if ( preg_match( "/FROM [`]?wp_sb_leaves[`]? WHERE employee_id = (\d+) AND status = 'disetujui' AND start_date <= '([^']+)' AND end_date >= '([^']+)'/i", $query, $m ) ) {
+            $eid  = (int) $m[1];
+            $to   = $m[2];
+            $from = $m[3];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_leaves'] as $row ) {
+                if ( (int) $row['employee_id'] === $eid && ( $row['status'] ?? '' ) === 'disetujui' && (string) $row['start_date'] <= $to && (string) $row['end_date'] >= $from ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => strcmp( (string) ( (array) $a )['start_date'], (string) ( (array) $b )['start_date'] ) );
+            return $rows;
+        }
+
+        // Daftar pengajuan izin/cuti per status (AttendanceService::listLeaves).
+        if ( preg_match( "/FROM [`]?wp_sb_leaves[`]? WHERE status = '([^']+)'/i", $query, $m ) ) {
+            $status = $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_leaves'] as $row ) {
+                if ( ( $row['status'] ?? '' ) === $status ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => [ (string) ( (array) $a )['start_date'], (int) ( (array) $a )['id'] ] <=> [ (string) ( (array) $b )['start_date'], (int) ( (array) $b )['id'] ] );
+            return $rows;
+        }
+
+        // Daftar semua pengajuan izin/cuti (AttendanceService::listLeaves).
+        if ( preg_match( "/FROM [`]?wp_sb_leaves[`]? ORDER BY start_date ASC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_leaves'] );
+            usort( $rows, fn( $a, $b ) => [ (string) $a['start_date'], (int) $a['id'] ] <=> [ (string) $b['start_date'], (int) $b['id'] ] );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Daftar barcode urut nama (BarcodeService::list).
+        if ( preg_match( "/FROM [`]?wp_sb_barcodes[`]? ORDER BY name ASC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_barcodes'] );
+            usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Laporan absensi dengan filter (AttendanceService::listReport).
+        if ( str_contains( $query, 'wp_sb_attendances' ) && str_contains( $query, 'ORDER BY work_date DESC' ) ) {
+            $from = null;
+            $to   = null;
+            $eid  = null;
+            if ( preg_match( "/work_date >= '([^']+)'/", $query, $fm ) ) {
+                $from = $fm[1];
+            }
+            if ( preg_match( "/work_date <= '([^']+)'/", $query, $tm ) ) {
+                $to = $tm[1];
+            }
+            if ( preg_match( "/employee_id = (\d+)/", $query, $em ) ) {
+                $eid = (int) $em[1];
+            }
+            $rows = [];
+            foreach ( $this->tables['wp_sb_attendances'] as $row ) {
+                if ( $from !== null && (string) $row['work_date'] < $from ) {
+                    continue;
+                }
+                if ( $to !== null && (string) $row['work_date'] > $to ) {
+                    continue;
+                }
+                if ( $eid !== null && (int) $row['employee_id'] !== $eid ) {
+                    continue;
+                }
+                $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+            }
+            usort( $rows, fn( $a, $b ) => [ (string) ( (array) $b )['work_date'], (int) ( (array) $a )['employee_id'] ] <=> [ (string) ( (array) $a )['work_date'], (int) ( (array) $b )['employee_id'] ] );
+            return $rows;
+        }
+
+        // ── Payroll (Sprint 6 Fase 3) ──────────────────────────────────────
+
+        // Daftar periode gaji, terbaru dulu (PayrollService::listPeriods).
+        if ( preg_match( "/FROM [`]?wp_sb_payroll_periods[`]? ORDER BY period DESC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_payroll_periods'] );
+            usort( $rows, fn( $a, $b ) => strcmp( (string) $b['period'], (string) $a['period'] ) );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Item gaji satu periode (PayrollService::listItems).
+        if ( preg_match( "/FROM [`]?wp_sb_payroll_items[`]? WHERE period_id = (\d+)/i", $query, $m ) ) {
+            $pid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_payroll_items'] as $row ) {
+                if ( (int) $row['period_id'] === $pid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => strcmp( (string) ( (array) $a )['name'], (string) ( (array) $b )['name'] ) );
+            return $rows;
+        }
+
+        // Jejak kasbon yang dipotong pada satu item gaji
+        // (PayrollService::reverseItemAdvances / finalizeItemTotals).
+        if ( preg_match( "/FROM [`]?wp_sb_payroll_item_advances[`]? WHERE item_id = (\d+)/i", $query, $m ) ) {
+            $iid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_payroll_item_advances'] as $row ) {
+                if ( (int) $row['item_id'] === $iid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $rows;
+        }
+
+        // Kasbon yang bisa dipotong untuk satu karyawan: status disetujui
+        // atau dipotong, urut pengajuan tertua dulu
+        // (PayrollService::deductCashAdvances / simulateCashAdvanceDeduction).
+        if ( preg_match( "/FROM [`]?wp_sb_cash_advances[`]? WHERE employee_id = (\d+) AND status IN \('disetujui','dipotong'\)/i", $query, $m ) ) {
+            $eid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_cash_advances'] as $row ) {
+                if ( (int) $row['employee_id'] === $eid && in_array( ( $row['status'] ?? '' ), [ 'disetujui', 'dipotong' ], true ) ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => [ (string) ( (array) $a )['request_date'], (int) ( (array) $a )['id'] ] <=> [ (string) ( (array) $b )['request_date'], (int) ( (array) $b )['id'] ] );
+            return $rows;
+        }
+
+        // Daftar kasbon per status (PayrollService::listCashAdvances).
+        if ( preg_match( "/FROM [`]?wp_sb_cash_advances[`]? WHERE status = '([^']+)'/i", $query, $m ) ) {
+            $status = $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_cash_advances'] as $row ) {
+                if ( ( $row['status'] ?? '' ) === $status ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => [ (string) ( (array) $a )['request_date'], (int) ( (array) $a )['id'] ] <=> [ (string) ( (array) $b )['request_date'], (int) ( (array) $b )['id'] ] );
+            return $rows;
+        }
+
+        // Daftar semua kasbon (PayrollService::listCashAdvances).
+        if ( preg_match( "/FROM [`]?wp_sb_cash_advances[`]? ORDER BY request_date ASC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_cash_advances'] );
+            usort( $rows, fn( $a, $b ) => [ (string) $a['request_date'], (int) $a['id'] ] <=> [ (string) $b['request_date'], (int) $b['id'] ] );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Lembur yang disetujui satu karyawan dalam rentang tanggal
+        // (PayrollService::approvedOvertimeMinutes).
+        if ( preg_match( "/FROM [`]?wp_sb_overtime_requests[`]? WHERE employee_id = (\d+) AND status = 'disetujui' AND work_date >= '([^']+)' AND work_date <= '([^']+)'/i", $query, $m ) ) {
+            $eid  = (int) $m[1];
+            $from = $m[2];
+            $to   = $m[3];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_overtime_requests'] as $row ) {
+                if ( (int) $row['employee_id'] === $eid && ( $row['status'] ?? '' ) === 'disetujui' && (string) $row['work_date'] >= $from && (string) $row['work_date'] <= $to ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => strcmp( (string) ( (array) $a )['work_date'], (string) ( (array) $b )['work_date'] ) );
+            return $rows;
+        }
+
+        // Daftar pengajuan lembur per status (PayrollService::listOvertimeRequests).
+        if ( preg_match( "/FROM [`]?wp_sb_overtime_requests[`]? WHERE status = '([^']+)'/i", $query, $m ) ) {
+            $status = $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_overtime_requests'] as $row ) {
+                if ( ( $row['status'] ?? '' ) === $status ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => [ (string) ( (array) $a )['work_date'], (int) ( (array) $a )['id'] ] <=> [ (string) ( (array) $b )['work_date'], (int) ( (array) $b )['id'] ] );
+            return $rows;
+        }
+
+        // Daftar semua pengajuan lembur (PayrollService::listOvertimeRequests).
+        if ( preg_match( "/FROM [`]?wp_sb_overtime_requests[`]? ORDER BY work_date ASC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_overtime_requests'] );
+            usort( $rows, fn( $a, $b ) => [ (string) $a['work_date'], (int) $a['id'] ] <=> [ (string) $b['work_date'], (int) $b['id'] ] );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Daftar master komponen gaji, urut jenis lalu nama
+        // (PayrollComponentService::listComponents — filter jenis dan
+        // status aktif dilakukan di PHP karena tabel master kecil).
+        if ( preg_match( "/FROM [`]?wp_sb_payroll_components[`]? ORDER BY kind ASC, name ASC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_payroll_components'] );
+            usort( $rows, fn( $a, $b ) => [ (string) $a['kind'], (string) $a['name'] ] <=> [ (string) $b['kind'], (string) $b['name'] ] );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Nilai komponen yang dipakai satu item gaji
+        // (PayrollComponentService::listItemComponents).
+        if ( preg_match( "/FROM [`]?wp_sb_payroll_item_components[`]? WHERE item_id = (\\d+)/i", $query, $m ) ) {
+            $iid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_payroll_item_components'] as $row ) {
+                if ( (int) $row['item_id'] === $iid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $rows;
+        }
+
+        // Pemakaian satu komponen di semua item gaji
+        // (PayrollComponentService::isComponentUsed — penahan hapus).
+        if ( preg_match( "/FROM [`]?wp_sb_payroll_item_components[`]? WHERE component_id = (\\d+)/i", $query, $m ) ) {
+            $cid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_payroll_item_components'] as $row ) {
+                if ( (int) $row['component_id'] === $cid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $rows;
+        }
+
+        // Pengajuan lembur yang memakai satu jenis lembur
+        // (PayrollComponentService::isComponentUsed — penahan hapus).
+        if ( preg_match( "/FROM [`]?wp_sb_overtime_requests[`]? WHERE component_id = (\\d+)/i", $query, $m ) ) {
+            $cid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_overtime_requests'] as $row ) {
+                if ( isset( $row['component_id'] ) && (int) $row['component_id'] === $cid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $rows;
+        }
+
+        // Daftar dokumen satu karyawan, terbaru dulu
+        // (EmployeeDocumentRepository::listByEmployee).
+        if ( preg_match( "/FROM [`]?wp_sb_employee_documents[`]? WHERE employee_id = (\\d+) ORDER BY created_at DESC, id DESC/i", $query, $m ) ) {
+            $eid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_employee_documents'] as $row ) {
+                if ( (int) $row['employee_id'] === $eid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => [ (string) ( (array) $b )['created_at'], (int) ( (array) $b )['id'] ] <=> [ (string) ( (array) $a )['created_at'], (int) ( (array) $a )['id'] ] );
+            $limit  = null;
+            $offset = 0;
+            if ( preg_match( "/LIMIT (\d+) OFFSET (\d+)/i", $query, $lm ) ) {
+                $limit  = (int) $lm[1];
+                $offset = (int) $lm[2];
+            } elseif ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $limit = (int) $lm[1];
+            }
+            if ( $limit !== null ) {
+                $rows = array_slice( $rows, $offset, $limit );
+            }
+            return $rows;
+        }
+
+        // Riwayat satu karyawan, terbaru dulu
+        // (EmployeeHistoryRepository::listByEmployee).
+        if ( preg_match( "/FROM [`]?wp_sb_employee_history[`]? WHERE employee_id = (\\d+) ORDER BY created_at DESC, id DESC/i", $query, $m ) ) {
+            $eid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_employee_history'] as $row ) {
+                if ( (int) $row['employee_id'] === $eid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => [ (string) ( (array) $b )['created_at'], (int) ( (array) $b )['id'] ] <=> [ (string) ( (array) $a )['created_at'], (int) ( (array) $a )['id'] ] );
+            $limit  = null;
+            $offset = 0;
+            if ( preg_match( "/LIMIT (\d+) OFFSET (\d+)/i", $query, $lm ) ) {
+                $limit  = (int) $lm[1];
+                $offset = (int) $lm[2];
+            } elseif ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $limit = (int) $lm[1];
+            }
+            if ( $limit !== null ) {
+                $rows = array_slice( $rows, $offset, $limit );
+            }
+            return $rows;
         }
 
         return [];

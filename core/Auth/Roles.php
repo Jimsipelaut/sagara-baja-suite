@@ -26,6 +26,10 @@ class Roles {
             add_role( $role_key, $data['label'], $data['caps'] );
         }
 
+        // add_role() tidak mengubah peran yang sudah ada: sinkronkan
+        // capability + nama tampilan peran lama ke definisi saat ini.
+        self::sync_existing_roles( $definitions );
+
         // Berikan semua capability ke administrator bawaan WordPress
         $admin_role = get_role( 'administrator' );
         if ( $admin_role ) {
@@ -54,6 +58,51 @@ class Roles {
     }
 
     /**
+     * Sinkronkan peran yang sudah tersimpan dengan definisi saat ini.
+     * Hanya berjalan bila global $wp_roles tersedia (aktivasi plugin
+     * di WordPress nyata); di luar itu diam dan tidak berbuat apa-apa.
+     * Untuk tiap peran: tambah cap definisi yang belum dimiliki, hapus
+     * cap berawalan 'sb_' yang dimiliki tapi tidak ada di definisi
+     * (mis. sb_manage_settings yang dicabut dari sb_admin), dan
+     * perbarui nama tampilan bila berbeda (mis. 'SB Owner' lama
+     * menjadi 'Super Admin'). Cap inti WordPress tidak disentuh, dan
+     * peran administrator bawaan tidak disentuh di sini.
+     */
+    private static function sync_existing_roles( array $definitions ): void {
+        if ( ! isset( $GLOBALS['wp_roles'] ) || ! is_object( $GLOBALS['wp_roles'] ) ) {
+            return;
+        }
+        $wp_roles = $GLOBALS['wp_roles'];
+        if ( ! isset( $wp_roles->roles ) || ! is_array( $wp_roles->roles ) ) {
+            return;
+        }
+        $names_changed = false;
+        foreach ( $definitions as $role_key => $data ) {
+            $role = get_role( $role_key );
+            if ( ! $role ) {
+                continue;
+            }
+            foreach ( $data['caps'] as $cap => $grant ) {
+                if ( $grant && empty( $role->capabilities[ $cap ] ) ) {
+                    $role->add_cap( $cap );
+                }
+            }
+            foreach ( array_keys( (array) $role->capabilities ) as $cap ) {
+                if ( str_starts_with( (string) $cap, 'sb_' ) && empty( $data['caps'][ $cap ] ) ) {
+                    $role->remove_cap( $cap );
+                }
+            }
+            if ( ( $wp_roles->roles[ $role_key ]['name'] ?? '' ) !== $data['label'] ) {
+                $wp_roles->roles[ $role_key ]['name'] = $data['label'];
+                $names_changed = true;
+            }
+        }
+        if ( $names_changed && isset( $wp_roles->role_key ) && is_string( $wp_roles->role_key ) ) {
+            update_option( $wp_roles->role_key, $wp_roles->roles );
+        }
+    }
+
+    /**
      * Definisi lengkap peran dan capability.
      */
     public static function get_role_definitions(): array {
@@ -61,14 +110,13 @@ class Roles {
 
         return [
             self::ROLE_OWNER => [
-                'label' => __( 'SB Owner', 'sagara-baja-suite' ),
+                'label' => __( 'Super Admin', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, array_fill_keys( self::get_all_capabilities(), true ) ),
             ],
             self::ROLE_ADMIN => [
                 'label' => __( 'SB Admin', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
-                    Capabilities::MANAGE_SETTINGS        => true,
                     Capabilities::VIEW_AUDIT_LOGS        => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::MANAGE_INVENTORY       => true,

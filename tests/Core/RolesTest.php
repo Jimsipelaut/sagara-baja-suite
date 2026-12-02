@@ -10,6 +10,8 @@ class RolesTest {
         $this->test_cashier_cannot_view_payroll();
         $this->test_warehouse_cannot_create_invoice();
         $this->test_owner_has_all_capabilities();
+        $this->test_only_owner_can_manage_settings();
+        $this->test_owner_label_is_super_admin();
     }
 
     private function test_all_roles_defined(): void {
@@ -58,5 +60,23 @@ class RolesTest {
             assert( ! empty( $owner_caps[ $cap ] ), "Gagal: Owner wajib memiliki capability {$cap}." );
         }
         echo "  [PASS] test_owner_has_all_capabilities\n";
+    }
+
+    private function test_only_owner_can_manage_settings(): void {
+        $roles = Roles::get_role_definitions();
+
+        assert( ! empty( $roles[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_SETTINGS ] ), 'Gagal: Super Admin (sb_owner) wajib memegang sb_manage_settings.' );
+        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE ] as $role ) {
+            assert( empty( $roles[ $role ]['caps'][ Capabilities::MANAGE_SETTINGS ] ), "Pelanggaran: peran {$role} tidak boleh memegang sb_manage_settings." );
+        }
+        echo "  [PASS] test_only_owner_can_manage_settings\n";
+    }
+
+    private function test_owner_label_is_super_admin(): void {
+        $roles = Roles::get_role_definitions();
+
+        assert( Roles::ROLE_OWNER === 'sb_owner', 'Gagal: slug peran tertinggi harus tetap sb_owner.' );
+        assert( $roles[ Roles::ROLE_OWNER ]['label'] === 'Super Admin', "Gagal: label peran tertinggi harus 'Super Admin'." );
+        echo "  [PASS] test_owner_label_is_super_admin\n";
     }
 }

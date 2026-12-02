@@ -50,6 +50,21 @@ require_once __DIR__ . '/Accounting/PeriodCloseTest.php';
 // Slice D Accounting Test Suites (laporan keuangan)
 require_once __DIR__ . '/Accounting/ReportServiceTest.php';
 
+// Sprint 5 HR Test Suites
+require_once __DIR__ . '/HR/EmployeeRepositoryTest.php';
+require_once __DIR__ . '/HR/EmployeeSeederTest.php';
+require_once __DIR__ . '/HR/EmployeeDocumentRepositoryTest.php';
+require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
+
+// Sprint 5 Attendance Test Suites
+require_once __DIR__ . '/Attendance/AttendanceServiceTest.php';
+require_once __DIR__ . '/Attendance/BarcodeScanTest.php';
+
+// Sprint 6 Payroll Test Suites
+require_once __DIR__ . '/Payroll/PayrollServiceTest.php';
+require_once __DIR__ . '/Payroll/PayrollComponentTest.php';
+require_once __DIR__ . '/Payroll/PayrollReportServiceTest.php';
+
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
@@ -77,6 +92,15 @@ $tests = [
     'CashBankExpense'      => new \SagaraBaja\Tests\Accounting\CashBankExpenseTest(),
     'PeriodClose'          => new \SagaraBaja\Tests\Accounting\PeriodCloseTest(),
     'ReportService'        => new \SagaraBaja\Tests\Accounting\ReportServiceTest(),
+    'EmployeeRepository'         => new \SagaraBaja\Tests\Hr\EmployeeRepositoryTest(),
+    'EmployeeSeeder'             => new \SagaraBaja\Tests\Hr\EmployeeSeederTest(),
+    'EmployeeDocumentRepository' => new \SagaraBaja\Tests\Hr\EmployeeDocumentRepositoryTest(),
+    'EmployeeHistory'            => new \SagaraBaja\Tests\Hr\EmployeeHistoryTest(),
+    'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
+    'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),
+    'PayrollService'       => new \SagaraBaja\Tests\Payroll\PayrollServiceTest(),
+    'PayrollComponent'     => new \SagaraBaja\Tests\Payroll\PayrollComponentTest(),
+    'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
 ];
 
 $failed = 0;

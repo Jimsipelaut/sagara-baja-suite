@@ -1,0 +1,439 @@
+<?php
+namespace SagaraBaja\Tests\Payroll;
+
+require_once __DIR__ . '/../../tests/bootstrap.php';
+
+use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Database\Migrations\Migration_008_Accounting;
+use SagaraBaja\Core\Database\Migrations\Migration_012_Payroll;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Payroll\Services\PayrollService;
+use SagaraBaja\Modules\Payroll\Services\PayslipService;
+
+/**
+ * PayrollServiceTest — Sprint 6 Fase 3.
+ *
+ * Data karyawan memakai nama + gaji dummy saja (tanpa NIK/telepon).
+ * Bagan akun di-seed lewat Migration_008::up() dan tabel payroll lewat
+ * Migration_012::up() terhadap MockWPDB (CREATE TABLE dicatat saja,
+ * ALTER base_salary lewat SHOW COLUMNS yang kosong di mock).
+ */
+class PayrollServiceTest {
+	private PayrollService $service;
+	private JournalService $journal;
+	private EmployeeRepository $employees;
+	private int $a;
+	private int $b;
+	private int $c;
+	private int $advance_a = 0;
+	private int $advance_b = 0;
+	private int $period_id_2026_12 = 0;
+
+	public function __construct() {
+	}
+
+	public function run(): void {
+		global $wpdb;
+		$wpdb->reset();
+
+		$migration_acc = new Migration_008_Accounting( $wpdb, $wpdb->prefix . 'sb_' );
+		$migration_acc->up();
+		$migration_pay = new Migration_012_Payroll( $wpdb, $wpdb->prefix . 'sb_' );
+		$migration_pay->up();
+
+		$this->journal   = new JournalService( $wpdb, new NumberingService( $wpdb ) );
+		$this->service   = new PayrollService( $wpdb, $this->journal );
+		$this->employees = new EmployeeRepository( $wpdb );
+
+		$this->a = $this->employees->create( [ 'name' => 'Karyawan A', 'position' => 'Kenek', 'base_salary' => 3000000 ] );
+		$this->b = $this->employees->create( [ 'name' => 'Karyawan B', 'position' => 'Sopir', 'base_salary' => 2000000 ] );
+		$this->c = $this->employees->create( [ 'name' => 'Karyawan C', 'position' => 'Kenek' ] );
+
+		$this->test_base_salary_and_overtime_rate();
+		$this->test_overtime_request_and_decision();
+		$this->test_preview_without_writing();
+		$this->test_cash_advance_request_and_decision();
+		$this->test_process_december();
+		$this->test_preview_after_process_is_pure();
+		$this->test_update_draft_item();
+		$this->test_reprocess_draft_reverses_advances();
+		$this->test_lock_posts_journal_and_freezes();
+		$this->test_inactive_employee_excluded_and_advance_carryover();
+		$this->test_invalid_periods_rejected();
+		$this->test_payslip();
+		$this->test_late_overtime_approval_not_in_locked_period();
+	}
+
+	public function test_base_salary_and_overtime_rate(): void {
+		assert( $this->service->overtimeHourlyRate( 3000000 ) === 17341, 'Tarif lembur per jam harus 3000000/173 dibulatkan = 17341.' );
+		assert( $this->service->overtimeHourlyRate( 0 ) === 0, 'Tarif lembur gaji 0 harus 0.' );
+		assert( $this->service->overtimeHourlyRate( 2000000 ) === 11561, 'Tarif lembur per jam harus 2000000/173 dibulatkan = 11561.' );
+
+		$this->service->setBaseSalary( $this->c, 1500000 );
+		$emp = $this->employees->find( $this->c );
+		assert( (int) ( $emp['base_salary'] ?? 0 ) === 1500000, 'Gaji pokok C harus tersimpan 1500000.' );
+		$this->service->setBaseSalary( $this->c, 0 );
+
+		try {
+			$this->service->setBaseSalary( $this->a, -1000 );
+			assert( false, 'Gaji pokok negatif harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->setBaseSalary( 999999, 1000000 );
+			assert( false, 'Set gaji karyawan yang tidak ada harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_base_salary_and_overtime_rate\n";
+	}
+
+	public function test_overtime_request_and_decision(): void {
+		$id_a = $this->service->requestOvertime( $this->a, '2026-12-10', 120, 'Bongkar muat malam' );
+		$this->service->decideOvertime( $id_a, 'disetujui', 1 );
+
+		$id_b = $this->service->requestOvertime( $this->b, '2026-12-15', 60, 'Antar barang' );
+
+		assert( $this->service->approvedOvertimeMinutes( $this->a, '2026-12-01', '2026-12-31' ) === 120, 'Lembur A yang disetujui harus 120 menit.' );
+		assert( $this->service->approvedOvertimeMinutes( $this->b, '2026-12-01', '2026-12-31' ) === 0, 'Lembur B masih diajukan, harus 0 menit.' );
+
+		$row_b = $this->service->findOvertimeRequest( $id_b );
+		assert( (string) ( $row_b['status'] ?? '' ) === 'diajukan', 'Lembur B harus berstatus diajukan.' );
+
+		try {
+			$this->service->decideOvertime( $id_a, 'ditolak', 1 );
+			assert( false, 'Putusan kedua atas lembur yang sama harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->requestOvertime( $this->a, '2026-12-11', 0 );
+			assert( false, 'Lembur 0 menit harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->requestOvertime( $this->a, '2026-12-11', 1441 );
+			assert( false, 'Lembur lebih dari 24 jam harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->requestOvertime( $this->a, '2026-13-01', 60 );
+			assert( false, 'Tanggal lembur tidak valid harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_overtime_request_and_decision\n";
+	}
+
+	public function test_preview_without_writing(): void {
+		assert( $this->service->findPeriod( '2026-12' ) === null, 'Periode 2026-12 belum diproses, harus null.' );
+
+		$preview = $this->service->preview( '2026-12' );
+		assert( count( $preview['items'] ) === 3, 'Pratinjau harus memuat 3 karyawan aktif.' );
+
+		$by_id = [];
+		foreach ( $preview['items'] as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+		assert( (int) $by_id[ $this->a ]['overtime_minutes'] === 120, 'Pratinjau A harus 120 menit lembur.' );
+		assert( (int) $by_id[ $this->a ]['overtime_amount'] === 34682, 'Lembur A harus 17341 x 2 jam = 34682.' );
+		assert( (int) $by_id[ $this->a ]['gross'] === 3034682, 'Bruto A harus 3000000 + 34682.' );
+		assert( (int) $by_id[ $this->a ]['net'] === 3034682, 'Neto A tanpa potongan harus sama dengan bruto.' );
+		assert( (int) $by_id[ $this->b ]['overtime_amount'] === 0, 'Lembur B yang belum disetujui harus 0.' );
+		assert( (int) $by_id[ $this->b ]['gross'] === 2000000, 'Bruto B harus 2000000.' );
+		assert( (int) $by_id[ $this->c ]['gross'] === 0, 'Bruto C tanpa gaji pokok harus 0.' );
+		assert( (int) $preview['total_gross'] === 5034682, 'Total bruto pratinjau harus 5034682.' );
+
+		assert( $this->service->findPeriod( '2026-12' ) === null, 'Pratinjau tidak boleh menulis periode.' );
+		echo "  [PASS] test_preview_without_writing\n";
+	}
+
+	public function test_cash_advance_request_and_decision(): void {
+		$this->advance_a = $this->service->requestCashAdvance( $this->a, 500000, '2026-12-05', 'Keperluan keluarga' );
+		$this->service->decideCashAdvance( $this->advance_a, 'disetujui', 1 );
+
+		$this->advance_b = $this->service->requestCashAdvance( $this->b, 5000000, '2026-12-06', 'Biaya mendesak' );
+		$this->service->decideCashAdvance( $this->advance_b, 'disetujui', 1 );
+
+		$this->service->requestCashAdvance( $this->c, 100000, '2026-12-07', 'Belum disetujui' );
+
+		$row_a = $this->service->findCashAdvance( $this->advance_a );
+		assert( (string) ( $row_a['status'] ?? '' ) === 'disetujui', 'Kasbon A harus berstatus disetujui.' );
+		assert( (int) ( $row_a['deducted_amount'] ?? -1 ) === 0, 'Kasbon A belum dipotong.' );
+
+		try {
+			$this->service->decideCashAdvance( $this->advance_a, 'ditolak', 1 );
+			assert( false, 'Putusan kedua atas kasbon yang sama harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->requestCashAdvance( $this->a, 0, '2026-12-08' );
+			assert( false, 'Kasbon 0 harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_cash_advance_request_and_decision\n";
+	}
+
+	public function test_process_december(): void {
+		$result = $this->service->process( '2026-12', 1 );
+		assert( (string) ( $result['status'] ?? '' ) === 'draft', 'Periode hasil proses harus draft.' );
+		assert( count( $result['items'] ) === 3, 'Proses harus membuat 3 item gaji.' );
+		$this->period_id_2026_12 = (int) $result['id'];
+
+		$by_id = [];
+		foreach ( $result['items'] as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+		assert( (int) $by_id[ $this->a ]['cash_advance_deduction'] === 500000, 'Kasbon A harus memotong 500000 dari gaji.' );
+		assert( (int) $by_id[ $this->a ]['net'] === 2534682, 'Neto A harus 3034682 - 500000 = 2534682.' );
+		assert( (int) $by_id[ $this->b ]['cash_advance_deduction'] === 2000000, 'Kasbon B dipotong sebatas bruto 2000000, neto tidak boleh negatif.' );
+		assert( (int) $by_id[ $this->b ]['net'] === 0, 'Neto B harus 0 (kasbon menelan seluruh bruto).' );
+		assert( (int) $by_id[ $this->c ]['cash_advance_deduction'] === 0, 'Kasbon C yang belum disetujui tidak boleh dipotong.' );
+		assert( (int) $result['total_gross'] === 5034682, 'Total bruto periode harus 5034682.' );
+		assert( (int) $result['total_deductions'] === 2500000, 'Total potongan periode harus 2500000.' );
+		assert( (int) $result['total_net'] === 2534682, 'Total neto periode harus 2534682.' );
+
+		$adv_a = $this->service->findCashAdvance( $this->advance_a );
+		assert( (string) ( $adv_a['status'] ?? '' ) === 'lunas', 'Kasbon A harus lunas setelah dipotong penuh.' );
+		assert( (int) ( $adv_a['deducted_amount'] ?? 0 ) === 500000, 'Kasbon A tercatat dipotong 500000.' );
+		$adv_b = $this->service->findCashAdvance( $this->advance_b );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'dipotong', 'Kasbon B harus berstatus dipotong (sisa belum lunas).' );
+		assert( (int) ( $adv_b['deducted_amount'] ?? 0 ) === 2000000, 'Kasbon B tercatat dipotong 2000000.' );
+		echo "  [PASS] test_process_december\n";
+	}
+
+	public function test_preview_after_process_is_pure(): void {
+		$preview = $this->service->preview( '2026-12' );
+		$by_id   = [];
+		foreach ( $preview['items'] as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+		assert( (int) $by_id[ $this->a ]['cash_advance_deduction'] === 0, 'Pratinjau A: kasbon sudah lunas, tidak ada lagi potongan.' );
+		assert( (int) $by_id[ $this->b ]['cash_advance_deduction'] === 2000000, 'Pratinjau B: sisa kasbon 3000000, kapasitas bruto 2000000.' );
+		assert( (int) $preview['total_deductions'] === 2000000, 'Total potongan pratinjau harus 2000000.' );
+
+		$stored = $this->service->findPeriod( '2026-12' );
+		assert( (int) ( $stored['total_deductions'] ?? -1 ) === 2500000, 'Pratinjau tidak boleh mengubah total tersimpan (tetap 2500000).' );
+		echo "  [PASS] test_preview_after_process_is_pure\n";
+	}
+
+	public function test_update_draft_item(): void {
+		$items = $this->service->listItems( $this->period_id_2026_12 );
+		$by_id = [];
+		foreach ( $items as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+
+		$updated = $this->service->updateDraftItem( (int) $by_id[ $this->a ]['id'], [ 'bpjs_amount' => 50000 ] );
+		assert( (int) $updated['bpjs_amount'] === 50000, 'BPJS A harus tersimpan 50000.' );
+		assert( (int) $updated['total_deductions'] === 550000, 'Total potongan A harus 500000 kasbon + 50000 BPJS.' );
+		assert( (int) $updated['net'] === 2484682, 'Neto A harus 3034682 - 550000 = 2484682.' );
+
+		try {
+			$this->service->updateDraftItem( (int) $by_id[ $this->a ]['id'], [ 'bpjs_amount' => -1 ] );
+			assert( false, 'Potongan negatif harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->updateDraftItem( (int) $by_id[ $this->b ]['id'], [ 'bpjs_amount' => 100000 ] );
+			assert( false, 'Total potongan melebihi bruto harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->updateDraftItem( (int) $by_id[ $this->a ]['id'], [] );
+			assert( false, 'Update tanpa field harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_update_draft_item\n";
+	}
+
+	public function test_reprocess_draft_reverses_advances(): void {
+		$result = $this->service->process( '2026-12', 1 );
+		assert( (string) ( $result['status'] ?? '' ) === 'draft', 'Proses ulang periode draft harus tetap draft.' );
+		assert( (int) $result['id'] === $this->period_id_2026_12, 'Proses ulang tidak boleh membuat periode baru.' );
+		assert( count( $result['items'] ) === 3, 'Proses ulang harus tetap 3 item.' );
+
+		$by_id = [];
+		foreach ( $result['items'] as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+		assert( (int) $by_id[ $this->a ]['bpjs_amount'] === 50000, 'Hitung ulang harus mempertahankan BPJS manual A 50000.' );
+		assert( (int) $by_id[ $this->a ]['cash_advance_deduction'] === 500000, 'Kasbon A harus dipotong lagi 500000 setelah dibalik.' );
+		assert( (int) $by_id[ $this->a ]['net'] === 2484682, 'Neto A setelah hitung ulang harus tetap 2484682.' );
+
+		$adv_a = $this->service->findCashAdvance( $this->advance_a );
+		assert( (int) ( $adv_a['deducted_amount'] ?? -1 ) === 500000, 'Kasbon A tidak boleh terpotong ganda (tetap 500000).' );
+		assert( (string) ( $adv_a['status'] ?? '' ) === 'lunas', 'Kasbon A harus tetap lunas.' );
+		$adv_b = $this->service->findCashAdvance( $this->advance_b );
+		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 2000000, 'Kasbon B tidak boleh terpotong ganda (tetap 2000000).' );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'dipotong', 'Kasbon B harus tetap dipotong.' );
+		echo "  [PASS] test_reprocess_draft_reverses_advances\n";
+	}
+
+	public function test_lock_posts_journal_and_freezes(): void {
+		$locked = $this->service->lock( '2026-12', 1 );
+		assert( (string) ( $locked['status'] ?? '' ) === 'terkunci', 'Periode harus terkunci.' );
+		assert( ! empty( $locked['journal_id'] ), 'Periode terkunci harus punya jurnal.' );
+		assert( (int) $locked['total_gross'] === 5034682, 'Total bruto terkunci harus 5034682.' );
+
+		$journal = $this->journal->findByRef( 'payroll', $this->period_id_2026_12 );
+		assert( $journal !== null, 'Jurnal gaji harus ditemukan lewat ref payroll.' );
+		assert( count( $journal['lines'] ) === 2, 'Jurnal gaji harus 2 baris.' );
+		$acc_expense = $this->journal->getAccountByCode( '5102' );
+		$acc_payable = $this->journal->getAccountByCode( '2101' );
+		$by_account  = [];
+		foreach ( $journal['lines'] as $line ) {
+			$by_account[ (int) $line['account_id'] ] = $line;
+		}
+		assert( (int) $by_account[ (int) $acc_expense['id'] ]['debit'] === 5034682, 'Jurnal harus Dr Beban Gaji 5102 sebesar bruto.' );
+		assert( (int) $by_account[ (int) $acc_payable['id'] ]['credit'] === 5034682, 'Jurnal harus Cr Hutang Usaha 2101 sebesar bruto.' );
+		assert( (string) $journal['journal_date'] === '2026-12-31', 'Jurnal gaji bertanggal akhir bulan periode.' );
+
+		$items = $this->service->listItems( $this->period_id_2026_12 );
+		foreach ( $items as $item ) {
+			assert( (string) $item['status'] === 'terkunci', 'Semua item harus ikut terkunci.' );
+		}
+
+		try {
+			$this->service->lock( '2026-12', 1 );
+			assert( false, 'Kunci kedua harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->process( '2026-12', 1 );
+			assert( false, 'Proses periode terkunci harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->updateDraftItem( (int) $items[0]['id'], [ 'bpjs_amount' => 1000 ] );
+			assert( false, 'Ubah item periode terkunci harus ditolak.' );
+		} catch ( \RuntimeException $e ) {
+			assert( true );
+		}
+		$journal_again = $this->journal->findByRef( 'payroll', $this->period_id_2026_12 );
+		assert( (int) $journal_again['id'] === (int) $journal['id'], 'Tidak boleh ada jurnal kedua untuk periode yang sama.' );
+		echo "  [PASS] test_lock_posts_journal_and_freezes\n";
+	}
+
+	public function test_inactive_employee_excluded_and_advance_carryover(): void {
+		$d = $this->employees->create( [ 'name' => 'Karyawan D', 'position' => 'Kenek', 'base_salary' => 1000000 ] );
+		$this->employees->deactivate( $d );
+
+		$jan = $this->service->process( '2027-01', 1 );
+		$ids = array_column( $jan['items'], 'employee_id' );
+		assert( ! in_array( $d, $ids, true ), 'Karyawan nonaktif tidak boleh masuk proses gaji.' );
+		assert( count( $jan['items'] ) === 3, 'Periode Januari harus tetap 3 item (A, B, C).' );
+
+		$by_id = [];
+		foreach ( $jan['items'] as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+		assert( (int) $by_id[ $this->b ]['cash_advance_deduction'] === 2000000, 'Sisa kasbon B dibawa ke Januari: potong lagi 2000000.' );
+		assert( (int) $by_id[ $this->b ]['net'] === 0, 'Neto B Januari harus 0.' );
+		assert( (int) $by_id[ $this->a ]['bpjs_amount'] === 0, 'BPJS manual Desember tidak boleh terbawa ke Januari.' );
+		assert( (int) $by_id[ $this->a ]['net'] === 3000000, 'Neto A Januari harus 3000000 (tanpa lembur/kasbon).' );
+
+		$adv_b = $this->service->findCashAdvance( $this->advance_b );
+		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 4000000, 'Kasbon B total dipotong harus 4000000 setelah Januari.' );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'dipotong', 'Kasbon B masih dipotong (sisa 1000000).' );
+
+		$feb = $this->service->process( '2027-02', 1 );
+		$by_id = [];
+		foreach ( $feb['items'] as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+		assert( (int) $by_id[ $this->b ]['cash_advance_deduction'] === 1000000, 'Sisa kasbon B 1000000 lunas di Februari.' );
+		assert( (int) $by_id[ $this->b ]['net'] === 1000000, 'Neto B Februari harus 2000000 - 1000000.' );
+		$adv_b = $this->service->findCashAdvance( $this->advance_b );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'lunas', 'Kasbon B harus lunas setelah Februari.' );
+		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 5000000, 'Kasbon B total dipotong harus 5000000.' );
+		echo "  [PASS] test_inactive_employee_excluded_and_advance_carryover\n";
+	}
+
+	public function test_invalid_periods_rejected(): void {
+		try {
+			$this->service->preview( '2026-13' );
+			assert( false, 'Periode bulan 13 harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->process( '26-12' );
+			assert( false, 'Periode format pendek harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		try {
+			$this->service->lock( '2027-03', 1 );
+			assert( false, 'Kunci periode yang belum diproses harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_invalid_periods_rejected\n";
+	}
+
+	public function test_payslip(): void {
+		$items = $this->service->listItems( $this->period_id_2026_12 );
+		$by_id = [];
+		foreach ( $items as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+		$payslip = $this->service->getPayslip( (int) $by_id[ $this->a ]['id'] );
+		assert( (string) $payslip['period']['period'] === '2026-12', 'Slip harus dari periode 2026-12.' );
+		assert( (string) $payslip['period']['status'] === 'terkunci', 'Slip harus dari periode terkunci.' );
+		assert( (int) $payslip['item']['net'] === 2484682, 'Slip A harus memuat neto 2484682.' );
+
+		$render = new PayslipService();
+		$html   = $render->render( $payslip['item'], $payslip['period'], $payslip['employee'], [ 'store_name' => 'Sagara Baja', 'store_address' => 'Jl. Raya Setu' ] );
+		assert( str_contains( $html, 'SLIP GAJI' ), 'Slip harus berjudul SLIP GAJI.' );
+		assert( str_contains( $html, 'Desember 2026' ), 'Slip harus memuat label periode Desember 2026.' );
+		assert( str_contains( $html, 'Karyawan A' ), 'Slip harus memuat nama karyawan.' );
+		assert( str_contains( $html, 'Rp 2.484.682' ), 'Slip harus memuat neto terformat Rp 2.484.682.' );
+		assert( str_contains( $html, '2 jam' ), 'Slip harus memuat durasi lembur 2 jam.' );
+		assert( str_contains( $html, 'TERKUNCI' ), 'Slip periode terkunci harus berlabel TERKUNCI.' );
+
+		assert( PayslipService::periodLabel( '2027-01' ) === 'Januari 2027', 'Label periode 2027-01 harus Januari 2027.' );
+		assert( PayslipService::minutesLabel( 90 ) === '1 jam 30 menit', 'Label 90 menit harus 1 jam 30 menit.' );
+		assert( PayslipService::minutesLabel( 45 ) === '45 menit', 'Label 45 menit harus 45 menit.' );
+		assert( PayslipService::minutesLabel( 0 ) === '0 menit', 'Label 0 menit harus 0 menit.' );
+
+		try {
+			$this->service->getPayslip( 999999 );
+			assert( false, 'Slip item yang tidak ada harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_payslip\n";
+	}
+
+	public function test_late_overtime_approval_not_in_locked_period(): void {
+		$id = $this->service->requestOvertime( $this->a, '2026-12-20', 60, 'Disetujui terlambat' );
+		$this->service->decideOvertime( $id, 'disetujui', 1 );
+
+		$preview = $this->service->preview( '2026-12' );
+		$by_id   = [];
+		foreach ( $preview['items'] as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+		assert( (int) $by_id[ $this->a ]['overtime_minutes'] === 180, 'Pratinjau menghitung lembur yang baru disetujui (180 menit).' );
+
+		$stored = $this->service->listItems( $this->period_id_2026_12 );
+		$by_id  = [];
+		foreach ( $stored as $item ) {
+			$by_id[ (int) $item['employee_id'] ] = $item;
+		}
+		assert( (int) $by_id[ $this->a ]['overtime_minutes'] === 120, 'Item terkunci tetap 120 menit — lembur terlambat tidak masuk periode terkunci.' );
+		echo "  [PASS] test_late_overtime_approval_not_in_locked_period\n";
+	}
+}

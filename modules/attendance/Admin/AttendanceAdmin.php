@@ -1,0 +1,1045 @@
+<?php
+namespace SagaraBaja\Modules\Attendance\Admin;
+
+use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Modules\Attendance\Services\AttendanceService;
+use SagaraBaja\Modules\Attendance\Services\BarcodeService;
+use SagaraBaja\Modules\Attendance\Services\ScanService;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+	exit;
+}
+
+/**
+ * Halaman admin WordPress untuk absensi: daftar absensi harian
+ * (check-in/check-out), pengajuan izin/cuti + persetujuan, dan
+ * rekap bulanan.
+ *
+ * Pemetaan capability (mengikuti Roles.php yang sudah ada):
+ * halaman + pencatatan memakai sb_record_attendance; tombol
+ * Setujui/Tolak izin memakai sb_approve_leave (hanya Owner/Admin).
+ */
+class AttendanceAdmin {
+	public static function register(): void {
+		add_action( 'admin_menu', [ self::class, 'add_menus' ], 20 );
+		add_action( 'admin_post_sb_attendance_checkin', [ self::class, 'handle_checkin' ] );
+		add_action( 'admin_post_sb_attendance_checkout', [ self::class, 'handle_checkout' ] );
+		add_action( 'admin_post_sb_leave_save', [ self::class, 'handle_leave_save' ] );
+		add_action( 'admin_post_sb_leave_decide', [ self::class, 'handle_leave_decide' ] );
+		add_action( 'admin_post_sb_scan_attendance', [ self::class, 'handle_scan' ] );
+		add_action( 'admin_post_sb_barcode_save', [ self::class, 'handle_barcode_save' ] );
+		add_action( 'admin_post_sb_barcode_delete', [ self::class, 'handle_barcode_delete' ] );
+		add_action( 'admin_post_sb_attendance_export', [ self::class, 'handle_export' ] );
+	}
+
+	public static function add_menus(): void {
+		add_submenu_page(
+			'sagara-baja',
+			__( 'Absensi', 'sagara-baja-suite' ),
+			__( 'Absensi', 'sagara-baja-suite' ),
+			Capabilities::RECORD_ATTENDANCE,
+			'sb-attendance',
+			[ self::class, 'render_attendance_page' ]
+		);
+		add_submenu_page(
+			'sagara-baja',
+			__( 'Scan Absensi', 'sagara-baja-suite' ),
+			__( 'Scan Absensi', 'sagara-baja-suite' ),
+			Capabilities::RECORD_ATTENDANCE,
+			'sb-scan-absensi',
+			[ self::class, 'render_scan_page' ]
+		);
+	}
+
+	public static function handle_checkin(): void {
+		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_attendance_checkin_action', 'sb_attendance_checkin_nonce' );
+
+		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$when        = self::posted_datetime( 'checkin_at' );
+		$service     = new AttendanceService();
+
+		try {
+			$row = $service->checkIn( $employee_id, $when, 'manual' );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			self::redirect_with_error( $e->getMessage(), self::posted_redirect_context() );
+		}
+
+		$employee = ( new EmployeeRepository() )->find( $employee_id );
+		AuditLogger::log( 'attendance_checkin', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'work_date' => $row['work_date'], 'check_in' => $row['check_in'], 'method' => 'manual' ] );
+
+		self::redirect_with_notice( 'checkedin', self::posted_redirect_context() );
+	}
+
+	public static function handle_checkout(): void {
+		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_attendance_checkout_action', 'sb_attendance_checkout_nonce' );
+
+		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$when        = self::posted_datetime( 'checkout_at' );
+		$service     = new AttendanceService();
+
+		try {
+			$row = $service->checkOut( $employee_id, $when );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			self::redirect_with_error( $e->getMessage(), self::posted_redirect_context() );
+		}
+
+		$employee = ( new EmployeeRepository() )->find( $employee_id );
+		AuditLogger::log( 'attendance_checkout', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'work_date' => $row['work_date'], 'check_out' => $row['check_out'] ] );
+
+		self::redirect_with_notice( 'checkedout', self::posted_redirect_context() );
+	}
+
+	public static function handle_leave_save(): void {
+		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_leave_save_action', 'sb_leave_save_nonce' );
+
+		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$type        = isset( $_POST['type'] ) ? sanitize_text_field( wp_unslash( $_POST['type'] ) ) : '';
+		$start_date  = isset( $_POST['start_date'] ) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : '';
+		$end_date    = isset( $_POST['end_date'] ) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : '';
+		$reason      = isset( $_POST['reason'] ) ? sanitize_textarea_field( wp_unslash( $_POST['reason'] ) ) : '';
+		$service     = new AttendanceService();
+
+		try {
+			$attachment = self::handle_leave_attachment();
+			$leave_id   = $service->recordLeave( $employee_id, $type, $start_date, $end_date, $reason, $attachment );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			self::redirect_with_error( $e->getMessage(), [ 'view' => 'leaves' ] );
+		}
+
+		$employee = ( new EmployeeRepository() )->find( $employee_id );
+		AuditLogger::log( 'leave_create', 'leave', (string) $leave_id, null, [ 'employee_code' => (string) ( $employee['employee_code'] ?? $employee_id ), 'type' => $type, 'start_date' => $start_date, 'end_date' => $end_date ] );
+
+		self::redirect_with_notice( 'leavesaved', [ 'view' => 'leaves' ] );
+	}
+
+	public static function handle_leave_decide(): void {
+		if ( ! current_user_can( Capabilities::APPROVE_LEAVE ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_leave_decide_action', 'sb_leave_decide_nonce' );
+
+		$leave_id = isset( $_POST['leave_id'] ) ? (int) $_POST['leave_id'] : 0;
+		$decision = isset( $_POST['decision'] ) ? sanitize_text_field( wp_unslash( $_POST['decision'] ) ) : '';
+		$service  = new AttendanceService();
+
+		try {
+			$service->decideLeave( $leave_id, $decision, get_current_user_id() );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			self::redirect_with_error( $e->getMessage(), [ 'view' => 'leaves' ] );
+		}
+
+		AuditLogger::log( 'leave_decide', 'leave', (string) $leave_id, [ 'status' => 'diajukan' ], [ 'status' => $decision ] );
+
+		self::redirect_with_notice( 'leavedecided', [ 'view' => 'leaves' ] );
+	}
+
+	public static function handle_scan(): void {
+		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_scan_attendance_action', 'sb_scan_attendance_nonce' );
+
+		$employee_id   = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$barcode_value = isset( $_POST['barcode_value'] ) ? sanitize_text_field( wp_unslash( $_POST['barcode_value'] ) ) : '';
+		$latitude      = isset( $_POST['latitude'] ) && trim( (string) wp_unslash( $_POST['latitude'] ) ) !== '' ? (float) $_POST['latitude'] : null;
+		$longitude     = isset( $_POST['longitude'] ) && trim( (string) wp_unslash( $_POST['longitude'] ) ) !== '' ? (float) $_POST['longitude'] : null;
+
+		$token = isset( $_COOKIE[ ScanService::COOKIE_NAME ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ ScanService::COOKIE_NAME ] ) ) : '';
+		if ( $token === '' ) {
+			$token = ScanService::newDeviceToken();
+			setcookie( ScanService::COOKIE_NAME, $token, time() + ( defined( 'YEAR_IN_SECONDS' ) ? YEAR_IN_SECONDS : 31536000 ), defined( 'COOKIEPATH' ) ? COOKIEPATH : '/' );
+			$_COOKIE[ ScanService::COOKIE_NAME ] = $token;
+		}
+
+		$service = new ScanService();
+		try {
+			$result = $service->scanCheckIn( $employee_id, $barcode_value, $latitude, $longitude, $token );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			self::redirect_with_error( $e->getMessage(), [ 'employee_id' => $employee_id ], 'sb-scan-absensi' );
+		}
+
+		$employee = ( new EmployeeRepository() )->find( $employee_id );
+		AuditLogger::log( 'attendance_scan', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'action' => $result['action'], 'status' => $result['status'], 'distance_m' => $result['distance_m'], 'barcode_id' => $result['barcode_id'] ] );
+
+		self::redirect_with_notice( $result['action'] === 'check_out' ? 'scanout' : 'scanin', [ 'employee_id' => $employee_id, 'scan_status' => $result['status'] ], 'sb-scan-absensi' );
+	}
+
+	public static function handle_barcode_save(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_barcode_save_action', 'sb_barcode_save_nonce' );
+
+		$id        = isset( $_POST['barcode_id'] ) ? (int) $_POST['barcode_id'] : 0;
+		$name      = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
+		$value     = isset( $_POST['value'] ) ? sanitize_text_field( wp_unslash( $_POST['value'] ) ) : '';
+		$latitude  = isset( $_POST['latitude'] ) && trim( (string) wp_unslash( $_POST['latitude'] ) ) !== '' ? (float) $_POST['latitude'] : null;
+		$longitude = isset( $_POST['longitude'] ) && trim( (string) wp_unslash( $_POST['longitude'] ) ) !== '' ? (float) $_POST['longitude'] : null;
+		$radius    = isset( $_POST['radius'] ) ? (int) $_POST['radius'] : 0;
+		$service   = new BarcodeService();
+
+		try {
+			if ( $id > 0 ) {
+				$service->update( $id, [ 'name' => $name, 'value' => $value, 'latitude' => $latitude, 'longitude' => $longitude, 'radius' => $radius ] );
+				AuditLogger::log( 'barcode_update', 'barcode', (string) $id, null, [ 'name' => $name, 'value' => $value ] );
+			} else {
+				$new_id = $service->create( $name, $value, $latitude, $longitude, $radius );
+				AuditLogger::log( 'barcode_create', 'barcode', (string) $new_id, null, [ 'name' => $name, 'value' => $value ] );
+			}
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			self::redirect_with_error( $e->getMessage(), [ 'view' => 'barcode' ] );
+		}
+
+		self::redirect_with_notice( 'barcodesaved', [ 'view' => 'barcode' ] );
+	}
+
+	public static function handle_barcode_delete(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_barcode_delete_action', 'sb_barcode_delete_nonce' );
+
+		$id      = isset( $_POST['barcode_id'] ) ? (int) $_POST['barcode_id'] : 0;
+		$service = new BarcodeService();
+
+		try {
+			$service->delete( $id );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			self::redirect_with_error( $e->getMessage(), [ 'view' => 'barcode' ] );
+		}
+
+		AuditLogger::log( 'barcode_delete', 'barcode', (string) $id );
+		self::redirect_with_notice( 'barcodedeleted', [ 'view' => 'barcode' ] );
+	}
+
+	public static function handle_export(): void {
+		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_attendance_export_action', 'sb_attendance_export_nonce' );
+
+		$range       = self::report_range( $_POST );
+		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$service     = new AttendanceService();
+		$rows        = $service->listReport( [ 'from' => $range['from'], 'to' => $range['to'], 'employee_id' => $employee_id ] );
+		$names       = self::employee_names( array_column( $rows, 'employee_id' ) );
+		$codes       = self::employee_codes( array_column( $rows, 'employee_id' ) );
+		$barcodes    = self::barcode_names( array_column( $rows, 'barcode_id' ) );
+
+		header( 'Content-Type: text/csv; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="sb-absensi-' . gmdate( 'Ymd-His' ) . '.csv"' );
+		$out = fopen( 'php://output', 'w' );
+		fwrite( $out, "\xEF\xBB\xBF" );
+		fputcsv( $out, [ 'Tanggal', 'Kode', 'Nama', 'Masuk', 'Pulang', 'Status', 'Metode', 'Barcode', 'Keterangan' ] );
+		foreach ( $rows as $row ) {
+			fputcsv( $out, [
+				(string) $row['work_date'],
+				$codes[ (int) $row['employee_id'] ] ?? ( '#' . (int) $row['employee_id'] ),
+				$names[ (int) $row['employee_id'] ] ?? '',
+				! empty( $row['check_in'] ) ? substr( (string) $row['check_in'], 11 ) : '',
+				! empty( $row['check_out'] ) ? substr( (string) $row['check_out'], 11 ) : '',
+				self::status_label( (string) ( $row['status'] ?? '' ) ),
+				(string) $row['method'],
+				$barcodes[ (int) ( $row['barcode_id'] ?? 0 ) ] ?? '',
+				(string) ( $row['note'] ?? $row['notes'] ?? '' ),
+			] );
+		}
+		fclose( $out );
+		exit;
+	}
+
+	public static function render_scan_page(): void {
+		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+			wp_die( esc_html__( 'Akses ditolak.', 'sagara-baja-suite' ) );
+		}
+
+		$service     = new AttendanceService();
+		$scan        = new ScanService();
+		$repo        = new EmployeeRepository();
+		$employees   = $repo->list( '', 1000, 0 );
+		$employee_id = isset( $_GET['employee_id'] ) ? (int) $_GET['employee_id'] : 0;
+		$notice      = isset( $_GET['notice'] ) ? sanitize_text_field( wp_unslash( $_GET['notice'] ) ) : '';
+		$error       = isset( $_GET['error'] ) ? sanitize_text_field( wp_unslash( $_GET['error'] ) ) : '';
+		$scan_status = isset( $_GET['scan_status'] ) ? sanitize_text_field( wp_unslash( $_GET['scan_status'] ) ) : '';
+		$day         = $employee_id > 0 ? $service->getDay( $employee_id, current_time( 'Y-m-d' ) ) : null;
+		?>
+		<div class="wrap">
+			<h1 class="wp-heading-inline"><?php esc_html_e( 'Scan Absensi', 'sagara-baja-suite' ); ?></h1>
+
+			<?php if ( $notice === 'scanin' ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php echo esc_html( sprintf( __( 'Absen masuk berhasil dicatat (%s).', 'sagara-baja-suite' ), self::status_label( $scan_status ) ) ); ?></p></div>
+			<?php elseif ( $notice === 'scanout' ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Absen pulang berhasil dicatat.', 'sagara-baja-suite' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( $error !== '' ) : ?>
+				<div class="notice notice-error is-dismissible"><p><?php echo esc_html( $error ); ?></p></div>
+			<?php endif; ?>
+
+			<p><?php echo esc_html( sprintf( __( 'Mesin absen buka pukul %s; masuk setelah %s dihitung terlambat. Scan kedua di hari yang sama tercatat sebagai pulang.', 'sagara-baja-suite' ), $scan->openTime(), $service->startTime() ) ); ?></p>
+			<p class="description"><?php esc_html_e( 'Perangkat ini diikat ke karyawan yang dipilih pada scan pertama (anti titip absen). Bila karyawan ganti HP, admin melepas ikatan dari halaman Karyawan.', 'sagara-baja-suite' ); ?></p>
+
+			<?php if ( $employee_id > 0 ) : ?>
+				<p><strong><?php esc_html_e( 'Status hari ini:', 'sagara-baja-suite' ); ?></strong>
+				<?php if ( ! $day || empty( $day['check_in'] ) ) : ?>
+					<?php echo esc_html( $day ? self::status_label( (string) ( $day['status'] ?? '' ) ) : __( 'Belum masuk', 'sagara-baja-suite' ) ); ?>
+				<?php elseif ( empty( $day['check_out'] ) ) : ?>
+					<?php echo esc_html( sprintf( __( 'Sudah masuk pukul %s (%s)', 'sagara-baja-suite' ), substr( (string) $day['check_in'], 11 ), self::status_label( (string) ( $day['status'] ?? '' ) ) ) ); ?>
+				<?php else : ?>
+					<?php echo esc_html( sprintf( __( 'Sudah pulang pukul %s', 'sagara-baja-suite' ), substr( (string) $day['check_out'], 11 ) ) ); ?>
+				<?php endif; ?>
+				</p>
+			<?php endif; ?>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="max-width: 640px; margin-top: 15px;">
+				<input type="hidden" name="action" value="sb_scan_attendance">
+				<?php wp_nonce_field( 'sb_scan_attendance_action', 'sb_scan_attendance_nonce' ); ?>
+				<table class="form-table">
+					<tr>
+						<th scope="row"><label for="sb-scan-employee"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></label></th>
+						<td>
+							<select id="sb-scan-employee" name="employee_id" required onchange="window.location.href='<?php echo esc_url( add_query_arg( [ 'page' => 'sb-scan-absensi' ], admin_url( 'admin.php' ) ) ); ?>&employee_id='+this.value;">
+								<option value=""><?php esc_html_e( '— Pilih —', 'sagara-baja-suite' ); ?></option>
+								<?php foreach ( $employees as $emp ) : ?>
+									<option value="<?php echo esc_attr( (int) $emp['id'] ); ?>" <?php selected( $employee_id, (int) $emp['id'] ); ?>><?php echo esc_html( $emp['name'] . ' (' . $emp['employee_code'] . ')' ); ?></option>
+								<?php endforeach; ?>
+							</select>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-scan-barcode"><?php esc_html_e( 'Nilai Barcode', 'sagara-baja-suite' ); ?></label></th>
+						<td><input type="text" id="sb-scan-barcode" name="barcode_value" class="regular-text" required autocomplete="off" placeholder="<?php esc_attr_e( 'Scan atau ketik nilai barcode', 'sagara-baja-suite' ); ?>"></td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Lokasi GPS', 'sagara-baja-suite' ); ?></th>
+						<td>
+							<button type="button" class="button" id="sb-scan-gps"><?php esc_html_e( 'Ambil GPS', 'sagara-baja-suite' ); ?></button>
+							<span id="sb-scan-gps-msg" class="description"></span><br>
+							<input type="text" id="sb-scan-lat" name="latitude" readonly placeholder="Lintang" style="width: 140px; margin-top: 6px;">
+							<input type="text" id="sb-scan-lng" name="longitude" readonly placeholder="Bujur" style="width: 140px; margin-top: 6px;">
+						</td>
+					</tr>
+				</table>
+				<p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Scan', 'sagara-baja-suite' ); ?></button></p>
+			</form>
+			<script>
+			(function () {
+				var btn = document.getElementById( 'sb-scan-gps' );
+				var msg = document.getElementById( 'sb-scan-gps-msg' );
+				if ( ! btn ) { return; }
+				btn.addEventListener( 'click', function () {
+					if ( ! navigator.geolocation ) {
+						msg.textContent = 'Perangkat ini tidak mendukung GPS.';
+						return;
+					}
+					msg.textContent = 'Mengambil lokasi...';
+					navigator.geolocation.getCurrentPosition( function ( pos ) {
+						document.getElementById( 'sb-scan-lat' ).value = pos.coords.latitude;
+						document.getElementById( 'sb-scan-lng' ).value = pos.coords.longitude;
+						msg.textContent = 'Lokasi didapat.';
+					}, function () {
+						msg.textContent = 'Gagal mengambil lokasi. Izinkan akses lokasi di browser.';
+					} );
+				} );
+			})();
+			</script>
+		</div>
+		<?php
+	}
+
+	public static function render_attendance_page(): void {
+		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+			wp_die( esc_html__( 'Akses ditolak.', 'sagara-baja-suite' ) );
+		}
+
+		$view = isset( $_GET['view'] ) ? sanitize_text_field( wp_unslash( $_GET['view'] ) ) : 'today';
+		if ( ! in_array( $view, [ 'today', 'leaves', 'recap', 'barcode', 'report' ], true ) ) {
+			$view = 'today';
+		}
+
+		$notice = isset( $_GET['notice'] ) ? sanitize_text_field( wp_unslash( $_GET['notice'] ) ) : '';
+		$error  = isset( $_GET['error'] ) ? sanitize_text_field( wp_unslash( $_GET['error'] ) ) : '';
+		?>
+		<div class="wrap">
+			<h1 class="wp-heading-inline"><?php esc_html_e( 'Absensi', 'sagara-baja-suite' ); ?></h1>
+
+			<?php if ( $notice === 'checkedin' ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Jam masuk berhasil dicatat.', 'sagara-baja-suite' ); ?></p></div>
+			<?php elseif ( $notice === 'checkedout' ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Jam pulang berhasil dicatat.', 'sagara-baja-suite' ); ?></p></div>
+			<?php elseif ( $notice === 'leavesaved' ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Pengajuan izin/cuti berhasil disimpan.', 'sagara-baja-suite' ); ?></p></div>
+			<?php elseif ( $notice === 'leavedecided' ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Pengajuan izin/cuti berhasil diputuskan.', 'sagara-baja-suite' ); ?></p></div>
+			<?php elseif ( $notice === 'barcodesaved' ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Barcode berhasil disimpan.', 'sagara-baja-suite' ); ?></p></div>
+			<?php elseif ( $notice === 'barcodedeleted' ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Barcode berhasil dihapus.', 'sagara-baja-suite' ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( $error !== '' ) : ?>
+				<div class="notice notice-error is-dismissible"><p><?php echo esc_html( $error ); ?></p></div>
+			<?php endif; ?>
+
+			<nav class="nav-tab-wrapper" style="margin-top:15px;">
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'today' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'today' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Absensi Harian', 'sagara-baja-suite' ); ?></a>
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'leaves' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'leaves' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Izin / Cuti', 'sagara-baja-suite' ); ?></a>
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'recap' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'recap' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Rekap Bulanan', 'sagara-baja-suite' ); ?></a>
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'barcode' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'barcode' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Barcode', 'sagara-baja-suite' ); ?></a>
+				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'report' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'report' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Laporan', 'sagara-baja-suite' ); ?></a>
+			</nav>
+
+			<?php
+			if ( $view === 'leaves' ) {
+				self::render_leaves_view();
+			} elseif ( $view === 'recap' ) {
+				self::render_recap_view();
+			} elseif ( $view === 'barcode' ) {
+				self::render_barcode_view();
+			} elseif ( $view === 'report' ) {
+				self::render_report_view();
+			} else {
+				self::render_today_view();
+			}
+			?>
+		</div>
+		<?php
+	}
+
+	private static function render_today_view(): void {
+		$service = new AttendanceService();
+		$date    = isset( $_GET['date'] ) ? sanitize_text_field( wp_unslash( $_GET['date'] ) ) : '';
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ! checkdate( (int) substr( $date, 5, 2 ), (int) substr( $date, 8, 2 ), (int) substr( $date, 0, 4 ) ) ) {
+			$date = current_time( 'Y-m-d' );
+		}
+
+		$repo      = new EmployeeRepository();
+		$employees = $repo->list( '', 1000, 0 );
+		$by_id     = [];
+		foreach ( $service->listDay( $date ) as $att ) {
+			$by_id[ (int) $att['employee_id'] ] = $att;
+		}
+		$now_local = current_time( 'Y-m-d\TH:i' );
+		?>
+		<form method="get" style="margin-top: 15px;">
+			<input type="hidden" name="page" value="sb-attendance">
+			<input type="hidden" name="view" value="today">
+			<label for="sb-att-date"><?php esc_html_e( 'Tanggal', 'sagara-baja-suite' ); ?></label>
+			<input type="date" id="sb-att-date" name="date" value="<?php echo esc_attr( $date ); ?>">
+			<button type="submit" class="button"><?php esc_html_e( 'Tampilkan', 'sagara-baja-suite' ); ?></button>
+		</form>
+
+		<p><?php echo esc_html( sprintf( __( 'Mesin absen buka pukul %s; terlambat = masuk setelah %s.', 'sagara-baja-suite' ), ( new ScanService() )->openTime(), $service->startTime() ) ); ?></p>
+
+		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
+			<thead>
+				<tr>
+					<th style="width: 100px;"><?php esc_html_e( 'Kode', 'sagara-baja-suite' ); ?></th>
+					<th><?php esc_html_e( 'Nama', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 110px;"><?php esc_html_e( 'Masuk', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 110px;"><?php esc_html_e( 'Pulang', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 90px;"><?php esc_html_e( 'Metode', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 150px;"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 260px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php if ( empty( $employees ) ) : ?>
+					<tr><td colspan="7"><?php esc_html_e( 'Belum ada karyawan aktif.', 'sagara-baja-suite' ); ?></td></tr>
+				<?php else : ?>
+					<?php foreach ( $employees as $emp ) : ?>
+						<?php $att = $by_id[ (int) $emp['id'] ] ?? null; ?>
+						<tr>
+							<td><strong><?php echo esc_html( $emp['employee_code'] ); ?></strong></td>
+							<td><?php echo esc_html( $emp['name'] ); ?></td>
+							<td><?php echo $att && ! empty( $att['check_in'] ) ? esc_html( substr( (string) $att['check_in'], 11 ) ) : '-'; ?></td>
+							<td><?php echo $att && ! empty( $att['check_out'] ) ? esc_html( substr( (string) $att['check_out'], 11 ) ) : '-'; ?></td>
+							<td><?php echo $att ? esc_html( (string) $att['method'] ) : '-'; ?></td>
+							<td><?php echo $att ? esc_html( self::status_label( (string) ( $att['status'] ?? '' ) ) ) : '-'; ?></td>
+							<td>
+								<?php if ( ! $att || empty( $att['check_in'] ) ) : ?>
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+										<input type="hidden" name="action" value="sb_attendance_checkin">
+										<?php wp_nonce_field( 'sb_attendance_checkin_action', 'sb_attendance_checkin_nonce' ); ?>
+										<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
+										<input type="hidden" name="view" value="today">
+										<input type="hidden" name="date" value="<?php echo esc_attr( $date ); ?>">
+										<input type="datetime-local" name="checkin_at" value="<?php echo esc_attr( $now_local ); ?>">
+										<button type="submit" class="button button-primary"><?php esc_html_e( 'Check-in', 'sagara-baja-suite' ); ?></button>
+									</form>
+								<?php elseif ( empty( $att['check_out'] ) ) : ?>
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+										<input type="hidden" name="action" value="sb_attendance_checkout">
+										<?php wp_nonce_field( 'sb_attendance_checkout_action', 'sb_attendance_checkout_nonce' ); ?>
+										<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
+										<input type="hidden" name="view" value="today">
+										<input type="hidden" name="date" value="<?php echo esc_attr( $date ); ?>">
+										<input type="datetime-local" name="checkout_at" value="<?php echo esc_attr( $now_local ); ?>">
+										<button type="submit" class="button button-primary"><?php esc_html_e( 'Check-out', 'sagara-baja-suite' ); ?></button>
+									</form>
+								<?php else : ?>
+									<?php esc_html_e( 'Selesai', 'sagara-baja-suite' ); ?>
+								<?php endif; ?>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+				<?php endif; ?>
+			</tbody>
+		</table>
+		<?php
+	}
+
+	private static function render_leaves_view(): void {
+		$service   = new AttendanceService();
+		$repo      = new EmployeeRepository();
+		$employees = $repo->list( '', 1000, 0 );
+		$leaves    = $service->listLeaves();
+		$names     = self::employee_names( array_column( $leaves, 'employee_id' ) );
+		$can_decide = current_user_can( Capabilities::APPROVE_LEAVE );
+		$uploads   = function_exists( 'wp_upload_dir' ) ? wp_upload_dir() : [ 'baseurl' => '' ];
+		$leave_attachments = [];
+		foreach ( $leaves as $leave ) {
+			$leave_attachments[ (int) $leave['id'] ] = '';
+			foreach ( $service->listMonthAttendances( (int) $leave['employee_id'], (string) $leave['start_date'], (string) $leave['end_date'] ) as $att ) {
+				if ( ! empty( $att['attachment'] ) ) {
+					$leave_attachments[ (int) $leave['id'] ] = (string) $att['attachment'];
+					break;
+				}
+			}
+		}
+		?>
+		<h2 style="margin-top:15px;"><?php esc_html_e( 'Ajukan Izin / Cuti', 'sagara-baja-suite' ); ?></h2>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" enctype="multipart/form-data">
+			<input type="hidden" name="action" value="sb_leave_save">
+			<?php wp_nonce_field( 'sb_leave_save_action', 'sb_leave_save_nonce' ); ?>
+			<table class="form-table">
+				<tr>
+					<th scope="row"><label for="sb-leave-employee"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></label></th>
+					<td>
+						<select id="sb-leave-employee" name="employee_id" required>
+							<option value=""><?php esc_html_e( '— Pilih —', 'sagara-baja-suite' ); ?></option>
+							<?php foreach ( $employees as $emp ) : ?>
+								<option value="<?php echo esc_attr( (int) $emp['id'] ); ?>"><?php echo esc_html( $emp['name'] . ' (' . $emp['employee_code'] . ')' ); ?></option>
+							<?php endforeach; ?>
+						</select>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="sb-leave-type"><?php esc_html_e( 'Jenis', 'sagara-baja-suite' ); ?></label></th>
+					<td>
+						<select id="sb-leave-type" name="type" required>
+							<option value="izin"><?php esc_html_e( 'Izin', 'sagara-baja-suite' ); ?></option>
+							<option value="cuti"><?php esc_html_e( 'Cuti', 'sagara-baja-suite' ); ?></option>
+							<option value="sakit"><?php esc_html_e( 'Sakit', 'sagara-baja-suite' ); ?></option>
+						</select>
+					</td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="sb-leave-start"><?php esc_html_e( 'Tanggal Mulai', 'sagara-baja-suite' ); ?></label></th>
+					<td><input type="date" id="sb-leave-start" name="start_date" required></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="sb-leave-end"><?php esc_html_e( 'Tanggal Selesai', 'sagara-baja-suite' ); ?></label></th>
+					<td><input type="date" id="sb-leave-end" name="end_date" required></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="sb-leave-reason"><?php esc_html_e( 'Alasan', 'sagara-baja-suite' ); ?></label></th>
+					<td><textarea id="sb-leave-reason" name="reason" rows="3" class="large-text" required></textarea></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="sb-leave-attachment"><?php esc_html_e( 'Lampiran', 'sagara-baja-suite' ); ?></label></th>
+					<td><input type="file" id="sb-leave-attachment" name="attachment" accept=".jpg,.jpeg,.png,.pdf">
+					<p class="description"><?php esc_html_e( 'Opsional. JPG, JPEG, PNG, atau PDF, maksimal 3 MB.', 'sagara-baja-suite' ); ?></p></td>
+				</tr>
+			</table>
+			<p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Simpan Pengajuan', 'sagara-baja-suite' ); ?></button></p>
+		</form>
+
+		<h2><?php esc_html_e( 'Daftar Pengajuan', 'sagara-baja-suite' ); ?></h2>
+		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
+			<thead>
+				<tr>
+					<th><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 80px;"><?php esc_html_e( 'Jenis', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 200px;"><?php esc_html_e( 'Rentang', 'sagara-baja-suite' ); ?></th>
+					<th><?php esc_html_e( 'Alasan', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 90px;"><?php esc_html_e( 'Lampiran', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 100px;"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 170px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php if ( empty( $leaves ) ) : ?>
+					<tr><td colspan="7"><?php esc_html_e( 'Belum ada pengajuan izin/cuti.', 'sagara-baja-suite' ); ?></td></tr>
+				<?php else : ?>
+					<?php foreach ( $leaves as $leave ) : ?>
+						<tr>
+							<td><?php echo esc_html( $names[ (int) $leave['employee_id'] ] ?? ( '#' . (int) $leave['employee_id'] ) ); ?></td>
+							<td><?php echo esc_html( (string) $leave['type'] ); ?></td>
+							<td><?php echo esc_html( (string) $leave['start_date'] . ' s.d. ' . (string) $leave['end_date'] ); ?></td>
+							<td><?php echo esc_html( (string) ( $leave['reason'] ?? '-' ) ); ?></td>
+							<td><?php echo ! empty( $leave_attachments[ (int) $leave['id'] ] ) ? '<a href="' . esc_url( rtrim( (string) $uploads['baseurl'], '/' ) . '/' . ltrim( $leave_attachments[ (int) $leave['id'] ], '/' ) ) . '" target="_blank">' . esc_html__( 'Lihat', 'sagara-baja-suite' ) . '</a>' : '-'; ?></td>
+							<td><?php echo esc_html( (string) $leave['status'] ); ?></td>
+							<td>
+								<?php if ( $leave['status'] === 'diajukan' && $can_decide ) : ?>
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+										<input type="hidden" name="action" value="sb_leave_decide">
+										<?php wp_nonce_field( 'sb_leave_decide_action', 'sb_leave_decide_nonce' ); ?>
+										<input type="hidden" name="leave_id" value="<?php echo esc_attr( (int) $leave['id'] ); ?>">
+										<input type="hidden" name="decision" value="disetujui">
+										<button type="submit" class="button button-primary"><?php esc_html_e( 'Setujui', 'sagara-baja-suite' ); ?></button>
+									</form>
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+										<input type="hidden" name="action" value="sb_leave_decide">
+										<?php wp_nonce_field( 'sb_leave_decide_action', 'sb_leave_decide_nonce' ); ?>
+										<input type="hidden" name="leave_id" value="<?php echo esc_attr( (int) $leave['id'] ); ?>">
+										<input type="hidden" name="decision" value="ditolak">
+										<button type="submit" class="button"><?php esc_html_e( 'Tolak', 'sagara-baja-suite' ); ?></button>
+									</form>
+								<?php else : ?>
+									-
+								<?php endif; ?>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+				<?php endif; ?>
+			</tbody>
+		</table>
+		<?php
+	}
+
+	private static function render_recap_view(): void {
+		$service = new AttendanceService();
+		$year    = isset( $_GET['year'] ) ? (int) $_GET['year'] : (int) current_time( 'Y' );
+		$month   = isset( $_GET['month'] ) ? (int) $_GET['month'] : (int) current_time( 'n' );
+		if ( $month < 1 || $month > 12 ) {
+			$month = (int) current_time( 'n' );
+		}
+		if ( $year < 2000 || $year > 2100 ) {
+			$year = (int) current_time( 'Y' );
+		}
+		$months = [ 1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember' ];
+		$rows   = $service->monthlyRecap( $year, $month );
+		?>
+		<form method="get" style="margin-top: 15px;">
+			<input type="hidden" name="page" value="sb-attendance">
+			<input type="hidden" name="view" value="recap">
+			<label for="sb-recap-month"><?php esc_html_e( 'Bulan', 'sagara-baja-suite' ); ?></label>
+			<select id="sb-recap-month" name="month">
+				<?php foreach ( $months as $num => $label ) : ?>
+					<option value="<?php echo esc_attr( $num ); ?>" <?php selected( $month, $num ); ?>><?php echo esc_html( $label ); ?></option>
+				<?php endforeach; ?>
+			</select>
+			<label for="sb-recap-year"><?php esc_html_e( 'Tahun', 'sagara-baja-suite' ); ?></label>
+			<input type="number" id="sb-recap-year" name="year" value="<?php echo esc_attr( $year ); ?>" min="2000" max="2100" style="width: 90px;">
+			<button type="submit" class="button"><?php esc_html_e( 'Tampilkan', 'sagara-baja-suite' ); ?></button>
+		</form>
+
+		<p><?php echo esc_html( sprintf( __( 'Rekap %s %d — jam mulai kerja %s; "alpa" tidak dihitung karena kalender hari kerja belum diputuskan.', 'sagara-baja-suite' ), $months[ $month ], $year, $service->startTime() ) ); ?></p>
+
+		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
+			<thead>
+				<tr>
+					<th style="width: 100px;"><?php esc_html_e( 'Kode', 'sagara-baja-suite' ); ?></th>
+					<th><?php esc_html_e( 'Nama', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 80px;"><?php esc_html_e( 'Hadir', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 90px;"><?php esc_html_e( 'Terlambat', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 80px;"><?php esc_html_e( 'Izin', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 80px;"><?php esc_html_e( 'Cuti', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 80px;"><?php esc_html_e( 'Sakit', 'sagara-baja-suite' ); ?></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php if ( empty( $rows ) ) : ?>
+					<tr><td colspan="7"><?php esc_html_e( 'Belum ada karyawan aktif.', 'sagara-baja-suite' ); ?></td></tr>
+				<?php else : ?>
+					<?php foreach ( $rows as $row ) : ?>
+						<tr>
+							<td><strong><?php echo esc_html( $row['employee_code'] ); ?></strong></td>
+							<td><?php echo esc_html( $row['name'] ); ?></td>
+							<td><?php echo esc_html( (string) $row['hadir'] ); ?></td>
+							<td><?php echo esc_html( (string) $row['terlambat'] ); ?></td>
+							<td><?php echo esc_html( (string) $row['izin'] ); ?></td>
+							<td><?php echo esc_html( (string) $row['cuti'] ); ?></td>
+							<td><?php echo esc_html( (string) $row['sakit'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+				<?php endif; ?>
+			</tbody>
+		</table>
+		<?php
+	}
+
+	private static function render_barcode_view(): void {
+		$service    = new BarcodeService();
+		$barcodes   = $service->list();
+		$can_manage = current_user_can( Capabilities::MANAGE_EMPLOYEES );
+		$edit_id    = isset( $_GET['barcode_id'] ) ? (int) $_GET['barcode_id'] : 0;
+		$edit       = $edit_id > 0 ? $service->find( $edit_id ) : null;
+		?>
+		<h2 style="margin-top:15px;"><?php echo $edit ? esc_html__( 'Ubah Barcode', 'sagara-baja-suite' ) : esc_html__( 'Tambah Barcode', 'sagara-baja-suite' ); ?></h2>
+		<?php if ( $can_manage ) : ?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<input type="hidden" name="action" value="sb_barcode_save">
+			<?php wp_nonce_field( 'sb_barcode_save_action', 'sb_barcode_save_nonce' ); ?>
+			<input type="hidden" name="barcode_id" value="<?php echo esc_attr( $edit ? (int) $edit['id'] : 0 ); ?>">
+			<table class="form-table">
+				<tr>
+					<th scope="row"><label for="sb-barcode-name"><?php esc_html_e( 'Nama Titik Absen', 'sagara-baja-suite' ); ?></label></th>
+					<td><input type="text" id="sb-barcode-name" name="name" value="<?php echo esc_attr( $edit ? (string) $edit['name'] : '' ); ?>" class="regular-text" required></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="sb-barcode-value"><?php esc_html_e( 'Nilai Barcode', 'sagara-baja-suite' ); ?></label></th>
+					<td><input type="text" id="sb-barcode-value" name="value" value="<?php echo esc_attr( $edit ? (string) $edit['value'] : '' ); ?>" class="regular-text" required></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="sb-barcode-lat"><?php esc_html_e( 'Lintang (Latitude)', 'sagara-baja-suite' ); ?></label></th>
+					<td><input type="number" step="any" id="sb-barcode-lat" name="latitude" value="<?php echo esc_attr( $edit && $edit['latitude'] !== null ? (string) $edit['latitude'] : '' ); ?>" placeholder="-6,2"></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="sb-barcode-lng"><?php esc_html_e( 'Bujur (Longitude)', 'sagara-baja-suite' ); ?></label></th>
+					<td><input type="number" step="any" id="sb-barcode-lng" name="longitude" value="<?php echo esc_attr( $edit && $edit['longitude'] !== null ? (string) $edit['longitude'] : '' ); ?>" placeholder="107,0"></td>
+				</tr>
+				<tr>
+					<th scope="row"><label for="sb-barcode-radius"><?php esc_html_e( 'Radius (meter)', 'sagara-baja-suite' ); ?></label></th>
+					<td><input type="number" id="sb-barcode-radius" name="radius" min="1" value="<?php echo esc_attr( $edit ? (int) $edit['radius'] : 100 ); ?>" required></td>
+				</tr>
+			</table>
+			<p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Simpan Barcode', 'sagara-baja-suite' ); ?></button></p>
+		</form>
+		<?php endif; ?>
+
+		<p class="description"><?php esc_html_e( 'Barcode yang sudah dipakai absensi tidak dapat dihapus — riwayat absensi harus tetap utuh.', 'sagara-baja-suite' ); ?></p>
+		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
+			<thead>
+				<tr>
+					<th><?php esc_html_e( 'Nama', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 140px;"><?php esc_html_e( 'Nilai', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 200px;"><?php esc_html_e( 'Lokasi', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 100px;"><?php esc_html_e( 'Radius', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 150px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php if ( empty( $barcodes ) ) : ?>
+					<tr><td colspan="5"><?php esc_html_e( 'Belum ada barcode.', 'sagara-baja-suite' ); ?></td></tr>
+				<?php else : ?>
+					<?php foreach ( $barcodes as $barcode ) : ?>
+						<tr>
+							<td><?php echo esc_html( (string) $barcode['name'] ); ?></td>
+							<td><code><?php echo esc_html( (string) $barcode['value'] ); ?></code></td>
+							<td><?php echo $barcode['latitude'] !== null && $barcode['longitude'] !== null ? esc_html( (string) $barcode['latitude'] . ', ' . (string) $barcode['longitude'] ) : esc_html__( 'Belum diisi', 'sagara-baja-suite' ); ?></td>
+							<td><?php echo esc_html( (string) $barcode['radius'] . ' m' ); ?></td>
+							<td>
+								<?php if ( $can_manage ) : ?>
+									<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'barcode', 'barcode_id' => (int) $barcode['id'] ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Ubah', 'sagara-baja-suite' ); ?></a>
+									|
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+										<input type="hidden" name="action" value="sb_barcode_delete">
+										<?php wp_nonce_field( 'sb_barcode_delete_action', 'sb_barcode_delete_nonce' ); ?>
+										<input type="hidden" name="barcode_id" value="<?php echo esc_attr( (int) $barcode['id'] ); ?>">
+										<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Hapus barcode ini?', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
+									</form>
+								<?php else : ?>
+									-
+								<?php endif; ?>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+				<?php endif; ?>
+			</tbody>
+		</table>
+		<?php
+	}
+
+	private static function render_report_view(): void {
+		$service   = new AttendanceService();
+		$repo      = new EmployeeRepository();
+		$employees = $repo->list( '', 1000, 0 );
+		$input     = array_merge( $_GET, [ 'mode' => isset( $_GET['mode'] ) ? sanitize_text_field( wp_unslash( $_GET['mode'] ) ) : 'tanggal' ] );
+		$range     = self::report_range( $input );
+		$employee_id = isset( $_GET['employee_id'] ) ? (int) $_GET['employee_id'] : 0;
+		$rows      = $service->listReport( [ 'from' => $range['from'], 'to' => $range['to'], 'employee_id' => $employee_id ] );
+		$names     = self::employee_names( array_column( $rows, 'employee_id' ) );
+		$barcodes  = self::barcode_names( array_column( $rows, 'barcode_id' ) );
+		$uploads   = function_exists( 'wp_upload_dir' ) ? wp_upload_dir() : [ 'baseurl' => '' ];
+		$mode      = $range['mode'];
+		$date      = $range['date'];
+		$year      = $range['year'];
+		$month     = $range['month'];
+		?>
+		<form method="get" style="margin-top: 15px;">
+			<input type="hidden" name="page" value="sb-attendance">
+			<input type="hidden" name="view" value="report">
+			<label for="sb-report-mode"><?php esc_html_e( 'Periode', 'sagara-baja-suite' ); ?></label>
+			<select id="sb-report-mode" name="mode">
+				<option value="tanggal" <?php selected( $mode, 'tanggal' ); ?>><?php esc_html_e( 'Tanggal', 'sagara-baja-suite' ); ?></option>
+				<option value="minggu" <?php selected( $mode, 'minggu' ); ?>><?php esc_html_e( 'Minggu (mulai tanggal)', 'sagara-baja-suite' ); ?></option>
+				<option value="bulan" <?php selected( $mode, 'bulan' ); ?>><?php esc_html_e( 'Bulan', 'sagara-baja-suite' ); ?></option>
+				<option value="tahun" <?php selected( $mode, 'tahun' ); ?>><?php esc_html_e( 'Tahun', 'sagara-baja-suite' ); ?></option>
+			</select>
+			<label for="sb-report-date"><?php esc_html_e( 'Tanggal', 'sagara-baja-suite' ); ?></label>
+			<input type="date" id="sb-report-date" name="date" value="<?php echo esc_attr( $date ); ?>">
+			<label for="sb-report-month"><?php esc_html_e( 'Bulan', 'sagara-baja-suite' ); ?></label>
+			<input type="number" id="sb-report-month" name="month" value="<?php echo esc_attr( $month ); ?>" min="1" max="12" style="width: 70px;">
+			<label for="sb-report-year"><?php esc_html_e( 'Tahun', 'sagara-baja-suite' ); ?></label>
+			<input type="number" id="sb-report-year" name="year" value="<?php echo esc_attr( $year ); ?>" min="2000" max="2100" style="width: 90px;">
+			<label for="sb-report-employee"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></label>
+			<select id="sb-report-employee" name="employee_id">
+				<option value="0"><?php esc_html_e( 'Semua karyawan', 'sagara-baja-suite' ); ?></option>
+				<?php foreach ( $employees as $emp ) : ?>
+					<option value="<?php echo esc_attr( (int) $emp['id'] ); ?>" <?php selected( $employee_id, (int) $emp['id'] ); ?>><?php echo esc_html( $emp['name'] . ' (' . $emp['employee_code'] . ')' ); ?></option>
+				<?php endforeach; ?>
+			</select>
+			<button type="submit" class="button"><?php esc_html_e( 'Tampilkan', 'sagara-baja-suite' ); ?></button>
+		</form>
+
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:10px;">
+			<input type="hidden" name="action" value="sb_attendance_export">
+			<?php wp_nonce_field( 'sb_attendance_export_action', 'sb_attendance_export_nonce' ); ?>
+			<input type="hidden" name="mode" value="<?php echo esc_attr( $mode ); ?>">
+			<input type="hidden" name="date" value="<?php echo esc_attr( $date ); ?>">
+			<input type="hidden" name="month" value="<?php echo esc_attr( $month ); ?>">
+			<input type="hidden" name="year" value="<?php echo esc_attr( $year ); ?>">
+			<input type="hidden" name="employee_id" value="<?php echo esc_attr( $employee_id ); ?>">
+			<button type="submit" class="button"><?php esc_html_e( 'Export CSV (hasil filter ini)', 'sagara-baja-suite' ); ?></button>
+		</form>
+
+		<p><?php echo esc_html( sprintf( __( 'Laporan %s s.d. %s — %d baris.', 'sagara-baja-suite' ), $range['from'], $range['to'], count( $rows ) ) ); ?></p>
+
+		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
+			<thead>
+				<tr>
+					<th style="width: 110px;"><?php esc_html_e( 'Tanggal', 'sagara-baja-suite' ); ?></th>
+					<th><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 90px;"><?php esc_html_e( 'Masuk', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 90px;"><?php esc_html_e( 'Pulang', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 150px;"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 80px;"><?php esc_html_e( 'Metode', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 120px;"><?php esc_html_e( 'Barcode', 'sagara-baja-suite' ); ?></th>
+					<th><?php esc_html_e( 'Keterangan / Lampiran', 'sagara-baja-suite' ); ?></th>
+				</tr>
+			</thead>
+			<tbody>
+				<?php if ( empty( $rows ) ) : ?>
+					<tr><td colspan="8"><?php esc_html_e( 'Tidak ada absensi pada periode ini.', 'sagara-baja-suite' ); ?></td></tr>
+				<?php else : ?>
+					<?php foreach ( $rows as $row ) : ?>
+						<tr>
+							<td><?php echo esc_html( (string) $row['work_date'] ); ?></td>
+							<td><?php echo esc_html( $names[ (int) $row['employee_id'] ] ?? ( '#' . (int) $row['employee_id'] ) ); ?></td>
+							<td><?php echo ! empty( $row['check_in'] ) ? esc_html( substr( (string) $row['check_in'], 11 ) ) : '-'; ?></td>
+							<td><?php echo ! empty( $row['check_out'] ) ? esc_html( substr( (string) $row['check_out'], 11 ) ) : '-'; ?></td>
+							<td><?php echo esc_html( self::status_label( (string) ( $row['status'] ?? '' ) ) ); ?></td>
+							<td><?php echo esc_html( (string) $row['method'] ); ?></td>
+							<td><?php echo esc_html( $barcodes[ (int) ( $row['barcode_id'] ?? 0 ) ] ?? '-' ); ?></td>
+							<td><?php echo esc_html( (string) ( $row['note'] ?? $row['notes'] ?? '' ) ); ?><?php echo ! empty( $row['attachment'] ) ? ' <a href="' . esc_url( rtrim( (string) $uploads['baseurl'], '/' ) . '/' . ltrim( (string) $row['attachment'], '/' ) ) . '" target="_blank">' . esc_html__( 'Lampiran', 'sagara-baja-suite' ) . '</a>' : ''; ?></td>
+						</tr>
+					<?php endforeach; ?>
+				<?php endif; ?>
+			</tbody>
+		</table>
+		<?php
+	}
+
+	private static function status_label( string $status ): string {
+		$labels = [
+			'present'         => 'Hadir',
+			'late'            => 'Terlambat',
+			'excused'         => 'Izin/Cuti disetujui',
+			'sick'            => 'Sakit disetujui',
+			'absent'          => 'Belum absen',
+			'pending_excused' => 'Menunggu ACC (izin/cuti)',
+			'pending_sick'    => 'Menunggu ACC (sakit)',
+		];
+		return $labels[ $status ] ?? ( $status !== '' ? $status : '-' );
+	}
+
+	/**
+	 * @param array $input Nilai mentah $_GET/$_POST (mode, date, month, year).
+	 * @return array{mode:string, date:string, month:int, year:int, from:string, to:string}
+	 */
+	private static function report_range( array $input ): array {
+		$tz    = new \DateTimeZone( 'Asia/Jakarta' );
+		$mode  = isset( $input['mode'] ) ? sanitize_text_field( wp_unslash( (string) $input['mode'] ) ) : 'tanggal';
+		if ( ! in_array( $mode, [ 'tanggal', 'minggu', 'bulan', 'tahun' ], true ) ) {
+			$mode = 'tanggal';
+		}
+		$date  = isset( $input['date'] ) ? sanitize_text_field( wp_unslash( (string) $input['date'] ) ) : '';
+		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ! checkdate( (int) substr( $date, 5, 2 ), (int) substr( $date, 8, 2 ), (int) substr( $date, 0, 4 ) ) ) {
+			$date = function_exists( 'current_time' ) ? current_time( 'Y-m-d' ) : gmdate( 'Y-m-d' );
+		}
+		$year  = isset( $input['year'] ) ? (int) $input['year'] : (int) substr( $date, 0, 4 );
+		$month = isset( $input['month'] ) ? (int) $input['month'] : (int) substr( $date, 5, 2 );
+		if ( $year < 2000 || $year > 2100 ) {
+			$year = (int) substr( $date, 0, 4 );
+		}
+		if ( $month < 1 || $month > 12 ) {
+			$month = (int) substr( $date, 5, 2 );
+		}
+		$start = new \DateTimeImmutable( $date, $tz );
+		if ( $mode === 'minggu' ) {
+			$from = $start->format( 'Y-m-d' );
+			$to   = $start->modify( '+6 days' )->format( 'Y-m-d' );
+		} elseif ( $mode === 'bulan' ) {
+			$first = new \DateTimeImmutable( sprintf( '%04d-%02d-01', $year, $month ), $tz );
+			$from  = $first->format( 'Y-m-d' );
+			$to    = $first->modify( 'last day of this month' )->format( 'Y-m-d' );
+		} elseif ( $mode === 'tahun' ) {
+			$from = sprintf( '%04d-01-01', $year );
+			$to   = sprintf( '%04d-12-31', $year );
+		} else {
+			$from = $date;
+			$to   = $date;
+		}
+		return [ 'mode' => $mode, 'date' => $date, 'month' => $month, 'year' => $year, 'from' => $from, 'to' => $to ];
+	}
+
+	private static function barcode_names( array $ids ): array {
+		$service = new BarcodeService();
+		$names   = [];
+		foreach ( array_unique( array_map( 'intval', $ids ) ) as $id ) {
+			if ( $id <= 0 ) {
+				continue;
+			}
+			$barcode = $service->find( $id );
+			if ( $barcode ) {
+				$names[ $id ] = (string) $barcode['name'] . ' (' . (string) $barcode['value'] . ')';
+			}
+		}
+		return $names;
+	}
+
+	private static function employee_codes( array $ids ): array {
+		$repo  = new EmployeeRepository();
+		$codes = [];
+		foreach ( array_unique( array_map( 'intval', $ids ) ) as $id ) {
+			if ( $id <= 0 ) {
+				continue;
+			}
+			$emp = $repo->find( $id );
+			if ( $emp ) {
+				$codes[ $id ] = (string) $emp['employee_code'];
+			}
+		}
+		return $codes;
+	}
+
+	/**
+	 * Unggah lampiran izin ke subdirektori uploads/sb-leaves.
+	 * Repo belum punya pola upload: pola baru ini memakai
+	 * wp_handle_upload + filter upload_dir sementara + validasi
+	 * tipe (jpg/jpeg/png/pdf) dan ukuran (maks 3 MB).
+	 */
+	private static function handle_leave_attachment(): ?string {
+		if ( empty( $_FILES['attachment'] ) || ! is_array( $_FILES['attachment'] ) ) {
+			return null;
+		}
+		$file = $_FILES['attachment'];
+		if ( (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE ) === UPLOAD_ERR_NO_FILE ) {
+			return null;
+		}
+		if ( (int) $file['error'] !== UPLOAD_ERR_OK ) {
+			throw new \RuntimeException( 'Gagal mengunggah lampiran.' );
+		}
+		if ( (int) $file['size'] > 3 * 1024 * 1024 ) {
+			throw new \InvalidArgumentException( 'Lampiran maksimal 3 MB.' );
+		}
+		$ext = strtolower( pathinfo( (string) $file['name'], PATHINFO_EXTENSION ) );
+		if ( ! in_array( $ext, [ 'jpg', 'jpeg', 'png', 'pdf' ], true ) ) {
+			throw new \InvalidArgumentException( 'Lampiran harus berupa file jpg, jpeg, png, atau pdf.' );
+		}
+		add_filter( 'upload_dir', [ self::class, 'leave_upload_dir' ] );
+		$moved = wp_handle_upload( $file, [
+			'test_form' => false,
+			'mimes'     => [ 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'pdf' => 'application/pdf' ],
+		] );
+		remove_filter( 'upload_dir', [ self::class, 'leave_upload_dir' ] );
+		if ( ! empty( $moved['error'] ) ) {
+			throw new \RuntimeException( (string) $moved['error'] );
+		}
+		$uploads = wp_upload_dir();
+		$base    = rtrim( (string) $uploads['basedir'], '/' ) . '/';
+		return ltrim( str_replace( $base, '', (string) $moved['file'] ), '/' );
+	}
+
+	public static function leave_upload_dir( array $dirs ): array {
+		$dirs['subdir'] = '/sb-leaves';
+		$dirs['path']   = $dirs['basedir'] . '/sb-leaves';
+		$dirs['url']    = $dirs['baseurl'] . '/sb-leaves';
+		return $dirs;
+	}
+
+	private static function employee_names( array $ids ): array {
+		$repo  = new EmployeeRepository();
+		$names = [];
+		foreach ( array_unique( array_map( 'intval', $ids ) ) as $id ) {
+			if ( $id <= 0 ) {
+				continue;
+			}
+			$emp = $repo->find( $id );
+			if ( $emp ) {
+				$names[ $id ] = (string) $emp['name'] . ' (' . (string) $emp['employee_code'] . ')';
+			}
+		}
+		return $names;
+	}
+
+	private static function posted_datetime( string $key ): ?string {
+		if ( ! isset( $_POST[ $key ] ) ) {
+			return null;
+		}
+		$value = sanitize_text_field( wp_unslash( $_POST[ $key ] ) );
+		if ( $value === '' ) {
+			return null;
+		}
+		if ( preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $value ) ) {
+			return str_replace( 'T', ' ', $value ) . ':00';
+		}
+		return null;
+	}
+
+	private static function posted_redirect_context(): array {
+		$context = [];
+		if ( isset( $_POST['view'] ) ) {
+			$view = sanitize_text_field( wp_unslash( $_POST['view'] ) );
+			if ( in_array( $view, [ 'today', 'leaves', 'recap', 'barcode', 'report' ], true ) ) {
+				$context['view'] = $view;
+			}
+		}
+		if ( isset( $_POST['date'] ) ) {
+			$date = sanitize_text_field( wp_unslash( $_POST['date'] ) );
+			if ( preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
+				$context['date'] = $date;
+			}
+		}
+		return $context;
+	}
+
+	private static function redirect_with_notice( string $notice, array $extra = [], string $page = 'sb-attendance' ): void {
+		wp_safe_redirect( add_query_arg( array_merge( [ 'page' => $page, 'notice' => $notice ], $extra ), admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	private static function redirect_with_error( string $message, array $extra = [], string $page = 'sb-attendance' ): void {
+		wp_safe_redirect( add_query_arg( array_merge( [ 'page' => $page, 'error' => $message ], $extra ), admin_url( 'admin.php' ) ) );
+		exit;
+	}
+}
