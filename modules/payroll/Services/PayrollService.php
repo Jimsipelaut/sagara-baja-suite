@@ -45,8 +45,10 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   per periode dibatasi sisa, sisa kasbon yang belum lunas dibawa ke
  *   periode berikut.
  * - Jurnal gaji diposting saat kunci, dalam transaksi yang sama:
- *   Dr Beban Gaji (5102) / Cr Hutang Usaha (2101) sebesar total
- *   bruto. Akun Hutang Gaji khusus BELUM ada di COA — lihat PROGRESS.md.
+ *   Dr Beban Gaji (5102) / Cr Hutang Gaji (2102) sebesar total
+ *   bruto. Akun 2102 dibuat Migration_017 (sebelumnya jurnal memakai
+ *   2101 Hutang Usaha karena akun khusus belum ada — jurnal periode
+ *   lama yang sudah terkunci TIDAK diubah).
  * - Aturan lembur ada di konfigurasi, bukan di kode (SOUL 4.5):
  *   tarif per jam = gaji pokok / pembagi (default 173) × pengali
  *   (default 1, atau pengali jenis lembur dari master komponen).
@@ -67,7 +69,7 @@ class PayrollService {
 	public const BPJS_ENABLED_OPTION         = 'sb_payroll_bpjs_enabled';
 	public const PPH21_ENABLED_OPTION        = 'sb_payroll_pph21_enabled';
 	public const EXPENSE_ACCOUNT             = '5102';
-	public const PAYABLE_ACCOUNT             = '2101';
+	public const PAYABLE_ACCOUNT             = '2102';
 
 	public const PERIOD_STATUSES   = [ 'draft', 'terkunci' ];
 	public const ADVANCE_STATUSES  = [ 'diajukan', 'disetujui', 'ditolak', 'dipotong', 'lunas' ];

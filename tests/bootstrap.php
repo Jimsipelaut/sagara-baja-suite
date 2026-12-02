@@ -230,6 +230,17 @@ class MockWPDB extends wpdb {
                     'last_period' => null,
                     'updated_at' => '2026-01-01 00:00:00',
                 ],
+                // Sesuai seed Migration_016 (delivery_note).
+                'delivery_note' => [
+                    'id' => 9,
+                    'doc_type' => 'delivery_note',
+                    'prefix' => 'SJ-SB/',
+                    'current_number' => 0,
+                    'pad_length' => 5,
+                    'reset_period' => 'yearly',
+                    'last_period' => null,
+                    'updated_at' => '2026-01-01 00:00:00',
+                ],
             ],
             'wp_sb_categories' => [],
             'wp_sb_units' => [],
@@ -270,6 +281,7 @@ class MockWPDB extends wpdb {
             'wp_sb_payroll_item_components' => [],
             'wp_sb_employee_documents' => [],
             'wp_sb_employee_history' => [],
+            'wp_sb_delivery_notes' => [],
         ];
         $this->sequences =& $this->tables['wp_sb_document_sequences'];
         $this->insert_id = 10;
@@ -534,6 +546,20 @@ class MockWPDB extends wpdb {
             $eid = (int) $m[1];
             foreach ( $this->tables['wp_sb_employee_devices'] as $row ) {
                 if ( (int) $row['employee_id'] === $eid ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
+        // Surat jalan aktif satu penjualan (DeliveryNoteService::findActiveBySale)
+        // — harus sebelum handler generik by-ID: 'sale_id = N' ikut terbaca
+        // sebagai pola 'id = N' oleh handler generik.
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_notes[`]? WHERE sale_id = (\d+) AND status = '([^']+)'/i", $query, $m ) ) {
+            $sid    = (int) $m[1];
+            $status = $m[2];
+            foreach ( $this->tables['wp_sb_delivery_notes'] as $row ) {
+                if ( (int) $row['sale_id'] === $sid && ( $row['status'] ?? '' ) === $status ) {
                     return $output === 'ARRAY_A' ? $row : (object) $row;
                 }
             }
@@ -1034,6 +1060,29 @@ class MockWPDB extends wpdb {
         if ( preg_match( "/FROM [`]?wp_sb_purchase_orders[`]? ORDER BY po_date ASC/i", $query, $m ) ) {
             $list = array_values( $this->tables['wp_sb_purchase_orders'] );
             return array_map( fn( $p ) => $output === 'ARRAY_A' ? $p : (object) $p, $list );
+        }
+
+        // Surat jalan satu penjualan, terbaru dulu (DeliveryNoteService::listBySale)
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_notes[`]? WHERE sale_id = (\d+) ORDER BY id DESC/i", $query, $m ) ) {
+            $sid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_delivery_notes'] as $row ) {
+                if ( (int) $row['sale_id'] === $sid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $b )['id'] <=> (int) ( (array) $a )['id'] );
+            return $rows;
+        }
+
+        // Daftar surat jalan terbaru dulu (DeliveryNoteService::list)
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_notes[`]? ORDER BY id DESC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_delivery_notes'] );
+            usort( $rows, fn( $a, $b ) => (int) $b['id'] <=> (int) $a['id'] );
+            if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $rows = array_slice( $rows, 0, (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
         // Payments
