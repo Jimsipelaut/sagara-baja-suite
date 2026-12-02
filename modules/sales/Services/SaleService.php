@@ -14,6 +14,9 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  *
  * Invariant yang dijaga:
  * 1. grand_total = subtotal − discount_amount + tax_amount (tax_amount=0 saat non-PKP).
+ *    Diskon (dokumen maupun per baris) EFEKTIF tertahan: tidak pernah
+ *    melebihi nilai yang didiskon, jadi grand_total tidak pernah negatif
+ *    — mentok di 0 (C-14). Yang disimpan adalah diskon efektif.
  * 2. Stok dikurangi tepat saat dokumen berstatus 'terbit', bukan draft.
  * 3. Pembatalan (void) membalik mutasi stok lewat StockService.
  * 4. Nomor dokumen resmi dan non-resmi tidak boleh berbagi sequence.
@@ -71,13 +74,14 @@ class SaleService {
 		$items = $this->validateItems( $data['items'] ?? [] );
 
 		$subtotal        = $this->calcSubtotal( $items );
-		$discount_amount = (int) ( $data['discount_amount'] ?? 0 );
 		$tax_amount      = 0; // Non-PKP — kolom siap, nilai 0
+		// C-14: diskon efektif tertahan di subtotal + pajak. Diskon yang
+		// diketik kasir melewati subtotal TIDAK ditolak dan TIDAK membuat
+		// total negatif — total mentok di 0 dan diskon yang tersimpan
+		// adalah diskon efektif (selaras tampilan POS yang sudah clamp).
+		$discount_amount = max( 0, (int) ( $data['discount_amount'] ?? 0 ) );
+		$discount_amount = min( $discount_amount, $subtotal + $tax_amount );
 		$grand_total     = $subtotal - $discount_amount + $tax_amount;
-
-		if ( $grand_total < 0 ) {
-			throw new \InvalidArgumentException( 'Total akhir tidak boleh negatif. Periksa diskon.' );
-		}
 
 		Transaction::begin( $this->wpdb );
 		try {
@@ -151,7 +155,12 @@ class SaleService {
 				);
 			}
 
-			$this->wpdb->update( $this->t_sales, [ 'status' => 'terbit' ], [ 'id' => $sale_id ] );
+			// C-14: penjualan yang tertahan sampai Rp0 tidak punya sisa
+			// tagihan — langsung 'lunas' saat terbit (paid 0 >= total 0),
+			// tidak menggantung sebagai piutang. Dokumen Rp0 tetap tidak
+			// bisa di-void langsung, sama seperti dokumen lunas lain.
+			$publish_status = (int) $sale['grand_total'] === 0 ? 'lunas' : 'terbit';
+			$this->wpdb->update( $this->t_sales, [ 'status' => $publish_status ], [ 'id' => $sale_id ] );
 
 			// Jurnal otomatis: piutang usaha timbul, penjualan diakui.
 			// Jurnal HPP (5101) TIDAK dibuat di sini — costing stok
@@ -485,11 +494,12 @@ class SaleService {
 			if ( $price <= 0 ) {
 				throw new \InvalidArgumentException( "Baris {$line}: harga satuan harus lebih dari nol." );
 			}
-			$disc       = (int) ( $row['discount_amount'] ?? 0 );
-			$line_total = (int) round( $qty * $price ) - $disc;
-			if ( $line_total < 0 ) {
-				throw new \InvalidArgumentException( "Baris {$line}: total baris tidak boleh negatif." );
-			}
+			// C-14: diskon baris tertahan di nilai baris (qty × harga) dan
+			// tidak boleh negatif — total baris mentok di 0, tidak pernah
+			// negatif dan tidak pernah menggelembungkan total.
+			$gross      = (int) round( $qty * $price );
+			$disc       = max( 0, min( (int) ( $row['discount_amount'] ?? 0 ), $gross ) );
+			$line_total = $gross - $disc;
 			$clean[] = [
 				'product_id'      => (int) $row['product_id'],
 				'unit_id'         => (int) $row['unit_id'],

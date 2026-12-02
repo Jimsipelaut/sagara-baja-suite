@@ -949,12 +949,18 @@ class MockWPDB extends wpdb {
             return $items;
         }
 
-        // Sale Items
-        if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? WHERE sale_id = (\d+)/i", $query, $m ) ) {
+        // Sale Items (JOIN produk & satuan, seperti SaleService::getItems)
+        if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? i\\b.*?WHERE i\\.sale_id = (\\d+)/is", $query, $m ) ) {
             $sid = (int) $m[1];
             $items = [];
             foreach ( $this->tables['wp_sb_sale_items'] as $item ) {
                 if ( (int) $item['sale_id'] === $sid ) {
+                    $p = $this->tables['wp_sb_products'][ $item['product_id'] ] ?? [];
+                    $u = $this->tables['wp_sb_units'][ $item['unit_id'] ] ?? [];
+                    $item['product_name']         = $p['name'] ?? null;
+                    $item['product_sku']          = $p['sku'] ?? null;
+                    $item['product_thickness_mm'] = $p['thickness_mm'] ?? null;
+                    $item['unit_name']            = $u['name'] ?? null;
                     $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
                 }
             }

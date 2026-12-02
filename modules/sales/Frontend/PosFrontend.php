@@ -961,20 +961,28 @@ class PosFrontend {
 					? (int) $sale['grand_total']
 					: $paid_amount;
 
-				$notes = 'Pembayaran Kasir POS';
-				if ( $method === 'tunai' && $paid_amount > (int) $sale['grand_total'] ) {
-					$notes .= ' (Diterima: Rp ' . number_format( $paid_amount, 0, ',', '.' ) . ', Kembali: Rp ' . number_format( $paid_amount - (int) $sale['grand_total'], 0, ',', '.' ) . ')';
+				// C-14: grand_total bisa 0 (diskon tertahan penuh). Nominal
+				// terapan 0 TIDAK dicatat sebagai pembayaran — addPayment
+				// menolak amount <= 0 dan akan menggagalkan checkout yang
+				// sebenarnya sudah terbit. Seluruh uang yang diserahkan
+				// kasir menjadi kembalian; dokumen Rp0 sudah 'lunas'
+				// dari publish().
+				if ( $applied_amount > 0 ) {
+					$notes = 'Pembayaran Kasir POS';
+					if ( $method === 'tunai' && $paid_amount > (int) $sale['grand_total'] ) {
+						$notes .= ' (Diterima: Rp ' . number_format( $paid_amount, 0, ',', '.' ) . ', Kembali: Rp ' . number_format( $paid_amount - (int) $sale['grand_total'], 0, ',', '.' ) . ')';
+					}
+
+					$sales->addPayment( $sale_id, [
+						'method'          => $method,
+						'amount'          => $applied_amount,
+						'created_by'      => $user_id,
+						'idempotency_key' => sanitize_text_field( $data['idempotency_key'] ?? '' ),
+						'notes'           => $notes,
+					] );
+
+					$sale = $sales->find( $sale_id );
 				}
-
-				$sales->addPayment( $sale_id, [
-					'method'          => $method,
-					'amount'          => $applied_amount,
-					'created_by'      => $user_id,
-					'idempotency_key' => sanitize_text_field( $data['idempotency_key'] ?? '' ),
-					'notes'           => $notes,
-				] );
-
-				$sale = $sales->find( $sale_id );
 			}
 
 			wp_send_json_success( [

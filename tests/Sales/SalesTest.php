@@ -175,7 +175,11 @@ class SaleServiceTest {
 		$this->test_void_draft_ok( $svc );
 		$this->test_void_lunas_rejected( $svc );
 		$this->test_empty_items_rejected( $svc );
-		$this->test_negative_total_rejected( $svc );
+		$this->test_discount_normal_unchanged( $svc );
+		$this->test_discount_equals_subtotal_zero_total( $svc );
+		$this->test_discount_over_subtotal_clamped( $svc );
+		$this->test_item_discount_clamped( $svc );
+		$this->test_zero_total_publish_lunas_no_journal( $svc );
 		$this->test_add_payment_idempotent_replay( $svc );
 		$this->test_add_payment_different_keys( $svc );
 	}
@@ -291,17 +295,93 @@ class SaleServiceTest {
 		echo "  [PASS] test_empty_items_rejected\n";
 	}
 
-	private function test_negative_total_rejected( SaleService $svc ): void {
-		$thrown = false;
-		$data   = $this->base_data();
+	private function test_discount_normal_unchanged( SaleService $svc ): void {
+		$data = $this->base_data();
+		$data['discount_amount'] = 25000;
+		$id   = $svc->createDraft( $data );
+		$sale = $svc->find( $id );
+		assert( (int) $sale['discount_amount'] === 25000, "Diskon normal harus tersimpan apa adanya (25000). Dapat: {$sale['discount_amount']}." );
+		assert( (int) $sale['grand_total'] === 75000, "Grand total diskon normal harus 75000. Dapat: {$sale['grand_total']}." );
+		echo "  [PASS] test_discount_normal_unchanged\n";
+	}
+
+	private function test_discount_equals_subtotal_zero_total( SaleService $svc ): void {
+		$data = $this->base_data();
+		$data['discount_amount'] = 100000; // persis subtotal (2 × 50000)
+		$id   = $svc->createDraft( $data );
+		$sale = $svc->find( $id );
+		assert( (int) $sale['discount_amount'] === 100000, "Diskon sebesar subtotal tersimpan penuh. Dapat: {$sale['discount_amount']}." );
+		assert( (int) $sale['grand_total'] === 0, "Diskon = subtotal harus menghasilkan grand_total 0. Dapat: {$sale['grand_total']}." );
+		echo "  [PASS] test_discount_equals_subtotal_zero_total\n";
+	}
+
+	/**
+	 * C-14 (laporan user 2 Des 2026): diskon kasir melewati subtotal.
+	 * Dulu createDraft melempar "Total akhir tidak boleh negatif" sehingga
+	 * checkout POS gagal padahal tampilan kasir sudah mentok 0. Kini diskon
+	 * efektif TERTAHAN di subtotal: grand_total = 0 dan diskon yang
+	 * tersimpan adalah diskon efektif, bukan angka mentah dari klien.
+	 */
+	private function test_discount_over_subtotal_clamped( SaleService $svc ): void {
+		$data = $this->base_data();
 		$data['discount_amount'] = 999999;
-		try {
-			$svc->createDraft( $data );
-		} catch ( \InvalidArgumentException $e ) {
-			$thrown = true;
-		}
-		assert( $thrown, "Total negatif akibat diskon berlebih harus ditolak." );
-		echo "  [PASS] test_negative_total_rejected\n";
+		$id   = $svc->createDraft( $data );
+		$sale = $svc->find( $id );
+		assert( (int) $sale['subtotal'] === 100000, "Subtotal harus tetap 100000. Dapat: {$sale['subtotal']}." );
+		assert( (int) $sale['discount_amount'] === 100000, "Diskon tersimpan harus tertahan di subtotal (100000), bukan 999999. Dapat: {$sale['discount_amount']}." );
+		assert( (int) $sale['grand_total'] === 0, "Grand total harus mentok di 0, tidak boleh negatif. Dapat: {$sale['grand_total']}." );
+		echo "  [PASS] test_discount_over_subtotal_clamped\n";
+	}
+
+	/**
+	 * C-14: diskon per baris juga tertahan di nilai barisnya — total baris
+	 * tidak pernah negatif; diskon baris negatif (input minus) dianggap 0.
+	 */
+	private function test_item_discount_clamped( SaleService $svc ): void {
+		$data = $this->base_data();
+		$data['items'][0]['discount_amount'] = 999999; // nilai baris hanya 100000
+		$id    = $svc->createDraft( $data );
+		$sale  = $svc->find( $id );
+		$items = $svc->getItems( $id );
+		assert( (int) $items[0]['discount_amount'] === 100000, "Diskon baris harus tertahan di nilai baris (100000). Dapat: {$items[0]['discount_amount']}." );
+		assert( (int) $items[0]['line_total'] === 0, "Total baris harus mentok di 0. Dapat: {$items[0]['line_total']}." );
+		assert( (int) $sale['subtotal'] === 0, "Subtotal harus 0 bila satu-satunya baris tertahan penuh. Dapat: {$sale['subtotal']}." );
+		assert( (int) $sale['grand_total'] === 0, "Grand total harus 0. Dapat: {$sale['grand_total']}." );
+
+		$data2 = $this->base_data();
+		$data2['items'][0]['discount_amount'] = -5000;
+		$id2   = $svc->createDraft( $data2 );
+		$sale2 = $svc->find( $id2 );
+		assert( (int) $sale2['grand_total'] === 100000, "Diskon baris negatif harus dianggap 0 — grand total tetap 100000. Dapat: {$sale2['grand_total']}." );
+		echo "  [PASS] test_item_discount_clamped\n";
+	}
+
+	/**
+	 * C-14: penjualan yang tertahan sampai Rp0 — saat diterbitkan langsung
+	 * 'lunas' (tidak ada yang ditagih, tidak masuk piutang) dan TIDAK
+	 * membuat jurnal (JournalService menolak jurnal bernilai 0; pola yang
+	 * sama seperti pembayaran kasbon tanpa jurnal). Stok tetap terpotong.
+	 */
+	private function test_zero_total_publish_lunas_no_journal( SaleService $svc ): void {
+		global $wpdb;
+		$migration = new \SagaraBaja\Core\Database\Migrations\Migration_008_Accounting( $wpdb, $wpdb->prefix . 'sb_' );
+		$migration->up();
+		$numbering = new NumberingService( $wpdb );
+		$journal   = new \SagaraBaja\Modules\Accounting\Services\JournalService( $wpdb, $numbering );
+		$stock     = new StockService( $wpdb );
+		$svc2      = new SaleService( $wpdb, $numbering, $stock, $journal );
+
+		$data = $this->base_data();
+		$data['discount_amount'] = 150000; // melewati subtotal 100000
+		$id = $svc2->createDraft( $data );
+		$svc2->publish( $id );
+		$sale = $svc2->find( $id );
+		assert( (int) $sale['grand_total'] === 0, "Grand total penjualan tertahan harus 0. Dapat: {$sale['grand_total']}." );
+		assert( $sale['status'] === 'lunas', "Penjualan total 0 harus langsung 'lunas' saat terbit — tidak ada sisa tagihan. Dapat: {$sale['status']}." );
+		assert( $journal->findByRef( 'sale', $id ) === null, "Penjualan Rp0 TIDAK boleh membuat jurnal penjualan." );
+		$rec = $stock->reconcile( 1, 1 );
+		assert( $rec['is_balanced'] === true, "Kartu stok harus tetap balance setelah penjualan Rp0 terbit." );
+		echo "  [PASS] test_zero_total_publish_lunas_no_journal\n";
 	}
 }
 
