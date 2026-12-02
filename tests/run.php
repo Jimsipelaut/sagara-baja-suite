@@ -71,6 +71,13 @@ require_once __DIR__ . '/Payroll/PayrollReportServiceTest.php';
 require_once __DIR__ . '/Frontend/DashboardFrontendTest.php';
 require_once __DIR__ . '/Frontend/SalesFrontendTest.php';
 
+// Fase 2 Dashboard Depan Test Suites (0.10.0)
+require_once __DIR__ . '/Frontend/StockFrontendTest.php';
+require_once __DIR__ . '/Frontend/PurchasingFrontendTest.php';
+require_once __DIR__ . '/Frontend/ReportsFrontendTest.php';
+require_once __DIR__ . '/Frontend/HrFrontendTest.php';
+require_once __DIR__ . '/Frontend/PayrollFrontendTest.php';
+
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
@@ -112,6 +119,11 @@ $tests = [
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
     'DashboardFrontend'    => new \SagaraBaja\Tests\Frontend\DashboardFrontendTest(),
     'SalesFrontend'        => new \SagaraBaja\Tests\Frontend\SalesFrontendTest(),
+    'StockFrontend'        => new \SagaraBaja\Tests\Frontend\StockFrontendTest(),
+    'PurchasingFrontend'   => new \SagaraBaja\Tests\Frontend\PurchasingFrontendTest(),
+    'ReportsFrontend'      => new \SagaraBaja\Tests\Frontend\ReportsFrontendTest(),
+    'HrFrontend'           => new \SagaraBaja\Tests\Frontend\HrFrontendTest(),
+    'PayrollFrontend'      => new \SagaraBaja\Tests\Frontend\PayrollFrontendTest(),
 ];
 
 $failed = 0;

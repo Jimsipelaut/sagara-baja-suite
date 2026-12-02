@@ -87,7 +87,7 @@ class DashboardFrontend {
 				'icon'  => '📦',
 				'desc'  => 'Stok barang, opname, transfer gudang',
 				'caps'  => [ 'sb_view_inventory' ],
-				'url'   => null,
+				'url'   => PageManager::page_url( 'sb_stock_page_id', 'stok' ),
 			],
 			[
 				'key'   => 'pembelian',
@@ -95,7 +95,7 @@ class DashboardFrontend {
 				'icon'  => '🚚',
 				'desc'  => 'Purchase order & penerimaan barang',
 				'caps'  => [ 'sb_view_purchasing' ],
-				'url'   => null,
+				'url'   => PageManager::page_url( 'sb_purchasing_page_id', 'pembelian' ),
 			],
 			[
 				'key'   => 'pembukuan',
@@ -103,7 +103,7 @@ class DashboardFrontend {
 				'icon'  => '📊',
 				'desc'  => 'Jurnal, kas & bank, laporan keuangan',
 				'caps'  => [ 'sb_view_accounting', 'sb_view_financial_reports' ],
-				'url'   => null,
+				'url'   => PageManager::page_url( 'sb_reports_page_id', 'laporan' ),
 			],
 			[
 				'key'   => 'karyawan',
@@ -111,7 +111,7 @@ class DashboardFrontend {
 				'icon'  => '👥',
 				'desc'  => 'Data karyawan, absensi, izin & cuti',
 				'caps'  => [ 'sb_view_employees', 'sb_record_attendance' ],
-				'url'   => null,
+				'url'   => PageManager::page_url( 'sb_hr_page_id', 'karyawan' ),
 			],
 			[
 				'key'   => 'penggajian',
@@ -119,7 +119,7 @@ class DashboardFrontend {
 				'icon'  => '💰',
 				'desc'  => 'Lembur, kasbon, proses & slip gaji',
 				'caps'  => [ 'sb_view_payroll' ],
-				'url'   => null,
+				'url'   => PageManager::page_url( 'sb_payroll_page_id', 'penggajian' ),
 			],
 			[
 				'key'   => 'pengaturan',
