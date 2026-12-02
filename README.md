@@ -35,7 +35,8 @@ Satu sistem terpadu yang menghubungkan transaksi harian toko dengan stok, pembuk
 |---|---|---|
 | **Core** | ✅ Selesai | Peran & hak akses, audit log, penomoran dokumen, pengaturan toko; rencana: ikon dashboard per peran (kasir, 2 marketing, Super Admin, katalog produk) |
 | **Inventory** | ✅ Selesai | Barang, satuan & konversi, harga bertingkat, multi-gudang, kartu stok, stock opname, impor CSV; kategori warna berdasarkan ketebalan bahan (0,8 kuning; 1 merah; 1,2 biru; 1,6 oranye; 2 putih) |
-| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi berformat FKP (Faktur Penjualan standar) & nota non-resmi, surat jalan (SJ-SB/, dari penjualan terbit, format contoh lapangan), pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari); rencana: surat pre order, logo di semua surat (file logo belum ada), harga POS dapat diedit Super Admin, diskon untuk customer tertentu, 6 data vendor menyusul |
+| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi berformat FKP (Faktur Penjualan standar) & nota non-resmi, surat jalan (SJ-SB/, dari penjualan terbit, format contoh lapangan), pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari), harga POS dapat diedit Super Admin saja (cap `sb_edit_pos_price`, validasi server-side + audit log, 0.11.0); rencana: surat pre order, logo di semua surat (file logo belum ada), diskon untuk customer tertentu, 6 data vendor menyusul |
+| **Dashboard Depan** | ✅ Selesai (0.10.0) | Pola E-Knowledge: operasional harian di front-end, wp-admin dikunci untuk peran operasional (hanya `administrator` + `sb_owner`); 8 halaman live — Dashboard Utama, POS, Penjualan (Fase 1, 0.9.0) + Stok & Gudang, Pembelian, Pembukuan & Laporan, Karyawan & Absensi, Penggajian (Fase 2, 0.10.0); semua halaman modul memakai service/renderer back office yang sama |
 | **Purchasing** | ✅ Selesai (Sprint 3 + Sprint 4 slice) | PO (draft → disetujui → diterima/batal), penerimaan barang (sebagian/penuh, tolak over-receipt), hutang usaha tercatat; pembayaran hutang selesai di Sprint 4 (AP payment + Admin UI Purchasing, Migration_005, nomor BYR-SB/) |
 | **Accounting** | ✅ Selesai (Sprint 4) | Bagan akun (COA standar 15 akun, termasuk 2102 Hutang Gaji sejak 0.8.6), jurnal otomatis dari penjualan/pembelian/pembayaran (idempoten per dokumen, nomor JUR-SB/), jurnal manual biaya operasional, kas & bank (saldo turunan jurnal), penutupan periode terkunci, laporan laba rugi/neraca/arus kas/buku besar; jurnal HPP menunggu keputusan costing Owner |
 | HR | ✅ Selesai (Sprint 5, tahap 1) | Master data karyawan + seeder data contoh (0.7.0); 6 data asli dimasukkan via admin (menunggu koreksi), absensi, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), halaman detail karyawan: tab Data/Dokumen/Riwayat — dokumen KTP/KK/NPWP/Kontrak Kerja/Lainnya (maks 5 MB, pdf/jpg/png) + riwayat perubahan otomatis (0.8.4) |
@@ -77,20 +78,36 @@ Surat jalan sudah terbit dengan penomoran sendiri (SJ-SB/, sejak 0.8.6): dibuat 
 - Transaksi lintas modul berjalan atomik dalam satu database transaction
 - **Row lock** `SELECT … FOR UPDATE` pada setiap mutasi stok — mencegah race condition multi-kasir
 - **Nilai moneter** disimpan `BIGINT` (satuan Rupiah) atau `DECIMAL`, tidak pernah `float`
-- Antarmuka: halaman admin kustom (back office) + halaman front-end terproteksi (kasir POS)
+- Antarmuka: halaman front-end terproteksi untuk operasional harian (pola E-Knowledge, sejak 0.9.0) + halaman admin kustom (back office) untuk Administrator & Super Admin saja
+
+Halaman front-end (dibuat otomatis saat aktivasi, idempoten — page id tersimpan di option):
+
+| Halaman | URL | Shortcode | Isi |
+|---|---|---|---|
+| Dashboard Utama | `/dashboard/` | `[sb_dashboard]` | Sapaan, tile menu per peran (semua bertaut), ringkasan penjualan hari ini / stok menipis / shift aktif |
+| POS Kasir | `/pos/` (juga beranda) | `[sb_pos]` | Terminal kasir layar penuh + shift |
+| Penjualan | `/penjualan/` | `[sb_sales]` | Daftar + detail penjualan, cetak invoice, surat jalan |
+| Stok & Gudang | `/stok/` | `[sb_stock]` | Saldo per gudang + badge warna ketebalan, kartu stok, stok menipis; transfer + penyesuaian stok (`sb_manage_inventory`) |
+| Pembelian | `/pembelian/` | `[sb_purchasing]` | Daftar + detail PO; penerimaan barang + pembayaran hutang (`sb_manage_purchasing`) |
+| Pembukuan & Laporan | `/laporan/` | `[sb_reports]` | Laba rugi, neraca, arus kas, buku besar, umur piutang, jurnal, kas & bank; tutup periode (`sb_close_period`) |
+| Karyawan & Absensi | `/karyawan/` | `[sb_hr]` | Daftar karyawan, rekap absensi bulanan, izin/cuti + persetujuan (`sb_approve_leave`), tautan halaman scan absensi |
+| Penggajian | `/penggajian/` | `[sb_payroll]` | Periode gaji: pratinjau → proses → kunci, cetak slip gaji, laporan penggajian (CRUD komponen gaji tetap di wp-admin) |
+
+**Kunci wp-admin (`AccessControl`):** user `sb_admin`/`sb_cashier`/`sb_warehouse`/`sb_finance`/`sb_employee` yang membuka /wp-admin dialihkan ke Dashboard Utama, admin bar disembunyikan, dan login diarahkan ke Dashboard Utama. Yang tetap boleh wp-admin: `administrator` + `sb_owner` (Super Admin, akun Owner). admin-ajax.php & admin-post.php dikecualikan (dipakai POS dan cetak dokumen front-end); daftar peran yang dikunci bisa diubah via konstanta `SB_LOCKED_ADMIN_ROLES` atau filter `sb_locked_admin_roles`.
 
 ```
 sagara-baja-suite/
 ├── sagara-baja-suite.php
 ├── core/                   # Bootstrap, Migrator, Roles, AuditLog, DocumentSequence, Settings
 ├── modules/
-│   ├── inventory/          # ProductRepository, StockService, StockOpnameService, CsvImport, Seeders
-│   ├── sales/              # CustomerRepository, SupplierRepository, ShiftService, SaleService, PdfInvoiceService, PosFrontend
-│   ├── purchasing/         # PurchaseOrderService, GoodsReceiptService, SupplierPaymentService, PurchasingAdmin (Admin UI sejak slice Sprint 4)
-│   ├── accounting/         # JournalService, CashBankService, ExpenseService, PeriodService, ReportService, AccountingAdmin
-│   ├── hr/                 # EmployeeRepository, EmployeeDocumentRepository, EmployeeHistoryRepository, EmployeeSeeder, HrAdmin (Sprint 5 selesai 0.8.4)
+│   ├── inventory/          # ProductRepository, StockService, StockOpnameService, CsvImport, Seeders, StockFrontend (halaman /stok/)
+│   ├── sales/              # CustomerRepository, SupplierRepository, ShiftService, SaleService, PdfInvoiceService, DeliveryNoteService, PosFrontend, SalesFrontend (halaman /penjualan/)
+│   ├── dashboard/          # DashboardFrontend (halaman /dashboard/, Dashboard Depan 0.9.0)
+│   ├── purchasing/         # PurchaseOrderService, GoodsReceiptService, SupplierPaymentService, PurchasingAdmin (Admin UI sejak slice Sprint 4), PurchasingFrontend (halaman /pembelian/)
+│   ├── accounting/         # JournalService, CashBankService, ExpenseService, PeriodService, ReportService, AccountingAdmin, ReportsFrontend (halaman /laporan/)
+│   ├── hr/                 # EmployeeRepository, EmployeeDocumentRepository, EmployeeHistoryRepository, EmployeeSeeder, HrAdmin (Sprint 5 selesai 0.8.4), HrFrontend (halaman /karyawan/)
 │   ├── attendance/         # AttendanceService, BarcodeService, ScanService, AttendanceAdmin (Sprint 5 + revisi 0.8.2)
-│   ├── payroll/            # PayrollService, PayrollComponentService, PayslipService, PayrollReportService, PayrollAdmin, PayrollComponentAdmin (Sprint 6 + laporan gaji 0.8.1 + komponen gaji 0.8.3)
+│   ├── payroll/            # PayrollService, PayrollComponentService, PayslipService, PayrollReportService, PayrollAdmin, PayrollComponentAdmin (Sprint 6 + laporan gaji 0.8.1 + komponen gaji 0.8.3), PayrollFrontend (halaman /penggajian/)
 │   ├── reports/            # Kerangka — Sprint 7 (dashboard + ekspor menyusul; laporan per modul ada di modul masing-masing)
 │   ├── invoice/            # Kerangka — dokumen cetak saat ini di sales/PdfInvoiceService
 │   └── pos/                # Kerangka — terminal POS saat ini di sales/PosFrontend
@@ -113,6 +130,8 @@ sagara-baja-suite/
 | `sb_employee` | Hanya absensi + data diri sendiri; slip gaji sendiri BELUM bisa dilihat (belum ada halamannya — pekerjaan lanjutan) |
 
 Rencana: peran Marketing (2 orang) — bentuk role-nya (baru vs pakai yang ada) masih diputuskan. **Super Admin** untuk edit harga di kasir = `sb_owner` (dikonfirmasi user 2 Des 2026).
+
+**Akses wp-admin (sejak 0.9.0):** hanya `administrator` dan `sb_owner` (akun Owner a.n. Ramdan — keputusan user 2 Des 2026) yang bisa masuk wp-admin. Semua peran operasional lain dikunci oleh `AccessControl` dan bekerja dari Dashboard Depan (/dashboard/): login mereka diarahkan ke sana dan admin bar disembunyikan.
 
 ---
 

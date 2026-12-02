@@ -55,6 +55,21 @@ class Plugin {
         // Registrasi antarmuka Kasir POS Frontend & Shortcode [sb_pos]
         \SagaraBaja\Modules\Sales\Frontend\PosFrontend::register();
 
+        // Fase 1 Dashboard Depan (pola E-Knowledge): kunci wp-admin
+        // untuk peran operasional + halaman Dashboard & Penjualan.
+        \SagaraBaja\Core\Auth\AccessControl::register();
+        \SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend::register();
+        \SagaraBaja\Modules\Sales\Frontend\SalesFrontend::register();
+
+        // Fase 2 Dashboard Depan: lima halaman modul sisanya —
+        // Stok & Gudang, Pembelian, Pembukuan & Laporan,
+        // Karyawan & Absensi, Penggajian.
+        \SagaraBaja\Modules\Inventory\Frontend\StockFrontend::register();
+        \SagaraBaja\Modules\Purchasing\Frontend\PurchasingFrontend::register();
+        \SagaraBaja\Modules\Accounting\Frontend\ReportsFrontend::register();
+        \SagaraBaja\Modules\Hr\Frontend\HrFrontend::register();
+        \SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend::register();
+
         // Jalankan hook modul-modul
         do_action( 'sb_suite_loaded' );
     }
@@ -81,6 +96,18 @@ class Plugin {
 
         // 4. Pastikan laman Kasir POS terpasang & menjadi beranda utama
         \SagaraBaja\Modules\Sales\Frontend\PosFrontend::ensure_pos_page( true );
+
+        // 5. Pastikan laman Dashboard Depan & Penjualan terpasang
+        //    (idempoten — page id disimpan di option oleh PageManager)
+        \SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend::ensure_page();
+        \SagaraBaja\Modules\Sales\Frontend\SalesFrontend::ensure_page();
+
+        // 6. Pastikan lima laman modul Fase 2 terpasang (idempoten)
+        \SagaraBaja\Modules\Inventory\Frontend\StockFrontend::ensure_page();
+        \SagaraBaja\Modules\Purchasing\Frontend\PurchasingFrontend::ensure_page();
+        \SagaraBaja\Modules\Accounting\Frontend\ReportsFrontend::ensure_page();
+        \SagaraBaja\Modules\Hr\Frontend\HrFrontend::ensure_page();
+        \SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend::ensure_page();
 
         flush_rewrite_rules();
     }
