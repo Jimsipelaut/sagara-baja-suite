@@ -2,7 +2,7 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> Status: **Sprint 4 selesai** — Pembukuan lengkap (0.6.0): bagan akun + jurnal otomatis, kas & bank, biaya operasional, penutupan periode, dan laporan keuangan (laba rugi, neraca, arus kas, buku besar) selesai dan terverifikasi runtime; C-11 ditutup. Invoice resmi diselaraskan ke format FKP/Faktur Penjualan standar (0.6.1). **Sprint 5 (5/6) — HR (0.7.0–0.8.4): master data karyawan + seeder data contoh (0.7.0), absensi check-in/out, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), data karyawan + dokumen + riwayat (0.8.4). Sprint 6 selesai (0.8.0): lembur, komponen gaji, kasbon, proses gaji (pratinjau, kunci), slip gaji HTML siap cetak, jurnal penggajian. Sprint 7 Fase 4 — laporan penggajian (0.8.1): ringkasan gaji per periode + kasbon berjalan di tab Laporan halaman Penggajian; 4 butir proses Sprint 7 (UAT, pelatihan, paralel run, go-live) DITUNDA user 2 Des 2026 ke lain waktu. Revisi Attendance selesai (0.8.2): scan absensi HP dengan GPS + barcode + anti titip absen (device binding), izin/cuti via baris pending + ACC admin, laporan + export CSV, jam buka/terlambat bisa diubah di Pengaturan; semua pengaturan hanya dapat diubah Super Admin (sb_owner). Sprint 6 Fase 5 — komponen gaji sebagai data (0.8.3, usulan): CRUD komponen potongan/lembur oleh Super Admin + jenis lembur per pengajuan; perubahan komponen hanya memengaruhi periode berikutnya, periode terkunci tidak berubah.** Jurnal HPP menunggu keputusan metode costing Owner (C-07). Permintaan baru 2026-11-30 (9 butir) disebar ke Sprint 0–7 di [PROGRESS.md](PROGRESS.md) — 2 diimplementasi (jatuh tempo 14 hari, kategori warna ketebalan), 7 masih menunggu keputusan/data Owner/Naufal. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
+> Status: **Sprint 4 selesai** — Pembukuan lengkap (0.6.0): bagan akun + jurnal otomatis, kas & bank, biaya operasional, penutupan periode, dan laporan keuangan (laba rugi, neraca, arus kas, buku besar) selesai dan terverifikasi runtime; C-11 ditutup. Invoice resmi diselaraskan ke format FKP/Faktur Penjualan standar (0.6.1). **Sprint 5 (5/6) — HR (0.7.0–0.8.4): master data karyawan + seeder data contoh (0.7.0), absensi check-in/out, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), data karyawan + dokumen + riwayat (0.8.4). Sprint 6 selesai (0.8.0): lembur, komponen gaji, kasbon, proses gaji (pratinjau, kunci), slip gaji HTML siap cetak, jurnal penggajian. Sprint 7 Fase 4 — laporan penggajian (0.8.1): ringkasan gaji per periode + kasbon berjalan di tab Laporan halaman Penggajian; 4 butir proses Sprint 7 (UAT, pelatihan, paralel run, go-live) DITUNDA user 2 Des 2026 ke lain waktu. Revisi Attendance selesai (0.8.2): scan absensi HP dengan GPS + barcode + anti titip absen (device binding), izin/cuti via baris pending + ACC admin, laporan + export CSV, jam buka/terlambat bisa diubah di Pengaturan; semua pengaturan hanya dapat diubah Super Admin (sb_owner). Sprint 6 Fase 5 — komponen gaji sebagai data (0.8.3, usulan): CRUD komponen potongan/lembur oleh Super Admin + jenis lembur per pengajuan; perubahan komponen hanya memengaruhi periode berikutnya, periode terkunci tidak berubah.** Jurnal HPP menunggu keputusan metode costing Owner (C-07). **Surat jalan selesai (0.8.6): dokumen SJ-SB/ dari penjualan terbit + akun Hutang Gaji 2102 untuk jurnal penggajian.** Permintaan baru 2026-11-30 (9 butir) disebar ke Sprint 0–7 di [PROGRESS.md](PROGRESS.md) — 2 diimplementasi penuh (jatuh tempo 14 hari, kategori warna ketebalan) dan surat jalan selesai sebagai separuh butir surat jalan & pre order (pre order-nya belum), sisanya masih menunggu keputusan/data Owner/Naufal. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
 
 ---
 
@@ -35,12 +35,13 @@ Satu sistem terpadu yang menghubungkan transaksi harian toko dengan stok, pembuk
 |---|---|---|
 | **Core** | ✅ Selesai | Peran & hak akses, audit log, penomoran dokumen, pengaturan toko; rencana: ikon dashboard per peran (kasir, 2 marketing, Super Admin, katalog produk) |
 | **Inventory** | ✅ Selesai | Barang, satuan & konversi, harga bertingkat, multi-gudang, kartu stok, stock opname, impor CSV; kategori warna berdasarkan ketebalan bahan (0,8 kuning; 1 merah; 1,2 biru; 1,6 oranye; 2 putih) |
-| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi berformat FKP (Faktur Penjualan standar) & nota non-resmi, pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari); rencana: surat jalan & surat pre order berlogo dan ditandatangani kasir, harga POS dapat diedit Super Admin, diskon untuk customer tertentu, 6 data vendor menyusul |
+| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi berformat FKP (Faktur Penjualan standar) & nota non-resmi, surat jalan (SJ-SB/, dari penjualan terbit, format contoh lapangan), pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari); rencana: surat pre order, logo di semua surat (file logo belum ada), harga POS dapat diedit Super Admin, diskon untuk customer tertentu, 6 data vendor menyusul |
+| **Dashboard Depan** | ✅ Fase 1 (0.9.0) | Pola E-Knowledge: operasional harian di front-end, wp-admin dikunci untuk peran operasional (hanya `administrator` + `sb_owner`); halaman Dashboard Utama (/dashboard/) + Penjualan (/penjualan/) live, POS sejak Sprint 2; halaman Stok, Pembelian, Pembukuan, Karyawan & Absensi, Penggajian menyusul per fase |
 | **Purchasing** | ✅ Selesai (Sprint 3 + Sprint 4 slice) | PO (draft → disetujui → diterima/batal), penerimaan barang (sebagian/penuh, tolak over-receipt), hutang usaha tercatat; pembayaran hutang selesai di Sprint 4 (AP payment + Admin UI Purchasing, Migration_005, nomor BYR-SB/) |
-| **Accounting** | ✅ Selesai (Sprint 4) | Bagan akun (COA standar 14 akun), jurnal otomatis dari penjualan/pembelian/pembayaran (idempoten per dokumen, nomor JUR-SB/), jurnal manual biaya operasional, kas & bank (saldo turunan jurnal), penutupan periode terkunci, laporan laba rugi/neraca/arus kas/buku besar; jurnal HPP menunggu keputusan costing Owner |
+| **Accounting** | ✅ Selesai (Sprint 4) | Bagan akun (COA standar 15 akun, termasuk 2102 Hutang Gaji sejak 0.8.6), jurnal otomatis dari penjualan/pembelian/pembayaran (idempoten per dokumen, nomor JUR-SB/), jurnal manual biaya operasional, kas & bank (saldo turunan jurnal), penutupan periode terkunci, laporan laba rugi/neraca/arus kas/buku besar; jurnal HPP menunggu keputusan costing Owner |
 | HR | ✅ Selesai (Sprint 5, tahap 1) | Master data karyawan + seeder data contoh (0.7.0); 6 data asli dimasukkan via admin (menunggu koreksi), absensi, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), halaman detail karyawan: tab Data/Dokumen/Riwayat — dokumen KTP/KK/NPWP/Kontrak Kerja/Lainnya (maks 5 MB, pdf/jpg/png) + riwayat perubahan otomatis (0.8.4) |
 | Attendance | ✅ Selesai (Sprint 5) | Absensi check-in/out, izin/cuti, rekap bulanan selesai; revisi 0.8.2: scan HP (GPS + barcode + device binding anti titip absen, jam buka 07:00 / terlambat setelah 08:00 bisa diubah di Pengaturan), izin/cuti via baris pending + ACC admin + lampiran, laporan + export CSV; rekap tidak menghitung alpa (butuh kalender hari kerja); jadwal shift kerja karyawan belum dibangun |
-| Payroll | ✅ Selesai (Sprint 6) | Pengajuan/persetujuan lembur (tarif per jam = gaji pokok / 173, konfigurabel), komponen gaji + kasbon + potongan (BPJS/PPh 21 opsional, default nonaktif), proses gaji per periode (pratinjau, kunci), slip gaji HTML siap cetak, jurnal penggajian (Dr Beban Gaji / Cr Hutang Usaha sebesar bruto), laporan gaji per periode + kasbon berjalan (tab Laporan, 0.8.1), komponen gaji sebagai data yang bisa di-CRUD Super Admin dari halaman Komponen Gaji (0.8.3) |
+| Payroll | ✅ Selesai (Sprint 6) | Pengajuan/persetujuan lembur (tarif per jam = gaji pokok / 173, konfigurabel), komponen gaji + kasbon + potongan (BPJS/PPh 21 opsional, default nonaktif), proses gaji per periode (pratinjau, kunci), slip gaji HTML siap cetak, jurnal penggajian (Dr Beban Gaji / Cr Hutang Gaji sebesar bruto; periode sebelum 0.8.6 tercatat Cr Hutang Usaha), laporan gaji per periode + kasbon berjalan (tab Laporan, 0.8.1), komponen gaji sebagai data yang bisa di-CRUD Super Admin dari halaman Komponen Gaji (0.8.3) |
 | Reports | 🔲 Sprint 7 (proses ditunda) | Laporan per modul sudah ada (laporan keuangan 0.6.0, laporan gaji 0.8.1, rekap absensi, kartu stok; umur piutang masih sebagai service tanpa tampilan); tersisa dashboard terpadu + ekspor Excel/PDF dan 4 butir proses UAT/pelatihan/paralel/go-live (DITUNDA user 2 Des 2026 ke lain waktu) |
 
 Spesifikasi lengkap ada di dokumen SRS (kebutuhan fungsional, non-fungsional, alur bisnis, pertanyaan terbuka).
@@ -68,7 +69,7 @@ Dua jenis dokumen dengan penomoran terpisah. Keduanya **tetap tercatat penuh** d
 
 Invoice resmi mengikuti format **FKP (Faktur Penjualan) standar** (sejak 0.6.1): judul FAKTUR PENJUALAN, nomor + tanggal faktur, jatuh tempo = tanggal jual + 14 hari, blok pembeli dari master pelanggan, tabel barang (ketebalan + warna kategori tampil di deskripsi bila ada), ringkasan Subtotal → Diskon (bila ada) → TOTAL **tanpa baris PPN** (toko non-PKP), status pembayaran LUNAS / BAYAR SEBAGIAN / BELUM BAYAR beserta sisa tagihan, syarat pembayaran, dan tanda tangan Hormat Kami dengan nama terang kasir penerbit. Logo toko dan info rekening belum tampil — Pengaturan belum punya field-nya; terbilang belum ada (belum ada helper-nya).
 
-Rencana: surat jalan dan surat pre order diterbitkan dengan penomoran sendiri; semua surat (surat jalan, surat pre order, invoice, nota) tercantum logo toko dan ditandatangani oleh kasir yang menerbitkan.
+Surat jalan sudah terbit dengan penomoran sendiri (SJ-SB/, sejak 0.8.6): dibuat dari penjualan yang sudah terbit, satu aktif per penjualan, format mengikuti contoh lapangan (kendaraan/supir, tabel barang, tanda tangan Penerima/Gudang/Hormat Kami dengan nama terang penerbit). Rencana: surat pre order diterbitkan dengan penomoran sendiri; semua surat (surat jalan, surat pre order, invoice, nota) tercantum logo toko dan ditandatangani oleh kasir yang menerbitkan — slot logo sudah siap di renderer, file logonya belum ada.
 
 ## 5. Arsitektur
 
@@ -77,7 +78,18 @@ Rencana: surat jalan dan surat pre order diterbitkan dengan penomoran sendiri; s
 - Transaksi lintas modul berjalan atomik dalam satu database transaction
 - **Row lock** `SELECT … FOR UPDATE` pada setiap mutasi stok — mencegah race condition multi-kasir
 - **Nilai moneter** disimpan `BIGINT` (satuan Rupiah) atau `DECIMAL`, tidak pernah `float`
-- Antarmuka: halaman admin kustom (back office) + halaman front-end terproteksi (kasir POS)
+- Antarmuka: halaman front-end terproteksi untuk operasional harian (pola E-Knowledge, sejak 0.9.0) + halaman admin kustom (back office) untuk Administrator & Super Admin saja
+
+Halaman front-end (dibuat otomatis saat aktivasi, idempoten — page id tersimpan di option):
+
+| Halaman | URL | Shortcode | Isi |
+|---|---|---|---|
+| Dashboard Utama | `/dashboard/` | `[sb_dashboard]` | Sapaan, tile menu per peran, ringkasan penjualan hari ini / stok menipis / shift aktif |
+| POS Kasir | `/pos/` (juga beranda) | `[sb_pos]` | Terminal kasir layar penuh + shift |
+| Penjualan | `/penjualan/` | `[sb_sales]` | Daftar + detail penjualan, cetak invoice, surat jalan |
+| Stok & Gudang, Pembelian, Pembukuan & Laporan, Karyawan & Absensi, Penggajian | — | — | Menyusul per fase (tile-nya sudah tampil nonaktif di Dashboard Utama) |
+
+**Kunci wp-admin (`AccessControl`):** user `sb_admin`/`sb_cashier`/`sb_warehouse`/`sb_finance`/`sb_employee` yang membuka /wp-admin dialihkan ke Dashboard Utama, admin bar disembunyikan, dan login diarahkan ke Dashboard Utama. Yang tetap boleh wp-admin: `administrator` + `sb_owner` (Super Admin, akun Owner). admin-ajax.php & admin-post.php dikecualikan (dipakai POS dan cetak dokumen front-end); daftar peran yang dikunci bisa diubah via konstanta `SB_LOCKED_ADMIN_ROLES` atau filter `sb_locked_admin_roles`.
 
 ```
 sagara-baja-suite/
@@ -85,7 +97,8 @@ sagara-baja-suite/
 ├── core/                   # Bootstrap, Migrator, Roles, AuditLog, DocumentSequence, Settings
 ├── modules/
 │   ├── inventory/          # ProductRepository, StockService, StockOpnameService, CsvImport, Seeders
-│   ├── sales/              # CustomerRepository, SupplierRepository, ShiftService, SaleService, PdfInvoiceService, PosFrontend
+│   ├── sales/              # CustomerRepository, SupplierRepository, ShiftService, SaleService, PdfInvoiceService, DeliveryNoteService, PosFrontend, SalesFrontend (halaman /penjualan/)
+│   ├── dashboard/          # DashboardFrontend (halaman /dashboard/, Fase 1 Dashboard Depan 0.9.0)
 │   ├── purchasing/         # PurchaseOrderService, GoodsReceiptService, SupplierPaymentService, PurchasingAdmin (Admin UI sejak slice Sprint 4)
 │   ├── accounting/         # JournalService, CashBankService, ExpenseService, PeriodService, ReportService, AccountingAdmin
 │   ├── hr/                 # EmployeeRepository, EmployeeDocumentRepository, EmployeeHistoryRepository, EmployeeSeeder, HrAdmin (Sprint 5 selesai 0.8.4)
@@ -113,6 +126,8 @@ sagara-baja-suite/
 | `sb_employee` | Hanya absensi + data diri sendiri; slip gaji sendiri BELUM bisa dilihat (belum ada halamannya — pekerjaan lanjutan) |
 
 Rencana: peran Marketing (2 orang) — bentuk role-nya (baru vs pakai yang ada) masih diputuskan. **Super Admin** untuk edit harga di kasir = `sb_owner` (dikonfirmasi user 2 Des 2026).
+
+**Akses wp-admin (sejak 0.9.0):** hanya `administrator` dan `sb_owner` (akun Owner a.n. Ramdan — keputusan user 2 Des 2026) yang bisa masuk wp-admin. Semua peran operasional lain dikunci oleh `AccessControl` dan bekerja dari Dashboard Depan (/dashboard/): login mereka diarahkan ke sana dan admin bar disembunyikan.
 
 ---
 

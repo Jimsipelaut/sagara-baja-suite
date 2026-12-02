@@ -18,6 +18,7 @@ require_once __DIR__ . '/Core/TransactionTest.php';
 require_once __DIR__ . '/Core/AuditLoggerTest.php';
 require_once __DIR__ . '/Core/RolesTest.php';
 require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
+require_once __DIR__ . '/Core/AccessControlTest.php';
 
 // Sprint 1 Inventory Test Suites
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
@@ -30,6 +31,7 @@ require_once __DIR__ . '/Inventory/DummyDataSeederTest.php';
 // Sprint 2 Sales Test Suites
 require_once __DIR__ . '/Sales/SalesTest.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
+require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -65,6 +67,10 @@ require_once __DIR__ . '/Payroll/PayrollServiceTest.php';
 require_once __DIR__ . '/Payroll/PayrollComponentTest.php';
 require_once __DIR__ . '/Payroll/PayrollReportServiceTest.php';
 
+// Fase 1 Dashboard Depan Test Suites (0.9.0)
+require_once __DIR__ . '/Frontend/DashboardFrontendTest.php';
+require_once __DIR__ . '/Frontend/SalesFrontendTest.php';
+
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
@@ -84,6 +90,8 @@ $tests = [
     'ShiftService'         => new \SagaraBaja\Tests\Sales\ShiftServiceTest(),
     'SaleService'          => new \SagaraBaja\Tests\Sales\SaleServiceTest(),
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
+    'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
+    'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),
     'PurchaseOrderService' => new \SagaraBaja\Tests\Purchasing\PurchaseOrderTest(),
     'GoodsReceiptService'  => new \SagaraBaja\Tests\Purchasing\GoodsReceiptTest(),
@@ -101,6 +109,9 @@ $tests = [
     'PayrollService'       => new \SagaraBaja\Tests\Payroll\PayrollServiceTest(),
     'PayrollComponent'     => new \SagaraBaja\Tests\Payroll\PayrollComponentTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
+    'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
+    'DashboardFrontend'    => new \SagaraBaja\Tests\Frontend\DashboardFrontendTest(),
+    'SalesFrontend'        => new \SagaraBaja\Tests\Frontend\SalesFrontendTest(),
 ];
 
 $failed = 0;

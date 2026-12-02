@@ -118,6 +118,147 @@ if ( ! function_exists( '__' ) ) {
     }
 }
 
+// ── Mock hook & konteks user untuk front-end (Fase 1 Dashboard Depan) ──
+// Dipakai AccessControl / DashboardFrontend / SalesFrontend. Keadaan
+// diatur per tes lewat $GLOBALS['_mock_caps'], $GLOBALS['_mock_logged_in'],
+// $GLOBALS['_mock_filters'], $GLOBALS['_mock_posts'].
+$GLOBALS['_mock_hooks']   = [];
+$GLOBALS['_mock_caps']    = [];
+$GLOBALS['_mock_filters'] = [];
+$GLOBALS['_mock_posts']   = [];
+$GLOBALS['_mock_post_seq'] = 100;
+
+if ( ! function_exists( 'add_action' ) ) {
+    function add_action( $tag, $callback = null, $priority = 10, $args = 1 ) {
+        $GLOBALS['_mock_hooks'][] = [ 'action', $tag, $callback ];
+        return true;
+    }
+}
+
+if ( ! function_exists( 'add_filter' ) ) {
+    function add_filter( $tag, $callback = null, $priority = 10, $args = 1 ) {
+        $GLOBALS['_mock_hooks'][] = [ 'filter', $tag, $callback ];
+        return true;
+    }
+}
+
+if ( ! function_exists( 'add_shortcode' ) ) {
+    function add_shortcode( $tag, $callback = null ) {
+        $GLOBALS['_mock_hooks'][] = [ 'shortcode', $tag, $callback ];
+        return true;
+    }
+}
+
+if ( ! function_exists( 'apply_filters' ) ) {
+    function apply_filters( $tag, $value = null, ...$args ) {
+        if ( isset( $GLOBALS['_mock_filters'][ $tag ] ) && is_callable( $GLOBALS['_mock_filters'][ $tag ] ) ) {
+            return ( $GLOBALS['_mock_filters'][ $tag ] )( $value, ...$args );
+        }
+        return $value;
+    }
+}
+
+if ( ! function_exists( 'current_user_can' ) ) {
+    function current_user_can( $cap ) {
+        return ! empty( $GLOBALS['_mock_caps'][ $cap ] );
+    }
+}
+
+if ( ! function_exists( 'is_user_logged_in' ) ) {
+    function is_user_logged_in() {
+        return ! empty( $GLOBALS['_mock_logged_in'] );
+    }
+}
+
+if ( ! function_exists( 'home_url' ) ) {
+    function home_url( $path = '' ) {
+        return 'http://example.test' . ( $path ? '/' . ltrim( $path, '/' ) : '' );
+    }
+}
+
+if ( ! function_exists( 'admin_url' ) ) {
+    function admin_url( $path = '' ) {
+        return 'http://example.test/wp-admin/' . ltrim( (string) $path, '/' );
+    }
+}
+
+if ( ! function_exists( 'site_url' ) ) {
+    function site_url( $path = '' ) {
+        return 'http://example.test' . ( $path ? '/' . ltrim( $path, '/' ) : '' );
+    }
+}
+
+if ( ! function_exists( 'wp_login_url' ) ) {
+    function wp_login_url( $redirect = '' ) {
+        return 'http://example.test/wp-login.php' . ( $redirect ? '?redirect_to=' . urlencode( $redirect ) : '' );
+    }
+}
+
+if ( ! function_exists( 'wp_logout_url' ) ) {
+    function wp_logout_url( $redirect = '' ) {
+        return 'http://example.test/wp-login.php?action=logout' . ( $redirect ? '&redirect_to=' . urlencode( $redirect ) : '' );
+    }
+}
+
+if ( ! function_exists( 'esc_url' ) ) {
+    function esc_url( $url ) {
+        return (string) $url;
+    }
+}
+
+if ( ! function_exists( 'esc_attr' ) ) {
+    function esc_attr( $text ) {
+        return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' );
+    }
+}
+
+if ( ! function_exists( 'wp_create_nonce' ) ) {
+    function wp_create_nonce( $action ) {
+        return 'nonce-' . $action;
+    }
+}
+
+if ( ! function_exists( 'wp_verify_nonce' ) ) {
+    function wp_verify_nonce( $nonce, $action ) {
+        return $nonce === 'nonce-' . $action;
+    }
+}
+
+if ( ! function_exists( 'add_query_arg' ) ) {
+    function add_query_arg( $key, $value, $url ) {
+        return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . urlencode( (string) $key ) . '=' . urlencode( (string) $value );
+    }
+}
+
+if ( ! function_exists( 'get_permalink' ) ) {
+    function get_permalink( $id ) {
+        return isset( $GLOBALS['_mock_posts'][ (int) $id ] )
+            ? 'http://example.test/' . $GLOBALS['_mock_posts'][ (int) $id ]['post_name'] . '/'
+            : 'http://example.test/?page_id=' . (int) $id;
+    }
+}
+
+if ( ! function_exists( 'is_wp_error' ) ) {
+    function is_wp_error( $thing ) {
+        return false;
+    }
+}
+
+if ( ! function_exists( 'wp_insert_post' ) ) {
+    function wp_insert_post( $data ) {
+        $id = ++$GLOBALS['_mock_post_seq'];
+        $GLOBALS['_mock_posts'][ $id ] = [
+            'ID'          => $id,
+            'post_title'  => $data['post_title'] ?? '',
+            'post_name'   => $data['post_name'] ?? '',
+            'post_content' => $data['post_content'] ?? '',
+            'post_status' => $data['post_status'] ?? 'publish',
+            'post_type'   => $data['post_type'] ?? 'page',
+        ];
+        return $id;
+    }
+}
+
 // In-Memory wpdb Mock
 if ( ! class_exists( 'wpdb' ) ) {
     class wpdb {
@@ -230,6 +371,17 @@ class MockWPDB extends wpdb {
                     'last_period' => null,
                     'updated_at' => '2026-01-01 00:00:00',
                 ],
+                // Sesuai seed Migration_016 (delivery_note).
+                'delivery_note' => [
+                    'id' => 9,
+                    'doc_type' => 'delivery_note',
+                    'prefix' => 'SJ-SB/',
+                    'current_number' => 0,
+                    'pad_length' => 5,
+                    'reset_period' => 'yearly',
+                    'last_period' => null,
+                    'updated_at' => '2026-01-01 00:00:00',
+                ],
             ],
             'wp_sb_categories' => [],
             'wp_sb_units' => [],
@@ -270,6 +422,7 @@ class MockWPDB extends wpdb {
             'wp_sb_payroll_item_components' => [],
             'wp_sb_employee_documents' => [],
             'wp_sb_employee_history' => [],
+            'wp_sb_delivery_notes' => [],
         ];
         $this->sequences =& $this->tables['wp_sb_document_sequences'];
         $this->insert_id = 10;
@@ -540,6 +693,50 @@ class MockWPDB extends wpdb {
             return null;
         }
 
+        // Surat jalan aktif satu penjualan (DeliveryNoteService::findActiveBySale)
+        // — harus sebelum handler generik by-ID: 'sale_id = N' ikut terbaca
+        // sebagai pola 'id = N' oleh handler generik.
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_notes[`]? WHERE sale_id = (\d+) AND status = '([^']+)'/i", $query, $m ) ) {
+            $sid    = (int) $m[1];
+            $status = $m[2];
+            foreach ( $this->tables['wp_sb_delivery_notes'] as $row ) {
+                if ( (int) $row['sale_id'] === $sid && ( $row['status'] ?? '' ) === $status ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
+        // Agregat penjualan hari ini (DashboardFrontend::sales_today_summary)
+        // — harus sebelum handler generik by-ID.
+        if ( preg_match( "/SELECT COUNT\(\*\) AS cnt.*FROM [`]?wp_sb_sales[`]? WHERE sale_date = '([^']+)'/is", $query, $m ) ) {
+            $cnt   = 0;
+            $total = 0;
+            foreach ( $this->tables['wp_sb_sales'] as $sale ) {
+                if ( (string) ( $sale['sale_date'] ?? '' ) === $m[1] && in_array( $sale['status'] ?? '', [ 'terbit', 'lunas' ], true ) ) {
+                    $cnt++;
+                    $total += (int) ( $sale['grand_total'] ?? 0 );
+                }
+            }
+            $row = [ 'cnt' => $cnt, 'total' => $total ];
+            return $output === 'ARRAY_A' ? $row : (object) $row;
+        }
+
+        // Shift terbuka milik kasir, gudang mana pun
+        // (DashboardFrontend::open_shift_for) — harus sebelum handler
+        // generik by-ID: 'cashier_user_id = N' ikut terbaca sebagai 'id = N'.
+        if ( preg_match( "/FROM [`]?wp_sb_cashier_shifts[`]? s\\b.*WHERE s\\.cashier_user_id = (\\d+) AND s\\.status = 'open'/is", $query, $m ) ) {
+            $uid = (int) $m[1];
+            $found = null;
+            foreach ( $this->tables['wp_sb_cashier_shifts'] as $row ) {
+                if ( (int) $row['cashier_user_id'] === $uid && ( $row['status'] ?? '' ) === 'open' ) {
+                    $row['warehouse_name'] = $this->tables['wp_sb_warehouses'][ (int) ( $row['warehouse_id'] ?? 0 ) ]['name'] ?? null;
+                    $found = $row;
+                }
+            }
+            return $found ? ( $output === 'ARRAY_A' ? $found : (object) $found ) : null;
+        }
+
         // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
         if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE.*(?:id|\.id) = (\d+)/is", $query, $m ) ) {
             $tbl = 'wp_' . $m[1];
@@ -639,6 +836,21 @@ class MockWPDB extends wpdb {
                 }
             }
             return $count;
+        }
+
+        // Halaman front-end by slug (PageManager::ensure_page)
+        if ( preg_match( "/SELECT ID FROM [`]?wp_posts[`]? WHERE post_name = '([^']+)' AND post_type = 'page'/i", $query, $m ) ) {
+            foreach ( $GLOBALS['_mock_posts'] ?? [] as $post ) {
+                if ( $post['post_name'] === $m[1] && $post['post_status'] !== 'trash' ) {
+                    return $post['ID'];
+                }
+            }
+            return null;
+        }
+
+        // Status halaman by ID (PageManager::ensure_page)
+        if ( preg_match( "/SELECT post_status FROM [`]?wp_posts[`]? WHERE ID = (\d+)/i", $query, $m ) ) {
+            return $GLOBALS['_mock_posts'][ (int) $m[1] ]['post_status'] ?? null;
         }
 
         // Sequence number
@@ -949,12 +1161,18 @@ class MockWPDB extends wpdb {
             return $items;
         }
 
-        // Sale Items
-        if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? WHERE sale_id = (\d+)/i", $query, $m ) ) {
+        // Sale Items (JOIN produk & satuan, seperti SaleService::getItems)
+        if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? i\\b.*?WHERE i\\.sale_id = (\\d+)/is", $query, $m ) ) {
             $sid = (int) $m[1];
             $items = [];
             foreach ( $this->tables['wp_sb_sale_items'] as $item ) {
                 if ( (int) $item['sale_id'] === $sid ) {
+                    $p = $this->tables['wp_sb_products'][ $item['product_id'] ] ?? [];
+                    $u = $this->tables['wp_sb_units'][ $item['unit_id'] ] ?? [];
+                    $item['product_name']         = $p['name'] ?? null;
+                    $item['product_sku']          = $p['sku'] ?? null;
+                    $item['product_thickness_mm'] = $p['thickness_mm'] ?? null;
+                    $item['unit_name']            = $u['name'] ?? null;
                     $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
                 }
             }
@@ -1030,6 +1248,29 @@ class MockWPDB extends wpdb {
             return array_map( fn( $p ) => $output === 'ARRAY_A' ? $p : (object) $p, $list );
         }
 
+        // Surat jalan satu penjualan, terbaru dulu (DeliveryNoteService::listBySale)
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_notes[`]? WHERE sale_id = (\d+) ORDER BY id DESC/i", $query, $m ) ) {
+            $sid  = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_delivery_notes'] as $row ) {
+                if ( (int) $row['sale_id'] === $sid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $b )['id'] <=> (int) ( (array) $a )['id'] );
+            return $rows;
+        }
+
+        // Daftar surat jalan terbaru dulu (DeliveryNoteService::list)
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_notes[`]? ORDER BY id DESC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_delivery_notes'] );
+            usort( $rows, fn( $a, $b ) => (int) $b['id'] <=> (int) $a['id'] );
+            if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $rows = array_slice( $rows, 0, (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
         // Payments
         if ( preg_match( "/FROM [`]?wp_sb_payments[`]? WHERE sale_id = (\d+)/i", $query, $m ) ) {
             $sid = (int) $m[1];
@@ -1101,6 +1342,49 @@ class MockWPDB extends wpdb {
             }
             if ( $limit !== null ) {
                 $rows = array_slice( $rows, $offset, $limit );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Stok menipis: produk aktif min_stock > 0 dengan total saldo
+        // semua gudang <= min_stock (DashboardFrontend::low_stock_products)
+        if ( preg_match( "/FROM [`]?wp_sb_products[`]? p\\s+LEFT JOIN [`]?wp_sb_stock_balances/i", $query, $m ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_products'] as $p ) {
+                if ( (int) ( $p['is_active'] ?? 1 ) !== 1 || (float) ( $p['min_stock'] ?? 0 ) <= 0 ) {
+                    continue;
+                }
+                $tot = 0.0;
+                foreach ( $this->tables['wp_sb_stock_balances'] as $b ) {
+                    if ( (int) $b['product_id'] === (int) $p['id'] ) {
+                        $tot += (float) $b['qty'];
+                    }
+                }
+                if ( $tot > (float) $p['min_stock'] ) {
+                    continue;
+                }
+                $rows[] = [
+                    'id'          => $p['id'],
+                    'sku'         => $p['sku'] ?? null,
+                    'name'        => $p['name'] ?? null,
+                    'min_stock'   => $p['min_stock'],
+                    'total_stock' => $tot,
+                ];
+            }
+            usort( $rows, fn( $a, $b ) => strcmp( (string) $a['name'], (string) $b['name'] ) );
+            if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $rows = array_slice( $rows, 0, (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Daftar penjualan terbaru dulu (SalesFrontend::list_sales /
+        // pola SalesAdmin::pageSaleList)
+        if ( preg_match( "/FROM [`]?wp_sb_sales[`]? ORDER BY created_at DESC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_sales'] );
+            usort( $rows, fn( $a, $b ) => (int) $b['id'] <=> (int) $a['id'] );
+            if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $rows = array_slice( $rows, 0, (int) $lm[1] );
             }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
@@ -1433,6 +1717,21 @@ class MockWPDB extends wpdb {
                 $rows = array_slice( $rows, $offset, $limit );
             }
             return $rows;
+        }
+
+        // Daftar pelanggan aktif urut nama (CustomerRepository::list)
+        if ( preg_match( "/FROM [`]?wp_sb_customers[`]? WHERE is_active = 1 ORDER BY name ASC/i", $query, $m ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_customers'] as $row ) {
+                if ( (int) ( $row['is_active'] ?? 1 ) === 1 ) {
+                    $rows[] = $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
+            if ( preg_match( "/LIMIT (\d+) OFFSET (\d+)/i", $query, $lm ) ) {
+                $rows = array_slice( $rows, (int) $lm[2], (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
         return [];

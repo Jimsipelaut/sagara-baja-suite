@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../tests/bootstrap.php';
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Database\Migrations\Migration_008_Accounting;
 use SagaraBaja\Core\Database\Migrations\Migration_012_Payroll;
+use SagaraBaja\Core\Database\Migrations\Migration_017_PayrollPayableAccount;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Payroll\Services\PayrollService;
@@ -41,6 +42,9 @@ class PayrollServiceTest {
 		$migration_acc->up();
 		$migration_pay = new Migration_012_Payroll( $wpdb, $wpdb->prefix . 'sb_' );
 		$migration_pay->up();
+		// Akun Hutang Gaji 2102 datang dari Migration_017 (bukan seed 008).
+		$migration_payable = new Migration_017_PayrollPayableAccount( $wpdb, $wpdb->prefix . 'sb_' );
+		$migration_payable->up();
 
 		$this->journal   = new JournalService( $wpdb, new NumberingService( $wpdb ) );
 		$this->service   = new PayrollService( $wpdb, $this->journal );
@@ -50,6 +54,7 @@ class PayrollServiceTest {
 		$this->b = $this->employees->create( [ 'name' => 'Karyawan B', 'position' => 'Sopir', 'base_salary' => 2000000 ] );
 		$this->c = $this->employees->create( [ 'name' => 'Karyawan C', 'position' => 'Kenek' ] );
 
+		$this->test_payable_account_migration_idempotent();
 		$this->test_base_salary_and_overtime_rate();
 		$this->test_overtime_request_and_decision();
 		$this->test_preview_without_writing();
@@ -63,6 +68,24 @@ class PayrollServiceTest {
 		$this->test_invalid_periods_rejected();
 		$this->test_payslip();
 		$this->test_late_overtime_approval_not_in_locked_period();
+	}
+
+	public function test_payable_account_migration_idempotent(): void {
+		global $wpdb;
+		$acc = $this->journal->getAccountByCode( '2102' );
+		assert( $acc !== null, 'Akun 2102 Hutang Gaji harus ada setelah Migration_017.' );
+		assert( $acc['name'] === 'Hutang Gaji' && $acc['type'] === 'liability' && $acc['normal_balance'] === 'credit', 'Akun 2102 harus liability saldo normal kredit.' );
+
+		// Jalan kedua tidak boleh menggandakan akun.
+		( new Migration_017_PayrollPayableAccount( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
+		$count = 0;
+		foreach ( $wpdb->tables['wp_sb_accounts'] as $row ) {
+			if ( ( $row['code'] ?? '' ) === '2102' ) {
+				$count++;
+			}
+		}
+		assert( $count === 1, 'Migration_017 harus idempoten — tepat 1 akun 2102.' );
+		echo "  [PASS] test_payable_account_migration_idempotent\n";
 	}
 
 	public function test_base_salary_and_overtime_rate(): void {
@@ -289,13 +312,13 @@ class PayrollServiceTest {
 		assert( $journal !== null, 'Jurnal gaji harus ditemukan lewat ref payroll.' );
 		assert( count( $journal['lines'] ) === 2, 'Jurnal gaji harus 2 baris.' );
 		$acc_expense = $this->journal->getAccountByCode( '5102' );
-		$acc_payable = $this->journal->getAccountByCode( '2101' );
+		$acc_payable = $this->journal->getAccountByCode( '2102' );
 		$by_account  = [];
 		foreach ( $journal['lines'] as $line ) {
 			$by_account[ (int) $line['account_id'] ] = $line;
 		}
 		assert( (int) $by_account[ (int) $acc_expense['id'] ]['debit'] === 5034682, 'Jurnal harus Dr Beban Gaji 5102 sebesar bruto.' );
-		assert( (int) $by_account[ (int) $acc_payable['id'] ]['credit'] === 5034682, 'Jurnal harus Cr Hutang Usaha 2101 sebesar bruto.' );
+		assert( (int) $by_account[ (int) $acc_payable['id'] ]['credit'] === 5034682, 'Jurnal harus Cr Hutang Gaji 2102 sebesar bruto.' );
 		assert( (string) $journal['journal_date'] === '2026-12-31', 'Jurnal gaji bertanggal akhir bulan periode.' );
 
 		$items = $this->service->listItems( $this->period_id_2026_12 );

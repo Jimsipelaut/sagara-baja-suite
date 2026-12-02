@@ -7,6 +7,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Database\Migrations\Migration_008_Accounting;
 use SagaraBaja\Core\Database\Migrations\Migration_012_Payroll;
 use SagaraBaja\Core\Database\Migrations\Migration_014_PayrollComponents;
+use SagaraBaja\Core\Database\Migrations\Migration_017_PayrollPayableAccount;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Payroll\Services\PayrollComponentService;
@@ -56,6 +57,7 @@ class PayrollComponentTest {
 		$migration_pay->up();
 		$migration_cmp = new Migration_014_PayrollComponents( $wpdb, $wpdb->prefix . 'sb_' );
 		$migration_cmp->up();
+		( new Migration_017_PayrollPayableAccount( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
 
 		$this->journal    = new JournalService( $wpdb, new NumberingService( $wpdb ) );
 		$this->service    = new PayrollService( $wpdb, $this->journal );
