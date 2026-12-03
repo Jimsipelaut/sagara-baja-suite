@@ -342,6 +342,8 @@ class InventoryAdminTest {
         assert( str_contains( $html, 'value="Rp 60.000"' ), 'Harga retail ketikan harus terisi kembali di form dengan format rupiah.' );
         assert( str_contains( $html, 'Harga Retail (Rp)' ), 'Label form harus "Harga Retail", bukan "Harga Eceran".' );
         assert( str_contains( $html, 'data-sb-money' ), 'Input harga harus memakai format-live (data-sb-money).' );
+        assert( str_contains( $html, 'class="regular-text"' ), 'Input harga harus memakai regular-text agar nilai "Rp ..." tampil lengkap.' );
+        assert( ! str_contains( $html, 'small-text' ), 'Input form produk tidak boleh memakai small-text (nilai "Rp ..." terpotong).' );
         assert( ! str_contains( $html, 'Eceran' ), 'Kata "Eceran" tidak boleh lagi tampil di halaman produk.' );
         echo "  [PASS] test_form_prefills_preserved_values\n";
     }
@@ -372,6 +374,8 @@ class InventoryAdminTest {
         assert( str_contains( $html, 'value="1.2"' ), 'Ketebalan dari database (1.2) harus terisi di form ubah.' );
         assert( str_contains( $html, 'value="Rp 80.000"' ), 'Harga retail dari database harus terisi di form ubah dengan format rupiah.' );
         assert( str_contains( $html, 'Harga Retail (Rp)' ), 'Label form ubah harus "Harga Retail", bukan "Harga Eceran".' );
+        assert( str_contains( $html, 'class="regular-text"' ), 'Input harga di form ubah harus memakai regular-text agar nilai "Rp ..." tampil lengkap.' );
+        assert( ! str_contains( $html, 'small-text' ), 'Input form produk tidak boleh memakai small-text (nilai "Rp ..." terpotong).' );
         echo "  [PASS] test_form_edit_shows_database_values\n";
     }
 }

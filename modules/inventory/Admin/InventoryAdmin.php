@@ -385,29 +385,29 @@ class InventoryAdmin {
                     <tr>
                         <th scope="row"><label for="sb-thickness"><?php esc_html_e( 'Ketebalan (mm)', 'sagara-baja-suite' ); ?></label></th>
                         <td>
-                            <input type="text" id="sb-thickness" name="thickness_mm" value="<?php echo esc_attr( (string) $v( 'thickness_mm' ) ); ?>" class="small-text" placeholder="contoh: 1,2">
+                            <input type="text" id="sb-thickness" name="thickness_mm" value="<?php echo esc_attr( (string) $v( 'thickness_mm' ) ); ?>" class="regular-text" placeholder="contoh: 1,2">
                             <p class="description"><?php esc_html_e( 'Opsional. Boleh dikosongkan; bila diisi harus angka ≥ 0. Mengosongkan pada form ubah berarti ketebalan lama dipertahankan.', 'sagara-baja-suite' ); ?></p>
                         </td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-cost"><?php esc_html_e( 'Harga Pokok (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-cost" name="cost_price" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'cost_price', 0 ) ) ) ); ?>" class="small-text"></td>
+                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-cost" name="cost_price" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'cost_price', 0 ) ) ) ); ?>" class="regular-text"></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-retail"><?php esc_html_e( 'Harga Retail (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-retail" name="sell_price_retail" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'sell_price_retail', 0 ) ) ) ); ?>" class="small-text"></td>
+                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-retail" name="sell_price_retail" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'sell_price_retail', 0 ) ) ) ); ?>" class="regular-text"></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-wholesale"><?php esc_html_e( 'Harga Grosir (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-wholesale" name="sell_price_wholesale" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'sell_price_wholesale', 0 ) ) ) ); ?>" class="small-text"></td>
+                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-wholesale" name="sell_price_wholesale" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'sell_price_wholesale', 0 ) ) ) ); ?>" class="regular-text"></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-project"><?php esc_html_e( 'Harga Proyek (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-project" name="sell_price_project" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'sell_price_project', 0 ) ) ) ); ?>" class="small-text"></td>
+                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-project" name="sell_price_project" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'sell_price_project', 0 ) ) ) ); ?>" class="regular-text"></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-min-stock"><?php esc_html_e( 'Stok Minimum', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal id="sb-min-stock" name="min_stock" value="<?php echo esc_attr( MoneyFormat::decimal( MoneyFormat::parse_post_decimal( $v( 'min_stock', 0 ) ) ) ); ?>" class="small-text"></td>
+                        <td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal id="sb-min-stock" name="min_stock" value="<?php echo esc_attr( MoneyFormat::decimal( MoneyFormat::parse_post_decimal( $v( 'min_stock', 0 ) ) ) ); ?>" class="regular-text"></td>
                     </tr>
                 </table>
 
