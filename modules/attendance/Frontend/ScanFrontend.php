@@ -101,9 +101,13 @@ class ScanFrontend {
 		$service = new AttendanceService();
 		$today   = substr( (string) current_time( 'mysql' ), 0, 10 );
 		$day     = $service->getDay( (int) $employee['id'], $today );
+		$store   = SettingsRepository::get_all();
 
 		ob_start();
 		?>
+		<?php if ( ! empty( $store['store_logo'] ) ) : ?>
+			<img src="<?php echo esc_url( $store['store_logo'] ); ?>" alt="Logo Sagara Baja" style="max-height:56px;max-width:180px;object-fit:contain;margin-bottom:10px;">
+		<?php endif; ?>
 		<h2 style="margin:0 0 6px;font-size:24px;">Scan Absensi</h2>
 		<p style="margin:0 0 16px;color:#475569;font-size:15px;"><?php echo esc_html( $employee['name'] . ' (' . $employee['employee_code'] . ')' ); ?> — <?php echo esc_html( $employee['position'] ); ?></p>
 
@@ -193,7 +197,11 @@ class ScanFrontend {
 		ob_start();
 		?>
 		<div style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
-			<div style="font-size:40px;margin-bottom:12px;">📱</div>
+			<?php if ( ! empty( $settings['store_logo'] ) ) : ?>
+				<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" style="max-height:64px;max-width:200px;object-fit:contain;margin-bottom:12px;">
+			<?php else : ?>
+				<div style="font-size:40px;margin-bottom:12px;">📱</div>
+			<?php endif; ?>
 			<h2 style="margin:0 0 8px;font-size:22px;">Scan Absensi — <?php echo esc_html( $settings['store_name'] ); ?></h2>
 			<p style="margin:0 0 22px;color:#64748b;font-size:14px;">Silakan masuk dengan akun karyawan Anda untuk scan absensi masuk dan pulang dari HP.</p>
 			<a href="<?php echo esc_url( $login_url ); ?>" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">Masuk (Login)</a>

@@ -62,6 +62,7 @@ class ScanFrontendTest {
 		$this->test_external_redirect_to_ignored();
 		$this->test_register_hooks();
 		$this->test_ensure_page_idempotent();
+		$this->test_logo_shown_in_scan_and_login_views();
 
 		update_option( 'sb_settings', [] );
 	}
@@ -157,6 +158,27 @@ class ScanFrontendTest {
 		assert( ! str_contains( $html, '<select' ), 'Form scan front-end TIDAK boleh punya dropdown pilih karyawan.' );
 		assert( ! str_contains( $html, 'sb-scan-absensi' ), 'Halaman front-end tidak boleh menaut ke wp-admin.' );
 		echo "  [PASS] test_linked_employee_sees_scan_form\n";
+	}
+
+	public function test_logo_shown_in_scan_and_login_views(): void {
+		// Default: logo bawaan tampil di form scan + ajakan login.
+		$this->resetRequest();
+		$this->loginAsEmployee();
+		$html = ScanFrontend::render_shortcode();
+		assert( str_contains( $html, '<img' ) && str_contains( $html, 'assets/images/logo.png' ), 'Form scan harus memuat logo bawaan.' );
+
+		$this->resetRequest();
+		$html_guest = ScanFrontend::render_shortcode();
+		assert( str_contains( $html_guest, '<img' ) && str_contains( $html_guest, 'assets/images/logo.png' ), 'Ajakan login scan harus memuat logo bawaan.' );
+
+		// Logo dikosongkan: tidak ada gambar di form scan.
+		update_option( 'sb_settings', [ 'sb_attendance_open_time' => '00:00', 'store_logo' => '' ] );
+		$this->resetRequest();
+		$this->loginAsEmployee();
+		assert( ! str_contains( ScanFrontend::render_shortcode(), '<img' ), 'Tanpa store_logo, form scan tidak boleh memuat gambar.' );
+
+		update_option( 'sb_settings', [ 'sb_attendance_open_time' => '00:00' ] );
+		echo "  [PASS] test_logo_shown_in_scan_and_login_views\n";
 	}
 
 	public function test_unlinked_user_sees_link_message(): void {

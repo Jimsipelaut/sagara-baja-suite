@@ -151,12 +151,17 @@ class PosFrontend {
 	// ── 1. Tampilan Login Kasir ──────────────────────────────────────────────
 
 	private static function render_login_view(): string {
+		$store     = SettingsRepository::get_all();
 		$login_url = wp_login_url( home_url( '/pos/' ) );
 		ob_start();
 		?>
 		<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090d16;padding:20px;">
 			<div style="width:100%;max-width:420px;background:#131c2e;padding:40px;border-radius:16px;border:1px solid #1e293b;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);text-align:center;">
-				<div style="width:64px;height:64px;margin:0 auto 16px;background:linear-gradient(135deg, #2563eb, #1d4ed8);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;">🏗️</div>
+				<?php if ( ! empty( $store['store_logo'] ) ) : ?>
+					<img src="<?php echo esc_url( $store['store_logo'] ); ?>" alt="Logo Sagara Baja" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:16px;padding:8px;margin:0 auto 16px;display:block;">
+				<?php else : ?>
+					<div style="width:64px;height:64px;margin:0 auto 16px;background:linear-gradient(135deg, #2563eb, #1d4ed8);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;">🏗️</div>
+				<?php endif; ?>
 				<h2 style="font-size:24px;font-weight:700;color:#f8fafc;margin-bottom:8px;">SAGARA BAJA</h2>
 				<p style="color:#94a3b8;font-size:14px;margin-bottom:28px;">Sistem Kasir & Toko Material Bangunan</p>
 
@@ -270,6 +275,8 @@ class PosFrontend {
 	private static function render_pos_app( \WP_User $user, array $shift ): string {
 		global $wpdb;
 
+		$store = SettingsRepository::get_all();
+
 		$warehouse_id = (int) $shift['warehouse_id'];
 
 		// Ambil Produk aktif & Stok di gudang shift ini
@@ -312,7 +319,11 @@ class PosFrontend {
 			<!-- Header Atas -->
 			<header style="background:#131c2e;border-bottom:1px solid #1e293b;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
 				<div style="display:flex;align-items:center;gap:12px;">
-					<div style="width:36px;height:36px;background:#2563eb;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;">🏗️</div>
+					<?php if ( ! empty( $store['store_logo'] ) ) : ?>
+						<img src="<?php echo esc_url( $store['store_logo'] ); ?>" alt="Logo Sagara Baja" style="width:36px;height:36px;object-fit:contain;background:#fff;border-radius:8px;padding:3px;">
+					<?php else : ?>
+						<div style="width:36px;height:36px;background:#2563eb;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;">🏗️</div>
+					<?php endif; ?>
 					<div>
 						<h1 style="font-size:16px;font-weight:700;color:#f8fafc;letter-spacing:0.5px;">SAGARA BAJA POS</h1>
 						<p style="font-size:12px;color:#94a3b8;">Gudang: <strong style="color:#38bdf8;"><?php echo esc_html( $shift['warehouse_name'] ); ?></strong> | Kasir: <strong><?php echo esc_html( $user->display_name ); ?></strong></p>

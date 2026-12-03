@@ -22,6 +22,7 @@ class DashboardFrontendTest {
 		$this->test_sales_today_summary_counts_published_only();
 		$this->test_low_stock_products();
 		$this->test_ensure_page_idempotent();
+		$this->test_logo_shown_in_banner_and_login();
 	}
 
 	private function resetState(): void {
@@ -110,6 +111,27 @@ class DashboardFrontendTest {
 		assert( $sum['count'] === 2, "Hanya 2 dokumen terbit/lunas hari ini yang dihitung. Dapat: {$sum['count']}" );
 		assert( $sum['total'] === 150000, "Total hari ini harus 150000. Dapat: {$sum['total']}" );
 		echo "  [PASS] test_sales_today_summary_counts_published_only\n";
+	}
+
+	private function test_logo_shown_in_banner_and_login(): void {
+		// Default: logo bawaan tampil di ajakan login (tamu) + banner (login).
+		$GLOBALS['_mock_logged_in'] = false;
+		$html_guest = DashboardFrontend::render_shortcode();
+		assert( str_contains( $html_guest, '<img' ) && str_contains( $html_guest, 'assets/images/logo.png' ), 'Ajakan login dashboard harus memuat logo bawaan.' );
+
+		$this->loginWithCaps( [ 'sb_access_pos', 'sb_view_sales' ] );
+		$html = DashboardFrontend::render_shortcode();
+		assert( str_contains( $html, '<img' ) && str_contains( $html, 'assets/images/logo.png' ), 'Banner dashboard harus memuat logo bawaan.' );
+
+		// Logo dikosongkan: tidak ada gambar di kedua tampilan.
+		update_option( 'sb_settings', [ 'store_logo' => '' ] );
+		$GLOBALS['_mock_logged_in'] = false;
+		assert( ! str_contains( DashboardFrontend::render_shortcode(), '<img' ), 'Tanpa store_logo, ajakan login tidak boleh memuat gambar.' );
+		$this->loginWithCaps( [ 'sb_access_pos', 'sb_view_sales' ] );
+		assert( ! str_contains( DashboardFrontend::render_shortcode(), '<img' ), 'Tanpa store_logo, banner tidak boleh memuat gambar.' );
+
+		update_option( 'sb_settings', [] );
+		echo "  [PASS] test_logo_shown_in_banner_and_login\n";
 	}
 
 	private function test_low_stock_products(): void {

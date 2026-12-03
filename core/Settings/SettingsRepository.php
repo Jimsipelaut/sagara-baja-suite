@@ -42,6 +42,9 @@ class SettingsRepository {
             'vat_rate_pct'    => 11,
             'sb_attendance_open_time'  => '07:00',
             'sb_attendance_start_time' => '08:00',
+            // Logo toko bawaan (file di repo: assets/images/logo.png).
+            // Kosong = logo disembunyikan di semua tempat.
+            'store_logo' => defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL . 'assets/images/logo.png' : '',
         ];
     }
 
@@ -81,6 +84,7 @@ class SettingsRepository {
             'vat_rate_pct'    => max( 0, (float) ( $data['vat_rate_pct'] ?? $current['vat_rate_pct'] ) ),
             'sb_attendance_open_time'  => self::clean_time( $data['sb_attendance_open_time'] ?? $current['sb_attendance_open_time'] ?? '07:00', '07:00' ),
             'sb_attendance_start_time' => self::clean_time( $data['sb_attendance_start_time'] ?? $current['sb_attendance_start_time'] ?? '08:00', '08:00' ),
+            'store_logo' => esc_url_raw( $data['store_logo'] ?? $current['store_logo'] ),
         ];
 
         return update_option( self::OPTION_KEY, $clean );
