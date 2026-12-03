@@ -425,6 +425,10 @@ class PayrollServiceTest {
 		assert( str_contains( $html, 'Rp 2.484.682' ), 'Slip harus memuat neto terformat Rp 2.484.682.' );
 		assert( str_contains( $html, '2 jam' ), 'Slip harus memuat durasi lembur 2 jam.' );
 		assert( str_contains( $html, 'TERKUNCI' ), 'Slip periode terkunci harus berlabel TERKUNCI.' );
+		assert( ! str_contains( $html, '<img' ), 'Tanpa store_logo, slip gaji tidak boleh memuat gambar.' );
+
+		$html_logo = $render->render( $payslip['item'], $payslip['period'], $payslip['employee'], [ 'store_name' => 'Sagara Baja', 'store_address' => 'Jl. Raya Setu', 'store_logo' => 'https://example.test/logo.png' ] );
+		assert( str_contains( $html_logo, '<img' ) && str_contains( $html_logo, 'https://example.test/logo.png' ), 'Slip gaji harus memuat logo bila store_logo terisi.' );
 
 		assert( PayslipService::periodLabel( '2027-01' ) === 'Januari 2027', 'Label periode 2027-01 harus Januari 2027.' );
 		assert( PayslipService::minutesLabel( 90 ) === '1 jam 30 menit', 'Label 90 menit harus 1 jam 30 menit.' );

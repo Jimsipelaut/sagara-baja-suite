@@ -89,6 +89,8 @@ class HrAdmin {
 			'address'     => isset( $_POST['address'] ) ? sanitize_textarea_field( wp_unslash( $_POST['address'] ) ) : '',
 			'nik'         => isset( $_POST['nik'] ) ? sanitize_text_field( wp_unslash( $_POST['nik'] ) ) : '',
 			'phone'       => isset( $_POST['phone'] ) ? sanitize_text_field( wp_unslash( $_POST['phone'] ) ) : '',
+			// 0 = tidak ditautkan (repository menormalkannya jadi NULL).
+			'user_id'     => isset( $_POST['user_id'] ) ? (int) $_POST['user_id'] : 0,
 		];
 
 		// Kolom kosong dari formulir berarti tidak diisi (NULL), bukan string kosong.
@@ -392,6 +394,7 @@ class HrAdmin {
 			<tr><th scope="row"><?php esc_html_e( 'Alamat', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['address'] ?? '-' ); ?></td></tr>
 			<tr><th scope="row"><?php esc_html_e( 'NIK', 'sagara-baja-suite' ); ?></th><td><?php echo $nik !== '' ? esc_html( str_repeat( '*', 12 ) . substr( $nik, -4 ) ) : '-'; ?> <span style="color:#666;">(<?php esc_html_e( 'NIK lengkap hanya terlihat di form Ubah', 'sagara-baja-suite' ); ?>)</span></td></tr>
 			<tr><th scope="row"><?php esc_html_e( 'No. Telepon', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( $employee['phone'] ?? '-' ); ?></td></tr>
+			<tr><th scope="row"><?php esc_html_e( 'Akun Login', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( self::linked_account_label( $employee ) ); ?></td></tr>
 			<tr><th scope="row"><?php esc_html_e( 'Gaji Pokok', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( 'Rp' . number_format( (int) ( $employee['base_salary'] ?? 0 ), 0, ',', '.' ) ); ?></td></tr>
 			<tr><th scope="row"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th><td><?php echo (int) ( $employee['is_active'] ?? 1 ) === 1 ? esc_html__( 'Aktif', 'sagara-baja-suite' ) : esc_html__( 'Nonaktif', 'sagara-baja-suite' ); ?></td></tr>
 		</table>
@@ -660,6 +663,48 @@ class HrAdmin {
 	 * @param string $error Pesan error validasi untuk ditampilkan.
 	 * @param array $values Nilai isian yang sudah disubmit (dipakai saat validasi gagal).
 	 */
+	/**
+	 * Akun WordPress yang bisa ditautkan ke karyawan: pengguna peran
+	 * SB Karyawan, ditambah akun yang sedang tertaut ke karyawan ini
+	 * bila perannya sudah berubah (supaya tautan lama tetap terlihat).
+	 *
+	 * @return array<int, object> baris pengguna WP (ID, display_name, user_login)
+	 */
+	private static function employee_login_users( int $linked_id = 0 ): array {
+		$users = function_exists( 'get_users' )
+			? get_users( [ 'role' => 'sb_employee', 'orderby' => 'display_name', 'order' => 'ASC' ] )
+			: [];
+		$users = is_array( $users ) ? $users : [];
+
+		if ( $linked_id > 0 && function_exists( 'get_user_by' ) ) {
+			$ids = array_map( static fn( $u ) => (int) $u->ID, $users );
+			if ( ! in_array( $linked_id, $ids, true ) ) {
+				$linked = get_user_by( 'id', $linked_id );
+				if ( $linked ) {
+					$users[] = $linked;
+				}
+			}
+		}
+		return $users;
+	}
+
+	/**
+	 * Label akun login yang tertaut ke satu karyawan untuk tab Data.
+	 */
+	private static function linked_account_label( array $employee ): string {
+		$user_id = (int) ( $employee['user_id'] ?? 0 );
+		if ( $user_id <= 0 ) {
+			return __( 'Belum ditautkan', 'sagara-baja-suite' );
+		}
+		if ( function_exists( 'get_user_by' ) ) {
+			$user = get_user_by( 'id', $user_id );
+			if ( $user ) {
+				return $user->display_name . ' (' . $user->user_login . ')';
+			}
+		}
+		return __( 'Akun tidak ditemukan', 'sagara-baja-suite' ) . ' (#' . $user_id . ')';
+	}
+
 	private static function render_employee_form( ?array $employee, string $error = '', array $values = [] ): void {
 		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
@@ -673,6 +718,8 @@ class HrAdmin {
 		};
 
 		$is_edit = $employee !== null;
+		$linked_id   = (int) $val( 'user_id' );
+		$login_users = self::employee_login_users( $linked_id );
 		?>
 		<div class="wrap">
 			<h1><?php echo $is_edit ? esc_html__( 'Ubah Karyawan', 'sagara-baja-suite' ) : esc_html__( 'Tambah Karyawan', 'sagara-baja-suite' ); ?></h1>
@@ -734,6 +781,18 @@ class HrAdmin {
 					<tr>
 						<th scope="row"><label for="sb-emp-phone"><?php esc_html_e( 'No. Telepon', 'sagara-baja-suite' ); ?></label></th>
 						<td><input type="text" id="sb-emp-phone" name="phone" value="<?php echo esc_attr( $val( 'phone' ) ); ?>" class="regular-text"></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="sb-emp-user"><?php esc_html_e( 'Akun Login (WordPress)', 'sagara-baja-suite' ); ?></label></th>
+						<td>
+							<select id="sb-emp-user" name="user_id">
+								<option value="0"><?php esc_html_e( '— Tidak ditautkan —', 'sagara-baja-suite' ); ?></option>
+								<?php foreach ( $login_users as $u ) : ?>
+									<option value="<?php echo esc_attr( (int) $u->ID ); ?>" <?php selected( $linked_id, (int) $u->ID ); ?>><?php echo esc_html( $u->display_name . ' (' . $u->user_login . ')' ); ?></option>
+								<?php endforeach; ?>
+							</select>
+							<p class="description"><?php esc_html_e( 'Akun ini dipakai karyawan untuk scan absensi dari HP di halaman /scan-absensi/. Satu akun hanya untuk satu karyawan.', 'sagara-baja-suite' ); ?></p>
+						</td>
 					</tr>
 				</table>
 

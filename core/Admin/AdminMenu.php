@@ -72,6 +72,9 @@ class AdminMenu {
         $settings = SettingsRepository::get_all();
         ?>
         <div class="wrap">
+            <?php if ( ! empty( $settings['store_logo'] ) ) : ?>
+                <p style="margin:10px 0 0;"><img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo toko" style="max-height:64px;max-width:220px;object-fit:contain;"></p>
+            <?php endif; ?>
             <h1><?php echo esc_html( $settings['store_name'] ); ?> — Suite Panel</h1>
             <p class="description"><?php echo esc_html( $settings['store_tagline'] ); ?></p>
             <hr class="wp-header-end">
@@ -140,6 +143,16 @@ class AdminMenu {
                     <tr>
                         <th scope="row"><label for="store_email"><?php esc_html_e( 'Email Operasional', 'sagara-baja-suite' ); ?></label></th>
                         <td><input name="store_email" type="email" id="store_email" value="<?php echo esc_attr( $settings['store_email'] ); ?>" class="regular-text"></td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="store_logo"><?php esc_html_e( 'URL Logo Toko', 'sagara-baja-suite' ); ?></label></th>
+                        <td>
+                            <input name="store_logo" type="text" id="store_logo" value="<?php echo esc_attr( $settings['store_logo'] ?? '' ); ?>" class="large-text">
+                            <?php if ( ! empty( $settings['store_logo'] ) ) : ?>
+                                <p style="margin:10px 0 0;"><img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo toko" style="max-height:60px;max-width:180px;object-fit:contain;"></p>
+                            <?php endif; ?>
+                            <p class="description"><?php esc_html_e( 'Logo tampil di surat jalan, invoice/nota, slip gaji, kasir, Dashboard Depan, dan Scan Absensi. Kosongkan untuk menyembunyikan logo. Default: logo bawaan toko (assets/images/logo.png).', 'sagara-baja-suite' ); ?></p>
+                        </td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="timezone"><?php esc_html_e( 'Zona Waktu', 'sagara-baja-suite' ); ?></label></th>

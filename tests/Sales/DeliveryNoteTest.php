@@ -4,6 +4,7 @@ namespace SagaraBaja\Tests\Sales;
 require_once __DIR__ . '/../../tests/bootstrap.php';
 
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Sales\Services\SaleService;
 use SagaraBaja\Modules\Sales\Services\DeliveryNoteService;
@@ -253,5 +254,12 @@ class DeliveryNotePrintServiceTest {
 		$html_logo  = $svc->render( $note, $sale, $items, $store_logo, $customer, 'Dita' );
 		assert( str_contains( $html_logo, '<img' ) && str_contains( $html_logo, 'https://example.test/logo.png' ), 'Logo harus tampil bila pengaturan logo terisi.' );
 		echo "  [PASS] test_render_delivery_note_logo_slot\n";
+
+		// Logo bawaan dari default pengaturan tampil tanpa perlu diisi manual.
+		$GLOBALS['_mock_options'] = [];
+		$store_default = SettingsRepository::get_all();
+		$html_default  = $svc->render( $note, $sale, $items, $store_default, $customer, 'Dita' );
+		assert( str_contains( $html_default, '<img' ) && str_contains( $html_default, SB_PLUGIN_URL . 'assets/images/logo.png' ), 'Logo bawaan harus tampil di surat jalan bila store_logo default.' );
+		echo "  [PASS] test_render_delivery_note_default_logo\n";
 	}
 }

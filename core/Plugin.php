@@ -70,6 +70,9 @@ class Plugin {
         \SagaraBaja\Modules\Hr\Frontend\HrFrontend::register();
         \SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend::register();
 
+        // Halaman Scan Absensi front-end untuk pegawai (0.13.0).
+        \SagaraBaja\Modules\Attendance\Frontend\ScanFrontend::register();
+
         // Jalankan hook modul-modul
         do_action( 'sb_suite_loaded' );
     }
@@ -108,6 +111,9 @@ class Plugin {
         \SagaraBaja\Modules\Accounting\Frontend\ReportsFrontend::ensure_page();
         \SagaraBaja\Modules\Hr\Frontend\HrFrontend::ensure_page();
         \SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend::ensure_page();
+
+        // 7. Pastikan laman Scan Absensi front-end terpasang (idempoten)
+        \SagaraBaja\Modules\Attendance\Frontend\ScanFrontend::ensure_page();
 
         flush_rewrite_rules();
     }

@@ -17,8 +17,8 @@ namespace SagaraBaja\Modules\Sales\Services;
  *   (nama terang kasir penerbit).
  *
  * Kop logo: ditampilkan HANYA bila pengaturan 'store_logo' terisi
- * (URL gambar). Pengaturan saat ini belum punya field logo, jadi
- * kop tampil sebagai teks — sama seperti contoh Aneka Baja.
+ * (URL gambar). Pengaturan kini punya field logo di halaman Pengaturan
+ * dan default-nya logo bawaan toko (assets/images/logo.png).
  *
  * Output: string HTML UTF-8. Caller bertanggung jawab echo + exit.
  */

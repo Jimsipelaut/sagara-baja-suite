@@ -114,6 +114,14 @@ class DashboardFrontend {
 				'url'   => PageManager::page_url( 'sb_hr_page_id', 'karyawan' ),
 			],
 			[
+				'key'   => 'scan',
+				'label' => 'Scan Absensi',
+				'icon'  => '📱',
+				'desc'  => 'Absen masuk & pulang dari HP',
+				'caps'  => [ 'sb_record_attendance' ],
+				'url'   => PageManager::page_url( 'sb_scan_page_id', 'scan-absensi' ),
+			],
+			[
 				'key'   => 'penggajian',
 				'label' => 'Penggajian',
 				'icon'  => '💰',
@@ -219,6 +227,9 @@ class DashboardFrontend {
 		?>
 		<div style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
 			<div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);border-radius:16px;padding:28px;color:#fff;margin-bottom:20px;">
+				<?php if ( ! empty( $settings['store_logo'] ) ) : ?>
+					<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" style="height:56px;max-width:180px;object-fit:contain;background:#fff;border-radius:10px;padding:6px;margin-bottom:12px;">
+				<?php endif; ?>
 				<p style="margin:0 0 4px;font-size:13px;letter-spacing:1px;text-transform:uppercase;opacity:.85;"><?php echo esc_html( $settings['store_name'] ); ?></p>
 				<h2 style="margin:0 0 6px;font-size:26px;">Halo, <?php echo esc_html( $user->display_name ); ?> 👋</h2>
 				<p style="margin:0;font-size:14px;opacity:.9;"><?php echo esc_html( $settings['store_tagline'] ); ?> — pilih modul untuk mulai bekerja. Operasional harian berjalan dari sini, tanpa perlu masuk wp-admin.</p>
@@ -299,7 +310,11 @@ class DashboardFrontend {
 		ob_start();
 		?>
 		<div style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
-			<div style="font-size:40px;margin-bottom:12px;">🏗️</div>
+			<?php if ( ! empty( $settings['store_logo'] ) ) : ?>
+				<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" style="max-height:64px;max-width:200px;object-fit:contain;margin-bottom:12px;">
+			<?php else : ?>
+				<div style="font-size:40px;margin-bottom:12px;">🏗️</div>
+			<?php endif; ?>
 			<h2 style="margin:0 0 8px;font-size:22px;"><?php echo esc_html( $settings['store_name'] ); ?></h2>
 			<p style="margin:0 0 22px;color:#64748b;font-size:14px;">Dashboard operasional toko. Silakan masuk dengan akun staf Anda — setelah masuk Anda langsung diarahkan ke sini, tanpa perlu membuka wp-admin.</p>
 			<a href="<?php echo esc_url( $login_url ); ?>" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">Masuk (Login)</a>

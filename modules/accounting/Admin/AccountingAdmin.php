@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Accounting\Admin;
 
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Accounting\Services\CashBankService;
 use SagaraBaja\Modules\Accounting\Services\ExpenseService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
@@ -176,6 +177,7 @@ class AccountingAdmin {
 			);
 			$nonce = wp_create_nonce( 'sb_record_expense' );
 			echo '<h2>Catat Biaya Operasional</h2>';
+			echo MoneyFormat::script();
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:600px">';
 			echo '<input type="hidden" name="action" value="sb_record_expense">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
@@ -185,7 +187,7 @@ class AccountingAdmin {
 				echo '<option value="' . esc_attr( $acc['code'] ) . '">' . esc_html( $acc['code'] . ' — ' . $acc['name'] ) . '</option>';
 			}
 			echo '</select></p>';
-			echo '<p><label>Jumlah (Rp):</label><br><input type="number" name="amount" min="1" required></p>';
+			echo '<p><label>Jumlah (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" placeholder="Rp 0" required></p>';
 			echo '<p><label>Sumber Dana:</label><br><select name="source"><option value="kas">Kas</option><option value="bank">Bank</option></select></p>';
 			echo '<p><label>Keterangan:</label><br><input type="text" name="description" style="width:400px" required></p>';
 			echo '<button type="submit" class="button button-primary">Catat Biaya</button>';
@@ -533,7 +535,7 @@ class AccountingAdmin {
 			$this->expense_service->recordExpense( [
 				'date'                 => sanitize_text_field( $_POST['date'] ?? '' ),
 				'expense_account_code' => sanitize_text_field( $_POST['expense_account_code'] ?? '' ),
-				'amount'               => (int) ( $_POST['amount'] ?? 0 ),
+				'amount'               => MoneyFormat::parse_post_money( $_POST['amount'] ?? 0 ),
 				'source'               => sanitize_text_field( $_POST['source'] ?? '' ),
 				'description'          => sanitize_text_field( $_POST['description'] ?? '' ),
 				'created_by'           => get_current_user_id(),

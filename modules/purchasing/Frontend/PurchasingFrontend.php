@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Purchasing\Frontend;
 
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
@@ -206,6 +207,7 @@ class PurchasingFrontend {
 
 		ob_start();
 		?>
+		<?php echo MoneyFormat::script(); ?>
 		<h2 style="margin:0 0 4px;font-size:24px;">Detail PO <?php echo esc_html( $po['doc_number'] ); ?></h2>
 		<p style="margin:0 0 16px;color:#64748b;font-size:14px;">
 			Supplier: <strong><?php echo esc_html( $supplier['name'] ?? ( 'ID#' . (int) $po['supplier_id'] ) ); ?></strong> ·
@@ -254,7 +256,7 @@ class PurchasingFrontend {
 						<tr style="border-top:1px solid #e2e8f0;">
 							<td style="padding:8px;"><?php echo esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? ( 'ID#' . (int) $item['product_id'] ) ) ); ?></td>
 							<td style="padding:8px;"><?php echo esc_html( rtrim( rtrim( number_format( $remaining, 2, ',', '.' ), '0' ), ',' ) ); ?></td>
-							<td style="padding:8px;"><input type="number" name="qty[<?php echo esc_attr( (int) $item['id'] ); ?>]" step="0.01" min="0" max="<?php echo esc_attr( $remaining ); ?>" value="0" style="width:130px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
+							<td style="padding:8px;"><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty[<?php echo esc_attr( (int) $item['id'] ); ?>]" value="0" style="width:130px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
 						</tr>
 					<?php endforeach; ?>
 					</tbody>
@@ -301,7 +303,7 @@ class PurchasingFrontend {
 				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Jumlah Bayar (Rp) — sisa hutang Rp <?php echo esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ); ?><br>
-					<input type="number" name="amount" value="<?php echo esc_attr( (int) $out['outstanding'] ); ?>" min="1" max="<?php echo esc_attr( (int) $out['outstanding'] ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $out['outstanding'] ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Metode<br>
 					<select name="method" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Tanggal Bayar<br>
@@ -356,7 +358,7 @@ class PurchasingFrontend {
 		$po_id = (int) ( $_POST['po_id'] ?? 0 );
 		$items = [];
 		foreach ( (array) ( $_POST['qty'] ?? [] ) as $po_item_id => $qty ) {
-			$qty = (float) $qty;
+			$qty = MoneyFormat::parse_post_decimal( $qty );
 			if ( $qty > 0 ) {
 				$items[] = [ 'po_item_id' => (int) $po_item_id, 'qty_received' => $qty ];
 			}
@@ -376,7 +378,7 @@ class PurchasingFrontend {
 		$po_id = (int) ( $_POST['po_id'] ?? 0 );
 		try {
 			$result = self::payment_service()->recordPayment( $po_id, [
-				'amount'          => (int) ( $_POST['amount'] ?? 0 ),
+				'amount'          => MoneyFormat::parse_post_money( $_POST['amount'] ?? 0 ),
 				'method'          => sanitize_text_field( $_POST['method'] ?? 'tunai' ),
 				'payment_date'    => sanitize_text_field( $_POST['payment_date'] ?? '' ),
 				'reference'       => sanitize_text_field( $_POST['reference'] ?? '' ),

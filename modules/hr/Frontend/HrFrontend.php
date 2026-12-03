@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Hr\Frontend;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Settings\SettingsRepository;
+use SagaraBaja\Modules\Attendance\Frontend\ScanFrontend;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
@@ -29,8 +30,9 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *     sb_approve_leave, lewat handler front-end dengan nonce yang sama
  *     seperti AttendanceAdmin (sb_leave_decide_action).
  *
- * Halaman scan absensi TIDAK diduplikasi: halaman ini hanya menaut ke
- * halaman Scan Absensi yang sudah ada (menu sb-scan-absensi).
+ * Halaman scan absensi ada di front-end sendiri (/scan-absensi/,
+ * ScanFrontend): pegawai scan untuk dirinya sendiri dari HP.
+ * Halaman ini hanya menaut ke sana.
  */
 class HrFrontend {
 
@@ -58,9 +60,9 @@ class HrFrontend {
 		return PageManager::page_url( self::PAGE_OPTION, self::PAGE_SLUG );
 	}
 
-	/** URL halaman Scan Absensi yang sudah ada (back office). */
+	/** URL halaman Scan Absensi front-end (/scan-absensi/). */
 	public static function scan_url(): string {
-		return admin_url( 'admin.php?page=sb-scan-absensi' );
+		return ScanFrontend::page_url();
 	}
 
 	// ── Data ─────────────────────────────────────────────────────────────────

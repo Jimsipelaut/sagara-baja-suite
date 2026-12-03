@@ -17,6 +17,9 @@ class ProductRepository {
     private string $table_categories;
     private string $table_units;
     private string $table_balances;
+    private string $table_stock_moves;
+    private string $table_sale_items;
+    private string $table_purchase_items;
 
     public function __construct( ?\wpdb $wpdb = null ) {
         global $wpdb;
@@ -26,6 +29,9 @@ class ProductRepository {
         $this->table_categories = $prefix . 'categories';
         $this->table_units      = $prefix . 'units';
         $this->table_balances   = $prefix . 'stock_balances';
+        $this->table_stock_moves    = $prefix . 'stock_moves';
+        $this->table_sale_items     = $prefix . 'sale_items';
+        $this->table_purchase_items = $prefix . 'purchase_items';
     }
 
     /**
@@ -112,6 +118,137 @@ class ProductRepository {
         );
 
         return $product_id;
+    }
+
+    /**
+     * Ubah data produk yang sudah ada. SKU tidak bisa diubah lewat sini.
+     * Hanya field yang disertakan di $data yang diubah; harga di-clamp
+     * >= 0 seperti saat create. Ketebalan kosong berarti dipertahankan
+     * (kolom thickness_mm tidak ditulis bila nilainya kosong).
+     */
+    public function update( int $id, array $data ): void {
+        $existing = $this->find_by_id( $id );
+        if ( ! $existing ) {
+            throw new \InvalidArgumentException( sprintf( "Produk #%d tidak ditemukan.", $id ) );
+        }
+
+        $changes = [];
+        $formats = [];
+
+        if ( array_key_exists( 'name', $data ) ) {
+            $name = sanitize_text_field( $data['name'] ?? '' );
+            if ( empty( $name ) ) {
+                throw new \InvalidArgumentException( "Nama barang wajib diisi." );
+            }
+            $changes['name'] = $name;
+            $formats[] = '%s';
+        }
+
+        if ( array_key_exists( 'barcode', $data ) ) {
+            $changes['barcode'] = ! empty( $data['barcode'] ) ? sanitize_text_field( $data['barcode'] ) : null;
+            $formats[] = '%s';
+        }
+
+        if ( array_key_exists( 'category_id', $data ) ) {
+            $changes['category_id'] = ! empty( $data['category_id'] ) ? (int) $data['category_id'] : null;
+            $formats[] = '%d';
+        }
+
+        if ( array_key_exists( 'base_unit_id', $data ) ) {
+            $base_unit_id = (int) ( $data['base_unit_id'] ?? 0 );
+            if ( $base_unit_id <= 0 ) {
+                throw new \InvalidArgumentException( "Satuan dasar barang wajib dipilih." );
+            }
+            $changes['base_unit_id'] = $base_unit_id;
+            $formats[] = '%d';
+        }
+
+        // Ketebalan bahan (mm): angka >= 0, atau kosong (= dipertahankan).
+        // Non-angka ('ok', 'besar') dan negatif ditolak — bukan ditebak.
+        if ( array_key_exists( 'thickness_mm', $data ) && $data['thickness_mm'] !== null && $data['thickness_mm'] !== '' ) {
+            $thickness = ThicknessColorService::normalize( $data['thickness_mm'] );
+            if ( $thickness === null ) {
+                throw new \InvalidArgumentException( "Ketebalan bahan harus angka ≥ 0 (mm) atau kosong." );
+            }
+            $changes['thickness_mm'] = $thickness;
+            $formats[] = '%f';
+        }
+
+        foreach ( [ 'cost_price', 'sell_price_retail', 'sell_price_wholesale', 'sell_price_project' ] as $price_field ) {
+            if ( array_key_exists( $price_field, $data ) ) {
+                $changes[ $price_field ] = max( 0, (int) ( $data[ $price_field ] ?? 0 ) );
+                $formats[] = '%d';
+            }
+        }
+
+        if ( array_key_exists( 'min_stock', $data ) ) {
+            $changes['min_stock'] = max( 0.0, (float) ( $data['min_stock'] ?? 0 ) );
+            $formats[] = '%f';
+        }
+
+        if ( empty( $changes ) ) {
+            return;
+        }
+
+        $changes['updated_at'] = current_time( 'mysql', true );
+        $formats[] = '%s';
+
+        $updated = $this->wpdb->update( $this->table_products, $changes, [ 'id' => $id ], $formats, [ '%d' ] );
+        if ( $updated === false ) {
+            throw new \RuntimeException( "Gagal menyimpan perubahan barang ke database." );
+        }
+
+        AuditLogger::log(
+            'update_product',
+            'product',
+            (string) $existing['sku'],
+            $existing,
+            $changes
+        );
+    }
+
+    /**
+     * Hapus permanen produk. Hanya diizinkan bila produk belum punya
+     * riwayat apa pun: tidak ada baris pergerakan stok, item penjualan,
+     * maupun item pembelian yang merujuk ke produk ini. Riwayat itu
+     * sendiri tidak pernah dihapus — bila ada, hapus ditolak dengan
+     * pesan yang menyebut jenis riwayatnya. Hanya baris produknya
+     * yang dihapus; kolom is_active tetap ada di database (tanpa
+     * migrasi baru) dan filter is_active = 1 di query kasir tetap
+     * dipertahankan.
+     */
+    public function delete( int $id ): void {
+        $existing = $this->find_by_id( $id );
+        if ( ! $existing ) {
+            throw new \InvalidArgumentException( sprintf( "Produk #%d tidak ditemukan.", $id ) );
+        }
+
+        $checks = [
+            [ $this->table_stock_moves, 'pergerakan stok' ],
+            [ $this->table_sale_items, 'penjualan' ],
+            [ $this->table_purchase_items, 'pembelian' ],
+        ];
+        foreach ( $checks as [ $table, $label ] ) {
+            $used = (int) $this->wpdb->get_var(
+                $this->wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE product_id = %d", $id )
+            );
+            if ( $used > 0 ) {
+                throw new \RuntimeException( sprintf( "Produk masih dipakai %d baris %s dan tidak dapat dihapus.", $used, $label ) );
+            }
+        }
+
+        $deleted = $this->wpdb->delete( $this->table_products, [ 'id' => $id ], [ '%d' ] );
+        if ( $deleted === false ) {
+            throw new \RuntimeException( "Gagal menghapus barang dari database." );
+        }
+
+        AuditLogger::log(
+            'delete_product',
+            'product',
+            (string) $existing['sku'],
+            $existing,
+            null
+        );
     }
 
     /**

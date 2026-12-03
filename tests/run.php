@@ -17,6 +17,7 @@ require_once __DIR__ . '/Core/NumberingServiceTest.php';
 require_once __DIR__ . '/Core/TransactionTest.php';
 require_once __DIR__ . '/Core/AuditLoggerTest.php';
 require_once __DIR__ . '/Core/RolesTest.php';
+require_once __DIR__ . '/Core/MoneyFormatTest.php';
 require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
 require_once __DIR__ . '/Core/AccessControlTest.php';
 
@@ -24,6 +25,7 @@ require_once __DIR__ . '/Core/AccessControlTest.php';
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
 require_once __DIR__ . '/Inventory/StockServiceTest.php';
 require_once __DIR__ . '/Inventory/ProductRepositoryTest.php';
+require_once __DIR__ . '/Inventory/InventoryAdminTest.php';
 require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
 require_once __DIR__ . '/Inventory/StockOpnameTest.php';
 require_once __DIR__ . '/Inventory/DummyDataSeederTest.php';
@@ -78,11 +80,13 @@ require_once __DIR__ . '/Frontend/PurchasingFrontendTest.php';
 require_once __DIR__ . '/Frontend/ReportsFrontendTest.php';
 require_once __DIR__ . '/Frontend/HrFrontendTest.php';
 require_once __DIR__ . '/Frontend/PayrollFrontendTest.php';
+require_once __DIR__ . '/Frontend/ScanFrontendTest.php';
 
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
     'Roles & Capabilities' => new \SagaraBaja\Tests\Core\RolesTest(),
+    'MoneyFormat'          => new \SagaraBaja\Tests\Core\MoneyFormatTest(),
     'NumberingService'     => new \SagaraBaja\Tests\Core\NumberingServiceTest(),
     'Transaction'          => new \SagaraBaja\Tests\Core\TransactionTest(),
     'AuditLogger'          => new \SagaraBaja\Tests\Core\AuditLoggerTest(),
@@ -90,6 +94,7 @@ $tests = [
     'UnitConversion'       => new \SagaraBaja\Tests\Inventory\UnitConversionTest(),
     'StockService'         => new \SagaraBaja\Tests\Inventory\StockServiceTest(),
     'ProductRepository'    => new \SagaraBaja\Tests\Inventory\ProductRepositoryTest(),
+    'InventoryAdmin'       => new \SagaraBaja\Tests\Inventory\InventoryAdminTest(),
     'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),
     'StockOpname'          => new \SagaraBaja\Tests\Inventory\StockOpnameTest(),
     'DummyDataSeeder'      => new \SagaraBaja\Tests\Inventory\DummyDataSeederTest(),
@@ -126,6 +131,7 @@ $tests = [
     'ReportsFrontend'      => new \SagaraBaja\Tests\Frontend\ReportsFrontendTest(),
     'HrFrontend'           => new \SagaraBaja\Tests\Frontend\HrFrontendTest(),
     'PayrollFrontend'      => new \SagaraBaja\Tests\Frontend\PayrollFrontendTest(),
+    'ScanFrontend'         => new \SagaraBaja\Tests\Frontend\ScanFrontendTest(),
 ];
 
 $failed = 0;

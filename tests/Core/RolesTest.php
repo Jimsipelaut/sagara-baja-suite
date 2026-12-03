@@ -11,6 +11,7 @@ class RolesTest {
         $this->test_warehouse_cannot_create_invoice();
         $this->test_owner_has_all_capabilities();
         $this->test_only_owner_can_manage_settings();
+        $this->test_only_owner_can_manage_products();
         $this->test_owner_label_is_super_admin();
     }
 
@@ -70,6 +71,16 @@ class RolesTest {
             assert( empty( $roles[ $role ]['caps'][ Capabilities::MANAGE_SETTINGS ] ), "Pelanggaran: peran {$role} tidak boleh memegang sb_manage_settings." );
         }
         echo "  [PASS] test_only_owner_can_manage_settings\n";
+    }
+
+    private function test_only_owner_can_manage_products(): void {
+        $roles = Roles::get_role_definitions();
+
+        assert( ! empty( $roles[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_PRODUCTS ] ), 'Gagal: Super Admin (sb_owner) wajib memegang sb_manage_products.' );
+        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE ] as $role ) {
+            assert( empty( $roles[ $role ]['caps'][ Capabilities::MANAGE_PRODUCTS ] ), "Pelanggaran: peran {$role} tidak boleh memegang sb_manage_products." );
+        }
+        echo "  [PASS] test_only_owner_can_manage_products\n";
     }
 
     private function test_owner_label_is_super_admin(): void {

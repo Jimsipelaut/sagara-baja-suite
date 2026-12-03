@@ -27,6 +27,9 @@ class EmployeeRepositoryTest {
 		$this->test_list_search_and_active_only();
 		$this->test_update_name_and_rejects_duplicate_nik();
 		$this->test_deactivate_hides_from_list();
+		$this->test_find_by_user_id();
+		$this->test_create_rejects_duplicate_user_link();
+		$this->test_update_links_unlinks_and_rejects_duplicate();
 	}
 
 	public function test_create_success_auto_code(): void {
@@ -244,5 +247,52 @@ class EmployeeRepositoryTest {
 		$still_there = $this->repo->find( (int) $siti['id'] );
 		assert( $still_there !== null && (int) $still_there['is_active'] === 0, 'Karyawan nonaktif tetap tersimpan dengan is_active = 0.' );
 		echo "  [PASS] test_deactivate_hides_from_list\n";
+	}
+
+	public function test_find_by_user_id(): void {
+		$a = $this->repo->create( [ 'name' => 'Taut A', 'position' => 'Kenek', 'user_id' => 7 ] );
+		$this->repo->create( [ 'name' => 'Taut B', 'position' => 'Sopir' ] );
+
+		$found = $this->repo->findByUserId( 7 );
+		assert( $found !== null && (int) $found['id'] === $a, 'findByUserId harus menemukan karyawan yang ditautkan ke akun 7.' );
+		assert( $this->repo->findByUserId( 999 ) === null, 'Akun yang belum ditautkan harus mengembalikan null.' );
+		assert( $this->repo->findByUserId( 0 ) === null, 'user_id 0 harus mengembalikan null.' );
+		echo "  [PASS] test_find_by_user_id\n";
+	}
+
+	public function test_create_rejects_duplicate_user_link(): void {
+		$this->repo->create( [ 'name' => 'Taut C', 'position' => 'Kenek', 'user_id' => 8 ] );
+
+		try {
+			$this->repo->create( [ 'name' => 'Taut D', 'position' => 'Sopir', 'user_id' => 8 ] );
+			assert( false, 'Akun login yang sudah ditautkan ke karyawan lain harus ditolak saat create.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+		echo "  [PASS] test_create_rejects_duplicate_user_link\n";
+	}
+
+	public function test_update_links_unlinks_and_rejects_duplicate(): void {
+		$a = $this->repo->create( [ 'name' => 'Taut E', 'position' => 'Kenek' ] );
+		$b = $this->repo->create( [ 'name' => 'Taut F', 'position' => 'Sopir', 'user_id' => 9 ] );
+
+		try {
+			$this->repo->update( $a, [ 'user_id' => 9 ] );
+			assert( false, 'Akun login milik karyawan lain harus ditolak saat update.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( true );
+		}
+
+		// Tautkan akun 10, lalu lepas lagi — akun bebas dipakai karyawan lain.
+		$this->repo->update( $a, [ 'user_id' => 10 ] );
+		assert( (int) $this->repo->find( $a )['user_id'] === 10, 'Akun 10 harus tertaut ke karyawan E setelah update.' );
+		$this->repo->update( $a, [ 'user_id' => null ] );
+		assert( $this->repo->find( $a )['user_id'] === null, 'Akun harus terlepas (NULL) setelah update user_id null.' );
+		assert( $this->repo->findByUserId( 10 ) === null, 'Akun 10 yang dilepas tidak boleh ditemukan lagi.' );
+
+		// Tautan karyawan F ke akun 9 tidak terganggu.
+		$still = $this->repo->findByUserId( 9 );
+		assert( $still !== null && (int) $still['id'] === $b, 'Karyawan F harus tetap tertaut ke akun 9.' );
+		echo "  [PASS] test_update_links_unlinks_and_rejects_duplicate\n";
 	}
 }
