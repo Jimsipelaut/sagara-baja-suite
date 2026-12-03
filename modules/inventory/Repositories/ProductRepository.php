@@ -115,6 +115,129 @@ class ProductRepository {
     }
 
     /**
+     * Ubah data produk yang sudah ada. SKU tidak bisa diubah lewat sini.
+     * Hanya field yang disertakan di $data yang diubah; harga di-clamp
+     * >= 0 seperti saat create. Ketebalan kosong berarti dipertahankan
+     * (kolom thickness_mm tidak ditulis bila nilainya kosong).
+     */
+    public function update( int $id, array $data ): void {
+        $existing = $this->find_by_id( $id );
+        if ( ! $existing ) {
+            throw new \InvalidArgumentException( sprintf( "Produk #%d tidak ditemukan.", $id ) );
+        }
+
+        $changes = [];
+        $formats = [];
+
+        if ( array_key_exists( 'name', $data ) ) {
+            $name = sanitize_text_field( $data['name'] ?? '' );
+            if ( empty( $name ) ) {
+                throw new \InvalidArgumentException( "Nama barang wajib diisi." );
+            }
+            $changes['name'] = $name;
+            $formats[] = '%s';
+        }
+
+        if ( array_key_exists( 'barcode', $data ) ) {
+            $changes['barcode'] = ! empty( $data['barcode'] ) ? sanitize_text_field( $data['barcode'] ) : null;
+            $formats[] = '%s';
+        }
+
+        if ( array_key_exists( 'category_id', $data ) ) {
+            $changes['category_id'] = ! empty( $data['category_id'] ) ? (int) $data['category_id'] : null;
+            $formats[] = '%d';
+        }
+
+        if ( array_key_exists( 'base_unit_id', $data ) ) {
+            $base_unit_id = (int) ( $data['base_unit_id'] ?? 0 );
+            if ( $base_unit_id <= 0 ) {
+                throw new \InvalidArgumentException( "Satuan dasar barang wajib dipilih." );
+            }
+            $changes['base_unit_id'] = $base_unit_id;
+            $formats[] = '%d';
+        }
+
+        // Ketebalan bahan (mm): angka >= 0, atau kosong (= dipertahankan).
+        // Non-angka ('ok', 'besar') dan negatif ditolak — bukan ditebak.
+        if ( array_key_exists( 'thickness_mm', $data ) && $data['thickness_mm'] !== null && $data['thickness_mm'] !== '' ) {
+            $thickness = ThicknessColorService::normalize( $data['thickness_mm'] );
+            if ( $thickness === null ) {
+                throw new \InvalidArgumentException( "Ketebalan bahan harus angka ≥ 0 (mm) atau kosong." );
+            }
+            $changes['thickness_mm'] = $thickness;
+            $formats[] = '%f';
+        }
+
+        foreach ( [ 'cost_price', 'sell_price_retail', 'sell_price_wholesale', 'sell_price_project' ] as $price_field ) {
+            if ( array_key_exists( $price_field, $data ) ) {
+                $changes[ $price_field ] = max( 0, (int) ( $data[ $price_field ] ?? 0 ) );
+                $formats[] = '%d';
+            }
+        }
+
+        if ( array_key_exists( 'min_stock', $data ) ) {
+            $changes['min_stock'] = max( 0.0, (float) ( $data['min_stock'] ?? 0 ) );
+            $formats[] = '%f';
+        }
+
+        if ( empty( $changes ) ) {
+            return;
+        }
+
+        $changes['updated_at'] = current_time( 'mysql', true );
+        $formats[] = '%s';
+
+        $updated = $this->wpdb->update( $this->table_products, $changes, [ 'id' => $id ], $formats, [ '%d' ] );
+        if ( $updated === false ) {
+            throw new \RuntimeException( "Gagal menyimpan perubahan barang ke database." );
+        }
+
+        AuditLogger::log(
+            'update_product',
+            'product',
+            (string) $existing['sku'],
+            $existing,
+            $changes
+        );
+    }
+
+    /**
+     * Ubah status aktif produk (soft delete). Produk nonaktif hilang dari
+     * grid kasir (POS memfilter is_active = 1) tetapi riwayat stok dan
+     * penjualannya tetap utuh; status bisa dikembalikan lagi.
+     */
+    public function set_active( int $id, bool $active ): void {
+        $existing = $this->find_by_id( $id );
+        if ( ! $existing ) {
+            throw new \InvalidArgumentException( sprintf( "Produk #%d tidak ditemukan.", $id ) );
+        }
+
+        $target = $active ? 1 : 0;
+        if ( (int) $existing['is_active'] === $target ) {
+            return;
+        }
+
+        $updated = $this->wpdb->update(
+            $this->table_products,
+            [ 'is_active' => $target, 'updated_at' => current_time( 'mysql', true ) ],
+            [ 'id' => $id ],
+            [ '%d', '%s' ],
+            [ '%d' ]
+        );
+        if ( $updated === false ) {
+            throw new \RuntimeException( "Gagal mengubah status barang di database." );
+        }
+
+        AuditLogger::log(
+            $active ? 'activate_product' : 'deactivate_product',
+            'product',
+            (string) $existing['sku'],
+            [ 'is_active' => (int) $existing['is_active'] ],
+            [ 'is_active' => $target ]
+        );
+    }
+
+    /**
      * Dapatkan harga satuan berdasarkan tingkatan harga pembeli.
      * Tier yang didukung: 'retail' (eceran), 'wholesale' (grosir), 'project' (proyek/kontraktor).
      */
