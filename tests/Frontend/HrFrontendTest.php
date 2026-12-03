@@ -13,8 +13,9 @@ use SagaraBaja\Modules\Hr\Frontend\HrFrontend;
  * sb_view_employees; rekap absensi + daftar izin untuk
  * sb_record_attendance; tombol keputusan hanya untuk sb_approve_leave;
  * alur kritis handler (decideLeave lewat AttendanceService) mengubah
- * status pengajuan; tautan scan menunjuk halaman scan yang sudah ada;
- * pembuatan halaman /karyawan/ idempoten; hook terdaftar.
+ * status pengajuan; tautan scan menunjuk halaman Scan Absensi
+ * front-end (/scan-absensi/); pembuatan halaman /karyawan/ idempoten;
+ * hook terdaftar.
  */
 class HrFrontendTest {
 
@@ -114,7 +115,7 @@ class HrFrontendTest {
 		assert( str_contains( $html, 'Rekap Absensi Bulanan' ), 'Seksi rekap harus tampil untuk sb_record_attendance.' );
 		assert( str_contains( $html, 'Pengajuan Izin &amp; Cuti' ) || str_contains( $html, 'Pengajuan Izin & Cuti' ), 'Seksi izin/cuti harus tampil.' );
 		assert( str_contains( $html, 'Urusan keluarga' ), 'Daftar izin harus memuat pengajuan uji.' );
-		assert( str_contains( $html, 'sb-scan-absensi' ), 'Tautan harus menunjuk halaman scan absensi yang sudah ada.' );
+		assert( str_contains( $html, '/scan-absensi/' ), 'Tautan harus menunjuk halaman Scan Absensi front-end (/scan-absensi/).' );
 		// Tanpa sb_view_employees, daftar karyawan tidak tampil.
 		assert( ! str_contains( $html, 'Daftar Karyawan' ), 'Tanpa sb_view_employees daftar karyawan TIDAK boleh tampil.' );
 		echo "  [PASS] test_recap_and_leaves_for_attendance_cap\n";

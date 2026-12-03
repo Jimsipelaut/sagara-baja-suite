@@ -114,6 +114,14 @@ class DashboardFrontend {
 				'url'   => PageManager::page_url( 'sb_hr_page_id', 'karyawan' ),
 			],
 			[
+				'key'   => 'scan',
+				'label' => 'Scan Absensi',
+				'icon'  => '📱',
+				'desc'  => 'Absen masuk & pulang dari HP',
+				'caps'  => [ 'sb_record_attendance' ],
+				'url'   => PageManager::page_url( 'sb_scan_page_id', 'scan-absensi' ),
+			],
+			[
 				'key'   => 'penggajian',
 				'label' => 'Penggajian',
 				'icon'  => '💰',

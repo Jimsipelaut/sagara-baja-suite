@@ -753,6 +753,17 @@ class MockWPDB extends wpdb {
             return null;
         }
 
+        // Employee by user_id (EmployeeRepository::findByUserId) — harus
+        // sebelum handler generik by-ID.
+        if ( preg_match( "/FROM [`]?wp_sb_employees[`]? WHERE user_id = (\\d+)/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_employees'] as $row ) {
+                if ( (int) ( $row['user_id'] ?? 0 ) === (int) $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
         // Absensi satu karyawan pada satu tanggal (AttendanceService::getDay)
         // — harus sebelum handler generik by-ID: 'employee_id = N' ikut
         // terbaca sebagai pola 'id = N' oleh handler generik.
