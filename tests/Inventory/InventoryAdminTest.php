@@ -34,9 +34,11 @@ class InventoryAdminTest {
         $this->test_save_validation_failure_preserves_values();
         $this->test_save_accepts_formatted_values();
         $this->test_save_edit_unknown_id();
-        $this->test_toggle_denied_without_cap();
-        $this->test_toggle_deactivate_success();
-        $this->test_toggle_unknown_id();
+        $this->test_delete_denied_without_cap();
+        $this->test_delete_denied_with_invalid_nonce();
+        $this->test_delete_success();
+        $this->test_delete_blocked_by_history();
+        $this->test_delete_unknown_id();
         $this->test_form_prefills_preserved_values();
         $this->test_form_edit_shows_database_values();
     }
@@ -57,8 +59,8 @@ class InventoryAdminTest {
         $_REQUEST['sb_save_product_nonce'] = wp_create_nonce( 'sb_save_product_action' );
     }
 
-    private function valid_toggle_nonce(): void {
-        $_REQUEST['sb_toggle_product_nonce'] = wp_create_nonce( 'sb_toggle_product_action' );
+    private function valid_delete_nonce(): void {
+        $_REQUEST['sb_delete_product_nonce'] = wp_create_nonce( 'sb_delete_product_action' );
     }
 
     private function save_post( array $overrides ): void {
@@ -223,51 +225,95 @@ class InventoryAdminTest {
         echo "  [PASS] test_save_edit_unknown_id\n";
     }
 
-    public function test_toggle_denied_without_cap(): void {
+    public function test_delete_denied_without_cap(): void {
         $this->reset_request();
-        $this->valid_toggle_nonce();
-        $_POST = [ 'product_id' => 1, 'active' => '0' ];
+        $this->valid_delete_nonce();
+        $_POST = [ 'product_id' => 1 ];
 
         try {
-            InventoryAdmin::handle_toggle_product();
-            assert( false, 'Toggle tanpa capability harus ditolak dengan wp_die.' );
+            InventoryAdmin::handle_delete_product();
+            assert( false, 'Hapus tanpa capability harus ditolak dengan wp_die.' );
         } catch ( \SB_Test_Wp_Die_Exception $e ) {
             assert( str_contains( $e->getMessage(), 'tidak memiliki wewenang' ), 'Pesan wp_die harus menyebut wewenang.' );
         }
-        echo "  [PASS] test_toggle_denied_without_cap\n";
+        echo "  [PASS] test_delete_denied_without_cap\n";
     }
 
-    public function test_toggle_deactivate_success(): void {
+    public function test_delete_denied_with_invalid_nonce(): void {
         $this->reset_request();
         $this->as_owner();
-        $this->valid_toggle_nonce();
+        $_REQUEST['sb_delete_product_nonce'] = 'nonce-salah';
+        $_POST = [ 'product_id' => 1 ];
+
+        try {
+            InventoryAdmin::handle_delete_product();
+            assert( false, 'Hapus dengan nonce tidak valid harus ditolak.' );
+        } catch ( \SB_Test_Wp_Die_Exception $e ) {
+            assert( $e->getMessage() === 'Nonce tidak valid.', 'Pesan harus "Nonce tidak valid.". Didapat: ' . $e->getMessage() );
+        }
+        echo "  [PASS] test_delete_denied_with_invalid_nonce\n";
+    }
+
+    public function test_delete_success(): void {
+        global $wpdb;
+        $this->reset_request();
+        $this->as_owner();
+        $this->valid_delete_nonce();
 
         $id = $this->repo->create( [
-            'sku'          => 'SB-UJI-006',
-            'name'         => 'Produk Toggle',
+            'sku'          => 'SB-UJI-DEL',
+            'name'         => 'Produk Hapus Handler',
             'base_unit_id' => 1,
         ] );
-        $_POST = [ 'product_id' => $id, 'active' => '0' ];
+        $_POST = [ 'product_id' => $id ];
 
-        $url = $this->call_handler_expect_redirect( [ InventoryAdmin::class, 'handle_toggle_product' ] );
+        $url = $this->call_handler_expect_redirect( [ InventoryAdmin::class, 'handle_delete_product' ] );
         $params = $this->redirect_params( $url );
-        assert( ( $params['deactivated'] ?? '' ) === '1', 'Redirect harus membawa deactivated=1. URL: ' . $url );
+        assert( ( $params['deleted'] ?? '' ) === '1', 'Redirect harus membawa deleted=1. URL: ' . $url );
 
-        $product = $this->repo->find_by_id( $id );
-        assert( (int) $product['is_active'] === 0, 'Setelah toggle is_active harus 0.' );
-        echo "  [PASS] test_toggle_deactivate_success\n";
+        assert( $this->repo->find_by_id( $id ) === null, 'Produk harus hilang setelah dihapus.' );
+
+        $found = null;
+        foreach ( $wpdb->tables['wp_sb_audit_logs'] as $row ) {
+            if ( ( $row['action'] ?? '' ) === 'delete_product' && (string) ( $row['object_id'] ?? '' ) === 'SB-UJI-DEL' ) {
+                $found = $row;
+            }
+        }
+        assert( $found !== null, 'Hapus produk harus tercatat di audit log (delete_product).' );
+        echo "  [PASS] test_delete_success\n";
     }
 
-    public function test_toggle_unknown_id(): void {
+    public function test_delete_blocked_by_history(): void {
+        global $wpdb;
         $this->reset_request();
         $this->as_owner();
-        $this->valid_toggle_nonce();
-        $_POST = [ 'product_id' => 999999, 'active' => '0' ];
+        $this->valid_delete_nonce();
 
-        $url = $this->call_handler_expect_redirect( [ InventoryAdmin::class, 'handle_toggle_product' ] );
+        $id = $this->repo->create( [
+            'sku'          => 'SB-UJI-DEL2',
+            'name'         => 'Produk Ada Riwayat',
+            'base_unit_id' => 1,
+        ] );
+        $wpdb->insert( 'wp_sb_stock_moves', [ 'product_id' => $id, 'qty_change' => 5 ] );
+        $_POST = [ 'product_id' => $id ];
+
+        $url = $this->call_handler_expect_redirect( [ InventoryAdmin::class, 'handle_delete_product' ] );
+        $params = $this->redirect_params( $url );
+        assert( str_contains( $params['error'] ?? '', 'pergerakan stok' ), 'Pesan error harus menyebut pergerakan stok. Didapat: ' . var_export( $params['error'] ?? null, true ) );
+        assert( $this->repo->find_by_id( $id ) !== null, 'Produk yang ditolak hapusnya harus tetap ada.' );
+        echo "  [PASS] test_delete_blocked_by_history\n";
+    }
+
+    public function test_delete_unknown_id(): void {
+        $this->reset_request();
+        $this->as_owner();
+        $this->valid_delete_nonce();
+        $_POST = [ 'product_id' => 999999 ];
+
+        $url = $this->call_handler_expect_redirect( [ InventoryAdmin::class, 'handle_delete_product' ] );
         $params = $this->redirect_params( $url );
         assert( ( $params['error'] ?? '' ) === 'Produk #999999 tidak ditemukan.', 'Pesan error harus persis. Didapat: ' . var_export( $params['error'] ?? null, true ) );
-        echo "  [PASS] test_toggle_unknown_id\n";
+        echo "  [PASS] test_delete_unknown_id\n";
     }
 
     public function test_form_prefills_preserved_values(): void {

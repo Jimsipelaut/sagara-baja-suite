@@ -5,7 +5,6 @@
 define( 'SB_TEST_SUITE', true );
 define( 'SB_VERSION', '0.2.0-inventory' );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
-define( 'SB_PLUGIN_URL', 'https://example.test/wp-content/plugins/sagara-baja-suite/' );
 define( 'SB_TABLE_PREFIX', 'sb_' );
 
 if ( ! defined( 'ARRAY_A' ) ) {
@@ -204,12 +203,6 @@ if ( ! function_exists( 'wp_logout_url' ) ) {
 
 if ( ! function_exists( 'esc_url' ) ) {
     function esc_url( $url ) {
-        return (string) $url;
-    }
-}
-
-if ( ! function_exists( 'esc_url_raw' ) ) {
-    function esc_url_raw( $url ) {
         return (string) $url;
     }
 }
@@ -959,6 +952,41 @@ class MockWPDB extends wpdb {
             $count = 0;
             foreach ( $this->tables['wp_sb_attendances'] as $row ) {
                 if ( (int) ( $row['barcode_id'] ?? 0 ) === $bid ) {
+                    $count++;
+                }
+            }
+            return $count;
+        }
+
+        // Jumlah baris riwayat yang memakai satu produk
+        // (ProductRepository::delete — tolak hapus bila masih dipakai).
+        if ( preg_match( "/SELECT COUNT\(\*\) FROM [`]?wp_sb_stock_moves[`]? WHERE product_id = (\d+)/i", $query, $m ) ) {
+            $pid   = (int) $m[1];
+            $count = 0;
+            foreach ( $this->tables['wp_sb_stock_moves'] as $row ) {
+                if ( (int) ( $row['product_id'] ?? 0 ) === $pid ) {
+                    $count++;
+                }
+            }
+            return $count;
+        }
+
+        if ( preg_match( "/SELECT COUNT\(\*\) FROM [`]?wp_sb_sale_items[`]? WHERE product_id = (\d+)/i", $query, $m ) ) {
+            $pid   = (int) $m[1];
+            $count = 0;
+            foreach ( $this->tables['wp_sb_sale_items'] as $row ) {
+                if ( (int) ( $row['product_id'] ?? 0 ) === $pid ) {
+                    $count++;
+                }
+            }
+            return $count;
+        }
+
+        if ( preg_match( "/SELECT COUNT\(\*\) FROM [`]?wp_sb_purchase_items[`]? WHERE product_id = (\d+)/i", $query, $m ) ) {
+            $pid   = (int) $m[1];
+            $count = 0;
+            foreach ( $this->tables['wp_sb_purchase_items'] as $row ) {
+                if ( (int) ( $row['product_id'] ?? 0 ) === $pid ) {
                     $count++;
                 }
             }

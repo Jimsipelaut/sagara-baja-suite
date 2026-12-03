@@ -17,6 +17,9 @@ class ProductRepository {
     private string $table_categories;
     private string $table_units;
     private string $table_balances;
+    private string $table_stock_moves;
+    private string $table_sale_items;
+    private string $table_purchase_items;
 
     public function __construct( ?\wpdb $wpdb = null ) {
         global $wpdb;
@@ -26,6 +29,9 @@ class ProductRepository {
         $this->table_categories = $prefix . 'categories';
         $this->table_units      = $prefix . 'units';
         $this->table_balances   = $prefix . 'stock_balances';
+        $this->table_stock_moves    = $prefix . 'stock_moves';
+        $this->table_sale_items     = $prefix . 'sale_items';
+        $this->table_purchase_items = $prefix . 'purchase_items';
     }
 
     /**
@@ -202,38 +208,46 @@ class ProductRepository {
     }
 
     /**
-     * Ubah status aktif produk (soft delete). Produk nonaktif hilang dari
-     * grid kasir (POS memfilter is_active = 1) tetapi riwayat stok dan
-     * penjualannya tetap utuh; status bisa dikembalikan lagi.
+     * Hapus permanen produk. Hanya diizinkan bila produk belum punya
+     * riwayat apa pun: tidak ada baris pergerakan stok, item penjualan,
+     * maupun item pembelian yang merujuk ke produk ini. Riwayat itu
+     * sendiri tidak pernah dihapus — bila ada, hapus ditolak dengan
+     * pesan yang menyebut jenis riwayatnya. Hanya baris produknya
+     * yang dihapus; kolom is_active tetap ada di database (tanpa
+     * migrasi baru) dan filter is_active = 1 di query kasir tetap
+     * dipertahankan.
      */
-    public function set_active( int $id, bool $active ): void {
+    public function delete( int $id ): void {
         $existing = $this->find_by_id( $id );
         if ( ! $existing ) {
             throw new \InvalidArgumentException( sprintf( "Produk #%d tidak ditemukan.", $id ) );
         }
 
-        $target = $active ? 1 : 0;
-        if ( (int) $existing['is_active'] === $target ) {
-            return;
+        $checks = [
+            [ $this->table_stock_moves, 'pergerakan stok' ],
+            [ $this->table_sale_items, 'penjualan' ],
+            [ $this->table_purchase_items, 'pembelian' ],
+        ];
+        foreach ( $checks as [ $table, $label ] ) {
+            $used = (int) $this->wpdb->get_var(
+                $this->wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE product_id = %d", $id )
+            );
+            if ( $used > 0 ) {
+                throw new \RuntimeException( sprintf( "Produk masih dipakai %d baris %s dan tidak dapat dihapus.", $used, $label ) );
+            }
         }
 
-        $updated = $this->wpdb->update(
-            $this->table_products,
-            [ 'is_active' => $target, 'updated_at' => current_time( 'mysql', true ) ],
-            [ 'id' => $id ],
-            [ '%d', '%s' ],
-            [ '%d' ]
-        );
-        if ( $updated === false ) {
-            throw new \RuntimeException( "Gagal mengubah status barang di database." );
+        $deleted = $this->wpdb->delete( $this->table_products, [ 'id' => $id ], [ '%d' ] );
+        if ( $deleted === false ) {
+            throw new \RuntimeException( "Gagal menghapus barang dari database." );
         }
 
         AuditLogger::log(
-            $active ? 'activate_product' : 'deactivate_product',
+            'delete_product',
             'product',
             (string) $existing['sku'],
-            [ 'is_active' => (int) $existing['is_active'] ],
-            [ 'is_active' => $target ]
+            $existing,
+            null
         );
     }
 

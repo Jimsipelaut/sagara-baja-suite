@@ -20,7 +20,7 @@ class InventoryAdmin {
         add_action( 'admin_menu', [ self::class, 'add_menus' ], 20 );
         add_action( 'admin_post_sb_seed_dummy_products', [ self::class, 'handle_seed_dummy' ] );
         add_action( 'admin_post_sb_save_product', [ self::class, 'handle_save_product' ] );
-        add_action( 'admin_post_sb_toggle_product', [ self::class, 'handle_toggle_product' ] );
+        add_action( 'admin_post_sb_delete_product', [ self::class, 'handle_delete_product' ] );
     }
 
     /**
@@ -129,27 +129,28 @@ class InventoryAdmin {
     }
 
     /**
-     * Handler nonaktifkan/aktifkan produk (soft delete).
+     * Handler hapus permanen produk. Hanya Super Admin.
+     * Ditolak (dengan pesan) bila produk sudah punya riwayat
+     * stok/penjualan/pembelian — penjaganya di ProductRepository::delete().
      */
-    public static function handle_toggle_product(): void {
+    public static function handle_delete_product(): void {
         if ( ! self::can_manage_products() ) {
             wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
         }
 
-        check_admin_referer( 'sb_toggle_product_action', 'sb_toggle_product_nonce' );
+        check_admin_referer( 'sb_delete_product_action', 'sb_delete_product_nonce' );
 
         $product_id = isset( $_POST['product_id'] ) ? (int) $_POST['product_id'] : 0;
-        $active = ! empty( $_POST['active'] );
 
         $repo = new ProductRepository();
         try {
-            $repo->set_active( $product_id, $active );
+            $repo->delete( $product_id );
         } catch ( \InvalidArgumentException | \RuntimeException $e ) {
             wp_safe_redirect( add_query_arg( [ 'page' => 'sb-products', 'error' => $e->getMessage() ], admin_url( 'admin.php' ) ) );
             exit;
         }
 
-        wp_safe_redirect( add_query_arg( [ 'page' => 'sb-products', $active ? 'activated' : 'deactivated' => '1' ], admin_url( 'admin.php' ) ) );
+        wp_safe_redirect( add_query_arg( [ 'page' => 'sb-products', 'deleted' => '1' ], admin_url( 'admin.php' ) ) );
         exit;
     }
 
@@ -198,12 +199,8 @@ class InventoryAdmin {
                 <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Data barang berhasil disimpan.', 'sagara-baja-suite' ); ?></p></div>
             <?php endif; ?>
 
-            <?php if ( isset( $_GET['deactivated'] ) ) : ?>
-                <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Barang dinonaktifkan dan tidak lagi muncul di kasir. Riwayat stok dan penjualannya tetap tersimpan.', 'sagara-baja-suite' ); ?></p></div>
-            <?php endif; ?>
-
-            <?php if ( isset( $_GET['activated'] ) ) : ?>
-                <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Barang diaktifkan kembali dan muncul lagi di kasir.', 'sagara-baja-suite' ); ?></p></div>
+            <?php if ( isset( $_GET['deleted'] ) ) : ?>
+                <div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Barang berhasil dihapus.', 'sagara-baja-suite' ); ?></p></div>
             <?php endif; ?>
 
             <?php if ( isset( $_GET['error'] ) ) : ?>
@@ -278,11 +275,10 @@ class InventoryAdmin {
                                         <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-products', 'action' => 'edit', 'id' => (int) $p['id'] ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Ubah', 'sagara-baja-suite' ); ?></a>
                                         |
                                         <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
-                                            <input type="hidden" name="action" value="sb_toggle_product">
+                                            <input type="hidden" name="action" value="sb_delete_product">
                                             <input type="hidden" name="product_id" value="<?php echo esc_attr( (string) (int) $p['id'] ); ?>">
-                                            <input type="hidden" name="active" value="<?php echo $is_active ? '0' : '1'; ?>">
-                                            <?php wp_nonce_field( 'sb_toggle_product_action', 'sb_toggle_product_nonce' ); ?>
-                                            <button type="submit" class="button-link" style="color:<?php echo $is_active ? '#b91c1c' : '#15803d'; ?>; cursor:pointer;" onclick="return confirm('<?php echo esc_js( $is_active ? __( 'Nonaktifkan barang ini? Barang tidak muncul di kasir, tetapi riwayat stok dan penjualannya tetap tersimpan.', 'sagara-baja-suite' ) : __( 'Aktifkan kembali barang ini? Barang muncul lagi di kasir.', 'sagara-baja-suite' ) ); ?>');"><?php echo $is_active ? esc_html__( 'Nonaktifkan', 'sagara-baja-suite' ) : esc_html__( 'Aktifkan', 'sagara-baja-suite' ); ?></button>
+                                            <?php wp_nonce_field( 'sb_delete_product_action', 'sb_delete_product_nonce' ); ?>
+                                            <button type="submit" class="button-link" style="color:#b91c1c; cursor:pointer;" onclick="return confirm('<?php echo esc_js( __( 'Hapus barang ini secara permanen? Tindakan ini tidak bisa dibatalkan.', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
                                         </form>
                                     </td>
                                 <?php endif; ?>
