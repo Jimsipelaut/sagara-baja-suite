@@ -26,6 +26,10 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  * 4. Nomor dokumen resmi dan non-resmi tidak boleh berbagi sequence.
  * 5. Semua operasi multi-langkah dibungkus database transaction.
  * 6. Harga & diskon dihitung ulang di server dari data produk — tidak percaya angka dari klien.
+ * 7. (0.17.0) Setiap penjualan BARU wajib terikat pelanggan terdaftar aktif —
+ *    tidak ada lagi "pelanggan umum". Pembeli walk-in didaftarkan dulu
+ *    lewat daftar cepat (nama + alamat + telepon). Dokumen historis tanpa
+ *    pelanggan tetap sah dan tidak diubah.
  */
 class SaleService {
 
@@ -37,6 +41,7 @@ class SaleService {
 	private string $t_sales;
 	private string $t_items;
 	private string $t_payments;
+	private string $t_customers;
 
 	public function __construct(
 		\wpdb $wpdb,
@@ -51,6 +56,7 @@ class SaleService {
 		$this->t_sales    = $wpdb->prefix . 'sb_sales';
 		$this->t_items    = $wpdb->prefix . 'sb_sale_items';
 		$this->t_payments = $wpdb->prefix . 'sb_payments';
+		$this->t_customers = $wpdb->prefix . 'sb_customers';
 	}
 
 	// ── Buat Dokumen ─────────────────────────────────────────────────────────
@@ -63,7 +69,7 @@ class SaleService {
 	 *   sale_date: string,
 	 *   warehouse_id: int,
 	 *   cashier_user_id: int,
-	 *   customer_id?: int,
+	 *   customer_id: int,
 	 *   shift_id?: int,
 	 *   discount_amount?: int,
 	 *   notes?: string,
@@ -96,7 +102,7 @@ class SaleService {
 				'doc_number'      => $doc_no,
 				'invoice_type'    => $data['invoice_type'],
 				'sale_date'       => $data['sale_date'],
-				'customer_id'     => $data['customer_id']     ?? null,
+				'customer_id'     => (int) $data['customer_id'],
 				'warehouse_id'    => (int) $data['warehouse_id'],
 				'shift_id'        => $data['shift_id']        ?? null,
 				'cashier_user_id' => (int) $data['cashier_user_id'],
@@ -484,6 +490,22 @@ class SaleService {
 		}
 		if ( empty( $data['cashier_user_id'] ) ) {
 			throw new \InvalidArgumentException( 'Kasir wajib diisi.' );
+		}
+		// 0.17.0 (instruksi user): TIDAK ADA penjualan umum. Setiap
+		// penjualan baru wajib terikat ke pelanggan terdaftar yang aktif
+		// (nama + alamat + telepon lengkap lewat master/daftar cepat).
+		// Penjualan historis tanpa pelanggan tidak disentuh — validasi
+		// ini hanya berlaku di jalur pembuatan dokumen baru.
+		$customer_id = (int) ( $data['customer_id'] ?? 0 );
+		if ( $customer_id <= 0 ) {
+			throw new \InvalidArgumentException( 'Pilih atau daftarkan pelanggan dulu — penjualan umum tidak tersedia.' );
+		}
+		$customer = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT id, is_active FROM {$this->t_customers} WHERE id = %d", $customer_id ),
+			ARRAY_A
+		);
+		if ( ! $customer || (int) ( $customer['is_active'] ?? 1 ) !== 1 ) {
+			throw new \InvalidArgumentException( 'Pelanggan tidak ditemukan atau sudah nonaktif — pilih atau daftarkan pelanggan dulu.' );
 		}
 	}
 

@@ -67,6 +67,11 @@ class DeliveryNoteRecipientQtyTest {
 		$wpdb->reset();
 
 		$wpdb->insert( $wpdb->prefix . 'sb_units', [ 'id' => 1, 'code' => 'BTG', 'name' => 'Batang' ] );
+		// 0.17.0: penjualan wajib berpelanggan — seed satu pelanggan aktif.
+		$wpdb->insert( $wpdb->prefix . 'sb_customers', [
+			'id' => 1, 'code' => 'PLG-0001', 'name' => 'Pelanggan Uji',
+			'phone' => '081200000001', 'address' => 'Jl. Uji No. 1', 'is_active' => 1,
+		] );
 		$wpdb->insert( $wpdb->prefix . 'sb_products', [
 			'id' => 1, 'sku' => 'HLO-4040', 'name' => 'Hollow Galvanis 40x40',
 			'base_unit_id' => 1, 'status' => 'active', 'thickness_mm' => 1.2,
@@ -80,7 +85,7 @@ class DeliveryNoteRecipientQtyTest {
 
 		$sale_id = $sales->createDraft( [
 			'invoice_type' => 'non_resmi', 'sale_date' => date( 'Y-m-d' ),
-			'warehouse_id' => 1, 'cashier_user_id' => 1,
+			'warehouse_id' => 1, 'cashier_user_id' => 1, 'customer_id' => 1,
 			'items' => [ [ 'product_id' => 1, 'unit_id' => 1, 'qty' => 5, 'unit_price' => 50000, 'discount_amount' => 0 ] ],
 		] );
 		$sales->publish( $sale_id );

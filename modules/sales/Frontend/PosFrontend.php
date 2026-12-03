@@ -39,6 +39,7 @@ class PosFrontend {
 		add_action( 'wp_ajax_sb_pos_open_shift',   [ self::class, 'ajaxOpenShift' ] );
 		add_action( 'wp_ajax_sb_pos_close_shift',  [ self::class, 'ajaxCloseShift' ] );
 		add_action( 'wp_ajax_sb_pos_checkout',     [ self::class, 'ajaxCheckout' ] );
+		add_action( 'wp_ajax_sb_pos_customer_quick', [ self::class, 'ajaxCustomerQuick' ] );
 		add_action( 'wp_ajax_sb_pos_print',        [ self::class, 'ajaxPrint' ] );
 	}
 
@@ -316,6 +317,7 @@ class PosFrontend {
 
 		$nonce_checkout = wp_create_nonce( 'sb_pos_checkout_nonce' );
 		$nonce_shift    = wp_create_nonce( 'sb_pos_shift_nonce' );
+		$nonce_customer = wp_create_nonce( 'sb_pos_customer_nonce' );
 
 		// Edit harga satuan di POS hanya untuk pemegang cap khusus
 		// (Super Admin `sb_owner`; administrator lewat manage_options).
@@ -427,15 +429,18 @@ class PosFrontend {
 								</select>
 							</div>
 							<div style="flex:1;">
-								<label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:4px;">Pelanggan</label>
-								<select id="pos-customer" style="width:100%;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
-									<option value="">— Pelanggan Umum —</option>
-									<?php foreach ( $customers as $c ): ?>
-										<option value="<?php echo esc_attr( $c['id'] ); ?>" data-limit="<?php echo esc_attr( $c['credit_limit'] ); ?>">
-											<?php echo esc_html( $c['name'] ); ?> (<?php echo esc_html( $c['code'] ); ?>)
-										</option>
-									<?php endforeach; ?>
-								</select>
+								<label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:4px;">Pelanggan (wajib)</label>
+								<div style="display:flex;gap:6px;">
+									<select id="pos-customer" style="flex:1;min-width:0;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
+										<option value="">— Pilih Pelanggan —</option>
+										<?php foreach ( $customers as $c ): ?>
+											<option value="<?php echo esc_attr( $c['id'] ); ?>" data-limit="<?php echo esc_attr( $c['credit_limit'] ); ?>">
+												<?php echo esc_html( $c['name'] ); ?> (<?php echo esc_html( $c['code'] ); ?>)
+											</option>
+										<?php endforeach; ?>
+									</select>
+									<button type="button" onclick="openCustomerModal()" title="Daftarkan pelanggan baru (nama + alamat + telepon)" style="padding:8px 10px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">+ Pelanggan Baru</button>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -530,6 +535,32 @@ class PosFrontend {
 			</div>
 		</div>
 
+		<!-- Modal Daftar Cepat Pelanggan Baru (0.17.0) -->
+		<div id="modal-quick-customer" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);align-items:center;justify-content:center;z-index:9999;">
+			<div style="background:#131c2e;padding:30px;border-radius:16px;width:100%;max-width:420px;border:1px solid #334155;">
+				<h3 style="color:#f8fafc;font-size:18px;margin-bottom:8px;">Pelanggan Baru</h3>
+				<p style="font-size:13px;color:#94a3b8;margin-bottom:16px;">Semua pembeli harus terdaftar — isi nama, alamat lengkap, dan telepon. Kode pelanggan dibuat otomatis dan pelanggan langsung terpilih untuk transaksi ini.</p>
+				<form id="form-quick-customer">
+					<div style="margin-bottom:12px;">
+						<label style="display:block;font-size:12px;color:#cbd5e1;margin-bottom:6px;">Nama Pelanggan *</label>
+						<input type="text" id="qc-name" required placeholder="Nama pembeli / nama toko" style="width:100%;padding:10px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:14px;">
+					</div>
+					<div style="margin-bottom:12px;">
+						<label style="display:block;font-size:12px;color:#cbd5e1;margin-bottom:6px;">Alamat Lengkap *</label>
+						<textarea id="qc-address" required placeholder="Jalan, nomor, RT/RW, kelurahan, kecamatan, kota" rows="2" style="width:100%;padding:10px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:13px;"></textarea>
+					</div>
+					<div style="margin-bottom:20px;">
+						<label style="display:block;font-size:12px;color:#cbd5e1;margin-bottom:6px;">Telepon / WhatsApp *</label>
+						<input type="text" id="qc-phone" required placeholder="08xxxxxxxxxx" style="width:100%;padding:10px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:14px;">
+					</div>
+					<div style="display:flex;gap:10px;">
+						<button type="button" onclick="closeCustomerModal()" style="flex:1;padding:12px;background:#334155;color:#fff;border:none;border-radius:8px;cursor:pointer;">Batal</button>
+						<button type="submit" id="btn-qc-submit" style="flex:1;padding:12px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Simpan &amp; Pilih</button>
+					</div>
+				</form>
+			</div>
+		</div>
+
 		<!-- Struk Iframe untuk Silent Print -->
 		<iframe id="receipt-frame" style="display:none;width:0;height:0;"></iframe>
 
@@ -542,6 +573,7 @@ class PosFrontend {
 		const cashierId = <?php echo (int) $user->ID; ?>;
 		const ajaxUrl = '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>';
 		const checkoutNonce = '<?php echo esc_attr( $nonce_checkout ); ?>';
+		const customerNonce = '<?php echo esc_attr( $nonce_customer ); ?>';
 		const canEditPrice = <?php echo $can_edit_price ? 'true' : 'false'; ?>;
 
 		// ── Filter Produk & Kategori ─────────────────────────────────────────
@@ -788,10 +820,65 @@ class PosFrontend {
 			recalcTotals();
 		}
 
+		// ── Daftar Cepat Pelanggan Baru (0.17.0) ────────────────────────────
+		function openCustomerModal() {
+			document.getElementById('modal-quick-customer').style.display = 'flex';
+			document.getElementById('qc-name').focus();
+		}
+		function closeCustomerModal() {
+			document.getElementById('modal-quick-customer').style.display = 'none';
+		}
+
+		document.getElementById('form-quick-customer').addEventListener('submit', function(e) {
+			e.preventDefault();
+			const btn = document.getElementById('btn-qc-submit');
+			btn.disabled = true;
+			btn.textContent = 'Menyimpan...';
+
+			const form = new FormData();
+			form.append('action', 'sb_pos_customer_quick');
+			form.append('_nonce', customerNonce);
+			form.append('name', document.getElementById('qc-name').value);
+			form.append('address', document.getElementById('qc-address').value);
+			form.append('phone', document.getElementById('qc-phone').value);
+
+			fetch(ajaxUrl, { method: 'POST', body: form })
+			.then(r => r.json())
+			.then(res => {
+				btn.disabled = false;
+				btn.textContent = 'Simpan & Pilih';
+				if (res && res.success) {
+					const sel = document.getElementById('pos-customer');
+					const opt = document.createElement('option');
+					opt.value = res.data.id;
+					opt.textContent = res.data.name + ' (' + res.data.code + ')';
+					opt.setAttribute('data-limit', '0');
+					sel.appendChild(opt);
+					sel.value = String(res.data.id);
+					closeCustomerModal();
+					document.getElementById('form-quick-customer').reset();
+					alert('✅ Pelanggan "' + res.data.name + '" (' + res.data.code + ') terdaftar dan sudah terpilih.');
+				} else {
+					alert('❌ Gagal mendaftarkan pelanggan: ' + (res?.data?.message || 'Terjadi kesalahan sistem.'));
+				}
+			})
+			.catch(err => {
+				btn.disabled = false;
+				btn.textContent = 'Simpan & Pilih';
+				alert('❌ Terjadi kesalahan jaringan saat mendaftarkan pelanggan.');
+			});
+		});
+
 		// ── Submit Transaksi Kasir ──────────────────────────────────────────
 		function submitSale() {
 			if (cart.length === 0) {
 				alert('Keranjang belanja kosong! Pilih barang terlebih dahulu.');
+				return;
+			}
+
+			// 0.17.0: pelanggan WAJIB — tidak ada penjualan umum.
+			if (!document.getElementById('pos-customer').value) {
+				alert('Pilih pelanggan dulu, atau daftarkan pelanggan baru lewat tombol "+ Pelanggan Baru" — penjualan umum tidak tersedia.');
 				return;
 			}
 
@@ -963,6 +1050,43 @@ class PosFrontend {
 		try {
 			$shift_service->close( $shift_id, $closing_cash, $notes );
 			wp_send_json_success();
+		} catch ( \Throwable $e ) {
+			wp_send_json_error( [ 'message' => $e->getMessage() ] );
+		}
+	}
+
+	/**
+	 * Daftar cepat pelanggan baru dari POS (0.17.0).
+	 *
+	 * Kasir (pemegang cap akses POS / proses penjualan) boleh
+	 * mendaftarkan pelanggan walk-in tanpa meninggalkan layar kasir;
+	 * CRUD master pelanggan penuh tetap lewat halaman master dengan
+	 * cap yang sama seperti sebelumnya. Nama + alamat + telepon wajib,
+	 * kode dibuat otomatis oleh CustomerRepository::createQuick().
+	 * Pelanggan yang baru dibuat dikembalikan agar langsung terpilih.
+	 */
+	public static function ajaxCustomerQuick(): void {
+		check_ajax_referer( 'sb_pos_customer_nonce', '_nonce' );
+
+		if ( ! current_user_can( 'sb_access_pos' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( [ 'message' => 'Akses ditolak.' ] );
+		}
+
+		global $wpdb;
+		$customers = new CustomerRepository( $wpdb );
+
+		try {
+			$customer_id = $customers->createQuick( [
+				'name'    => sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) ),
+				'address' => sanitize_textarea_field( wp_unslash( $_POST['address'] ?? '' ) ),
+				'phone'   => sanitize_text_field( wp_unslash( $_POST['phone'] ?? '' ) ),
+			] );
+			$customer = $customers->find( $customer_id );
+			wp_send_json_success( [
+				'id'   => $customer_id,
+				'code' => (string) ( $customer['code'] ?? '' ),
+				'name' => (string) ( $customer['name'] ?? '' ),
+			] );
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}

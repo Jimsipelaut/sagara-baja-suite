@@ -179,12 +179,13 @@ class SalesAdmin {
 		}
 		echo '</select></p>';
 
-		// Pelanggan (opsional)
-		echo '<p><label>Pelanggan (opsional):</label><br><select name="customer_id"><option value="">— Umum —</option>';
+		// Pelanggan (wajib sejak 0.17.0 — tidak ada penjualan umum)
+		echo '<p><label>Pelanggan (wajib):</label><br><select name="customer_id" required><option value="">— Pilih Pelanggan —</option>';
 		foreach ( $customers as $c ) {
 			echo '<option value="' . esc_attr( $c['id'] ) . '">' . esc_html( $c['name'] ) . '</option>';
 		}
 		echo '</select></p>';
+		echo '<p style="margin-top:-8px;color:#666;font-size:12px;">Pembeli belum terdaftar? Daftarkan dulu di menu <strong>Pelanggan</strong> (nama + alamat + telepon) — penjualan umum tidak tersedia.</p>';
 
 		// Diskon dokumen
 		echo '<p><label>Diskon Dokumen (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="discount_amount" value="Rp 0"></p>';
@@ -427,7 +428,7 @@ class SalesAdmin {
 				'sale_date'       => sanitize_text_field( $_POST['sale_date'] ?? date( 'Y-m-d' ) ),
 				'warehouse_id'    => (int) ( $_POST['warehouse_id'] ?? 0 ),
 				'cashier_user_id' => (int) ( $_POST['cashier_user_id'] ?? get_current_user_id() ),
-				'customer_id'     => (int) ( $_POST['customer_id'] ?? 0 ) ?: null,
+				'customer_id'     => (int) ( $_POST['customer_id'] ?? 0 ),
 				'discount_amount' => MoneyFormat::parse_post_money( $_POST['discount_amount'] ?? 0 ),
 				'notes'           => sanitize_textarea_field( $_POST['notes'] ?? '' ),
 				'items'           => $items,

@@ -294,6 +294,11 @@ class JournalServiceTest {
 			'code' => 'BTM',
 			'name' => 'Batang',
 		] );
+		// 0.17.0: penjualan wajib berpelanggan — seed satu pelanggan aktif.
+		$wpdb->insert( $wpdb->prefix . 'sb_customers', [
+			'id' => 1, 'code' => 'PLG-0001', 'name' => 'Pelanggan Uji',
+			'phone' => '081200000001', 'address' => 'Jl. Uji No. 1', 'is_active' => 1,
+		] );
 		$wpdb->insert( $wpdb->prefix . 'sb_warehouses', [
 			'id'   => 1,
 			'code' => 'GDG-UTAMA',
@@ -419,6 +424,7 @@ class JournalServiceTest {
 			'sale_date'       => date( 'Y-m-d' ),
 			'warehouse_id'    => 1,
 			'cashier_user_id' => 1,
+			'customer_id'     => 1,
 			'items'           => [
 				[ 'product_id' => 1, 'unit_id' => 1, 'qty' => 2, 'unit_price' => 50000, 'discount_amount' => 0 ],
 			],

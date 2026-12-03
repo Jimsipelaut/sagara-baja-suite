@@ -88,6 +88,8 @@ class ReportServiceTest {
 		$this->from  = substr( $this->today, 0, 8 ) . '01';
 
 		$wpdb->insert( $wpdb->prefix . 'sb_units', [ 'id' => 1, 'code' => 'BTM', 'name' => 'Batang' ] );
+		// 0.17.0: penjualan wajib berpelanggan — seed satu pelanggan aktif.
+		$wpdb->insert( $wpdb->prefix . 'sb_customers', [ 'id' => 1, 'code' => 'PLG-0001', 'name' => 'Pelanggan Uji', 'phone' => '081200000001', 'address' => 'Jl. Uji No. 1', 'is_active' => 1 ] );
 		$wpdb->insert( $wpdb->prefix . 'sb_warehouses', [ 'id' => 1, 'code' => 'GDG-UTAMA', 'name' => 'Gudang Utama' ] );
 		$wpdb->insert( $wpdb->prefix . 'sb_products', [
 			'id' => 1, 'sku' => 'BJA-001', 'name' => 'Besi Beton Polos 8mm', 'base_unit_id' => 1, 'status' => 'active',
@@ -134,6 +136,7 @@ class ReportServiceTest {
 			'sale_date'       => $this->today,
 			'warehouse_id'    => 1,
 			'cashier_user_id' => 1,
+			'customer_id'     => 1,
 			'items'           => [
 				[ 'product_id' => 1, 'unit_id' => 1, 'qty' => 20, 'unit_price' => 50000, 'discount_amount' => 0 ],
 			],
