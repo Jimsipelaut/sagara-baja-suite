@@ -17,7 +17,7 @@ class DashboardFrontendTest {
 		$this->resetState();
 		$this->test_guest_sees_login_invitation();
 		$this->test_cashier_tiles_and_shift_summary();
-		$this->test_warehouse_tiles_coming_soon();
+		$this->test_warehouse_tiles_linked();
 		$this->test_owner_sees_settings_tile();
 		$this->test_sales_today_summary_counts_published_only();
 		$this->test_low_stock_products();
@@ -73,20 +73,21 @@ class DashboardFrontendTest {
 		echo "  [PASS] test_cashier_tiles_and_shift_summary\n";
 	}
 
-	private function test_warehouse_tiles_coming_soon(): void {
+	private function test_warehouse_tiles_linked(): void {
 		$this->loginWithCaps( [ 'sb_view_inventory', 'sb_view_purchasing' ] );
 		$tiles = DashboardFrontend::tiles_for_current_user();
 		$byKey = [];
 		foreach ( $tiles as $t ) {
 			$byKey[ $t['key'] ] = $t;
 		}
-		assert( isset( $byKey['stok'] ) && $byKey['stok']['url'] === null, 'Tile Stok harus ada tapi belum bertaut (fase berikutnya).' );
-		assert( isset( $byKey['pembelian'] ) && $byKey['pembelian']['url'] === null, 'Tile Pembelian harus ada tapi belum bertaut.' );
+		// Fase 2 (0.10.0): halaman Stok & Pembelian sudah ada — tile bertaut.
+		assert( isset( $byKey['stok'] ) && $byKey['stok']['url'] !== null && str_contains( (string) $byKey['stok']['url'], '/stok/' ), 'Tile Stok harus bertaut ke /stok/ sejak Fase 2.' );
+		assert( isset( $byKey['pembelian'] ) && $byKey['pembelian']['url'] !== null && str_contains( (string) $byKey['pembelian']['url'], '/pembelian/' ), 'Tile Pembelian harus bertaut ke /pembelian/ sejak Fase 2.' );
 		assert( ! isset( $byKey['pos'] ), 'Gudang tidak punya tile POS.' );
 
 		$html = DashboardFrontend::render_shortcode();
-		assert( str_contains( $html, 'Stok &amp; Gudang' ) && str_contains( $html, 'Segera' ), 'Tile belum-ada-halaman harus berlabel Segera.' );
-		echo "  [PASS] test_warehouse_tiles_coming_soon\n";
+		assert( str_contains( $html, 'Stok &amp; Gudang' ) && ! str_contains( $html, 'Segera' ), 'Tile yang halamannya sudah ada tidak lagi berlabel Segera.' );
+		echo "  [PASS] test_warehouse_tiles_linked\n";
 	}
 
 	private function test_owner_sees_settings_tile(): void {

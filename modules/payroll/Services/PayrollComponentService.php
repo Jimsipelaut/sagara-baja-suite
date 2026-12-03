@@ -341,7 +341,10 @@ class PayrollComponentService {
 		if ( $name === '' ) {
 			throw new \InvalidArgumentException( 'Nama komponen wajib diisi.' );
 		}
-		if ( mb_strlen( $name ) > 100 ) {
+		// Fallback strlen(): server tanpa ekstensi mbstring tidak boleh
+		// fatal — panjang byte cukup untuk batas nama komponen ini.
+		$name_length = function_exists( 'mb_strlen' ) ? mb_strlen( $name ) : strlen( $name );
+		if ( $name_length > 100 ) {
 			throw new \InvalidArgumentException( 'Nama komponen maksimal 100 karakter.' );
 		}
 		return $name;

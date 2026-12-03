@@ -11,6 +11,7 @@ use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -298,6 +299,11 @@ class PosFrontend {
 		$nonce_checkout = wp_create_nonce( 'sb_pos_checkout_nonce' );
 		$nonce_shift    = wp_create_nonce( 'sb_pos_shift_nonce' );
 
+		// Edit harga satuan di POS hanya untuk pemegang cap khusus
+		// (Super Admin `sb_owner`; administrator lewat manage_options).
+		// Kasir biasa melihat harga terkunci dan server menolak override.
+		$can_edit_price = current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' );
+
 		ob_start();
 		?>
 		<div id="sb-pos-app" style="display:flex;flex-direction:column;height:100vh;background:#090d16;">
@@ -512,6 +518,7 @@ class PosFrontend {
 		const cashierId = <?php echo (int) $user->ID; ?>;
 		const ajaxUrl = '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>';
 		const checkoutNonce = '<?php echo esc_attr( $nonce_checkout ); ?>';
+		const canEditPrice = <?php echo $can_edit_price ? 'true' : 'false'; ?>;
 
 		// ── Filter Produk & Kategori ─────────────────────────────────────────
 		function filterCategory(catId) {
@@ -572,6 +579,7 @@ class PosFrontend {
 					price_wholesale: wholesalePrice,
 					price_project: projectPrice,
 					unit_price: retailPrice,
+					price_edited: false,
 					qty: 1,
 					discount: 0,
 					stock: stock
@@ -618,6 +626,18 @@ class PosFrontend {
 							<option value="project" ${item.price_tier === 'project' ? 'selected' : ''}>Proyek (Rp ${item.price_project.toLocaleString('id-ID')})</option>
 						</select>
 
+						<!-- Harga Satuan: input hanya untuk Super Admin (cap sb_edit_pos_price), kasir melihat teks terkunci -->
+						${canEditPrice ? `
+							<div style="display:flex;flex-direction:column;gap:2px;">
+								<input type="number" min="1" step="any" value="${item.unit_price}" onchange="setUnitPrice(${index}, this.value)" title="Harga satuan — dapat diedit Super Admin" style="width:110px;padding:4px 8px;background:#0b1120;border:1px solid #b45309;border-radius:4px;color:#fbbf24;font-size:12px;font-weight:600;text-align:right;">
+								${item.price_edited
+									? '<span style="font-size:10px;color:#f59e0b;">✎ diubah dari harga master</span>'
+									: '<span style="font-size:10px;color:#64748b;">✎ harga satuan (Super Admin)</span>'}
+							</div>
+						` : `
+							<div style="font-size:12px;color:#94a3b8;white-space:nowrap;">Rp ${item.unit_price.toLocaleString('id-ID')} <span style="color:#64748b;">/ ${item.unit}</span></div>
+						`}
+
 						<!-- Qty Stepper -->
 						<div style="display:flex;align-items:center;gap:4px;">
 							<button onclick="changeQty(${index}, -1)" style="width:24px;height:24px;background:#1e293b;border:1px solid #334155;color:#fff;border-radius:4px;cursor:pointer;">-</button>
@@ -653,6 +673,24 @@ class PosFrontend {
 			if (tier === 'retail') cart[index].unit_price = cart[index].price_retail;
 			if (tier === 'wholesale') cart[index].unit_price = cart[index].price_wholesale;
 			if (tier === 'project') cart[index].unit_price = cart[index].price_project;
+			cart[index].price_edited = false;
+			renderCart();
+		}
+
+		// Edit harga satuan (UI hanya dirender untuk Super Admin; server
+		// tetap memvalidasi capability di checkout — tampilan bukan penjaga).
+		function setUnitPrice(index, val) {
+			const item = cart[index];
+			const tierPrice = item.price_tier === 'wholesale' ? item.price_wholesale
+				: (item.price_tier === 'project' ? item.price_project : item.price_retail);
+			const n = parseInt(val);
+			if (isNaN(n) || n <= 0) {
+				item.unit_price = tierPrice;
+				item.price_edited = false;
+			} else {
+				item.unit_price = n;
+				item.price_edited = (n !== tierPrice);
+			}
 			renderCart();
 		}
 
@@ -781,6 +819,7 @@ class PosFrontend {
 					unit_id: i.unit_id,
 					qty: i.qty,
 					unit_price: i.unit_price,
+					price_tier: i.price_tier,
 					discount_amount: i.discount
 				}))
 			};
@@ -932,6 +971,13 @@ class PosFrontend {
 		$sales     = new SaleService( $wpdb, $numbering, $stock, $journal );
 
 		try {
+			// Validasi harga server-side: harga satuan yang menyimpang
+			// dari harga master (tier produk) adalah override — hanya
+			// boleh oleh pemegang cap EDIT_POS_PRICE (Super Admin).
+			// Tanpa cap, checkout DITOLAK sebelum dokumen dibuat.
+			$can_edit_price  = current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' );
+			$price_overrides = self::validateCheckoutPrices( $wpdb, $data['items'] ?? [], $can_edit_price );
+
 			$sale_data = [
 				'invoice_type'    => $data['invoice_type'] ?? 'non_resmi',
 				'sale_date'       => date( 'Y-m-d' ),
@@ -985,6 +1031,12 @@ class PosFrontend {
 				}
 			}
 
+			// Audit override harga Super Admin (bila ada) — tercatat
+			// setelah penjualan terbit agar terikat ke dokumennya.
+			if ( ! empty( $price_overrides ) ) {
+				self::recordPriceOverrides( $wpdb, $sale_id, (string) ( $sale['doc_number'] ?? '' ), $price_overrides );
+			}
+
 			wp_send_json_success( [
 				'sale_id'     => $sale_id,
 				'doc_number'  => $sale['doc_number'],
@@ -994,6 +1046,121 @@ class PosFrontend {
 
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
+		}
+	}
+
+	/**
+	 * Validasi harga satuan kiriman checkout terhadap harga master produk.
+	 *
+	 * Harga master sebuah baris adalah harga tier yang dipilih kasir
+	 * (retail/wholesale/project dari master produk). Harga kiriman yang
+	 * sama dengan harga tier-nya — atau, untuk payload lama tanpa tier,
+	 * sama dengan salah satu dari tiga harga tier — BUKAN override.
+	 * Selisih apa pun adalah override harga:
+	 *  - tanpa cap EDIT_POS_PRICE → checkout ditolak (InvalidArgumentException);
+	 *  - dengan cap → diterima dan dikembalikan sebagai daftar override
+	 *    untuk dicatat di audit log oleh pemanggil.
+	 *
+	 * @param array<int,array<string,mixed>> $items Item mentah dari klien.
+	 * @return array<int,array{product_id:int,sku:string,name:string,price_tier:?string,master_price:int,edited_price:int}>
+	 * @throws \InvalidArgumentException bila ada override tanpa capability.
+	 */
+	public static function validateCheckoutPrices( \wpdb $wpdb, array $items, bool $can_edit_price ): array {
+		$overrides = [];
+
+		foreach ( $items as $item ) {
+			$product_id = (int) ( $item['product_id'] ?? 0 );
+			$submitted  = (int) ( $item['unit_price'] ?? 0 );
+			if ( $product_id <= 0 || $submitted <= 0 ) {
+				// Baris cacat dibiarkan ke validasi SaleService.
+				continue;
+			}
+
+			$product = $wpdb->get_row(
+				$wpdb->prepare(
+					"SELECT id, sku, name, sell_price_retail, sell_price_wholesale, sell_price_project FROM {$wpdb->prefix}sb_products WHERE id = %d",
+					$product_id
+				),
+				ARRAY_A
+			);
+			if ( ! $product ) {
+				continue;
+			}
+
+			$tiers = [
+				'retail'    => (int) ( $product['sell_price_retail'] ?? 0 ),
+				'wholesale' => (int) ( $product['sell_price_wholesale'] ?? 0 ),
+				'project'   => (int) ( $product['sell_price_project'] ?? 0 ),
+			];
+
+			$tier = isset( $item['price_tier'] ) && is_string( $item['price_tier'] ) ? $item['price_tier'] : null;
+			if ( $tier !== null && isset( $tiers[ $tier ] ) && $tiers[ $tier ] > 0 ) {
+				$master = $tiers[ $tier ];
+			} elseif ( in_array( $submitted, array_filter( $tiers ), true ) ) {
+				// Payload tanpa tier yang sah: harga cocok dengan salah
+				// satu harga master → bukan override.
+				continue;
+			} else {
+				// Rujukan audit/penolakan: harga eceran master.
+				$master = $tiers['retail'];
+				$tier   = $tier !== null && isset( $tiers[ $tier ] ) ? $tier : null;
+			}
+
+			if ( $submitted === $master ) {
+				continue;
+			}
+
+			if ( ! $can_edit_price ) {
+				throw new \InvalidArgumentException(
+					'Harga satuan "' . (string) ( $product['name'] ?? '' ) . '" diubah dari harga master Rp '
+					. number_format( $master, 0, ',', '.' ) . ' menjadi Rp ' . number_format( $submitted, 0, ',', '.' )
+					. '. Hanya Super Admin yang boleh mengedit harga di kasir — transaksi ditolak. '
+					. 'Kembalikan harga ke harga master atau minta Super Admin memproses transaksi ini.'
+				);
+			}
+
+			$overrides[] = [
+				'product_id'   => $product_id,
+				'sku'          => (string) ( $product['sku'] ?? '' ),
+				'name'         => (string) ( $product['name'] ?? '' ),
+				'price_tier'   => $tier,
+				'master_price' => $master,
+				'edited_price' => $submitted,
+			];
+		}
+
+		return $overrides;
+	}
+
+	/**
+	 * Catat override harga ke audit log (satu baris per item yang diubah).
+	 * Dipanggil setelah penjualan terbit agar log terikat ke dokumennya.
+	 *
+	 * @param array<int,array{product_id:int,sku:string,name:string,price_tier:?string,master_price:int,edited_price:int}> $overrides
+	 */
+	public static function recordPriceOverrides( \wpdb $wpdb, int $sale_id, string $doc_number, array $overrides ): void {
+		$audit = new AuditLogger( $wpdb );
+		foreach ( $overrides as $ov ) {
+			$audit->record(
+				'price_override',
+				'sale',
+				(string) $sale_id,
+				[
+					'product_id' => $ov['product_id'],
+					'sku'        => $ov['sku'],
+					'name'       => $ov['name'],
+					'price_tier' => $ov['price_tier'],
+					'unit_price' => $ov['master_price'],
+				],
+				[
+					'product_id' => $ov['product_id'],
+					'sku'        => $ov['sku'],
+					'name'       => $ov['name'],
+					'price_tier' => $ov['price_tier'],
+					'unit_price' => $ov['edited_price'],
+					'doc_number' => $doc_number,
+				]
+			);
 		}
 	}
 

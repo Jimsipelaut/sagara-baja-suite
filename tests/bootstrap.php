@@ -224,6 +224,19 @@ if ( ! function_exists( 'wp_verify_nonce' ) ) {
     }
 }
 
+if ( ! function_exists( 'wp_generate_uuid4' ) ) {
+    function wp_generate_uuid4() {
+        return sprintf(
+            '%04x%04x-%04x-%04x-%04x-%04x%04x%04x',
+            mt_rand( 0, 0xffff ), mt_rand( 0, 0xffff ),
+            mt_rand( 0, 0xffff ),
+            mt_rand( 0, 0x0fff ) | 0x4000,
+            mt_rand( 0, 0x3fff ) | 0x8000,
+            mt_rand( 0, 0xffff ), mt_rand( 0, 0xffff ), mt_rand( 0, 0xffff )
+        );
+    }
+}
+
 if ( ! function_exists( 'add_query_arg' ) ) {
     function add_query_arg( $key, $value, $url ) {
         return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . urlencode( (string) $key ) . '=' . urlencode( (string) $value );
@@ -1246,6 +1259,76 @@ class MockWPDB extends wpdb {
         if ( preg_match( "/FROM [`]?wp_sb_purchase_orders[`]? ORDER BY po_date ASC/i", $query, $m ) ) {
             $list = array_values( $this->tables['wp_sb_purchase_orders'] );
             return array_map( fn( $p ) => $output === 'ARRAY_A' ? $p : (object) $p, $list );
+        }
+
+        // Daftar PO terbaru dulu (PurchasingFrontend::list_pos / PurchasingAdmin)
+        if ( preg_match( "/FROM [`]?wp_sb_purchase_orders[`]? ORDER BY po_date DESC/i", $query, $m ) ) {
+            $list = array_values( $this->tables['wp_sb_purchase_orders'] );
+            usort( $list, fn( $a, $b ) => [ (string) $b['po_date'], (int) $b['id'] ] <=> [ (string) $a['po_date'], (int) $a['id'] ] );
+            if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $list = array_slice( $list, 0, (int) $lm[1] );
+            }
+            return array_map( fn( $p ) => $output === 'ARRAY_A' ? $p : (object) $p, $list );
+        }
+
+        // Daftar gudang aktif (StockFrontend::warehouses / PosFrontend)
+        if ( preg_match( "/FROM [`]?wp_sb_warehouses[`]? WHERE is_active = 1 ORDER BY id ASC/i", $query, $m ) ) {
+            $list = [];
+            foreach ( $this->tables['wp_sb_warehouses'] as $w ) {
+                if ( (int) ( $w['is_active'] ?? 1 ) === 1 ) {
+                    $list[] = $w;
+                }
+            }
+            usort( $list, fn( $a, $b ) => (int) $a['id'] <=> (int) $b['id'] );
+            return array_map( fn( $w ) => $output === 'ARRAY_A' ? $w : (object) $w, $list );
+        }
+
+        // Saldo stok per gudang gabungan produk/satuan/gudang (StockFrontend::stock_balances)
+        if ( preg_match( "/FROM [`]?wp_sb_stock_balances[`]? b\\b/is", $query, $m ) ) {
+            $warehouse_id = 0;
+            if ( preg_match( "/b\\.warehouse_id = (\\d+)/", $query, $wm ) ) {
+                $warehouse_id = (int) $wm[1];
+            }
+            $rows = [];
+            foreach ( $this->tables['wp_sb_stock_balances'] as $b ) {
+                if ( $warehouse_id > 0 && (int) $b['warehouse_id'] !== $warehouse_id ) {
+                    continue;
+                }
+                $p = $this->tables['wp_sb_products'][ (int) $b['product_id'] ] ?? null;
+                $w = $this->tables['wp_sb_warehouses'][ (int) $b['warehouse_id'] ] ?? null;
+                $rows[] = [
+                    'product_id'     => $b['product_id'],
+                    'warehouse_id'   => $b['warehouse_id'],
+                    'qty'            => $b['qty'],
+                    'sku'            => $p['sku'] ?? null,
+                    'product_name'   => $p['name'] ?? null,
+                    'thickness_mm'   => $p['thickness_mm'] ?? null,
+                    'min_stock'      => $p['min_stock'] ?? null,
+                    'unit_code'      => isset( $p['base_unit_id'] ) ? ( $this->tables['wp_sb_units'][ (int) $p['base_unit_id'] ]['code'] ?? null ) : null,
+                    'warehouse_name' => $w['name'] ?? null,
+                ];
+            }
+            usort( $rows, fn( $a, $b ) => [ (string) $a['warehouse_name'], (string) $a['product_name'] ] <=> [ (string) $b['warehouse_name'], (string) $b['product_name'] ] );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Kartu stok gabungan produk/gudang (StockFrontend::recent_moves / InventoryAdmin)
+        if ( preg_match( "/FROM [`]?wp_sb_stock_moves[`]? m\\b/is", $query, $m ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_stock_moves'] as $mv ) {
+                $p   = $this->tables['wp_sb_products'][ (int) $mv['product_id'] ] ?? null;
+                $w   = $this->tables['wp_sb_warehouses'][ (int) $mv['warehouse_id'] ] ?? null;
+                $row = $mv;
+                $row['sku']            = $p['sku'] ?? null;
+                $row['product_name']   = $p['name'] ?? null;
+                $row['warehouse_name'] = $w['name'] ?? null;
+                $rows[] = $row;
+            }
+            usort( $rows, fn( $a, $b ) => (int) $b['id'] <=> (int) $a['id'] );
+            if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $rows = array_slice( $rows, 0, (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
         // Surat jalan satu penjualan, terbaru dulu (DeliveryNoteService::listBySale)

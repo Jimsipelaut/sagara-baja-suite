@@ -61,6 +61,15 @@ class Plugin {
         \SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend::register();
         \SagaraBaja\Modules\Sales\Frontend\SalesFrontend::register();
 
+        // Fase 2 Dashboard Depan: lima halaman modul sisanya —
+        // Stok & Gudang, Pembelian, Pembukuan & Laporan,
+        // Karyawan & Absensi, Penggajian.
+        \SagaraBaja\Modules\Inventory\Frontend\StockFrontend::register();
+        \SagaraBaja\Modules\Purchasing\Frontend\PurchasingFrontend::register();
+        \SagaraBaja\Modules\Accounting\Frontend\ReportsFrontend::register();
+        \SagaraBaja\Modules\Hr\Frontend\HrFrontend::register();
+        \SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend::register();
+
         // Jalankan hook modul-modul
         do_action( 'sb_suite_loaded' );
     }
@@ -92,6 +101,13 @@ class Plugin {
         //    (idempoten — page id disimpan di option oleh PageManager)
         \SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend::ensure_page();
         \SagaraBaja\Modules\Sales\Frontend\SalesFrontend::ensure_page();
+
+        // 6. Pastikan lima laman modul Fase 2 terpasang (idempoten)
+        \SagaraBaja\Modules\Inventory\Frontend\StockFrontend::ensure_page();
+        \SagaraBaja\Modules\Purchasing\Frontend\PurchasingFrontend::ensure_page();
+        \SagaraBaja\Modules\Accounting\Frontend\ReportsFrontend::ensure_page();
+        \SagaraBaja\Modules\Hr\Frontend\HrFrontend::ensure_page();
+        \SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend::ensure_page();
 
         flush_rewrite_rules();
     }
