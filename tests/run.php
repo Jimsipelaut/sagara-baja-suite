@@ -17,6 +17,7 @@ require_once __DIR__ . '/Core/NumberingServiceTest.php';
 require_once __DIR__ . '/Core/TransactionTest.php';
 require_once __DIR__ . '/Core/AuditLoggerTest.php';
 require_once __DIR__ . '/Core/RolesTest.php';
+require_once __DIR__ . '/Core/MoneyFormatTest.php';
 require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
 require_once __DIR__ . '/Core/AccessControlTest.php';
 
@@ -85,6 +86,7 @@ echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
     'Roles & Capabilities' => new \SagaraBaja\Tests\Core\RolesTest(),
+    'MoneyFormat'          => new \SagaraBaja\Tests\Core\MoneyFormatTest(),
     'NumberingService'     => new \SagaraBaja\Tests\Core\NumberingServiceTest(),
     'Transaction'          => new \SagaraBaja\Tests\Core\TransactionTest(),
     'AuditLogger'          => new \SagaraBaja\Tests\Core\AuditLoggerTest(),

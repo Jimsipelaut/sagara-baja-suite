@@ -12,6 +12,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -186,6 +187,7 @@ class PosFrontend {
 		$nonce = wp_create_nonce( 'sb_pos_shift_nonce' );
 
 		ob_start();
+		echo MoneyFormat::script();
 		?>
 		<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090d16;padding:20px;">
 			<div style="width:100%;max-width:480px;background:#131c2e;padding:36px;border-radius:16px;border:1px solid #1e293b;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);">
@@ -216,7 +218,7 @@ class PosFrontend {
 
 					<div style="margin-bottom:16px;">
 						<label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">Modal Kas Awal di Laci (Rp)</label>
-						<input type="number" name="opening_cash" value="0" min="0" step="1000" required style="width:100%;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:16px;font-weight:600;">
+						<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="opening_cash" value="Rp 0" required style="width:100%;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:16px;font-weight:600;">
 					</div>
 
 					<div style="margin-bottom:24px;">
@@ -437,7 +439,7 @@ class PosFrontend {
 						</div>
 						<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#94a3b8;margin-bottom:10px;">
 							<span>Diskon Nota (Rp)</span>
-							<input type="number" id="inp-discount" value="0" min="0" step="1000" oninput="recalcTotals()" style="width:120px;padding:4px 8px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;text-align:right;font-size:13px;">
+							<input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="inp-discount" value="Rp 0" oninput="formatMoneyInput(this); recalcTotals()" style="width:140px;padding:4px 8px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;text-align:right;font-size:13px;">
 						</div>
 						<div style="display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:#f8fafc;padding-top:10px;border-top:1px dashed #334155;margin-bottom:16px;">
 							<span>Grand Total</span>
@@ -452,7 +454,7 @@ class PosFrontend {
 								<option value="qris">📱 QRIS</option>
 								<option value="kasbon">📝 Kasbon / Tempo</option>
 							</select>
-							<input type="number" id="inp-cash-paid" placeholder="Uang Diterima" oninput="recalcTotals()" style="flex:1;padding:10px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:15px;font-weight:600;text-align:right;">
+							<input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="inp-cash-paid" placeholder="Uang Diterima" oninput="formatMoneyInput(this); recalcTotals()" style="flex:1;padding:10px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:15px;font-weight:600;text-align:right;">
 						</div>
 
 						<!-- Quick Cash Buttons -->
@@ -492,7 +494,7 @@ class PosFrontend {
 
 					<div style="margin-bottom:16px;">
 						<label style="display:block;font-size:12px;color:#cbd5e1;margin-bottom:6px;">Uang Tunai Fisik di Laci (Rp)</label>
-						<input type="number" name="closing_cash" required min="0" step="1000" style="width:100%;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:16px;font-weight:bold;">
+						<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="closing_cash" required placeholder="Rp 0" style="width:100%;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:16px;font-weight:bold;">
 					</div>
 
 					<div style="margin-bottom:20px;">
@@ -510,6 +512,8 @@ class PosFrontend {
 
 		<!-- Struk Iframe untuk Silent Print -->
 		<iframe id="receipt-frame" style="display:none;width:0;height:0;"></iframe>
+
+		<?php echo MoneyFormat::script(); ?>
 
 		<script>
 		let cart = [];
@@ -641,7 +645,7 @@ class PosFrontend {
 						<!-- Qty Stepper -->
 						<div style="display:flex;align-items:center;gap:4px;">
 							<button onclick="changeQty(${index}, -1)" style="width:24px;height:24px;background:#1e293b;border:1px solid #334155;color:#fff;border-radius:4px;cursor:pointer;">-</button>
-							<input type="number" min="0.01" step="any" value="${item.qty}" onchange="setQty(${index}, this.value)" style="width:50px;text-align:center;padding:2px 4px;background:#0b1120;border:1px solid #334155;border-radius:4px;color:#fff;font-size:12px;">
+							<input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal value="${formatDecimal(item.qty)}" oninput="formatDecimalInput(this)" onchange="setQty(${index}, parseDecimal(this.value))" style="width:70px;text-align:center;padding:2px 4px;background:#0b1120;border:1px solid #334155;border-radius:4px;color:#fff;font-size:12px;">
 							<button onclick="changeQty(${index}, 1)" style="width:24px;height:24px;background:#1e293b;border:1px solid #334155;color:#fff;border-radius:4px;cursor:pointer;">+</button>
 						</div>
 
@@ -663,7 +667,7 @@ class PosFrontend {
 		}
 
 		function setQty(index, val) {
-			const n = parseFloat(val);
+			const n = parseDecimal(val);
 			cart[index].qty = (isNaN(n) || n <= 0) ? 1 : n;
 			renderCart();
 		}
@@ -705,14 +709,14 @@ class PosFrontend {
 				subtotal += (i.qty * i.unit_price) - i.discount;
 			});
 
-			const discInp = parseInt(document.getElementById('inp-discount').value) || 0;
+			const discInp = parseRupiah(document.getElementById('inp-discount').value) || 0;
 			const grandTotal = Math.max(0, subtotal - discInp);
 
 			document.getElementById('txt-subtotal').textContent = 'Rp ' + subtotal.toLocaleString('id-ID');
 			document.getElementById('txt-grandtotal').textContent = 'Rp ' + grandTotal.toLocaleString('id-ID');
 
 			const method = document.getElementById('pos-payment-method').value;
-			const cashPaid = parseInt(document.getElementById('inp-cash-paid').value) || 0;
+			const cashPaid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
 			const changeTxt = document.getElementById('txt-change');
 
 			if (method === 'tunai') {
@@ -753,13 +757,13 @@ class PosFrontend {
 		function setQuickCash(val) {
 			let subtotal = 0;
 			cart.forEach(i => subtotal += (i.qty * i.unit_price) - i.discount);
-			const disc = parseInt(document.getElementById('inp-discount').value) || 0;
+			const disc = parseRupiah(document.getElementById('inp-discount').value) || 0;
 			const grand = Math.max(0, subtotal - disc);
 
 			if (val === 'pas') {
-				document.getElementById('inp-cash-paid').value = grand;
+				setMoneyInput(document.getElementById('inp-cash-paid'), grand);
 			} else {
-				document.getElementById('inp-cash-paid').value = val;
+				setMoneyInput(document.getElementById('inp-cash-paid'), val);
 			}
 			recalcTotals();
 		}
@@ -773,11 +777,11 @@ class PosFrontend {
 
 			let subtotal = 0;
 			cart.forEach(i => subtotal += (i.qty * i.unit_price) - i.discount);
-			const disc = parseInt(document.getElementById('inp-discount').value) || 0;
+			const disc = parseRupiah(document.getElementById('inp-discount').value) || 0;
 			const grand = Math.max(0, subtotal - disc);
 
 			const method = document.getElementById('pos-payment-method').value;
-			let paid = parseInt(document.getElementById('inp-cash-paid').value) || 0;
+			let paid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
 
 			if (method !== 'tunai' && paid === 0) {
 				paid = grand; // default otomatis lunas untuk transfer / qris
@@ -842,7 +846,7 @@ class PosFrontend {
 
 					// Reset Keranjang
 					cart = [];
-					document.getElementById('inp-discount').value = 0;
+					document.getElementById('inp-discount').value = 'Rp 0';
 					document.getElementById('inp-cash-paid').value = '';
 					renderCart();
 				} else {
@@ -909,7 +913,7 @@ class PosFrontend {
 		global $wpdb;
 		$user_id      = get_current_user_id();
 		$warehouse_id = (int) ( $_POST['warehouse_id'] ?? 1 );
-		$opening_cash = (int) ( $_POST['opening_cash'] ?? 0 );
+		$opening_cash = MoneyFormat::parse_post_money( $_POST['opening_cash'] ?? 0 );
 		$notes        = sanitize_text_field( $_POST['notes'] ?? '' );
 
 		$shift_service = new ShiftService( $wpdb );
@@ -931,7 +935,7 @@ class PosFrontend {
 
 		global $wpdb;
 		$shift_id     = (int) ( $_POST['shift_id'] ?? 0 );
-		$closing_cash = (int) ( $_POST['closing_cash'] ?? 0 );
+		$closing_cash = MoneyFormat::parse_post_money( $_POST['closing_cash'] ?? 0 );
 		$notes        = sanitize_text_field( $_POST['notes'] ?? '' );
 
 		$shift_service = new ShiftService( $wpdb );
@@ -985,7 +989,7 @@ class PosFrontend {
 				'shift_id'        => (int) ( $data['shift_id'] ?? 0 ),
 				'customer_id'     => ! empty( $data['customer_id'] ) ? (int) $data['customer_id'] : null,
 				'cashier_user_id' => $user_id,
-				'discount_amount' => (int) ( $data['discount_amount'] ?? 0 ),
+				'discount_amount' => MoneyFormat::parse_post_money( $data['discount_amount'] ?? 0 ),
 				'notes'           => 'Kasir POS Frontend',
 				'items'           => $data['items'] ?? [],
 			];
@@ -999,7 +1003,7 @@ class PosFrontend {
 			$sale = $sales->find( $sale_id );
 
 			// 3. Catat Pembayaran jika ada nominal
-			$paid_amount = (int) ( $data['paid_amount'] ?? 0 );
+			$paid_amount = MoneyFormat::parse_post_money( $data['paid_amount'] ?? 0 );
 			if ( $paid_amount > 0 ) {
 				$method = $data['payment_method'] ?? 'tunai';
 				// Untuk tunai, uang masuk penjualan maksimal sebesar grand_total jika bayar berlebih (ada kembalian)

@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Payroll\Admin;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Payroll\Services\PayrollComponentService;
@@ -108,13 +109,13 @@ class PayrollAdmin {
 		$data    = [];
 		foreach ( [ 'bpjs_amount', 'pph21_amount', 'other_deduction' ] as $field ) {
 			if ( isset( $_POST[ $field ] ) ) {
-				$data[ $field ] = (int) $_POST[ $field ];
+				$data[ $field ] = MoneyFormat::parse_post_money( $_POST[ $field ] );
 			}
 		}
 		if ( isset( $_POST['components'] ) && is_array( $_POST['components'] ) ) {
 			$components = [];
 			foreach ( $_POST['components'] as $component_id => $amount ) {
-				$components[ (int) $component_id ] = (int) $amount;
+				$components[ (int) $component_id ] = MoneyFormat::parse_post_money( $amount );
 			}
 			$data['components'] = $components;
 		}
@@ -139,7 +140,7 @@ class PayrollAdmin {
 		check_admin_referer( 'sb_payroll_set_salary_action', 'sb_payroll_set_salary_nonce' );
 
 		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
-		$amount      = isset( $_POST['base_salary'] ) ? (int) $_POST['base_salary'] : 0;
+		$amount      = isset( $_POST['base_salary'] ) ? MoneyFormat::parse_post_money( $_POST['base_salary'] ) : 0;
 		$service     = new PayrollService();
 
 		try {
@@ -206,7 +207,7 @@ class PayrollAdmin {
 		check_admin_referer( 'sb_cash_advance_save_action', 'sb_cash_advance_save_nonce' );
 
 		$employee_id  = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
-		$amount       = isset( $_POST['amount'] ) ? (int) $_POST['amount'] : 0;
+		$amount       = isset( $_POST['amount'] ) ? MoneyFormat::parse_post_money( $_POST['amount'] ) : 0;
 		$request_date = isset( $_POST['request_date'] ) ? sanitize_text_field( wp_unslash( $_POST['request_date'] ) ) : '';
 		$reason       = isset( $_POST['reason'] ) ? sanitize_textarea_field( wp_unslash( $_POST['reason'] ) ) : '';
 		$service      = new PayrollService();
@@ -282,6 +283,8 @@ class PayrollAdmin {
 		?>
 		<div class="wrap">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Penggajian', 'sagara-baja-suite' ); ?></h1>
+
+			<?php echo MoneyFormat::script(); ?>
 
 			<?php if ( $notice === 'processed' ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Gaji periode tersebut berhasil diproses (draft).', 'sagara-baja-suite' ); ?></p></div>
@@ -470,12 +473,12 @@ class PayrollAdmin {
 										<?php wp_nonce_field( 'sb_payroll_update_item_action', 'sb_payroll_update_item_nonce' ); ?>
 										<input type="hidden" name="item_id" value="<?php echo esc_attr( (int) $item['id'] ); ?>">
 										<input type="hidden" name="period" value="<?php echo esc_attr( $period ); ?>">
-										<input type="number" name="bpjs_amount" value="<?php echo esc_attr( (int) $item['bpjs_amount'] ); ?>" min="0" step="1" style="width:90px;" title="<?php esc_attr_e( 'BPJS', 'sagara-baja-suite' ); ?>">
-										<input type="number" name="pph21_amount" value="<?php echo esc_attr( (int) $item['pph21_amount'] ); ?>" min="0" step="1" style="width:90px;" title="<?php esc_attr_e( 'PPh 21', 'sagara-baja-suite' ); ?>">
-										<input type="number" name="other_deduction" value="<?php echo esc_attr( (int) $item['other_deduction'] ); ?>" min="0" step="1" style="width:90px;" title="<?php esc_attr_e( 'Potongan lain', 'sagara-baja-suite' ); ?>">
+										<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="bpjs_amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $item['bpjs_amount'] ) ); ?>" style="width:120px;" title="<?php esc_attr_e( 'BPJS', 'sagara-baja-suite' ); ?>">
+										<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="pph21_amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $item['pph21_amount'] ) ); ?>" style="width:120px;" title="<?php esc_attr_e( 'PPh 21', 'sagara-baja-suite' ); ?>">
+										<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="other_deduction" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $item['other_deduction'] ) ); ?>" style="width:120px;" title="<?php esc_attr_e( 'Potongan lain', 'sagara-baja-suite' ); ?>">
 										<?php foreach ( $manual_components as $component ) : ?>
 											<?php $current = 0; foreach ( $item_components[ (int) $item['id'] ] ?? [] as $ic ) { if ( (int) $ic['component_id'] === (int) $component['id'] ) { $current = (int) $ic['amount']; } } ?>
-											<input type="number" name="components[<?php echo esc_attr( (int) $component['id'] ); ?>]" value="<?php echo esc_attr( $current ); ?>" min="0" step="1" style="width:90px;" title="<?php echo esc_attr( (string) $component['name'] ); ?>">
+											<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="components[<?php echo esc_attr( (int) $component['id'] ); ?>]" value="<?php echo esc_attr( MoneyFormat::rupiah( $current ) ); ?>" style="width:120px;" title="<?php echo esc_attr( (string) $component['name'] ); ?>">
 										<?php endforeach; ?>
 										<button type="submit" class="button"><?php esc_html_e( 'Simpan Potongan', 'sagara-baja-suite' ); ?></button>
 									</form>
@@ -631,7 +634,7 @@ class PayrollAdmin {
 				</tr>
 				<tr>
 					<th scope="row"><label for="sb-ca-amount"><?php esc_html_e( 'Jumlah (Rp)', 'sagara-baja-suite' ); ?></label></th>
-					<td><input type="number" id="sb-ca-amount" name="amount" min="1" step="1" required></td>
+					<td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-ca-amount" name="amount" placeholder="Rp 0" required></td>
 				</tr>
 				<tr>
 					<th scope="row"><label for="sb-ca-date"><?php esc_html_e( 'Tanggal Pengajuan', 'sagara-baja-suite' ); ?></label></th>
@@ -733,7 +736,7 @@ class PayrollAdmin {
 										<input type="hidden" name="action" value="sb_payroll_set_salary">
 										<?php wp_nonce_field( 'sb_payroll_set_salary_action', 'sb_payroll_set_salary_nonce' ); ?>
 										<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
-										<input type="number" name="base_salary" value="<?php echo esc_attr( (int) ( $emp['base_salary'] ?? 0 ) ); ?>" min="0" step="1" style="width:140px;">
+										<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="base_salary" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $emp['base_salary'] ?? 0 ) ) ); ?>" style="width:160px;">
 										<button type="submit" class="button"><?php esc_html_e( 'Simpan', 'sagara-baja-suite' ); ?></button>
 									</form>
 								</td>

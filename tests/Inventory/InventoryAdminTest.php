@@ -32,6 +32,7 @@ class InventoryAdminTest {
         $this->test_save_create_success();
         $this->test_save_create_success_via_manage_options();
         $this->test_save_validation_failure_preserves_values();
+        $this->test_save_accepts_formatted_values();
         $this->test_save_edit_unknown_id();
         $this->test_toggle_denied_without_cap();
         $this->test_toggle_deactivate_success();
@@ -179,10 +180,33 @@ class InventoryAdminTest {
         assert( ( $params['f_name'] ?? null ) === '', 'Nama kosong harus terbawa sebagai string kosong.' );
         assert( ( $params['f_barcode'] ?? '' ) === '998877', 'Barcode ketikan harus terbawa.' );
         assert( ( $params['f_thickness_mm'] ?? '' ) === '1,2', 'Ketebalan ketikan harus terbawa apa adanya.' );
-        assert( ( $params['f_sell_price_retail'] ?? '' ) === '50000', 'Harga eceran ketikan harus terbawa.' );
+        assert( ( $params['f_sell_price_retail'] ?? '' ) === '50000', 'Harga retail ketikan harus terbawa.' );
         // Produk gagal validasi tidak boleh tersimpan.
         assert( $this->repo->find_by_sku( 'SB-UJI-003' ) === null, 'Produk gagal validasi tidak boleh tersimpan.' );
         echo "  [PASS] test_save_validation_failure_preserves_values\n";
+    }
+
+    public function test_save_accepts_formatted_values(): void {
+        $this->reset_request();
+        $this->as_owner();
+        $this->valid_save_nonce();
+        $this->save_post( [
+            'sku'               => 'SB-UJI-007',
+            'cost_price'        => 'Rp 45.000',
+            'sell_price_retail' => 'Rp 54.000',
+            'min_stock'         => '1.250,5',
+        ] );
+
+        $url = $this->call_handler_expect_redirect( [ InventoryAdmin::class, 'handle_save_product' ] );
+        $params = $this->redirect_params( $url );
+        assert( ( $params['saved'] ?? '' ) === '1', 'Simpan nilai berformat harus sukses. URL: ' . $url );
+
+        $product = $this->repo->find_by_sku( 'SB-UJI-007' );
+        assert( $product !== null, 'Produk dengan nilai berformat harus tersimpan.' );
+        assert( (int) $product['cost_price'] === 45000, 'Harga pokok "Rp 45.000" harus tersimpan 45000. Dapat: ' . $product['cost_price'] );
+        assert( (int) $product['sell_price_retail'] === 54000, 'Harga retail "Rp 54.000" harus tersimpan 54000 (bukan 54 seperti perangkap (int)). Dapat: ' . $product['sell_price_retail'] );
+        assert( (float) $product['min_stock'] === 1250.5, 'Stok minimum "1.250,5" harus tersimpan 1250.5. Dapat: ' . $product['min_stock'] );
+        echo "  [PASS] test_save_accepts_formatted_values\n";
     }
 
     public function test_save_edit_unknown_id(): void {
@@ -269,7 +293,10 @@ class InventoryAdminTest {
         assert( str_contains( $html, 'value="SB-UJI-004"' ), 'SKU ketikan harus terisi kembali di form.' );
         assert( str_contains( $html, 'value="Besi Uji"' ), 'Nama ketikan harus terisi kembali di form.' );
         assert( str_contains( $html, 'value="1,2"' ), 'Ketebalan ketikan harus terisi kembali di form.' );
-        assert( str_contains( $html, 'value="60000"' ), 'Harga eceran ketikan harus terisi kembali di form.' );
+        assert( str_contains( $html, 'value="Rp 60.000"' ), 'Harga retail ketikan harus terisi kembali di form dengan format rupiah.' );
+        assert( str_contains( $html, 'Harga Retail (Rp)' ), 'Label form harus "Harga Retail", bukan "Harga Eceran".' );
+        assert( str_contains( $html, 'data-sb-money' ), 'Input harga harus memakai format-live (data-sb-money).' );
+        assert( ! str_contains( $html, 'Eceran' ), 'Kata "Eceran" tidak boleh lagi tampil di halaman produk.' );
         echo "  [PASS] test_form_prefills_preserved_values\n";
     }
 
@@ -297,7 +324,8 @@ class InventoryAdminTest {
         assert( str_contains( $html, 'readonly' ), 'SKU di form ubah harus read-only.' );
         assert( str_contains( $html, 'value="Kanal C Uji"' ), 'Nama dari database harus terisi di form ubah.' );
         assert( str_contains( $html, 'value="1.2"' ), 'Ketebalan dari database (1.2) harus terisi di form ubah.' );
-        assert( str_contains( $html, 'value="80000"' ), 'Harga eceran dari database harus terisi di form ubah.' );
+        assert( str_contains( $html, 'value="Rp 80.000"' ), 'Harga retail dari database harus terisi di form ubah dengan format rupiah.' );
+        assert( str_contains( $html, 'Harga Retail (Rp)' ), 'Label form ubah harus "Harga Retail", bukan "Harga Eceran".' );
         echo "  [PASS] test_form_edit_shows_database_values\n";
     }
 }

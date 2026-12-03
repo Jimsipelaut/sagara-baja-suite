@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Inventory\Admin;
 
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
@@ -95,11 +96,11 @@ class InventoryAdmin {
             'category_id'          => isset( $_POST['category_id'] ) ? (int) $_POST['category_id'] : 0,
             'base_unit_id'         => isset( $_POST['base_unit_id'] ) ? (int) $_POST['base_unit_id'] : 0,
             'thickness_mm'         => isset( $_POST['thickness_mm'] ) ? sanitize_text_field( wp_unslash( $_POST['thickness_mm'] ) ) : '',
-            'cost_price'           => isset( $_POST['cost_price'] ) ? (int) $_POST['cost_price'] : 0,
-            'sell_price_retail'    => isset( $_POST['sell_price_retail'] ) ? (int) $_POST['sell_price_retail'] : 0,
-            'sell_price_wholesale' => isset( $_POST['sell_price_wholesale'] ) ? (int) $_POST['sell_price_wholesale'] : 0,
-            'sell_price_project'   => isset( $_POST['sell_price_project'] ) ? (int) $_POST['sell_price_project'] : 0,
-            'min_stock'            => isset( $_POST['min_stock'] ) ? (float) $_POST['min_stock'] : 0,
+            'cost_price'           => isset( $_POST['cost_price'] ) ? MoneyFormat::parse_post_money( $_POST['cost_price'] ) : 0,
+            'sell_price_retail'    => isset( $_POST['sell_price_retail'] ) ? MoneyFormat::parse_post_money( $_POST['sell_price_retail'] ) : 0,
+            'sell_price_wholesale' => isset( $_POST['sell_price_wholesale'] ) ? MoneyFormat::parse_post_money( $_POST['sell_price_wholesale'] ) : 0,
+            'sell_price_project'   => isset( $_POST['sell_price_project'] ) ? MoneyFormat::parse_post_money( $_POST['sell_price_project'] ) : 0,
+            'min_stock'            => isset( $_POST['min_stock'] ) ? MoneyFormat::parse_post_decimal( $_POST['min_stock'] ) : 0,
         ];
 
         $repo = new ProductRepository();
@@ -225,7 +226,7 @@ class InventoryAdmin {
                         <th style="width: 60px; white-space:nowrap;"><?php esc_html_e( 'Satuan', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 100px;"><?php esc_html_e( 'Ketebalan', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 90px;"><?php esc_html_e( 'Harga Pokok', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 90px;"><?php esc_html_e( 'Eceran', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 90px;"><?php esc_html_e( 'Retail', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 90px;"><?php esc_html_e( 'Grosir', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 90px;"><?php esc_html_e( 'Proyek', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 90px;"><?php esc_html_e( 'Total Stok', 'sagara-baja-suite' ); ?></th>
@@ -336,6 +337,8 @@ class InventoryAdmin {
                 <div class="notice notice-error is-dismissible"><p><?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['error'] ) ) ); ?></p></div>
             <?php endif; ?>
 
+            <?php echo MoneyFormat::script(); ?>
+
             <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
                 <input type="hidden" name="action" value="sb_save_product">
                 <input type="hidden" name="product_id" value="<?php echo esc_attr( (string) (int) $product_id ); ?>">
@@ -392,23 +395,23 @@ class InventoryAdmin {
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-cost"><?php esc_html_e( 'Harga Pokok (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="number" id="sb-cost" name="cost_price" value="<?php echo esc_attr( (string) (int) $v( 'cost_price', 0 ) ); ?>" min="0" step="1" class="small-text"></td>
+                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-cost" name="cost_price" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'cost_price', 0 ) ) ) ); ?>" class="small-text"></td>
                     </tr>
                     <tr>
-                        <th scope="row"><label for="sb-retail"><?php esc_html_e( 'Harga Eceran (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="number" id="sb-retail" name="sell_price_retail" value="<?php echo esc_attr( (string) (int) $v( 'sell_price_retail', 0 ) ); ?>" min="0" step="1" class="small-text"></td>
+                        <th scope="row"><label for="sb-retail"><?php esc_html_e( 'Harga Retail (Rp)', 'sagara-baja-suite' ); ?></label></th>
+                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-retail" name="sell_price_retail" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'sell_price_retail', 0 ) ) ) ); ?>" class="small-text"></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-wholesale"><?php esc_html_e( 'Harga Grosir (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="number" id="sb-wholesale" name="sell_price_wholesale" value="<?php echo esc_attr( (string) (int) $v( 'sell_price_wholesale', 0 ) ); ?>" min="0" step="1" class="small-text"></td>
+                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-wholesale" name="sell_price_wholesale" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'sell_price_wholesale', 0 ) ) ) ); ?>" class="small-text"></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-project"><?php esc_html_e( 'Harga Proyek (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="number" id="sb-project" name="sell_price_project" value="<?php echo esc_attr( (string) (int) $v( 'sell_price_project', 0 ) ); ?>" min="0" step="1" class="small-text"></td>
+                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-project" name="sell_price_project" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'sell_price_project', 0 ) ) ) ); ?>" class="small-text"></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-min-stock"><?php esc_html_e( 'Stok Minimum', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="number" id="sb-min-stock" name="min_stock" value="<?php echo esc_attr( (string) (float) $v( 'min_stock', 0 ) ); ?>" min="0" step="any" class="small-text"></td>
+                        <td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal id="sb-min-stock" name="min_stock" value="<?php echo esc_attr( MoneyFormat::decimal( MoneyFormat::parse_post_decimal( $v( 'min_stock', 0 ) ) ) ); ?>" class="small-text"></td>
                     </tr>
                 </table>
 

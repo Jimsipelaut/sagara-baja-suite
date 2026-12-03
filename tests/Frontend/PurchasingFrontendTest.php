@@ -141,6 +141,7 @@ class PurchasingFrontendTest {
 		unset( $_GET['po_id'] );
 		assert( str_contains( $html, 'sb_fe_goods_receipt' ), 'Pemegang sb_manage_purchasing harus melihat form penerimaan front-end.' );
 		assert( str_contains( $html, 'Catat Penerimaan' ), 'Tombol catat penerimaan harus tampil.' );
+		assert( str_contains( $html, 'data-sb-decimal' ), 'Input qty penerimaan harus memakai format-live desimal (data-sb-decimal).' );
 		// Pembayaran belum bisa: belum ada penerimaan barang.
 		assert( ! str_contains( $html, 'sb_fe_supplier_payment' ), 'Form pembayaran TIDAK boleh tampil sebelum ada penerimaan.' );
 		echo "  [PASS] test_detail_forms_only_for_manage_cap\n";
@@ -163,6 +164,8 @@ class PurchasingFrontendTest {
 		unset( $_GET['po_id'] );
 		assert( str_contains( $html, 'sb_fe_supplier_payment' ), 'Form pembayaran harus tampil setelah ada penerimaan + hutang tersisa.' );
 		assert( str_contains( $html, 'Tanda Terima' ), 'Daftar tanda terima harus tampil di detail.' );
+		assert( str_contains( $html, 'data-sb-money' ), 'Input jumlah bayar harus memakai format-live rupiah (data-sb-money).' );
+		assert( str_contains( $html, 'value="Rp 500.000"' ), 'Jumlah bayar harus terisi sisa hutang dengan format rupiah.' );
 		echo "  [PASS] test_receipt_flow_adds_stock_and_enables_payment\n";
 	}
 

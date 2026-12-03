@@ -102,6 +102,8 @@ class StockFrontendTest {
 		$html = StockFrontend::render_shortcode();
 		assert( str_contains( $html, 'sb_fe_stock_transfer' ), 'Petugas gudang harus melihat form transfer front-end.' );
 		assert( str_contains( $html, 'sb_fe_stock_adjust' ), 'Petugas gudang harus melihat form penyesuaian front-end.' );
+		assert( str_contains( $html, 'data-sb-decimal' ), 'Input qty form stok harus memakai format-live desimal (data-sb-decimal).' );
+		assert( str_contains( $html, 'type="text" inputmode="decimal"' ), 'Input qty harus type="text" supaya bisa menampilkan pemisah ribuan.' );
 		echo "  [PASS] test_write_forms_only_for_manage_cap\n";
 	}
 

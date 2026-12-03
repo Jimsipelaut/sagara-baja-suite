@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Purchasing\Admin;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Purchasing\Services\GoodsReceiptService;
 use SagaraBaja\Modules\Purchasing\Services\PurchaseOrderService;
@@ -167,6 +168,7 @@ class PurchasingAdmin {
 
 		$back_url = esc_url( admin_url( 'admin.php?page=sb-purchasing' ) );
 		echo '<div class="wrap"><h1>Detail PO ' . esc_html( $po['doc_number'] ) . '</h1>';
+		echo MoneyFormat::script();
 		echo '<p><a href="' . $back_url . '">&larr; Kembali ke Daftar PO</a></p>';
 
 		if ( $just_paid ) {
@@ -253,7 +255,7 @@ class PurchasingAdmin {
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
 			echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( $idem_key ) . '">';
 			echo '<input type="hidden" name="po_id" value="' . esc_attr( $po_id ) . '">';
-			echo '<p><label>Jumlah Bayar (Rp):</label><br><input type="number" name="amount" value="' . esc_attr( $out['outstanding'] ) . '" min="1" max="' . esc_attr( $out['outstanding'] ) . '" required></p>';
+			echo '<p><label>Jumlah Bayar (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="' . esc_attr( MoneyFormat::rupiah( (int) $out['outstanding'] ) ) . '" required></p>';
 			echo '<p class="description">Sisa hutang: Rp ' . esc_html( number_format( $out['outstanding'], 0, ',', '.' ) ) . '. Jumlah bayar tidak boleh melebihi sisa hutang.</p>';
 			echo '<p><label>Metode:</label><br><select name="method"><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select></p>';
 			echo '<p><label>Tanggal Bayar:</label><br><input type="date" name="payment_date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
@@ -353,7 +355,7 @@ class PurchasingAdmin {
 		$po_id = (int) ( $_POST['po_id'] ?? 0 );
 		try {
 			$result = $this->payment_service->recordPayment( $po_id, [
-				'amount'          => (int) ( $_POST['amount'] ?? 0 ),
+				'amount'          => MoneyFormat::parse_post_money( $_POST['amount'] ?? 0 ),
 				'method'          => sanitize_text_field( $_POST['method'] ?? 'tunai' ),
 				'payment_date'    => sanitize_text_field( $_POST['payment_date'] ?? '' ),
 				'reference'       => sanitize_text_field( $_POST['reference'] ?? '' ),

@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Inventory\Frontend;
 
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
@@ -235,6 +236,7 @@ class StockFrontend {
 	private static function render_write_forms( array $warehouses ): string {
 		$products = ( new ProductRepository() )->all();
 		ob_start();
+		echo MoneyFormat::script();
 		?>
 		<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:18px;">
 			<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">
@@ -254,7 +256,7 @@ class StockFrontend {
 						<select name="to_warehouse_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 							<?php foreach ( $warehouses as $w ) : ?><option value="<?php echo esc_attr( (int) $w['id'] ); ?>"><?php echo esc_html( $w['name'] ); ?></option><?php endforeach; ?>
 						</select></label>
-					<label style="font-size:13px;">Qty<br><input type="number" name="qty" step="0.01" min="0" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Qty<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Keterangan<br><input type="text" name="notes" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<button type="submit" style="padding:11px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Transfer Stok</button>
 				</form>
@@ -277,7 +279,7 @@ class StockFrontend {
 							<option value="in">Masuk (+)</option>
 							<option value="out">Keluar (−)</option>
 						</select></label>
-					<label style="font-size:13px;">Qty<br><input type="number" name="qty" step="0.01" min="0" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Qty<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Keterangan (wajib)<br><input type="text" name="notes" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<button type="submit" style="padding:11px;background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;font-weight:600;cursor:pointer;">Simpan Penyesuaian</button>
 				</form>
@@ -322,7 +324,7 @@ class StockFrontend {
 				(int) ( $_POST['product_id'] ?? 0 ),
 				(int) ( $_POST['from_warehouse_id'] ?? 0 ),
 				(int) ( $_POST['to_warehouse_id'] ?? 0 ),
-				(float) ( $_POST['qty'] ?? 0 ),
+				MoneyFormat::parse_post_decimal( $_POST['qty'] ?? 0 ),
 				null,
 				sanitize_text_field( $_POST['notes'] ?? '' ) ?: null,
 				get_current_user_id()
@@ -339,7 +341,7 @@ class StockFrontend {
 		check_admin_referer( 'sb_stock_adjust' );
 		$product_id   = (int) ( $_POST['product_id'] ?? 0 );
 		$warehouse_id = (int) ( $_POST['warehouse_id'] ?? 0 );
-		$qty          = (float) ( $_POST['qty'] ?? 0 );
+		$qty          = MoneyFormat::parse_post_decimal( $_POST['qty'] ?? 0 );
 		$direction    = sanitize_text_field( $_POST['direction'] ?? 'in' );
 		$notes        = sanitize_text_field( $_POST['notes'] ?? '' );
 		try {
