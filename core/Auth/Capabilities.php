@@ -17,6 +17,7 @@ final class Capabilities {
     // Inventory & Gudang
     public const VIEW_INVENTORY       = 'sb_view_inventory';
     public const MANAGE_INVENTORY     = 'sb_manage_inventory';
+    public const MANAGE_PRODUCTS      = 'sb_manage_products';
     public const APPROVE_STOCK_OPNAME = 'sb_approve_stock_opname';
 
     // Penjualan & POS

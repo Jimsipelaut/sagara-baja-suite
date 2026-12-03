@@ -155,7 +155,21 @@ class AttendanceAdmin {
 
 		check_admin_referer( 'sb_scan_attendance_action', 'sb_scan_attendance_nonce' );
 
-		$employee_id   = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		// Mode front-end (halaman /scan-absensi/): identitas pegawai
+		// diambil dari akun yang sedang login, BUKAN dari POST —
+		// employee_id yang dikirim form diabaikan supaya tidak bisa
+		// titip absen lewat POST buatan.
+		$frontend_url = self::validated_frontend_redirect();
+		if ( $frontend_url !== null ) {
+			$linked = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
+			if ( ! $linked ) {
+				self::redirect_scan_outcome( 'error', __( 'Akun Anda belum ditautkan ke data karyawan. Minta admin menautkannya di halaman Karyawan.', 'sagara-baja-suite' ), [], 'sb-scan-absensi', $frontend_url );
+			}
+			$employee_id = (int) $linked['id'];
+		} else {
+			$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		}
+
 		$barcode_value = isset( $_POST['barcode_value'] ) ? sanitize_text_field( wp_unslash( $_POST['barcode_value'] ) ) : '';
 		$latitude      = isset( $_POST['latitude'] ) && trim( (string) wp_unslash( $_POST['latitude'] ) ) !== '' ? (float) $_POST['latitude'] : null;
 		$longitude     = isset( $_POST['longitude'] ) && trim( (string) wp_unslash( $_POST['longitude'] ) ) !== '' ? (float) $_POST['longitude'] : null;
@@ -171,13 +185,13 @@ class AttendanceAdmin {
 		try {
 			$result = $service->scanCheckIn( $employee_id, $barcode_value, $latitude, $longitude, $token );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
-			self::redirect_with_error( $e->getMessage(), [ 'employee_id' => $employee_id ], 'sb-scan-absensi' );
+			self::redirect_scan_outcome( 'error', $e->getMessage(), [ 'employee_id' => $employee_id ], 'sb-scan-absensi', $frontend_url );
 		}
 
 		$employee = ( new EmployeeRepository() )->find( $employee_id );
 		AuditLogger::log( 'attendance_scan', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'action' => $result['action'], 'status' => $result['status'], 'distance_m' => $result['distance_m'], 'barcode_id' => $result['barcode_id'] ] );
 
-		self::redirect_with_notice( $result['action'] === 'check_out' ? 'scanout' : 'scanin', [ 'employee_id' => $employee_id, 'scan_status' => $result['status'] ], 'sb-scan-absensi' );
+		self::redirect_scan_outcome( 'notice', $result['action'] === 'check_out' ? 'scanout' : 'scanin', [ 'employee_id' => $employee_id, 'scan_status' => $result['status'] ], 'sb-scan-absensi', $frontend_url );
 	}
 
 	public static function handle_barcode_save(): void {
@@ -859,7 +873,11 @@ class AttendanceAdmin {
 		<?php
 	}
 
-	private static function status_label( string $status ): string {
+	/**
+	 * Label status absensi untuk tampilan. Dipakai juga halaman scan
+	 * front-end (ScanFrontend) supaya labelnya satu sumber.
+	 */
+	public static function status_label( string $status ): string {
 		$labels = [
 			'present'         => 'Hadir',
 			'late'            => 'Terlambat',
@@ -1041,5 +1059,39 @@ class AttendanceAdmin {
 	private static function redirect_with_error( string $message, array $extra = [], string $page = 'sb-attendance' ): void {
 		wp_safe_redirect( add_query_arg( array_merge( [ 'page' => $page, 'error' => $message ], $extra ), admin_url( 'admin.php' ) ) );
 		exit;
+	}
+
+	/**
+	 * Redirect hasil scan: ke halaman front-end bila request datang
+	 * dari sana (redirect_to tervalidasi), atau ke halaman wp-admin
+	 * seperti semula bila tidak ada.
+	 */
+	private static function redirect_scan_outcome( string $kind, string $value, array $extra, string $page, ?string $frontend_url ): void {
+		if ( $frontend_url !== null ) {
+			$args = $kind === 'notice'
+				? array_merge( [ 'notice' => $value ], $extra )
+				: array_merge( [ 'error' => $value ], $extra );
+			wp_safe_redirect( add_query_arg( $args, $frontend_url ) );
+			exit;
+		}
+		if ( $kind === 'notice' ) {
+			self::redirect_with_notice( $value, $extra, $page );
+		} else {
+			self::redirect_with_error( $value, $extra, $page );
+		}
+	}
+
+	/**
+	 * URL front-end dari POST yang tervalidasi sebagai URL internal,
+	 * atau null bila request bukan dari front-end. Hanya URL yang
+	 * berawalan home_url('/') yang diterima — URL luar ditolak dan
+	 * alur kembali ke wp-admin seperti semula.
+	 */
+	private static function validated_frontend_redirect(): ?string {
+		$url = isset( $_POST['redirect_to'] ) ? sanitize_text_field( wp_unslash( $_POST['redirect_to'] ) ) : '';
+		if ( $url === '' ) {
+			return null;
+		}
+		return str_starts_with( $url, home_url( '/' ) ) ? $url : null;
 	}
 }

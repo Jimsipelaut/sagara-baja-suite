@@ -33,6 +33,7 @@ class PayslipService {
 		$store_name    = esc_html( $store['store_name']    ?? 'Sagara Baja' );
 		$store_address = esc_html( $store['store_address'] ?? '' );
 		$store_phone   = esc_html( $store['store_phone']   ?? '' );
+		$store_logo    = trim( (string) ( $store['store_logo'] ?? '' ) );
 
 		$emp_code = esc_html( (string) ( $item['employee_code'] ?? '' ) );
 		$emp_name = esc_html( (string) ( $item['name'] ?? '' ) );
@@ -91,7 +92,8 @@ class PayslipService {
 
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
   <div>
-    <h1>{$store_name}</h1>
+" . ( $store_logo ? "    <img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:60px;max-width:180px;object-fit:contain;margin-bottom:8px'><br>\n" : '' ) .
+"    <h1>{$store_name}</h1>
     <p style='margin:4px 0'>{$store_address}</p>
 " . ( $store_phone ? "    <p style='margin:4px 0'>Telp: {$store_phone}</p>\n" : '' ) .
 "  </div>

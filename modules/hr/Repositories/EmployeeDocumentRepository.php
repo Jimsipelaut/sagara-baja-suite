@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Hr\Repositories;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
 }
@@ -102,6 +104,7 @@ class EmployeeDocumentRepository {
 			isset( $data['uploaded_by'] ) ? (int) $data['uploaded_by'] : 0
 		);
 
+		DataVersion::bump( 'hr' );
 		return $id;
 	}
 
@@ -149,6 +152,7 @@ class EmployeeDocumentRepository {
 			null
 		);
 
+		DataVersion::bump( 'hr' );
 		return $doc;
 	}
 }

@@ -2,7 +2,7 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> Status: **Sprint 4 selesai** — Pembukuan lengkap (0.6.0): bagan akun + jurnal otomatis, kas & bank, biaya operasional, penutupan periode, dan laporan keuangan (laba rugi, neraca, arus kas, buku besar) selesai dan terverifikasi runtime; C-11 ditutup. Invoice resmi diselaraskan ke format FKP/Faktur Penjualan standar (0.6.1). **Sprint 5 (5/6) — HR (0.7.0–0.8.4): master data karyawan + seeder data contoh (0.7.0), absensi check-in/out, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), data karyawan + dokumen + riwayat (0.8.4). Sprint 6 selesai (0.8.0): lembur, komponen gaji, kasbon, proses gaji (pratinjau, kunci), slip gaji HTML siap cetak, jurnal penggajian. Sprint 7 Fase 4 — laporan penggajian (0.8.1): ringkasan gaji per periode + kasbon berjalan di tab Laporan halaman Penggajian; 4 butir proses Sprint 7 (UAT, pelatihan, paralel run, go-live) DITUNDA user 2 Des 2026 ke lain waktu. Revisi Attendance selesai (0.8.2): scan absensi HP dengan GPS + barcode + anti titip absen (device binding), izin/cuti via baris pending + ACC admin, laporan + export CSV, jam buka/terlambat bisa diubah di Pengaturan; semua pengaturan hanya dapat diubah Super Admin (sb_owner). Sprint 6 Fase 5 — komponen gaji sebagai data (0.8.3, usulan): CRUD komponen potongan/lembur oleh Super Admin + jenis lembur per pengajuan; perubahan komponen hanya memengaruhi periode berikutnya, periode terkunci tidak berubah.** Jurnal HPP menunggu keputusan metode costing Owner (C-07). **Surat jalan selesai (0.8.6): dokumen SJ-SB/ dari penjualan terbit + akun Hutang Gaji 2102 untuk jurnal penggajian.** Permintaan baru 2026-11-30 (9 butir) disebar ke Sprint 0–7 di [PROGRESS.md](PROGRESS.md) — 2 diimplementasi penuh (jatuh tempo 14 hari, kategori warna ketebalan) dan surat jalan selesai sebagai separuh butir surat jalan & pre order (pre order-nya belum), sisanya masih menunggu keputusan/data Owner/Naufal. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
+> Status: **Sprint 4 selesai** — Pembukuan lengkap (0.6.0): bagan akun + jurnal otomatis, kas & bank, biaya operasional, penutupan periode, dan laporan keuangan (laba rugi, neraca, arus kas, buku besar) selesai dan terverifikasi runtime; C-11 ditutup. Invoice resmi diselaraskan ke format FKP/Faktur Penjualan standar (0.6.1). **Sprint 5 (5/6) — HR (0.7.0–0.8.4): master data karyawan + seeder data contoh (0.7.0), absensi check-in/out, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), data karyawan + dokumen + riwayat (0.8.4). Sprint 6 selesai (0.8.0): lembur, komponen gaji, kasbon, proses gaji (pratinjau, kunci), slip gaji HTML siap cetak, jurnal penggajian. Sprint 7 Fase 4 — laporan penggajian (0.8.1): ringkasan gaji per periode + kasbon berjalan di tab Laporan halaman Penggajian; 4 butir proses Sprint 7 (UAT, pelatihan, paralel run, go-live) DITUNDA user 2 Des 2026 ke lain waktu. Revisi Attendance selesai (0.8.2): scan absensi HP dengan GPS + barcode + anti titip absen (device binding), izin/cuti via baris pending + ACC admin, laporan + export CSV, jam buka/terlambat bisa diubah di Pengaturan; semua pengaturan hanya dapat diubah Super Admin (sb_owner). Scan Absensi front-end untuk pegawai selesai (0.13.0): /scan-absensi/ — pegawai login lalu scan barcode untuk dirinya sendiri dari HP; akun login ditautkan ke data karyawan (kolom user_id); tile Scan Absensi di Dashboard Utama. Format angka site-wide + label tier Retail juga selesai (0.13.0): semua angka tampil "Rp 13.000.000"/"1.250,50", input uang/kuantitas diformat saat mengetik, nilai ke server tetap angka polos. Sprint 6 Fase 5 — komponen gaji sebagai data (0.8.3, usulan): CRUD komponen potongan/lembur oleh Super Admin + jenis lembur per pengajuan; perubahan komponen hanya memengaruhi periode berikutnya, periode terkunci tidak berubah.** Jurnal HPP menunggu keputusan metode costing Owner (C-07). **Surat jalan selesai (0.8.6): dokumen SJ-SB/ dari penjualan terbit + akun Hutang Gaji 2102 untuk jurnal penggajian.** Permintaan baru 2026-11-30 (9 butir) disebar ke Sprint 0–7 di [PROGRESS.md](PROGRESS.md) — 2 diimplementasi penuh (jatuh tempo 14 hari, kategori warna ketebalan) dan surat jalan selesai sebagai separuh butir surat jalan & pre order (pre order-nya belum), sisanya masih menunggu keputusan/data Owner/Naufal. Lihat [PROGRESS.md](PROGRESS.md) untuk status terkini dan [SOUL.md](SOUL.md) untuk aturan kerja pengembangan.
 
 ---
 
@@ -34,13 +34,13 @@ Satu sistem terpadu yang menghubungkan transaksi harian toko dengan stok, pembuk
 | Modul | Status | Cakupan |
 |---|---|---|
 | **Core** | ✅ Selesai | Peran & hak akses, audit log, penomoran dokumen, pengaturan toko; rencana: ikon dashboard per peran (kasir, 2 marketing, Super Admin, katalog produk) |
-| **Inventory** | ✅ Selesai | Barang, satuan & konversi, harga bertingkat, multi-gudang, kartu stok, stock opname, impor CSV; kategori warna berdasarkan ketebalan bahan (0,8 kuning; 1 merah; 1,2 biru; 1,6 oranye; 2 putih) |
-| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi berformat FKP (Faktur Penjualan standar) & nota non-resmi, surat jalan (SJ-SB/, dari penjualan terbit, format contoh lapangan), pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari), harga POS dapat diedit Super Admin saja (cap `sb_edit_pos_price`, validasi server-side + audit log, 0.11.0); rencana: surat pre order, logo di semua surat (file logo belum ada), diskon untuk customer tertentu, 6 data vendor menyusul |
-| **Dashboard Depan** | ✅ Selesai (0.10.0) | Pola E-Knowledge: operasional harian di front-end, wp-admin dikunci untuk peran operasional (hanya `administrator` + `sb_owner`); 8 halaman live — Dashboard Utama, POS, Penjualan (Fase 1, 0.9.0) + Stok & Gudang, Pembelian, Pembukuan & Laporan, Karyawan & Absensi, Penggajian (Fase 2, 0.10.0); semua halaman modul memakai service/renderer back office yang sama |
+| **Inventory** | ✅ Selesai | Barang, satuan & konversi, harga bertingkat, multi-gudang, kartu stok, stock opname, impor CSV; kategori warna berdasarkan ketebalan bahan (0,8 kuning; 1 merah; 1,2 biru; 1,6 oranye; 2 putih); CRUD produk di Master Barang khusus Super Admin — tambah/ubah/hapus permanen (ditolak bila sudah ada riwayat stok/penjualan/pembelian), SKU tidak bisa diubah (0.12.0; 0.12.1: nilai form dipertahankan bila validasi gagal; lebar kolom tabel diperbaiki; 0.13.0: hapus permanen menggantikan nonaktifkan; kotak isi harga di form produk dilebarkan (regular-text) agar nilai "Rp ..." tampil lengkap) |
+| **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi berformat FKP (Faktur Penjualan standar) & nota non-resmi, surat jalan (SJ-SB/, dari penjualan terbit, format contoh lapangan, logo toko terpasang), pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari), harga POS dapat diedit Super Admin saja (cap `sb_edit_pos_price`, validasi server-side + audit log, 0.11.0); logo toko terpasang di semua surat + kasir + dashboard (pengaturan `store_logo`, 0.13.0); rencana: surat pre order, diskon untuk customer tertentu, 6 data vendor menyusul |
+| **Dashboard Depan** | ✅ Selesai (0.13.0) | Pola E-Knowledge: operasional harian di front-end, wp-admin dikunci untuk peran operasional (hanya `administrator` + `sb_owner`); 9 halaman live — Dashboard Utama, POS, Penjualan (Fase 1, 0.9.0) + Stok & Gudang, Pembelian, Pembukuan & Laporan, Karyawan & Absensi, Penggajian (Fase 2, 0.10.0) + Scan Absensi (0.13.0); semua halaman modul memakai service/renderer back office yang sama; tampilan biru–putih bersama + snippet header WPCode (0.13.1, lihat "Tampilan front-end biru–putih" di §5) |
 | **Purchasing** | ✅ Selesai (Sprint 3 + Sprint 4 slice) | PO (draft → disetujui → diterima/batal), penerimaan barang (sebagian/penuh, tolak over-receipt), hutang usaha tercatat; pembayaran hutang selesai di Sprint 4 (AP payment + Admin UI Purchasing, Migration_005, nomor BYR-SB/) |
 | **Accounting** | ✅ Selesai (Sprint 4) | Bagan akun (COA standar 15 akun, termasuk 2102 Hutang Gaji sejak 0.8.6), jurnal otomatis dari penjualan/pembelian/pembayaran (idempoten per dokumen, nomor JUR-SB/), jurnal manual biaya operasional, kas & bank (saldo turunan jurnal), penutupan periode terkunci, laporan laba rugi/neraca/arus kas/buku besar; jurnal HPP menunggu keputusan costing Owner |
-| HR | ✅ Selesai (Sprint 5, tahap 1) | Master data karyawan + seeder data contoh (0.7.0); 6 data asli dimasukkan via admin (menunggu koreksi), absensi, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), halaman detail karyawan: tab Data/Dokumen/Riwayat — dokumen KTP/KK/NPWP/Kontrak Kerja/Lainnya (maks 5 MB, pdf/jpg/png) + riwayat perubahan otomatis (0.8.4) |
-| Attendance | ✅ Selesai (Sprint 5) | Absensi check-in/out, izin/cuti, rekap bulanan selesai; revisi 0.8.2: scan HP (GPS + barcode + device binding anti titip absen, jam buka 07:00 / terlambat setelah 08:00 bisa diubah di Pengaturan), izin/cuti via baris pending + ACC admin + lampiran, laporan + export CSV; rekap tidak menghitung alpa (butuh kalender hari kerja); jadwal shift kerja karyawan belum dibangun |
+| HR | ✅ Selesai (Sprint 5, tahap 1) | Master data karyawan + seeder data contoh (0.7.0); 6 data asli dimasukkan via admin (menunggu koreksi), absensi, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), halaman detail karyawan: tab Data/Dokumen/Riwayat — dokumen KTP/KK/NPWP/Kontrak Kerja/Lainnya (maks 5 MB, pdf/jpg/png) + riwayat perubahan otomatis (0.8.4); tautan akun login ↔ karyawan (kolom `user_id`, 0.13.0) |
+| Attendance | ✅ Selesai (Sprint 5) | Absensi check-in/out, izin/cuti, rekap bulanan selesai; revisi 0.8.2: scan HP (GPS + barcode + device binding anti titip absen, jam buka 07:00 / terlambat setelah 08:00 bisa diubah di Pengaturan), izin/cuti via baris pending + ACC admin + lampiran, laporan + export CSV; halaman Scan Absensi front-end 0.13.0: pegawai scan untuk dirinya sendiri dari HP (/scan-absensi/, identitas dari akun login); rekap tidak menghitung alpa (butuh kalender hari kerja); jadwal shift kerja karyawan belum dibangun |
 | Payroll | ✅ Selesai (Sprint 6) | Pengajuan/persetujuan lembur (tarif per jam = gaji pokok / 173, konfigurabel), komponen gaji + kasbon + potongan (BPJS/PPh 21 opsional, default nonaktif), proses gaji per periode (pratinjau, kunci), slip gaji HTML siap cetak, jurnal penggajian (Dr Beban Gaji / Cr Hutang Gaji sebesar bruto; periode sebelum 0.8.6 tercatat Cr Hutang Usaha), laporan gaji per periode + kasbon berjalan (tab Laporan, 0.8.1), komponen gaji sebagai data yang bisa di-CRUD Super Admin dari halaman Komponen Gaji (0.8.3) |
 | Reports | 🔲 Sprint 7 (proses ditunda) | Laporan per modul sudah ada (laporan keuangan 0.6.0, laporan gaji 0.8.1, rekap absensi, kartu stok; umur piutang masih sebagai service tanpa tampilan); tersisa dashboard terpadu + ekspor Excel/PDF dan 4 butir proses UAT/pelatihan/paralel/go-live (DITUNDA user 2 Des 2026 ke lain waktu) |
 
@@ -67,9 +67,9 @@ Folder `database/` berisi dua file SQL yang dapat langsung diimport:
 
 Dua jenis dokumen dengan penomoran terpisah. Keduanya **tetap tercatat penuh** di sistem (stok keluar, kas masuk, audit log). Sistem tidak menyediakan cara menyembunyikan transaksi nyata dari pembukuan. Penentuan perlakuan pajak ada pada Owner dan akuntan.
 
-Invoice resmi mengikuti format **FKP (Faktur Penjualan) standar** (sejak 0.6.1): judul FAKTUR PENJUALAN, nomor + tanggal faktur, jatuh tempo = tanggal jual + 14 hari, blok pembeli dari master pelanggan, tabel barang (ketebalan + warna kategori tampil di deskripsi bila ada), ringkasan Subtotal → Diskon (bila ada) → TOTAL **tanpa baris PPN** (toko non-PKP), status pembayaran LUNAS / BAYAR SEBAGIAN / BELUM BAYAR beserta sisa tagihan, syarat pembayaran, dan tanda tangan Hormat Kami dengan nama terang kasir penerbit. Logo toko dan info rekening belum tampil — Pengaturan belum punya field-nya; terbilang belum ada (belum ada helper-nya).
+Invoice resmi mengikuti format **FKP (Faktur Penjualan) standar** (sejak 0.6.1): judul FAKTUR PENJUALAN, nomor + tanggal faktur, jatuh tempo = tanggal jual + 14 hari, blok pembeli dari master pelanggan, tabel barang (ketebalan + warna kategori tampil di deskripsi bila ada), ringkasan Subtotal → Diskon (bila ada) → TOTAL **tanpa baris PPN** (toko non-PKP), status pembayaran LUNAS / BAYAR SEBAGIAN / BELUM BAYAR beserta sisa tagihan, syarat pembayaran, dan tanda tangan Hormat Kami dengan nama terang kasir penerbit. Logo toko tampil di kop (pengaturan `store_logo`, default logo bawaan toko, 0.13.0). Info rekening belum tampil — Pengaturan belum punya field-nya; terbilang belum ada (belum ada helper-nya).
 
-Surat jalan sudah terbit dengan penomoran sendiri (SJ-SB/, sejak 0.8.6): dibuat dari penjualan yang sudah terbit, satu aktif per penjualan, format mengikuti contoh lapangan (kendaraan/supir, tabel barang, tanda tangan Penerima/Gudang/Hormat Kami dengan nama terang penerbit). Rencana: surat pre order diterbitkan dengan penomoran sendiri; semua surat (surat jalan, surat pre order, invoice, nota) tercantum logo toko dan ditandatangani oleh kasir yang menerbitkan — slot logo sudah siap di renderer, file logonya belum ada.
+Surat jalan sudah terbit dengan penomoran sendiri (SJ-SB/, sejak 0.8.6): dibuat dari penjualan yang sudah terbit, satu aktif per penjualan, format mengikuti contoh lapangan (kendaraan/supir, tabel barang, tanda tangan Penerima/Gudang/Hormat Kami dengan nama terang penerbit). Rencana: surat pre order diterbitkan dengan penomoran sendiri; semua surat (surat jalan, surat pre order, invoice, nota) tercantum logo toko (terpasang 0.13.0; surat pre order belum dibangun) dan ditandatangani oleh kasir yang menerbitkan.
 
 ## 5. Arsitektur
 
@@ -86,14 +86,100 @@ Halaman front-end (dibuat otomatis saat aktivasi, idempoten — page id tersimpa
 |---|---|---|---|
 | Dashboard Utama | `/dashboard/` | `[sb_dashboard]` | Sapaan, tile menu per peran (semua bertaut), ringkasan penjualan hari ini / stok menipis / shift aktif |
 | POS Kasir | `/pos/` (juga beranda) | `[sb_pos]` | Terminal kasir layar penuh + shift |
-| Penjualan | `/penjualan/` | `[sb_sales]` | Daftar + detail penjualan, cetak invoice, surat jalan |
-| Stok & Gudang | `/stok/` | `[sb_stock]` | Saldo per gudang + badge warna ketebalan, kartu stok, stok menipis; transfer + penyesuaian stok (`sb_manage_inventory`) |
-| Pembelian | `/pembelian/` | `[sb_purchasing]` | Daftar + detail PO; penerimaan barang + pembayaran hutang (`sb_manage_purchasing`) |
-| Pembukuan & Laporan | `/laporan/` | `[sb_reports]` | Laba rugi, neraca, arus kas, buku besar, umur piutang, jurnal, kas & bank; tutup periode (`sb_close_period`) |
-| Karyawan & Absensi | `/karyawan/` | `[sb_hr]` | Daftar karyawan, rekap absensi bulanan, izin/cuti + persetujuan (`sb_approve_leave`), tautan halaman scan absensi |
-| Penggajian | `/penggajian/` | `[sb_payroll]` | Periode gaji: pratinjau → proses → kunci, cetak slip gaji, laporan penggajian (CRUD komponen gaji tetap di wp-admin) |
+| Penjualan | `/penjualan/` | `[sb_sales]` | Daftar + detail penjualan, cetak invoice, surat jalan, tambah pembayaran + batalkan penjualan, master pelanggan |
+| Stok & Gudang | `/stok/` | `[sb_stock]` | Saldo per gudang + badge warna ketebalan, kartu stok, stok menipis; transfer + penyesuaian stok (`sb_manage_inventory`); Master Data: barang, kategori, satuan & konversi, gudang |
+| Pembelian | `/pembelian/` | `[sb_purchasing]` | Daftar + detail PO; **buat + ubah PO**, setujui/batalkan, penerimaan barang + pembayaran hutang (`sb_manage_purchasing`), master supplier |
+| Pembukuan & Laporan | `/laporan/` | `[sb_reports]` | Laba rugi, neraca, arus kas, buku besar, umur piutang, jurnal, kas & bank; catat biaya operasional (`sb_manage_journal`); tutup periode (`sb_close_period`) |
+| Karyawan & Absensi | `/karyawan/` | `[sb_hr]` | CRUD karyawan + dokumen + riwayat, nonaktifkan + reset perangkat, rekap absensi bulanan, izin/cuti + persetujuan (`sb_approve_leave`), tautan halaman Scan Absensi front-end |
+| Penggajian | `/penggajian/` | `[sb_payroll]` | Periode gaji: pratinjau → proses → kunci, ubah item draft, cetak slip gaji, laporan penggajian; komponen gaji (Super Admin), lembur, kasbon, gaji pokok |
+| Scan Absensi | `/scan-absensi/` | `[sb_scan_attendance]` | Pegawai login lalu scan barcode untuk dirinya sendiri (tanpa dropdown karyawan); identitas dari akun login yang ditautkan ke data karyawan; GPS + jarak + device binding + jam buka 07:00/terlambat 08:00; scan kedua = pulang |
+| Pengaturan Toko | `/pengaturan/` | `[sb_settings]` | Form pengaturan toko (nama, slogan, alamat, kontak, logo, jam absensi) — hanya Super Admin (`sb_manage_settings`) |
 
 **Kunci wp-admin (`AccessControl`):** user `sb_admin`/`sb_cashier`/`sb_warehouse`/`sb_finance`/`sb_employee` yang membuka /wp-admin dialihkan ke Dashboard Utama, admin bar disembunyikan, dan login diarahkan ke Dashboard Utama. Yang tetap boleh wp-admin: `administrator` + `sb_owner` (Super Admin, akun Owner). admin-ajax.php & admin-post.php dikecualikan (dipakai POS dan cetak dokumen front-end); daftar peran yang dikunci bisa diubah via konstanta `SB_LOCKED_ADMIN_ROLES` atau filter `sb_locked_admin_roles`.
+
+### Semua form di halaman depan + tanpa refresh (sejak 0.14.0, Fase 3)
+
+Sejak 0.14.0 **tidak ada lagi form operasional yang hanya ada di wp-admin** — setiap input/output plugin bisa dilakukan dari halaman depan pada tabel di atas (menu wp-admin plugin tetap tampil untuk administrator/sb_owner sebagai jalur cadangan). Yang tetap di wp-admin hanyalah milik **WP inti, bukan form plugin**: manajemen user WordPress, WPCode, Elementor, dan pengelolaan plugin itu sendiri. Dua pengecualian bentuk: POS memang sudah AJAX penuh sejak awal, dan halaman Scan Absensi mempertahankan alur redirect-nya (halaman kios satu tujuan — hasil scan adalah layarnya).
+
+Semua form halaman depan (atribut `data-sb-form`) dikirim via **AJAX** (`admin-ajax.php`) dan hasilnya mengganti fragmen halaman di tempat — tidak ada reload penuh untuk simpan/hapus/setujui. Handler admin-post tetap terdaftar sebagai fallback bila JavaScript mati. Di baliknya:
+
+- `Core\Frontend\DataVersion` — penanda versi data per modul (dashboard, sales, stock, purchasing, hr, payroll, accounting, settings) di option `sb_data_versions`. Setiap penulisan yang berhasil di service/repository — dari halaman depan, wp-admin, maupun POS — menaikkan versi modulnya; versi `dashboard` ikut naik karena ringkasannya agregat.
+- `Core\Frontend\SyncEngine` — endpoint ringan `sb_data_versions` (peta versi) dan `sb_fe_fragment` (HTML fragmen satu modul), plus pembungkus handler AJAX seragam (cek capability → nonce → proses → JSON berisi pesan + versi terbaru + fragmen pengganti).
+- `assets/js/sb-sync.js` — memeriksa versi tiap **±20 detik** (dilewati saat tab tidak terlihat) dan memuat ulang hanya fragmen modul yang versinya berubah; **BroadcastChannel** memberi sinkron instan antar-tab dalam browser yang sama.
+
+Batas yang jujur: antar perangkat/peramban, sinkronnya **per interval polling (±20 detik), bukan push server** — tetapi halaman tidak pernah perlu di-refresh manual. Cetak dokumen (invoice, surat jalan, slip gaji) tetap tautan biasa karena hasilnya dokumen cetak, bukan pengiriman form.
+
+### Kerangka aplikasi + navigasi tanpa reload + stepper (sejak 0.15.0, Fase 3.1)
+
+Sejak 0.15.0 semua halaman depan (kecuali POS — lihat di bawah) dirender di dalam **kerangka aplikasi** yang sama oleh `Core\Frontend\AppShell`:
+
+- **Bar atas bermerek** — logo + nama toko dari Pengaturan, navigasi utama berisi hanya halaman yang boleh diakses user yang login (mengikuti capability, sumbernya sama dengan tile Dashboard) dengan penanda aktif pada halaman semasa, lalu nama user + tautan **Keluar**.
+- **Judul + breadcrumb** — setiap tampilan modul diawali breadcrumb *Dashboard / Modul / Sub-halaman* dan judul halaman; keduanya bagian dari fragmen, jadi ikut berganti saat tampilan berpindah.
+
+**Navigasi di dalam modul tidak lagi memuat ulang halaman.** Tautan daftar ↔ detail ↔ form, tab, dan form filter memakai atribut `data-sb-nav` / `data-sb-nav-form`: `sb-sync.js` memuat fragmen tujuan lewat endpoint `sb_fe_fragment`, mengganti konten di tempat, dan memperbarui URL dengan `pushState` (tombol Back/Forward browser tetap bekerja). URL berparameter (`?po_id=…`, `?view=…`, `?tab=…`) tetap sah sebagai tautan langsung dan fallback bila JavaScript mati. Master data kini tampil sebagai **tab** sejajar halaman operasional: Stok = *Stok | Mutasi | Master Data*, Pembelian = *Daftar PO | Supplier*, Karyawan = *Karyawan | Absensi & Izin*.
+
+**Alur bertahap dengan satu aksi utama.** Detail PO menampilkan stepper **Draft → Disetujui → Penerimaan Barang → Pembayaran → Selesai** dan kartu "Langkah berikutnya" berisi satu tombol primer sesuai status (draft: *Setujui PO*; disetujui: *Terima Barang*; diterima: *Bayar Hutang*; selesai: pemberitahuan lunas) — aksi lain tampil sekunder. Detail Penjualan memakai pola yang sama: **Terbit → Surat Jalan → Pembayaran → Lunas**.
+
+**Header ganda — matikan salah satu.** Plugin kini menggambar bar atasnya sendiri. Bila situs juga mengaktifkan **snippet header WPCode** (`snippets/wpcode-header-sagara-baja.php`), header akan tampil dobel. Matikan bar bawaan plugin dengan salah satu cara:
+
+```php
+// wp-config.php
+define( 'SB_APP_SHELL', false );
+```
+
+atau lewat filter di tema/plugin pendamping: `add_filter( 'sb_app_shell_enabled', '__return_false' );`
+
+**Pengecualian POS:** halaman kasir adalah terminal layar penuh (gelap) yang sudah memiliki header bermereknya sendiri (logo + nama toko + kasir + shift), jadi tidak dibungkus kerangka aplikasi terang. Layar tamu (ajakan login) dan kartu "Akses Ditolak" juga tetap tanpa bar atas.
+
+### Kanvas aplikasi: tema tidak terlihat + beranda Dashboard (sejak 0.15.1, Fase 3.2)
+
+Sejak 0.15.1 halaman-halaman plugin adalah **aplikasi penuh**, bukan halaman blog bertema. `Core\Frontend\AppCanvas` (filter `template_include`, prioritas 99) menukar template setiap halaman aplikasi dengan **template kanvas bawaan plugin** `templates/app-canvas.php` — berkas polos yang hanya memuat `wp_head()`, konten halaman (`the_content()`), dan `wp_footer()`. Header tema, judul halaman tema, menu daftar-semua-halaman bawaan WordPress, dan sidebar tema **tidak dirender sama sekali** di halaman aplikasi; yang tampil hanya bar aplikasi plugin + konten modulnya. Aset plugin (`sb-frontend.css`, `sb-sync.js`) tetap termuat lewat `wp_head()`/`wp_footer()` kanvas. Halaman yang dikenali sebagai halaman aplikasi memakai aturan yang sama dengan pemuat aset: slug halaman yang dikelola plugin (dashboard, pos, penjualan, stok, pembelian, laporan, karyawan, penggajian, scan-absensi, pengaturan), halaman yang kontennya memuat shortcode plugin, atau halaman rakitan Elementor yang meta `_elementor_data`-nya memuat shortcode plugin. Halaman WordPress di luar itu tidak disentuh dan tetap memakai tema seperti biasa.
+
+Melengkapinya: **judul halaman plugin bersih** tanpa sufiks nama toko ("Dashboard", "Penjualan", "Pengaturan Toko", dst. — judul tab browser tetap wajar lewat mekanisme WordPress), judul halaman lama yang masih bersufiks **bermigrasi otomatis dan idempoten** setiap halaman dipastikan (`PageManager`), dan **admin bar WordPress disembunyikan khusus di halaman aplikasi** untuk semua peran — wp-admin tetap dapat dibuka langsung lewat URL oleh peran yang berhak.
+
+**Halaman depan situs adalah Dashboard.** Atas instruksi pemilik situs, root situs menunjuk ke halaman Dashboard plugin (`show_on_front` = page, `page_on_front` = halaman Dashboard) — diatur idempoten saat aktivasi/pembuatan halaman Dashboard; halaman Kasir POS tidak lagi dipasang sebagai beranda dan tetap diakses dari /pos/ atau navigasi aplikasi.
+
+### Notifikasi perubahan antar-halaman (sejak 0.16.0)
+
+Mesin sinkron Fase 3 memuat ulang fragmen secara diam-diam; sejak 0.16.0 setiap perubahan juga **muncul sebagai notifikasi yang bisa dibaca manusia** di halaman yang terdampak, supaya pemakai tahu ada PO/stok bertambah atau berkurang tanpa menebak. Arsitekturnya menempel pada mesin yang sama, tanpa push server dan tanpa mengubah interval polling:
+
+- **Log peristiwa (`Core\Frontend\ChangeLog`).** Setiap `DataVersion::bump()` kini juga mencatat satu peristiwa ringkas berbahasa Indonesia ke ring-buffer option `sb_change_events` (maks 100 peristiwa terakhir, id naik monoton): modul, teks peristiwa (APA yang berubah + angka kunci + nama pelaku, ditempel otomatis sebagai "(oleh Nama)"), `user_id` pelaku, token tab pelaku (`sb_client_id`), dan waktu. Service/repository boleh mendaftarkan **pesan spesifik** lewat `ChangeLog::note($module, $pesan)` tepat sebelum bump — mis. "Stok berkurang: Hollow 4×4 -5 di Gudang Utama — NOT-NR/2026/00012 (sisa 37)"; bump mengonsumsi pesan itu, dan bila tidak ada pesan spesifik tercatat **pesan generik per modul** ("Data Pembelian diperbarui.") — jadi tidak ada bump tanpa peristiwa. Pencatatan terjadi di lapisan service/repository, sehingga penulisan dari front-end, POS, maupun wp-admin sama-sama tercatat.
+- **Pengiriman.** Endpoint versi yang sudah ada (`sb_data_versions`, dan respons fragmen/form AJAX) kini juga mengembalikan peristiwa baru sejak id terakhir yang dilihat klien (`sb_since_event`), tersaring **capability per modul** — user hanya menerima peristiwa modul yang boleh ia akses. Polling tetap ±20 detik; `BroadcastChannel` meneruskan peristiwa seketika antar-tab satu browser. Setiap tab menghasilkan token `sb_client_id` di `sessionStorage` yang dikirim pada semua permintaan AJAX; peristiwa perbuatan tab sendiri (user_id + client_id sama) **ditekan di klien** — pelaku tidak menerima notif atas perbuatannya sendiri, tetapi user yang sama di tab/perangkat lain tetap menerimanya.
+- **Tampilan.** Peristiwa yang relevan dengan halaman semasa muncul sebagai **toast** bertumpuk di pojok halaman (label modul + teks + waktu relatif, ±8 detik, bisa ditutup): Dashboard menerima semua modul yang user berhak, halaman Stok ikut menerima Penjualan dan Pembelian karena stoknya terdampak, halaman lain menerima modulnya sendiri. **Lonceng di bar aplikasi (`AppShell`)** membawa badge jumlah belum dibaca dan panel berisi 20 peristiwa terakhir; membuka panel menandai semua terbaca (endpoint `sb_notif_mark_read`; status baca per user disimpan di user_meta `sb_notif_last_read`), jadi notifikasi yang terlewat tetap bisa dibaca kembali.
+
+### Surat jalan memuat penerima + kuantitas nilai aktual (sejak 0.16.1)
+
+Dua perbaikan dokumen cetak atas laporan user:
+
+- **Surat jalan memuat penerima pengiriman.** `sb_delivery_notes` punya kolom `recipient_name` / `recipient_address` / `recipient_phone` (Migration_019). Form pembuatan surat jalan (front-end maupun wp-admin) menampilkan ketiganya **terisi awal dari data pelanggan** penjualan dan dapat diubah — penerima di lokasi antar sering berbeda dari pembeli. Cetakan menampilkan blok berbingkai **"DIANTAR KEPADA:"** sebagai blok utama dengan rantai fallback: isian penerima tersimpan → data pelanggan → "Umum"; blok Pelanggan tetap ada di bawahnya sebagai info pembeli.
+- **Kuantitas tercetak sebagai nilai aktual.** Semua dokumen cetak (Faktur Penjualan, nota/struk POS — keduanya dari `PdfInvoiceService` — dan surat jalan termasuk totalnya) memformat jumlah dengan `MoneyFormat::qty()`: bulat tanpa desimal (5 → "5"), pecahan dengan koma Indonesia tanpa nol ekor (2.5 → "2,5"), ribuan berpemisah titik. Format uang tidak berubah (tetap integer Rupiah).
+
+### Tampilan front-end biru–putih (sejak 0.13.1)
+
+Semua shortcode front-end memakai satu stylesheet bersama, `assets/css/sb-frontend.css`, yang dimuat oleh `Core\Frontend\FrontendAssets` **hanya** di halaman yang memuat shortcode plugin — dideteksi dari slug halaman plugin, shortcode di isi konten, atau shortcode di data Elementor (`_elementor_data`, tempat widget Shortcode Elementor menyimpan teksnya). Setiap output shortcode terbungkus container `.sb-app` (maks. 1100px, terpusat) dengan kartu, tabel, tombol, dan formulir bergaya sama, plus aturan responsif untuk HP.
+
+Palet mengikuti logo Sagara Baja (`assets/images/logo.png`, biru royal ± `#0050f0`) di atas putih:
+
+| Variabel CSS | Nilai | Pemakaian |
+|---|---|---|
+| `--sb-blue` | `#0050e6` | Biru utama: tombol, tautan, aksen |
+| `--sb-blue-dark` | `#003fa8` | Hover & ujung gelap gradasi hero/header |
+| `--sb-navy` | `#0a2470` | Teks penekanan di atas biru muda |
+| `--sb-sky` | `#e8f1fe` | Latar header tabel & chip |
+| `--sb-mist` | `#f4f8ff` | Latar section bergantian |
+| `--sb-border` | `#d3e0f5` | Garis tepi kartu & tabel |
+| `--sb-ink` / `--sb-muted` | `#0f172a` / `#64748b` | Teks utama / sekunder |
+| `--sb-white` | `#ffffff` | Latar kartu |
+
+**Header bermerek (WPCode):** berkas `snippets/wpcode-header-sagara-baja.php` adalah snippet PHP siap tempel untuk plugin WPCode di situs toko — mencetak header biru–putih (logo + nama toko dari Pengaturan, navigasi sesuai capability user, nama user + Keluar) hanya di 9 halaman front-end plugin, lewat hook `wp_body_open`. Petunjuk pemasangan lengkap ada di kepala berkas itu. Snippet bersifat mandiri (CSS-nya ikut tercetak), jadi header tetap tampil walau stylesheet plugin belum termuat.
+
+**Panduan merakit halaman di Elementor:** tidak perlu widget HTML khusus — shortcode merender seluruh isi halaman.
+
+1. Buat/edit Page WordPress (atau pakai halaman otomatis plugin — isinya sudah shortcode yang benar).
+2. Edit dengan Elementor → tambahkan satu **Section** (container penuh, lebar konten "Boxed" ±1100px selaras container plugin).
+3. Di dalam section, letakkan satu **widget Shortcode** dan isi dengan shortcode halamannya, mis. `[sb_dashboard]`, `[sb_sales]`, `[sb_stock]`, dst.
+4. Header: aktifkan snippet WPCode di atas; matikan header tema khusus untuk halaman-halaman plugin bila tampil dobel (Theme Builder → kondisi tampilan).
+5. Simpan. Stylesheet plugin termuat otomatis karena shortcode terdeteksi dari data Elementor — tidak perlu menambahkan CSS apa pun di Elementor.
 
 ```
 sagara-baja-suite/
@@ -106,12 +192,13 @@ sagara-baja-suite/
 │   ├── purchasing/         # PurchaseOrderService, GoodsReceiptService, SupplierPaymentService, PurchasingAdmin (Admin UI sejak slice Sprint 4), PurchasingFrontend (halaman /pembelian/)
 │   ├── accounting/         # JournalService, CashBankService, ExpenseService, PeriodService, ReportService, AccountingAdmin, ReportsFrontend (halaman /laporan/)
 │   ├── hr/                 # EmployeeRepository, EmployeeDocumentRepository, EmployeeHistoryRepository, EmployeeSeeder, HrAdmin (Sprint 5 selesai 0.8.4), HrFrontend (halaman /karyawan/)
-│   ├── attendance/         # AttendanceService, BarcodeService, ScanService, AttendanceAdmin (Sprint 5 + revisi 0.8.2)
+│   ├── attendance/         # AttendanceService, BarcodeService, ScanService, AttendanceAdmin (Sprint 5 + revisi 0.8.2) + ScanFrontend /scan-absensi/ (0.13.0)
 │   ├── payroll/            # PayrollService, PayrollComponentService, PayslipService, PayrollReportService, PayrollAdmin, PayrollComponentAdmin (Sprint 6 + laporan gaji 0.8.1 + komponen gaji 0.8.3), PayrollFrontend (halaman /penggajian/)
 │   ├── reports/            # Kerangka — Sprint 7 (dashboard + ekspor menyusul; laporan per modul ada di modul masing-masing)
 │   ├── invoice/            # Kerangka — dokumen cetak saat ini di sales/PdfInvoiceService
 │   └── pos/                # Kerangka — terminal POS saat ini di sales/PosFrontend
-├── assets/
+├── assets/                 # css/sb-frontend.css (gaya front-end bersama) + js/sb-sync.js (AJAX + sinkron antar-halaman) + images/logo.png
+├── snippets/               # Snippet siap tempel untuk situs: header WPCode biru–putih
 ├── database/               # SQL dump siap pakai
 └── tests/                  # Unit test mandiri (tanpa PHPUnit)
 ```

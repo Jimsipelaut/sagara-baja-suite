@@ -1,0 +1,124 @@
+<?php
+namespace SagaraBaja\Tests\Frontend;
+
+use SagaraBaja\Core\Frontend\FrontendAssets;
+use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
+
+/**
+ * FrontendAssetsTest — stylesheet front-end bersama (0.13.1).
+ *
+ * Berkas CSS biru–putih harus ada dengan variabel palet logo, hook
+ * enqueue harus terdaftar, dan keputusan "halaman ini butuh CSS"
+ * harus benar untuk slug plugin, shortcode di konten, shortcode di
+ * data Elementor, dan halaman biasa (tidak dimuat).
+ * Markup shortcode juga dikunci memakai pembungkus .sb-app.
+ */
+class FrontendAssetsTest {
+
+	public function run(): void {
+		$this->test_css_file_exists_with_palette();
+		$this->test_register_hooks_enqueue();
+		$this->test_needs_assets_by_slug();
+		$this->test_needs_assets_by_shortcode_content();
+		$this->test_needs_assets_by_elementor_data();
+		$this->test_plain_page_needs_nothing();
+		$this->test_style_url_points_to_asset();
+		$this->test_shortcodes_wrapped_in_sb_app();
+		$this->test_guest_dashboard_uses_sb_app_classes();
+	}
+
+	private function css(): string {
+		return (string) file_get_contents( SB_PLUGIN_DIR . 'assets/css/sb-frontend.css' );
+	}
+
+	private function test_css_file_exists_with_palette(): void {
+		$css = $this->css();
+		assert( $css !== '', 'Berkas assets/css/sb-frontend.css harus ada dan tidak kosong.' );
+		assert( str_contains( $css, '--sb-blue: #0050e6' ), 'Palet harus memuat biru utama logo #0050e6.' );
+		assert( str_contains( $css, '--sb-blue-dark: #003fa8' ), 'Palet harus memuat biru gelap #003fa8.' );
+		assert( str_contains( $css, '.sb-app' ), 'CSS harus dibatasi ke pembungkus .sb-app.' );
+		assert( str_contains( $css, '.sb-container' ), 'CSS harus memuat kelas container.' );
+		assert( str_contains( $css, '@media' ), 'CSS harus memuat aturan responsif.' );
+		echo "  [PASS] test_css_file_exists_with_palette\n";
+	}
+
+	private function test_register_hooks_enqueue(): void {
+		$GLOBALS['_mock_hooks'] = [];
+		FrontendAssets::register();
+		$found = false;
+		foreach ( $GLOBALS['_mock_hooks'] as $hook ) {
+			if ( $hook[0] === 'action' && $hook[1] === 'wp_enqueue_scripts' ) {
+				$found = true;
+			}
+		}
+		assert( $found, 'FrontendAssets::register() harus mengaitkan wp_enqueue_scripts.' );
+		echo "  [PASS] test_register_hooks_enqueue\n";
+	}
+
+	private function post( string $slug, string $content ): object {
+		return (object) [ 'post_name' => $slug, 'post_content' => $content ];
+	}
+
+	private function test_needs_assets_by_slug(): void {
+		assert( FrontendAssets::post_needs_assets( $this->post( 'dashboard', '' ) ), 'Slug dashboard harus memuat CSS.' );
+		assert( FrontendAssets::post_needs_assets( $this->post( 'penggajian', '' ) ), 'Slug penggajian harus memuat CSS.' );
+		assert( FrontendAssets::post_needs_assets( $this->post( 'pos', '' ) ), 'Slug pos harus memuat CSS.' );
+		echo "  [PASS] test_needs_assets_by_slug\n";
+	}
+
+	private function test_needs_assets_by_shortcode_content(): void {
+		assert( FrontendAssets::post_needs_assets( $this->post( 'halaman-biasa', 'Konten [sb_sales] di sini.' ) ), 'Shortcode di konten harus memicu CSS.' );
+		assert( FrontendAssets::post_needs_assets( $this->post( '', '[sb_scan_attendance]' ) ), 'Shortcode scan harus memicu CSS.' );
+		echo "  [PASS] test_needs_assets_by_shortcode_content\n";
+	}
+
+	private function test_needs_assets_by_elementor_data(): void {
+		$elementor = '{"elType":"section","elements":[{"elType":"widget","widgetType":"shortcode","settings":{"shortcode":"[sb_hr]"}}]}';
+		assert( FrontendAssets::post_needs_assets( $this->post( 'halaman-elementor', '' ), $elementor ), 'Shortcode di data Elementor harus memicu CSS.' );
+		echo "  [PASS] test_needs_assets_by_elementor_data\n";
+	}
+
+	private function test_plain_page_needs_nothing(): void {
+		assert( ! FrontendAssets::post_needs_assets( $this->post( 'tentang-kami', 'Halaman profil biasa.' ) ), 'Halaman biasa TIDAK boleh memuat CSS plugin.' );
+		assert( ! FrontendAssets::post_needs_assets( $this->post( '', '' ), '' ), 'Pos kosong tidak memuat CSS.' );
+		echo "  [PASS] test_plain_page_needs_nothing\n";
+	}
+
+	private function test_style_url_points_to_asset(): void {
+		assert( str_ends_with( FrontendAssets::style_url(), 'assets/css/sb-frontend.css' ), 'URL stylesheet harus menunjuk berkas aset.' );
+		echo "  [PASS] test_style_url_points_to_asset\n";
+	}
+
+	private function test_shortcodes_wrapped_in_sb_app(): void {
+		$files = [
+			'modules/dashboard/Frontend/DashboardFrontend.php',
+			'modules/sales/Frontend/SalesFrontend.php',
+			'modules/inventory/Frontend/StockFrontend.php',
+			'modules/purchasing/Frontend/PurchasingFrontend.php',
+			'modules/accounting/Frontend/ReportsFrontend.php',
+			'modules/hr/Frontend/HrFrontend.php',
+			'modules/payroll/Frontend/PayrollFrontend.php',
+			'modules/attendance/Frontend/ScanFrontend.php',
+		];
+		foreach ( $files as $rel ) {
+			$src = (string) file_get_contents( SB_PLUGIN_DIR . $rel );
+			assert( str_contains( $src, 'sb-app sb-container' ), "{$rel} harus membungkus output dengan .sb-app .sb-container." );
+			assert( str_contains( $src, 'sb-app sb-auth-card' ), "{$rel} harus memakai .sb-auth-card untuk ajakan login." );
+			assert( str_contains( $src, 'sb-app sb-denied-card' ) || str_contains( $rel, 'Dashboard' ), "{$rel} harus memakai .sb-denied-card untuk akses ditolak." );
+		}
+		$pos = (string) file_get_contents( SB_PLUGIN_DIR . 'modules/sales/Frontend/PosFrontend.php' );
+		assert( str_contains( $pos, 'sb-app sb-pos-app' ), 'POS harus memakai .sb-app pada akar terminalnya.' );
+		echo "  [PASS] test_shortcodes_wrapped_in_sb_app\n";
+	}
+
+	private function test_guest_dashboard_uses_sb_app_classes(): void {
+		global $wpdb;
+		$wpdb->reset();
+		$GLOBALS['_mock_caps']      = [];
+		$GLOBALS['_mock_logged_in'] = false;
+		$GLOBALS['_mock_options']   = [];
+		$html = DashboardFrontend::render_shortcode();
+		assert( str_contains( $html, 'sb-app sb-auth-card' ), 'Ajakan login dashboard harus terbungkus .sb-app .sb-auth-card.' );
+		echo "  [PASS] test_guest_dashboard_uses_sb_app_classes\n";
+	}
+}

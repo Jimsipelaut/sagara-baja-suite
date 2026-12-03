@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Hr\Repositories;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
 }
@@ -76,6 +78,7 @@ class EmployeeHistoryRepository {
 			throw new \RuntimeException( 'Gagal menyimpan riwayat karyawan: ' . $this->wpdb->last_error );
 		}
 
+		DataVersion::bump( 'hr' );
 		return (int) $this->wpdb->insert_id;
 	}
 

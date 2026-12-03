@@ -5,6 +5,7 @@
 define( 'SB_TEST_SUITE', true );
 define( 'SB_VERSION', '0.2.0-inventory' );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
+define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
 define( 'SB_TABLE_PREFIX', 'sb_' );
 
 if ( ! defined( 'ARRAY_A' ) ) {
@@ -99,6 +100,22 @@ if ( ! function_exists( 'update_option' ) ) {
     }
 }
 
+// Mock user_meta (Notifikasi Perubahan 0.16.0 — penanda baca lonceng).
+$GLOBALS['_mock_user_meta'] = [];
+if ( ! function_exists( 'get_user_meta' ) ) {
+    function get_user_meta( $user_id, $key = '', $single = false ) {
+        $value = $GLOBALS['_mock_user_meta'][ (int) $user_id ][ $key ] ?? '';
+        return $single ? $value : [ $value ];
+    }
+}
+
+if ( ! function_exists( 'update_user_meta' ) ) {
+    function update_user_meta( $user_id, $key, $value ) {
+        $GLOBALS['_mock_user_meta'][ (int) $user_id ][ $key ] = $value;
+        return true;
+    }
+}
+
 if ( ! function_exists( 'wp_parse_args' ) ) {
     function wp_parse_args( $args, $defaults = [] ) {
         if ( is_object( $args ) ) {
@@ -127,6 +144,7 @@ $GLOBALS['_mock_caps']    = [];
 $GLOBALS['_mock_filters'] = [];
 $GLOBALS['_mock_posts']   = [];
 $GLOBALS['_mock_post_seq'] = 100;
+$GLOBALS['_mock_redirect_url'] = null;
 
 if ( ! function_exists( 'add_action' ) ) {
     function add_action( $tag, $callback = null, $priority = 10, $args = 1 ) {
@@ -206,8 +224,20 @@ if ( ! function_exists( 'esc_url' ) ) {
     }
 }
 
+if ( ! function_exists( 'esc_url_raw' ) ) {
+    function esc_url_raw( $url ) {
+        return (string) $url;
+    }
+}
+
 if ( ! function_exists( 'esc_attr' ) ) {
     function esc_attr( $text ) {
+        return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' );
+    }
+}
+
+if ( ! function_exists( 'esc_textarea' ) ) {
+    function esc_textarea( $text ) {
         return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' );
     }
 }
@@ -221,6 +251,134 @@ if ( ! function_exists( 'wp_create_nonce' ) ) {
 if ( ! function_exists( 'wp_verify_nonce' ) ) {
     function wp_verify_nonce( $nonce, $action ) {
         return $nonce === 'nonce-' . $action;
+    }
+}
+
+// ── Pengecualian alur kontrol untuk tes handler admin-post ──
+// Di WordPress nyata, check_admin_referer/wp_die menghentikan request
+// dan wp_safe_redirect + exit mengakhiri handler. Di harness, ketiganya
+// melempar agar tes bisa mengasersi penolakan/redirect tanpa mematikan
+// runner (exit di dalam tes akan membunuh seluruh suite).
+if ( ! class_exists( 'SB_Test_Redirect_Exception' ) ) {
+    class SB_Test_Redirect_Exception extends \Exception {
+        public string $url = '';
+        public function __construct( string $url ) {
+            $this->url = $url;
+            parent::__construct( 'redirect: ' . $url );
+        }
+    }
+}
+if ( ! class_exists( 'SB_Test_Wp_Die_Exception' ) ) {
+    class SB_Test_Wp_Die_Exception extends \Exception {
+    }
+}
+
+if ( ! function_exists( 'check_admin_referer' ) ) {
+    function check_admin_referer( $action, $query_arg = '_wpnonce' ) {
+        $nonce = $_REQUEST[ $query_arg ] ?? '';
+        if ( ! wp_verify_nonce( $nonce, $action ) ) {
+            throw new SB_Test_Wp_Die_Exception( 'Nonce tidak valid.' );
+        }
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_die' ) ) {
+    function wp_die( $message = '', $title = '', $args = [] ) {
+        throw new SB_Test_Wp_Die_Exception( (string) $message );
+    }
+}
+
+// ── Mock AJAX (Fase 3): wp_send_json_* mencatat payload lalu melempar
+// SB_Test_Json_Exception agar tes bisa mengasersi respons tanpa exit;
+// check_ajax_referer berperilaku sama seperti check_admin_referer.
+if ( ! class_exists( 'SB_Test_Json_Exception' ) ) {
+    class SB_Test_Json_Exception extends \Exception {
+        public array $payload = [];
+        public function __construct( array $payload ) {
+            $this->payload = $payload;
+            parent::__construct( 'json: ' . (string) wp_json_encode( $payload ) );
+        }
+    }
+}
+
+if ( ! function_exists( 'check_ajax_referer' ) ) {
+    function check_ajax_referer( $action = -1, $query_arg = false, $stop = true ) {
+        $nonce = '';
+        if ( $query_arg && isset( $_REQUEST[ $query_arg ] ) ) {
+            $nonce = $_REQUEST[ $query_arg ];
+        } elseif ( isset( $_REQUEST['_ajax_nonce'] ) ) {
+            $nonce = $_REQUEST['_ajax_nonce'];
+        } elseif ( isset( $_REQUEST['_wpnonce'] ) ) {
+            $nonce = $_REQUEST['_wpnonce'];
+        }
+        if ( ! wp_verify_nonce( $nonce, $action ) ) {
+            throw new SB_Test_Wp_Die_Exception( 'Nonce AJAX tidak valid.' );
+        }
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_send_json_success' ) ) {
+    function wp_send_json_success( $data = null, $status_code = null, $flags = 0 ) {
+        $payload = [ 'success' => true, 'data' => $data ];
+        $GLOBALS['_mock_json_response'] = $payload;
+        throw new SB_Test_Json_Exception( $payload );
+    }
+}
+
+if ( ! function_exists( 'wp_send_json_error' ) ) {
+    function wp_send_json_error( $data = null, $status_code = null, $flags = 0 ) {
+        $payload = [ 'success' => false, 'data' => $data ];
+        $GLOBALS['_mock_json_response'] = $payload;
+        throw new SB_Test_Json_Exception( $payload );
+    }
+}
+
+if ( ! function_exists( 'wp_safe_redirect' ) ) {
+    function wp_safe_redirect( $url, $status = 302, $x_redirect_by = 'WordPress' ) {
+        $GLOBALS['_mock_redirect_url'] = (string) $url;
+        throw new SB_Test_Redirect_Exception( (string) $url );
+    }
+}
+
+if ( ! function_exists( 'wp_nonce_field' ) ) {
+    function wp_nonce_field( $action, $name = '_wpnonce', $referer = true, $display = true ) {
+        $field = '<input type="hidden" name="' . esc_attr( $name ) . '" value="' . esc_attr( wp_create_nonce( $action ) ) . '" />';
+        if ( $display ) {
+            echo $field;
+        }
+        return $field;
+    }
+}
+
+if ( ! function_exists( 'esc_html__' ) ) {
+    function esc_html__( $text, $domain = 'default' ) {
+        return esc_html( $text );
+    }
+}
+
+if ( ! function_exists( 'esc_attr__' ) ) {
+    function esc_attr__( $text, $domain = 'default' ) {
+        return esc_attr( $text );
+    }
+}
+
+if ( ! function_exists( 'esc_html_e' ) ) {
+    function esc_html_e( $text, $domain = 'default' ) {
+        echo esc_html( $text );
+    }
+}
+
+if ( ! function_exists( 'esc_attr_e' ) ) {
+    function esc_attr_e( $text, $domain = 'default' ) {
+        echo esc_attr( $text );
+    }
+}
+
+if ( ! function_exists( 'esc_js' ) ) {
+    function esc_js( $text ) {
+        return addslashes( (string) $text );
     }
 }
 
@@ -238,8 +396,21 @@ if ( ! function_exists( 'wp_generate_uuid4' ) ) {
 }
 
 if ( ! function_exists( 'add_query_arg' ) ) {
-    function add_query_arg( $key, $value, $url ) {
-        return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . urlencode( (string) $key ) . '=' . urlencode( (string) $value );
+    // Bentuk array: add_query_arg( [ 'k' => 'v', ... ], $url ) — sama
+    // seperti WordPress nyata. Bentuk lama (kunci, nilai, url) tetap sama.
+    function add_query_arg( $key, $value = '', $url = '' ) {
+        if ( is_array( $key ) ) {
+            $args = $key;
+            $url  = (string) $value;
+        } else {
+            $args = [ (string) $key => $value ];
+            $url  = (string) $url;
+        }
+        $parts = [];
+        foreach ( $args as $k => $v ) {
+            $parts[] = urlencode( (string) $k ) . '=' . urlencode( (string) $v );
+        }
+        return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . implode( '&', $parts );
     }
 }
 
@@ -272,6 +443,21 @@ if ( ! function_exists( 'wp_insert_post' ) ) {
     }
 }
 
+if ( ! function_exists( 'wp_update_post' ) ) {
+    function wp_update_post( $data ) {
+        $id = (int) ( $data['ID'] ?? 0 );
+        if ( $id > 0 && isset( $GLOBALS['_mock_posts'][ $id ] ) ) {
+            foreach ( [ 'post_title', 'post_name', 'post_content', 'post_status', 'post_type' ] as $key ) {
+                if ( isset( $data[ $key ] ) ) {
+                    $GLOBALS['_mock_posts'][ $id ][ $key ] = $data[ $key ];
+                }
+            }
+            $GLOBALS['_mock_post_updates'][] = $data;
+        }
+        return $id;
+    }
+}
+
 // In-Memory wpdb Mock
 if ( ! class_exists( 'wpdb' ) ) {
     class wpdb {
@@ -281,6 +467,7 @@ if ( ! class_exists( 'wpdb' ) ) {
 }
 
 class MockWPDB extends wpdb {
+    public string $posts = 'wp_posts';
     public array $tables = [];
     public array $queries = [];
     public array $inserted_rows = [];
@@ -657,6 +844,17 @@ class MockWPDB extends wpdb {
             return null;
         }
 
+        // Employee by user_id (EmployeeRepository::findByUserId) — harus
+        // sebelum handler generik by-ID.
+        if ( preg_match( "/FROM [`]?wp_sb_employees[`]? WHERE user_id = (\\d+)/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_employees'] as $row ) {
+                if ( (int) ( $row['user_id'] ?? 0 ) === (int) $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
         // Absensi satu karyawan pada satu tanggal (AttendanceService::getDay)
         // — harus sebelum handler generik by-ID: 'employee_id = N' ikut
         // terbaca sebagai pola 'id = N' oleh handler generik.
@@ -750,6 +948,18 @@ class MockWPDB extends wpdb {
             return $found ? ( $output === 'ARRAY_A' ? $found : (object) $found ) : null;
         }
 
+        // Generic lookup by code: sb_suppliers, sb_customers (Fase 3 — findByCode)
+        if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE code = '([^']+)'/is", $query, $m ) ) {
+            $tbl  = 'wp_' . $m[1];
+            $code = $m[2];
+            foreach ( $this->tables[ $tbl ] ?? [] as $row ) {
+                if ( ( $row['code'] ?? '' ) === $code ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
         // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
         if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE.*(?:id|\.id) = (\d+)/is", $query, $m ) ) {
             $tbl = 'wp_' . $m[1];
@@ -775,6 +985,42 @@ class MockWPDB extends wpdb {
 
     public function get_var( string $query ) {
         $this->queries[] = $query;
+
+        // COUNT(*) generik dengan syarat kesetaraan sederhana (Fase 3 —
+        // pagar MasterDataRepository: produk per satuan, konversi per satuan).
+        if ( preg_match( "/SELECT COUNT\\(\\*\\) FROM [`]?wp_(sb_[a-z_]+)[`]? WHERE (.+)$/i", trim( $query ), $m ) ) {
+            $tbl   = 'wp_' . $m[1];
+            $where = trim( $m[2] );
+            $is_or = stripos( $where, ' OR ' ) !== false;
+            $parts = preg_split( $is_or ? '/\\s+OR\\s+/i' : '/\\s+AND\\s+/i', $where );
+            $conds = [];
+            $ok    = true;
+            foreach ( $parts as $part ) {
+                if ( preg_match( "/^([a-z_]+) = (\\d+)$/", trim( $part ), $cm ) ) {
+                    $conds[] = [ $cm[1], (int) $cm[2] ];
+                } elseif ( preg_match( "/^([a-z_]+) = '([^']*)'$/", trim( $part ), $cm ) ) {
+                    $conds[] = [ $cm[1], $cm[2] ];
+                } else {
+                    $ok = false;
+                    break;
+                }
+            }
+            if ( $ok && $conds ) {
+                $count = 0;
+                foreach ( $this->tables[ $tbl ] ?? [] as $row ) {
+                    $hits = 0;
+                    foreach ( $conds as [ $col, $val ] ) {
+                        if ( ( $row[ $col ] ?? null ) == $val ) {
+                            $hits++;
+                        }
+                    }
+                    if ( $is_or ? $hits > 0 : $hits === count( $conds ) ) {
+                        $count++;
+                    }
+                }
+                return $count;
+            }
+        }
 
         // Tanggal tutup terbesar: MAX(period_end) penutupan periode (PeriodService/JournalService Slice C)
         if ( preg_match( "/SELECT MAX\(period_end\) FROM [`]?wp_sb_period_closes[`]?/i", $query, $m ) ) {
@@ -851,6 +1097,41 @@ class MockWPDB extends wpdb {
             return $count;
         }
 
+        // Jumlah baris riwayat yang memakai satu produk
+        // (ProductRepository::delete — tolak hapus bila masih dipakai).
+        if ( preg_match( "/SELECT COUNT\(\*\) FROM [`]?wp_sb_stock_moves[`]? WHERE product_id = (\d+)/i", $query, $m ) ) {
+            $pid   = (int) $m[1];
+            $count = 0;
+            foreach ( $this->tables['wp_sb_stock_moves'] as $row ) {
+                if ( (int) ( $row['product_id'] ?? 0 ) === $pid ) {
+                    $count++;
+                }
+            }
+            return $count;
+        }
+
+        if ( preg_match( "/SELECT COUNT\(\*\) FROM [`]?wp_sb_sale_items[`]? WHERE product_id = (\d+)/i", $query, $m ) ) {
+            $pid   = (int) $m[1];
+            $count = 0;
+            foreach ( $this->tables['wp_sb_sale_items'] as $row ) {
+                if ( (int) ( $row['product_id'] ?? 0 ) === $pid ) {
+                    $count++;
+                }
+            }
+            return $count;
+        }
+
+        if ( preg_match( "/SELECT COUNT\(\*\) FROM [`]?wp_sb_purchase_items[`]? WHERE product_id = (\d+)/i", $query, $m ) ) {
+            $pid   = (int) $m[1];
+            $count = 0;
+            foreach ( $this->tables['wp_sb_purchase_items'] as $row ) {
+                if ( (int) ( $row['product_id'] ?? 0 ) === $pid ) {
+                    $count++;
+                }
+            }
+            return $count;
+        }
+
         // Halaman front-end by slug (PageManager::ensure_page)
         if ( preg_match( "/SELECT ID FROM [`]?wp_posts[`]? WHERE post_name = '([^']+)' AND post_type = 'page'/i", $query, $m ) ) {
             foreach ( $GLOBALS['_mock_posts'] ?? [] as $post ) {
@@ -864,6 +1145,11 @@ class MockWPDB extends wpdb {
         // Status halaman by ID (PageManager::ensure_page)
         if ( preg_match( "/SELECT post_status FROM [`]?wp_posts[`]? WHERE ID = (\d+)/i", $query, $m ) ) {
             return $GLOBALS['_mock_posts'][ (int) $m[1] ]['post_status'] ?? null;
+        }
+
+        // Judul halaman by ID (PageManager::sync_title / migrasi judul 0.15.1)
+        if ( preg_match( "/SELECT post_title FROM [`]?wp_posts[`]? WHERE ID = (\d+)/i", $query, $m ) ) {
+            return $GLOBALS['_mock_posts'][ (int) $m[1] ]['post_title'] ?? null;
         }
 
         // Sequence number
@@ -1813,6 +2099,19 @@ class MockWPDB extends wpdb {
             usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
             if ( preg_match( "/LIMIT (\d+) OFFSET (\d+)/i", $query, $lm ) ) {
                 $rows = array_slice( $rows, (int) $lm[2], (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Fallback generik Fase 3: SELECT * polos dari satu tabel sb_
+        // (tanpa WHERE/JOIN) — mis. MasterDataRepository::list_categories/
+        // list_units/list_conversions. Handler spesifik di atas tetap
+        // didahulukan; ini hanya penangkap terakhir sebelum [].
+        if ( preg_match( "/^SELECT \\* FROM [`]?wp_(sb_[a-z_]+)[`]?(\\s+ORDER BY [a-z_\\.]+ (ASC|DESC))?(\\s+LIMIT (\\d+))?\\s*$/i", trim( $query ), $m ) ) {
+            $tbl  = 'wp_' . $m[1];
+            $rows = array_values( $this->tables[ $tbl ] ?? [] );
+            if ( ! empty( $m[5] ) ) {
+                $rows = array_slice( $rows, 0, (int) $m[5] );
             }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }

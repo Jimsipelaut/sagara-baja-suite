@@ -433,6 +433,23 @@ class PdfInvoiceServiceTest {
 		$this->test_fkp_no_tax_row( $svc, $sale, $items, $store );
 		$this->test_fkp_buyer_and_thickness( $svc, $sale, $store );
 		$this->test_fkp_cashier_signature( $svc, $sale, $items, $store );
+		$this->test_logo_slot( $svc, $sale, $items, $store );
+	}
+
+	private function test_logo_slot( PdfInvoiceService $svc, array $sale, array $items, array $store ): void {
+		// Tanpa logo: kop nota tidak memuat gambar.
+		$html = $svc->render( $sale, $items, [], $store );
+		assert( ! str_contains( $html, '<img' ), 'Tanpa store_logo, invoice tidak boleh memuat gambar.' );
+
+		// Dengan logo: kop nota + faktur memuat gambar logo.
+		$store_logo = array_merge( $store, [ 'store_logo' => 'https://example.test/logo.png' ] );
+		$html_nota  = $svc->render( $sale, $items, [], $store_logo );
+		assert( str_contains( $html_nota, '<img' ) && str_contains( $html_nota, 'https://example.test/logo.png' ), 'Nota harus memuat logo bila store_logo terisi.' );
+
+		$resmi       = array_merge( $sale, [ 'doc_number' => 'INV-LOGO', 'invoice_type' => 'resmi' ] );
+		$html_faktur = $svc->render( $resmi, $items, [], $store_logo );
+		assert( str_contains( $html_faktur, '<img' ) && str_contains( $html_faktur, 'https://example.test/logo.png' ), 'Faktur harus memuat logo bila store_logo terisi.' );
+		echo "  [PASS] test_logo_slot\n";
 	}
 
 	private function test_fkp_due_date( PdfInvoiceService $svc, array $sale, array $items, array $store ): void {

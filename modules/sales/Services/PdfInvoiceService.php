@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Helpers\MoneyFormat;
+
 /**
  * PdfInvoiceService
  *
@@ -88,8 +90,9 @@ class PdfInvoiceService {
 		$store_address = esc_html( $store['store_address'] ?? '' );
 		$store_phone   = esc_html( $store['store_phone']   ?? '' );
 		$store_email   = esc_html( $store['store_email']   ?? '' );
-		// Pengaturan belum punya field logo maupun rekening bank: kop tampil
-		// sebagai teks dan info rekening dilewati tanpa baris kosong.
+		// Logo toko dari pengaturan 'store_logo' (default: logo bawaan).
+		// Info rekening belum ada field-nya, jadi dilewati tanpa baris kosong.
+		$store_logo = trim( (string) ( $store['store_logo'] ?? '' ) );
 
 		$cust_name  = $customer ? esc_html( $customer['name'] ) : 'Umum';
 		$cust_addr  = $customer ? esc_html( $customer['address'] ?? '' ) : '';
@@ -115,7 +118,7 @@ class PdfInvoiceService {
 			}
 
 			$unit_name = esc_html( $item['unit_name'] ?? "Sat.#{$item['unit_id']}" );
-			$qty       = number_format( (float) $item['qty'], 2 );
+			$qty       = MoneyFormat::qty( (float) $item['qty'] );
 			$price     = 'Rp ' . number_format( (int) $item['unit_price'], 0, ',', '.' );
 			$total     = 'Rp ' . number_format( (int) $item['line_total'], 0, ',', '.' );
 
@@ -203,7 +206,8 @@ class PdfInvoiceService {
 
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
   <div>
-    <h1>{$store_name}</h1>
+" . ( $store_logo ? "    <img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:60px;max-width:180px;object-fit:contain;margin-bottom:8px'><br>\n" : '' ) .
+"    <h1>{$store_name}</h1>
 " . ( $store_tagline ? "    <p style='margin:4px 0'>{$store_tagline}</p>\n" : '' ) .
 "    <p style='margin:4px 0'>{$store_address}</p>
 " . ( $store_phone ? "    <p style='margin:4px 0'>Telp: {$store_phone}</p>\n" : '' ) .
@@ -275,6 +279,7 @@ class PdfInvoiceService {
 		$store_name    = esc_html( $store['store_name']    ?? 'Sagara Baja' );
 		$store_address = esc_html( $store['store_address'] ?? '' );
 		$store_phone   = esc_html( $store['store_phone']   ?? '' );
+		$store_logo    = trim( (string) ( $store['store_logo'] ?? '' ) );
 
 		$cust_name = $customer ? esc_html( $customer['name'] ) : 'Umum';
 		$cust_addr = $customer ? esc_html( $customer['address'] ?? '' ) : '';
@@ -285,7 +290,7 @@ class PdfInvoiceService {
 		foreach ( $items as $item ) {
 			$product_name = esc_html( $item['product_name'] ?? "Produk #{$item['product_id']}" );
 			$unit_name    = esc_html( $item['unit_name']    ?? "Sat.#{$item['unit_id']}" );
-			$qty          = number_format( (float) $item['qty'], 2 );
+			$qty          = MoneyFormat::qty( (float) $item['qty'] );
 			$price        = 'Rp ' . number_format( (int) $item['unit_price'], 0, ',', '.' );
 			$disc         = (int) $item['discount_amount'];
 			$total        = 'Rp ' . number_format( (int) $item['line_total'], 0, ',', '.' );
@@ -366,7 +371,8 @@ class PdfInvoiceService {
 
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
   <div>
-    <h1>{$store_name}</h1>
+" . ( $store_logo ? "    <img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:60px;max-width:180px;object-fit:contain;margin-bottom:8px'><br>\n" : '' ) .
+"    <h1>{$store_name}</h1>
     <p style='margin:4px 0'>{$store_address}</p>
     <p style='margin:4px 0'>Telp: {$store_phone}</p>
   </div>

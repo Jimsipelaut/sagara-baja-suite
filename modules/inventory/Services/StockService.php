@@ -1,6 +1,10 @@
 <?php
 namespace SagaraBaja\Modules\Inventory\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\MoneyFormat;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 
@@ -89,6 +93,8 @@ class StockService {
                 [ 'qty' => $new_balance, 'delta' => $base_qty, 'ref_type' => $ref_type, 'ref_id' => $ref_id ]
             );
 
+            ChangeLog::note( 'stock', 'Stok bertambah: ' . $this->get_product_label( $product_id ) . ' +' . self::fmt_qty( $base_qty ) . ' di ' . $this->get_warehouse_label( $warehouse_id ) . ( $ref_id ? ' — ' . $ref_id : '' ) . ' (sisa ' . self::fmt_qty( $new_balance ) . ').' );
+            DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
             return [
@@ -176,6 +182,8 @@ class StockService {
                 [ 'qty' => $new_balance, 'delta' => -$base_qty, 'ref_type' => $ref_type, 'ref_id' => $ref_id ]
             );
 
+            ChangeLog::note( 'stock', 'Stok berkurang: ' . $this->get_product_label( $product_id ) . ' -' . self::fmt_qty( $base_qty ) . ' di ' . $this->get_warehouse_label( $warehouse_id ) . ( $ref_id ? ' — ' . $ref_id : '' ) . ' (sisa ' . self::fmt_qty( $new_balance ) . ').' );
+            DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
             return [
@@ -240,6 +248,7 @@ class StockService {
                 $user_id
             );
 
+            DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
             return [
@@ -395,5 +404,38 @@ class StockService {
             $product_id
         ) );
         return (string) ( $sku ?? "ID-{$product_id}" );
+    }
+
+    /** Label barang untuk pesan notifikasi: nama barang, fallback SKU. */
+    private function get_product_label( int $product_id ): string {
+        $row = $this->wpdb->get_row( $this->wpdb->prepare(
+            "SELECT name, sku FROM `{$this->table_products}` WHERE id = %d",
+            $product_id
+        ), ARRAY_A );
+        if ( is_array( $row ) && ! empty( $row['name'] ) ) {
+            return (string) $row['name'];
+        }
+        return $this->get_product_sku( $product_id );
+    }
+
+    /** Label gudang untuk pesan notifikasi: nama gudang, fallback nomor. */
+    private function get_warehouse_label( int $warehouse_id ): string {
+        $row = $this->wpdb->get_row( $this->wpdb->prepare(
+            "SELECT name FROM `{$this->table_warehouses}` WHERE id = %d",
+            $warehouse_id
+        ), ARRAY_A );
+        if ( is_array( $row ) && ! empty( $row['name'] ) ) {
+            return (string) $row['name'];
+        }
+        return 'Gudang #' . $warehouse_id;
+    }
+
+    /** Format kuantitas ringkas: 5,00 → "5"; 2,50 → "2,5". */
+    private static function fmt_qty( float $qty ): string {
+        $s = MoneyFormat::decimal( $qty );
+        if ( str_contains( $s, ',' ) ) {
+            $s = rtrim( rtrim( $s, '0' ), ',' );
+        }
+        return $s;
     }
 }

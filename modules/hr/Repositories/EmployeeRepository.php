@@ -1,6 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Hr\Repositories;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Document\NumberingService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -29,7 +32,7 @@ class EmployeeRepository {
 	}
 
 	/**
-	 * @param array{employee_code?:string, name:string, position:string, birth_place?:string|null, birth_date?:string|null, gender?:string|null, religion?:string|null, address?:string|null, nik?:string|null, phone?:string|null, base_salary?:int} $data
+	 * @param array{employee_code?:string, name:string, position:string, birth_place?:string|null, birth_date?:string|null, gender?:string|null, religion?:string|null, address?:string|null, nik?:string|null, phone?:string|null, base_salary?:int, user_id?:int|null} $data
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
@@ -41,6 +44,7 @@ class EmployeeRepository {
 		$birth    = $this->normalize_birth_date( $data['birth_date'] ?? null );
 		$gender   = $this->normalize_gender( $data['gender'] ?? null );
 		$base_salary = $this->normalize_base_salary( $data['base_salary'] ?? null );
+		$user_id  = $this->normalize_user_id( $data['user_id'] ?? null );
 
 		if ( $name === '' ) {
 			throw new \InvalidArgumentException( 'Nama karyawan wajib diisi.' );
@@ -59,6 +63,15 @@ class EmployeeRepository {
 			$existing = $this->findByNik( $nik );
 			if ( $existing ) {
 				throw new \InvalidArgumentException( 'NIK sudah terdaftar untuk karyawan lain.' );
+			}
+		}
+
+		// Satu akun login hanya untuk satu karyawan (dipakai halaman
+		// Scan Absensi front-end untuk mengenali pegawai yang login).
+		if ( $user_id !== null ) {
+			$existing = $this->findByUserId( $user_id );
+			if ( $existing ) {
+				throw new \InvalidArgumentException( 'Akun login sudah ditautkan ke karyawan lain.' );
 			}
 		}
 
@@ -81,6 +94,7 @@ class EmployeeRepository {
 			'nik'           => $nik,
 			'phone'         => isset( $data['phone'] ) && trim( (string) $data['phone'] ) !== '' ? trim( (string) $data['phone'] ) : null,
 			'base_salary'   => $base_salary,
+			'user_id'       => $user_id,
 			'is_active'     => 1,
 			'created_at'    => $now->format( 'Y-m-d H:i:s' ),
 			'updated_at'    => $now->format( 'Y-m-d H:i:s' ),
@@ -101,6 +115,8 @@ class EmployeeRepository {
 			$this->current_user_id()
 		);
 
+		ChangeLog::note( 'hr', "Karyawan baru ditambahkan: {$name}." );
+		DataVersion::bump( 'hr' );
 		return $id;
 	}
 
@@ -123,6 +139,22 @@ class EmployeeRepository {
 	public function findByNik( string $nik ): ?array {
 		$row = $this->wpdb->get_row(
 			$this->wpdb->prepare( "SELECT * FROM {$this->table} WHERE nik = %s", $nik ),
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
+	/**
+	 * Karyawan yang tertaut ke satu akun login WordPress, atau null
+	 * bila akun belum ditautkan. Dipakai halaman Scan Absensi
+	 * front-end untuk mengenali pegawai yang sedang login.
+	 */
+	public function findByUserId( int $user_id ): ?array {
+		if ( $user_id <= 0 ) {
+			return null;
+		}
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->table} WHERE user_id = %d", $user_id ),
 			ARRAY_A
 		);
 		return $row ?: null;
@@ -207,6 +239,17 @@ class EmployeeRepository {
 		if ( array_key_exists( 'base_salary', $data ) ) {
 			$payload['base_salary'] = $this->normalize_base_salary( $data['base_salary'] );
 		}
+		if ( array_key_exists( 'user_id', $data ) ) {
+			$user_id = $this->normalize_user_id( $data['user_id'] );
+			if ( $user_id !== null ) {
+				$existing = $this->findByUserId( $user_id );
+				if ( $existing && (int) $existing['id'] !== $id ) {
+					throw new \InvalidArgumentException( 'Akun login sudah ditautkan ke karyawan lain.' );
+				}
+			}
+			// null = lepas tautan akun login dari karyawan ini.
+			$payload['user_id'] = $user_id;
+		}
 		if ( isset( $data['is_active'] ) ) {
 			$payload['is_active'] = (int) $data['is_active'];
 		}
@@ -236,6 +279,8 @@ class EmployeeRepository {
 			}
 		}
 
+		ChangeLog::note( 'hr', 'Data karyawan ' . (string) ( $payload['name'] ?? $current['name'] ?? "#{$id}" ) . ' diubah.' );
+		DataVersion::bump( 'hr' );
 		return $affected;
 	}
 
@@ -252,6 +297,8 @@ class EmployeeRepository {
 				$this->current_user_id()
 			);
 		}
+		ChangeLog::note( 'hr', 'Karyawan ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
+		DataVersion::bump( 'hr' );
 	}
 
 	private function current_user_id(): int {
@@ -278,6 +325,21 @@ class EmployeeRepository {
 		}
 		$nik = trim( (string) $nik );
 		return $nik === '' ? null : $nik;
+	}
+
+	/**
+	 * ID akun WordPress yang ditautkan: null bila tidak ditautkan
+	 * (0 / string kosong dari formulir berarti lepas tautan).
+	 */
+	private function normalize_user_id( mixed $value ): ?int {
+		if ( $value === null || $value === '' ) {
+			return null;
+		}
+		if ( ! is_int( $value ) && ! ( is_string( $value ) && preg_match( '/^\d+$/', trim( (string) $value ) ) ) ) {
+			throw new \InvalidArgumentException( 'Akun login tidak valid.' );
+		}
+		$id = (int) $value;
+		return $id > 0 ? $id : null;
 	}
 
 	private function validate_nik( string $nik ): void {

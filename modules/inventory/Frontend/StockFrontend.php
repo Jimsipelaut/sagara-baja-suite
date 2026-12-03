@@ -1,8 +1,13 @@
 <?php
 namespace SagaraBaja\Modules\Inventory\Frontend;
 
+use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\SyncEngine;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
+use SagaraBaja\Modules\Inventory\Repositories\MasterDataRepository;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
@@ -37,13 +42,24 @@ class StockFrontend {
 
 	public const PAGE_SLUG   = 'stok';
 	public const PAGE_OPTION = 'sb_stock_page_id';
-	public const PAGE_TITLE  = 'Stok & Gudang — Sagara Baja';
+	public const PAGE_TITLE  = 'Stok & Gudang';
 
 	public static function register(): void {
 		add_shortcode( 'sb_stock', [ self::class, 'render_shortcode' ] );
 		add_action( 'init', [ self::class, 'maybe_ensure_page' ] );
 		add_action( 'admin_post_sb_fe_stock_transfer', [ self::class, 'handleTransfer' ] );
 		add_action( 'admin_post_sb_fe_stock_adjust',   [ self::class, 'handleAdjust' ] );
+		add_action( 'wp_ajax_sb_fe_stock_transfer',    [ self::class, 'ajaxTransfer' ] );
+		add_action( 'wp_ajax_sb_fe_stock_adjust',      [ self::class, 'ajaxAdjust' ] );
+		// Fase 3: master data (produk, kategori, satuan, konversi, gudang).
+		add_action( 'admin_post_sb_fe_product_save',   [ self::class, 'handleProductSave' ] );
+		add_action( 'wp_ajax_sb_fe_product_save',      [ self::class, 'ajaxProductSave' ] );
+		add_action( 'admin_post_sb_fe_product_delete', [ self::class, 'handleProductDelete' ] );
+		add_action( 'wp_ajax_sb_fe_product_delete',    [ self::class, 'ajaxProductDelete' ] );
+		add_action( 'admin_post_sb_fe_master_save',    [ self::class, 'handleMasterSave' ] );
+		add_action( 'wp_ajax_sb_fe_master_save',       [ self::class, 'ajaxMasterSave' ] );
+		add_action( 'admin_post_sb_fe_master_delete',  [ self::class, 'handleMasterDelete' ] );
+		add_action( 'wp_ajax_sb_fe_master_delete',     [ self::class, 'ajaxMasterDelete' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -133,23 +149,116 @@ class StockFrontend {
 		if ( ! current_user_can( 'sb_view_inventory' ) ) {
 			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang melihat stok & gudang.' );
 		}
+		SyncEngine::enqueue();
+		$params = self::current_params();
+		return AppShell::page( 'stok', 'stock', $params, self::render_fragment( $params ) );
+	}
 
-		$warehouse_id = (int) ( $_GET['warehouse_id'] ?? 0 );
+	/**
+	 * Konteks halaman saat ini dari query string.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private static function current_params(): array {
+		$tab = sanitize_key( wp_unslash( $_GET['tab'] ?? 'stok' ) );
+		return [
+			'view'         => sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ) === 'master' ? 'master' : '',
+			'tab'          => in_array( $tab, [ 'stok', 'mutasi' ], true ) ? $tab : 'stok',
+			'master_tab'   => sanitize_key( wp_unslash( $_GET['master_tab'] ?? 'products' ) ),
+			'product_edit' => (int) ( $_GET['product_edit'] ?? 0 ),
+			'master_edit'  => (int) ( $_GET['master_edit'] ?? 0 ),
+			'warehouse_id' => (int) ( $_GET['warehouse_id'] ?? 0 ),
+		];
+	}
+
+	/**
+	 * Tab modul Stok (Fase 3.1): Stok | Mutasi | Master Data — master
+	 * data bukan lagi tombol terpisah di halaman operasional.
+	 */
+	private static function render_tabs( string $active, int $warehouse_id = 0 ): string {
+		$base = [ 'view' => '', 'tab' => 'stok', 'master_tab' => 'products', 'product_edit' => 0, 'master_edit' => 0, 'warehouse_id' => $warehouse_id ];
+		return AppShell::tabs(
+			[
+				[
+					'key'    => 'stok',
+					'label'  => 'Stok',
+					'url'    => $warehouse_id > 0 ? add_query_arg( 'warehouse_id', $warehouse_id, self::page_url() ) : self::page_url(),
+					'params' => $base,
+				],
+				[
+					'key'    => 'mutasi',
+					'label'  => 'Mutasi',
+					'url'    => add_query_arg( 'tab', 'mutasi', self::page_url() ),
+					'params' => array_merge( $base, [ 'tab' => 'mutasi' ] ),
+				],
+				[
+					'key'    => 'master',
+					'label'  => 'Master Data',
+					'url'    => add_query_arg( 'view', 'master', self::page_url() ),
+					'params' => array_merge( $base, [ 'view' => 'master' ] ),
+				],
+			],
+			$active
+		);
+	}
+
+	/**
+	 * Fragmen modul 'stock' untuk mesin sinkron (Fase 3).
+	 *
+	 * @param array<string,mixed> $params
+	 */
+	public static function render_fragment( array $params ): string {
+		if ( ! is_user_logged_in() ) {
+			return self::render_login_view();
+		}
+		if ( ! current_user_can( 'sb_view_inventory' ) ) {
+			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang melihat stok & gudang.' );
+		}
+		if ( ( $params['view'] ?? '' ) === 'master' ) {
+			return self::render_master_inner( $params );
+		}
+		return self::render_main_inner( $params );
+	}
+
+	/**
+	 * Isi utama halaman stok (Fase 3.1): kepala halaman + tab, lalu isi
+	 * tab aktif — Stok (saldo, stok menipis, form tulis) atau Mutasi
+	 * (kartu stok). Master data adalah tab ketiga (render_master_inner).
+	 *
+	 * @param array<string,mixed> $params
+	 */
+	private static function render_main_inner( array $params ): string {
+		$warehouse_id = (int) ( $params['warehouse_id'] ?? 0 );
+		$tab          = (string) ( $params['tab'] ?? 'stok' );
+		$head         = AppShell::head( 'Stok & Gudang', self::page_url() )
+			. self::render_tabs( $tab === 'mutasi' ? 'mutasi' : 'stok', $warehouse_id );
+		if ( $tab === 'mutasi' ) {
+			return $head . self::render_moves_section();
+		}
+		return $head . self::render_stock_section( $params );
+	}
+
+	/**
+	 * Tab Stok: filter gudang, saldo per gudang, stok menipis, form tulis.
+	 *
+	 * @param array<string,mixed> $params
+	 */
+	private static function render_stock_section( array $params ): string {
+		$warehouse_id = (int) ( $params['warehouse_id'] ?? 0 );
 		$warehouses   = self::warehouses();
 		$balances     = self::stock_balances( $warehouse_id );
 		$low          = self::low_stock();
-		$moves        = self::recent_moves();
 		$can_manage   = current_user_can( 'sb_manage_inventory' );
 
 		ob_start();
 		?>
-		<h2 style="margin:0 0 16px;font-size:24px;">Stok &amp; Gudang</h2>
-		<?php if ( isset( $_GET['transferred'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Transfer stok berhasil dicatat.</div><?php endif; ?>
-		<?php if ( isset( $_GET['adjusted'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Penyesuaian stok berhasil dicatat.</div><?php endif; ?>
+		<?php if ( isset( $_GET['transferred'] ) ) : ?><div class="sb-notice sb-notice-success">Transfer stok berhasil dicatat.</div><?php endif; ?>
+		<?php if ( isset( $_GET['adjusted'] ) ) : ?><div class="sb-notice sb-notice-success">Penyesuaian stok berhasil dicatat.</div><?php endif; ?>
 
-		<form method="get" style="margin-bottom:14px;font-size:14px;">
+		<form method="get" class="sb-filterbar" data-sb-nav-form>
+			<input type="hidden" name="tab" value="stok">
 			<label>Gudang:
-				<select name="warehouse_id" onchange="this.form.submit()" style="padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+				<select name="warehouse_id" onchange="this.form.submit()">
 					<option value="0">— Semua Gudang —</option>
 					<?php foreach ( $warehouses as $w ) : ?>
 						<option value="<?php echo esc_attr( (int) $w['id'] ); ?>" <?php echo $warehouse_id === (int) $w['id'] ? 'selected' : ''; ?>><?php echo esc_html( $w['name'] ); ?></option>
@@ -158,25 +267,25 @@ class StockFrontend {
 			</label>
 		</form>
 
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;margin-bottom:18px;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;">
-					<th style="padding:12px;">SKU</th><th style="padding:12px;">Barang &amp; Ukuran</th><th style="padding:12px;">Ketebalan</th><th style="padding:12px;">Gudang</th><th style="padding:12px;">Stok</th>
+		<div class="sb-table-wrap sb-section">
+			<table>
+				<thead><tr>
+					<th>SKU</th><th>Barang &amp; Ukuran</th><th>Ketebalan</th><th>Gudang</th><th>Stok</th>
 				</tr></thead>
 				<tbody>
 				<?php foreach ( $balances as $b ) : ?>
 					<?php $tcolor = ThicknessColorService::for_thickness( $b['thickness_mm'] ?? null ); ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><strong><?php echo esc_html( $b['sku'] ?? '-' ); ?></strong></td>
-						<td style="padding:12px;"><?php echo esc_html( $b['product_name'] ?? ( '#' . (int) $b['product_id'] ) ); ?></td>
-						<td style="padding:12px;">
+					<tr>
+						<td><strong><?php echo esc_html( $b['sku'] ?? '-' ); ?></strong></td>
+						<td><?php echo esc_html( $b['product_name'] ?? ( '#' . (int) $b['product_id'] ) ); ?></td>
+						<td>
 							<?php if ( isset( $b['thickness_mm'] ) && $b['thickness_mm'] !== null ) : ?>
 								<?php echo esc_html( number_format( (float) $b['thickness_mm'], 1, ',', '.' ) ); ?> mm
 								<?php if ( $tcolor ) : ?><span style="<?php echo esc_attr( ThicknessColorService::badge_style( $tcolor ) ); ?>"><?php echo esc_html( $tcolor['name'] ); ?></span><?php endif; ?>
 							<?php else : ?>-<?php endif; ?>
 						</td>
-						<td style="padding:12px;"><?php echo esc_html( $b['warehouse_name'] ?? ( 'Gudang #' . (int) $b['warehouse_id'] ) ); ?></td>
-						<td style="padding:12px;"><strong><?php echo esc_html( number_format( (float) $b['qty'], 2, ',', '.' ) ); ?></strong> <?php echo esc_html( $b['unit_code'] ?? '' ); ?></td>
+						<td><?php echo esc_html( $b['warehouse_name'] ?? ( 'Gudang #' . (int) $b['warehouse_id'] ) ); ?></td>
+						<td><strong><?php echo esc_html( number_format( (float) $b['qty'], 2, ',', '.' ) ); ?></strong> <?php echo esc_html( $b['unit_code'] ?? '' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				<?php if ( ! $balances ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada saldo stok.</td></tr><?php endif; ?>
@@ -184,8 +293,8 @@ class StockFrontend {
 			</table>
 		</div>
 
-		<h3 style="margin:0 0 10px;">Stok Menipis</h3>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:6px 16px;margin-bottom:18px;">
+		<h3>Stok Menipis</h3>
+		<div class="sb-card sb-section" style="padding-top:6px;padding-bottom:6px;">
 			<?php if ( ! $low ) : ?>
 				<p style="font-size:14px;color:#64748b;">Semua stok di atas batas minimum.</p>
 			<?php else : ?>
@@ -198,24 +307,35 @@ class StockFrontend {
 		<?php if ( $can_manage ) : ?>
 			<?php echo self::render_write_forms( $warehouses ); ?>
 		<?php endif; ?>
+		<?php
+		return (string) ob_get_clean();
+	}
 
-		<h3 style="margin:0 0 10px;">Kartu Stok — Mutasi Terbaru</h3>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;">
-					<th style="padding:12px;">Tanggal</th><th style="padding:12px;">Gudang</th><th style="padding:12px;">Barang</th><th style="padding:12px;">Tipe</th><th style="padding:12px;">Mutasi</th><th style="padding:12px;">Saldo Akhir</th><th style="padding:12px;">Keterangan</th>
+	/**
+	 * Tab Mutasi: kartu stok — mutasi terbaru semua gudang.
+	 */
+	private static function render_moves_section(): string {
+		$moves = self::recent_moves();
+
+		ob_start();
+		?>
+		<h3>Kartu Stok — Mutasi Terbaru</h3>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr>
+					<th>Tanggal</th><th>Gudang</th><th>Barang</th><th>Tipe</th><th>Mutasi</th><th>Saldo Akhir</th><th>Keterangan</th>
 				</tr></thead>
 				<tbody>
 				<?php foreach ( $moves as $m ) : ?>
 					<?php $delta = (float) $m['qty_change']; ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><?php echo esc_html( $m['move_date'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( $m['warehouse_name'] ?? '-' ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( ( $m['sku'] ?? '' ) . ' — ' . ( $m['product_name'] ?? '-' ) ); ?></td>
-						<td style="padding:12px;"><code><?php echo esc_html( $m['ref_type'] ); ?></code></td>
-						<td style="padding:12px;color:<?php echo $delta >= 0 ? '#059669' : '#dc2626'; ?>;font-weight:600;"><?php echo esc_html( ( $delta > 0 ? '+' : '' ) . number_format( $delta, 2, ',', '.' ) ); ?></td>
-						<td style="padding:12px;"><strong><?php echo esc_html( number_format( (float) $m['balance_after'], 2, ',', '.' ) ); ?></strong></td>
-						<td style="padding:12px;"><?php echo esc_html( $m['notes'] ?? '-' ); ?></td>
+					<tr>
+						<td><?php echo esc_html( $m['move_date'] ); ?></td>
+						<td><?php echo esc_html( $m['warehouse_name'] ?? '-' ); ?></td>
+						<td><?php echo esc_html( ( $m['sku'] ?? '' ) . ' — ' . ( $m['product_name'] ?? '-' ) ); ?></td>
+						<td><code><?php echo esc_html( $m['ref_type'] ); ?></code></td>
+						<td style="color:<?php echo $delta >= 0 ? '#059669' : '#dc2626'; ?>;font-weight:600;"><?php echo esc_html( ( $delta > 0 ? '+' : '' ) . number_format( $delta, 2, ',', '.' ) ); ?></td>
+						<td><strong><?php echo esc_html( number_format( (float) $m['balance_after'], 2, ',', '.' ) ); ?></strong></td>
+						<td><?php echo esc_html( $m['notes'] ?? '-' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				<?php if ( ! $moves ) : ?><tr><td colspan="7" style="padding:20px;text-align:center;color:#64748b;">Belum ada mutasi stok.</td></tr><?php endif; ?>
@@ -223,7 +343,7 @@ class StockFrontend {
 			</table>
 		</div>
 		<?php
-		return self::wrap( ob_get_clean() );
+		return (string) ob_get_clean();
 	}
 
 	/**
@@ -235,11 +355,12 @@ class StockFrontend {
 	private static function render_write_forms( array $warehouses ): string {
 		$products = ( new ProductRepository() )->all();
 		ob_start();
+		echo MoneyFormat::script();
 		?>
 		<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:18px;">
-			<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">
-				<h3 style="margin:0 0 12px;">Transfer Antar-Gudang</h3>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:grid;gap:10px;">
+			<div class="sb-card">
+				<h3>Transfer Antar-Gudang</h3>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;">
 					<input type="hidden" name="action" value="sb_fe_stock_transfer">
 					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_stock_transfer' ) ); ?>">
 					<label style="font-size:13px;">Barang<br>
@@ -254,14 +375,14 @@ class StockFrontend {
 						<select name="to_warehouse_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 							<?php foreach ( $warehouses as $w ) : ?><option value="<?php echo esc_attr( (int) $w['id'] ); ?>"><?php echo esc_html( $w['name'] ); ?></option><?php endforeach; ?>
 						</select></label>
-					<label style="font-size:13px;">Qty<br><input type="number" name="qty" step="0.01" min="0" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Qty<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Keterangan<br><input type="text" name="notes" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<button type="submit" style="padding:11px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Transfer Stok</button>
+					<button type="submit" class="sb-btn">Transfer Stok</button>
 				</form>
 			</div>
-			<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">
-				<h3 style="margin:0 0 12px;">Penyesuaian Stok</h3>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:grid;gap:10px;">
+			<div class="sb-card">
+				<h3>Penyesuaian Stok</h3>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;">
 					<input type="hidden" name="action" value="sb_fe_stock_adjust">
 					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_stock_adjust' ) ); ?>">
 					<label style="font-size:13px;">Barang<br>
@@ -277,9 +398,9 @@ class StockFrontend {
 							<option value="in">Masuk (+)</option>
 							<option value="out">Keluar (−)</option>
 						</select></label>
-					<label style="font-size:13px;">Qty<br><input type="number" name="qty" step="0.01" min="0" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Qty<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Keterangan (wajib)<br><input type="text" name="notes" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<button type="submit" style="padding:11px;background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;font-weight:600;cursor:pointer;">Simpan Penyesuaian</button>
+					<button type="submit" class="sb-btn sb-btn-secondary">Simpan Penyesuaian</button>
 				</form>
 			</div>
 		</div>
@@ -288,13 +409,13 @@ class StockFrontend {
 	}
 
 	private static function wrap( string $inner ): string {
-		return '<div style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
+		return '<div class="sb-app sb-container" style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
 			. '<p style="margin:0 0 14px;font-size:13px;"><a href="' . esc_url( DashboardFrontend::page_url() ) . '" style="color:#2563eb;text-decoration:none;">← Dashboard</a></p>'
 			. $inner . '</div>';
 	}
 
 	private static function render_denied_view( string $message ): string {
-		return '<div style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">' . esc_html( $message ) . '</p><p><a href="' . esc_url( wp_logout_url( home_url() ) ) . '">Keluar (Logout)</a></p></div>';
+		return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">' . esc_html( $message ) . '</p><p><a href="' . esc_url( wp_logout_url( home_url() ) ) . '">Keluar (Logout)</a></p></div>';
 	}
 
 	private static function render_login_view(): string {
@@ -302,7 +423,7 @@ class StockFrontend {
 		$login_url = wp_login_url( self::page_url() );
 		ob_start();
 		?>
-		<div style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
+		<div class="sb-app sb-auth-card" style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
 			<div style="font-size:40px;margin-bottom:12px;">📦</div>
 			<h2 style="margin:0 0 8px;font-size:22px;">Stok &amp; Gudang — <?php echo esc_html( $settings['store_name'] ); ?></h2>
 			<p style="margin:0 0 22px;color:#64748b;font-size:14px;">Silakan masuk dengan akun staf Anda untuk melihat stok per gudang, kartu stok, dan stok menipis.</p>
@@ -312,21 +433,411 @@ class StockFrontend {
 		return ob_get_clean();
 	}
 
-	// ── Handler admin-post (front-end) ───────────────────────────────────────
+	// ── Proses (dipakai jalur admin-post & AJAX) ─────────────────────────────
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processTransfer( array $post ): array {
+		( new StockService( $GLOBALS['wpdb'] ) )->transfer_stock(
+			(int) ( $post['product_id'] ?? 0 ),
+			(int) ( $post['from_warehouse_id'] ?? 0 ),
+			(int) ( $post['to_warehouse_id'] ?? 0 ),
+			MoneyFormat::parse_post_decimal( $post['qty'] ?? 0 ),
+			null,
+			sanitize_text_field( $post['notes'] ?? '' ) ?: null,
+			get_current_user_id()
+		);
+		return [ 'message' => 'Transfer stok berhasil dicatat.' ];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processAdjust( array $post ): array {
+		$product_id   = (int) ( $post['product_id'] ?? 0 );
+		$warehouse_id = (int) ( $post['warehouse_id'] ?? 0 );
+		$qty          = MoneyFormat::parse_post_decimal( $post['qty'] ?? 0 );
+		$direction    = sanitize_text_field( $post['direction'] ?? 'in' );
+		$notes        = sanitize_text_field( $post['notes'] ?? '' );
+		$stock        = new StockService( $GLOBALS['wpdb'] );
+		if ( $direction === 'out' ) {
+			$stock->deduct_stock( $product_id, $warehouse_id, $qty, 'manual_adjustment', null, null, 0, $notes, get_current_user_id() );
+		} else {
+			$stock->add_stock( $product_id, $warehouse_id, $qty, 'manual_adjustment', null, null, 0, $notes, get_current_user_id() );
+		}
+		return [ 'message' => 'Penyesuaian stok berhasil dicatat.' ];
+	}
+
+	/**
+	 * Data produk dari kiriman form master barang.
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array<string,mixed>
+	 */
+	public static function product_data_from_post( array $post ): array {
+		return [
+			'sku'                  => sanitize_text_field( $post['sku'] ?? '' ),
+			'barcode'              => sanitize_text_field( $post['barcode'] ?? '' ),
+			'name'                 => sanitize_text_field( $post['name'] ?? '' ),
+			'category_id'          => (int) ( $post['category_id'] ?? 0 ),
+			'base_unit_id'         => (int) ( $post['base_unit_id'] ?? 0 ),
+			'thickness_mm'         => sanitize_text_field( $post['thickness_mm'] ?? '' ),
+			'cost_price'           => MoneyFormat::parse_post_money( $post['cost_price'] ?? 0 ),
+			'sell_price_retail'    => MoneyFormat::parse_post_money( $post['sell_price_retail'] ?? 0 ),
+			'sell_price_wholesale' => MoneyFormat::parse_post_money( $post['sell_price_wholesale'] ?? 0 ),
+			'sell_price_project'   => MoneyFormat::parse_post_money( $post['sell_price_project'] ?? 0 ),
+			'min_stock'            => MoneyFormat::parse_post_decimal( $post['min_stock'] ?? 0 ),
+		];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processProductSave( array $post ): array {
+		$product_id = (int) ( $post['product_id'] ?? 0 );
+		$data       = self::product_data_from_post( $post );
+		$repo       = new ProductRepository();
+		if ( $product_id > 0 ) {
+			unset( $data['sku'] ); // SKU tidak bisa diubah (sama seperti wp-admin).
+			$repo->update( $product_id, $data );
+			$message = 'Barang berhasil diubah.';
+		} else {
+			$repo->create( $data );
+			$message = 'Barang baru berhasil ditambahkan.';
+		}
+		return [ 'message' => $message, 'frag_params' => [ 'view' => 'master', 'master_tab' => 'products', 'product_edit' => 0 ] ];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processProductDelete( array $post ): array {
+		( new ProductRepository() )->delete( (int) ( $post['product_id'] ?? 0 ) );
+		return [ 'message' => 'Barang berhasil dihapus permanen.' ];
+	}
+
+	/**
+	 * Simpan master data generik (kategori/satuan/konversi/gudang).
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processMasterSave( array $post ): array {
+		$entity = sanitize_key( $post['entity'] ?? '' );
+		$id     = (int) ( $post['master_id'] ?? 0 );
+		$repo   = new MasterDataRepository();
+		switch ( $entity ) {
+			case 'category':
+				$name      = sanitize_text_field( $post['name'] ?? '' );
+				$parent_id = (int) ( $post['parent_id'] ?? 0 );
+				if ( $id > 0 ) {
+					$repo->update_category( $id, $name, $parent_id );
+				} else {
+					$repo->create_category( $name, $parent_id );
+				}
+				$tab = 'categories';
+				break;
+			case 'unit':
+				$code = sanitize_text_field( $post['code'] ?? '' );
+				$name = sanitize_text_field( $post['name'] ?? '' );
+				if ( $id > 0 ) {
+					$repo->update_unit( $id, $code, $name );
+				} else {
+					$repo->create_unit( $code, $name );
+				}
+				$tab = 'units';
+				break;
+			case 'conversion':
+				$repo->save_conversion(
+					$id,
+					(int) ( $post['product_id'] ?? 0 ),
+					(int) ( $post['from_unit_id'] ?? 0 ),
+					(int) ( $post['to_unit_id'] ?? 0 ),
+					MoneyFormat::parse_post_decimal( $post['multiplier'] ?? 0 )
+				);
+				$tab = 'conversions';
+				break;
+			case 'warehouse':
+				$code    = sanitize_text_field( $post['code'] ?? '' );
+				$name    = sanitize_text_field( $post['name'] ?? '' );
+				$address = sanitize_textarea_field( $post['address'] ?? '' );
+				if ( $id > 0 ) {
+					$repo->update_warehouse( $id, $code, $name, $address, ! empty( $post['is_active'] ) );
+				} else {
+					$repo->create_warehouse( $code, $name, $address );
+				}
+				$tab = 'warehouses';
+				break;
+			default:
+				throw new \InvalidArgumentException( 'Jenis master data tidak dikenal.' );
+		}
+		return [
+			'message'     => 'Master data berhasil disimpan.',
+			'frag_params' => [ 'view' => 'master', 'master_tab' => $tab, 'master_edit' => 0 ],
+		];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processMasterDelete( array $post ): array {
+		$entity = sanitize_key( $post['entity'] ?? '' );
+		$id     = (int) ( $post['master_id'] ?? 0 );
+		$repo   = new MasterDataRepository();
+		switch ( $entity ) {
+			case 'category':
+				$repo->delete_category( $id );
+				break;
+			case 'unit':
+				$repo->delete_unit( $id );
+				break;
+			case 'conversion':
+				$repo->delete_conversion( $id );
+				break;
+			case 'warehouse':
+				$repo->delete_warehouse( $id );
+				break;
+			default:
+				throw new \InvalidArgumentException( 'Jenis master data tidak dikenal.' );
+		}
+		return [ 'message' => 'Master data berhasil dihapus.' ];
+	}
+
+	// ── Render master data ───────────────────────────────────────────────────
+
+	/**
+	 * @param array<string,mixed> $params
+	 */
+	private static function render_master_inner( array $params ): string {
+		$tab = (string) ( $params['master_tab'] ?? 'products' );
+		if ( ! in_array( $tab, [ 'products', 'categories', 'units', 'conversions', 'warehouses' ], true ) ) {
+			$tab = 'products';
+		}
+		$can_products = current_user_can( Capabilities::MANAGE_PRODUCTS );
+		$can_master   = current_user_can( Capabilities::MANAGE_INVENTORY );
+		$tabs = [
+			'products'    => 'Barang',
+			'categories'  => 'Kategori',
+			'units'       => 'Satuan',
+			'conversions' => 'Konversi Satuan',
+			'warehouses'  => 'Gudang',
+		];
+
+		ob_start();
+		echo MoneyFormat::script();
+		echo AppShell::head( 'Stok & Gudang', self::page_url(), 'Master Data' );
+		echo self::render_tabs( 'master' );
+		?>
+		<div class="sb-pills">
+			<?php foreach ( $tabs as $key => $label ) : ?>
+				<a class="sb-pill<?php echo $tab === $key ? ' is-active' : ''; ?>" href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => $key ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'master', 'tab' => 'stok', 'master_tab' => $key, 'product_edit' => 0, 'master_edit' => 0, 'warehouse_id' => 0 ] ); ?>><?php echo esc_html( $label ); ?></a>
+			<?php endforeach; ?>
+		</div>
+		<?php
+		if ( $tab === 'products' ) {
+			echo self::render_master_products( (int) ( $params['product_edit'] ?? 0 ), $can_products );
+		} else {
+			echo self::render_master_generic( $tab, (int) ( $params['master_edit'] ?? 0 ), $can_master );
+		}
+		return (string) ob_get_clean();
+	}
+
+	private static function render_master_products( int $edit_id, bool $can_manage ): string {
+		$repo       = new ProductRepository();
+		$products   = $repo->all();
+		$editing    = $edit_id > 0 ? $repo->find_by_id( $edit_id ) : null;
+		$master     = new MasterDataRepository();
+		$categories = $master->list_categories();
+		$units      = $master->list_units();
+
+		ob_start();
+		?>
+		<?php if ( $can_manage ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
+				<input type="hidden" name="action" value="sb_fe_product_save">
+				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_product_save' ) ); ?>">
+				<input type="hidden" name="product_id" value="<?php echo esc_attr( $editing ? (int) $editing['id'] : 0 ); ?>">
+				<h3 style="margin:0 0 12px;font-size:16px;"><?php echo $editing ? 'Ubah Barang' : 'Tambah Barang'; ?></h3>
+				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
+					<label style="font-size:13px;">SKU<br><input type="text" name="sku" value="<?php echo esc_attr( (string) ( $editing['sku'] ?? '' ) ); ?>" <?php echo $editing ? 'readonly' : 'required'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;<?php echo $editing ? 'background:#f8fafc;' : ''; ?>"></label>
+					<label style="font-size:13px;">Barcode<br><input type="text" name="barcode" value="<?php echo esc_attr( (string) ( $editing['barcode'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Nama Barang<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Kategori<br>
+						<select name="category_id" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+							<option value="0">— Tanpa kategori —</option>
+							<?php foreach ( $categories as $c ) : ?><option value="<?php echo esc_attr( (int) $c['id'] ); ?>" <?php echo $editing && (int) ( $editing['category_id'] ?? 0 ) === (int) $c['id'] ? 'selected' : ''; ?>><?php echo esc_html( $c['name'] ); ?></option><?php endforeach; ?>
+						</select></label>
+					<label style="font-size:13px;">Satuan Dasar<br>
+						<select name="base_unit_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+							<?php foreach ( $units as $u ) : ?><option value="<?php echo esc_attr( (int) $u['id'] ); ?>" <?php echo $editing && (int) $editing['base_unit_id'] === (int) $u['id'] ? 'selected' : ''; ?>><?php echo esc_html( $u['code'] . ' — ' . $u['name'] ); ?></option><?php endforeach; ?>
+						</select></label>
+					<label style="font-size:13px;">Ketebalan (mm)<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="thickness_mm" value="<?php echo esc_attr( $editing && $editing['thickness_mm'] !== null ? MoneyFormat::decimal( (float) $editing['thickness_mm'], 1 ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Harga Pokok (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="cost_price" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['cost_price'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Harga Retail (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sell_price_retail" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['sell_price_retail'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Harga Grosir (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sell_price_wholesale" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['sell_price_wholesale'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Harga Proyek (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sell_price_project" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['sell_price_project'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Stok Minimum<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="min_stock" value="<?php echo esc_attr( $editing ? MoneyFormat::decimal( (float) $editing['min_stock'], 2 ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				</div>
+				<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Simpan Barang</button>
+				<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => 'products' ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'master', 'tab' => 'stok', 'master_tab' => 'products', 'product_edit' => 0, 'master_edit' => 0, 'warehouse_id' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
+			</form>
+		<?php endif; ?>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>SKU</th><th>Nama</th><th>Kategori</th><th>Satuan</th><th>Harga Retail</th><th>Stok Total</th><?php if ( $can_manage ) : ?><th>Aksi</th><?php endif; ?></tr></thead>
+				<tbody>
+				<?php foreach ( $products as $p ) : ?>
+					<tr>
+						<td><strong><?php echo esc_html( $p['sku'] ); ?></strong></td>
+						<td><?php echo esc_html( $p['name'] ); ?></td>
+						<td><?php echo esc_html( (string) ( $p['category_name'] ?? '-' ) ); ?></td>
+						<td><?php echo esc_html( (string) ( $p['unit_code'] ?? '' ) ); ?></td>
+						<td class="sb-num"><?php echo esc_html( MoneyFormat::rupiah( (int) $p['sell_price_retail'] ) ); ?></td>
+						<td><?php echo esc_html( MoneyFormat::decimal( (float) ( $p['total_stock'] ?? 0 ), 2 ) ); ?></td>
+						<?php if ( $can_manage ) : ?>
+							<td style="white-space:nowrap;">
+								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => 'products', 'product_edit' => (int) $p['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'master', 'tab' => 'stok', 'master_tab' => 'products', 'product_edit' => (int) $p['id'], 'master_edit' => 0, 'warehouse_id' => 0 ] ); ?>>Ubah</a>
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Hapus permanen barang ini? Hanya bisa bila belum ada riwayat stok/penjualan/pembelian." style="display:inline;margin-left:8px;">
+									<input type="hidden" name="action" value="sb_fe_product_delete">
+									<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_product_delete' ) ); ?>">
+									<input type="hidden" name="product_id" value="<?php echo esc_attr( (int) $p['id'] ); ?>">
+									<button type="submit" style="background:none;border:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;">Hapus</button>
+								</form>
+							</td>
+						<?php endif; ?>
+					</tr>
+				<?php endforeach; ?>
+				<?php if ( ! $products ) : ?><tr><td colspan="7" style="padding:20px;text-align:center;color:#64748b;">Belum ada barang.</td></tr><?php endif; ?>
+				</tbody>
+			</table>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	private static function render_master_generic( string $tab, int $edit_id, bool $can_manage ): string {
+		$repo       = new MasterDataRepository();
+		$units      = $repo->list_units();
+		$unit_names = [];
+		foreach ( $units as $u ) {
+			$unit_names[ (int) $u['id'] ] = $u['code'];
+		}
+		$entity = [ 'categories' => 'category', 'units' => 'unit', 'conversions' => 'conversion', 'warehouses' => 'warehouse' ][ $tab ];
+		$editing = null;
+		$rows = [];
+		if ( $tab === 'categories' ) {
+			$rows    = $repo->list_categories();
+			$editing = $edit_id > 0 ? $repo->find_category( $edit_id ) : null;
+		} elseif ( $tab === 'units' ) {
+			$rows    = $units;
+			$editing = $edit_id > 0 ? $repo->find_unit( $edit_id ) : null;
+		} elseif ( $tab === 'conversions' ) {
+			$rows    = $repo->list_conversions();
+			$editing = $edit_id > 0 ? $repo->find_conversion( $edit_id ) : null;
+		} else {
+			$rows    = $repo->list_warehouses();
+			$editing = $edit_id > 0 ? $repo->find_warehouse( $edit_id ) : null;
+		}
+		$products = $tab === 'conversions' ? ( new ProductRepository() )->all() : [];
+
+		ob_start();
+		?>
+		<?php if ( $can_manage ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:640px;">
+				<input type="hidden" name="action" value="sb_fe_master_save">
+				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_master_save' ) ); ?>">
+				<input type="hidden" name="entity" value="<?php echo esc_attr( $entity ); ?>">
+				<input type="hidden" name="master_id" value="<?php echo esc_attr( $editing ? (int) $editing['id'] : 0 ); ?>">
+				<h3 style="margin:0 0 12px;font-size:16px;"><?php echo $editing ? 'Ubah' : 'Tambah'; ?> <?php echo esc_html( [ 'categories' => 'Kategori', 'units' => 'Satuan', 'conversions' => 'Konversi', 'warehouses' => 'Gudang' ][ $tab ] ); ?></h3>
+				<div style="display:grid;gap:10px;">
+					<?php if ( $tab === 'categories' ) : ?>
+						<label style="font-size:13px;">Nama Kategori<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<label style="font-size:13px;">Kategori Induk<br>
+							<select name="parent_id" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+								<option value="0">— Tanpa induk —</option>
+								<?php foreach ( $rows as $c ) : ?><?php if ( ! $editing || (int) $c['id'] !== (int) $editing['id'] ) : ?><option value="<?php echo esc_attr( (int) $c['id'] ); ?>" <?php echo $editing && (int) ( $editing['parent_id'] ?? 0 ) === (int) $c['id'] ? 'selected' : ''; ?>><?php echo esc_html( $c['name'] ); ?></option><?php endif; ?><?php endforeach; ?>
+							</select></label>
+					<?php elseif ( $tab === 'units' ) : ?>
+						<label style="font-size:13px;">Kode Satuan<br><input type="text" name="code" value="<?php echo esc_attr( (string) ( $editing['code'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<label style="font-size:13px;">Nama Satuan<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<?php elseif ( $tab === 'conversions' ) : ?>
+						<label style="font-size:13px;">Berlaku untuk Produk (kosong = semua produk)<br>
+							<select name="product_id" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+								<option value="0">— Global (semua produk) —</option>
+								<?php foreach ( $products as $p ) : ?><option value="<?php echo esc_attr( (int) $p['id'] ); ?>" <?php echo $editing && (int) ( $editing['product_id'] ?? 0 ) === (int) $p['id'] ? 'selected' : ''; ?>><?php echo esc_html( $p['sku'] . ' — ' . $p['name'] ); ?></option><?php endforeach; ?>
+							</select></label>
+						<label style="font-size:13px;">Dari Satuan<br>
+							<select name="from_unit_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+								<?php foreach ( $units as $u ) : ?><option value="<?php echo esc_attr( (int) $u['id'] ); ?>" <?php echo $editing && (int) $editing['from_unit_id'] === (int) $u['id'] ? 'selected' : ''; ?>><?php echo esc_html( $u['code'] . ' — ' . $u['name'] ); ?></option><?php endforeach; ?>
+							</select></label>
+						<label style="font-size:13px;">Ke Satuan<br>
+							<select name="to_unit_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+								<?php foreach ( $units as $u ) : ?><option value="<?php echo esc_attr( (int) $u['id'] ); ?>" <?php echo $editing && (int) $editing['to_unit_id'] === (int) $u['id'] ? 'selected' : ''; ?>><?php echo esc_html( $u['code'] . ' — ' . $u['name'] ); ?></option><?php endforeach; ?>
+							</select></label>
+						<label style="font-size:13px;">Pengali (1 satuan asal = sekian satuan tujuan)<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="multiplier" value="<?php echo esc_attr( $editing ? MoneyFormat::decimal( (float) $editing['multiplier'], 4 ) : '' ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<?php else : ?>
+						<label style="font-size:13px;">Kode Gudang<br><input type="text" name="code" value="<?php echo esc_attr( (string) ( $editing['code'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<label style="font-size:13px;">Nama Gudang<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<label style="font-size:13px;">Alamat<br><textarea name="address" rows="2" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $editing['address'] ?? '' ) ); ?></textarea></label>
+						<?php if ( $editing ) : ?><label style="font-size:13px;"><input type="checkbox" name="is_active" value="1" <?php echo (int) ( $editing['is_active'] ?? 1 ) === 1 ? 'checked' : ''; ?>> Gudang aktif</label><?php endif; ?>
+					<?php endif; ?>
+				</div>
+				<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Simpan</button>
+				<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => $tab ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'master', 'tab' => 'stok', 'master_tab' => $tab, 'product_edit' => 0, 'master_edit' => 0, 'warehouse_id' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
+			</form>
+		<?php endif; ?>
+		<div class="sb-table-wrap">
+			<table>
+				<tbody>
+				<?php foreach ( $rows as $r ) : ?>
+					<tr>
+						<td>
+							<?php if ( $tab === 'categories' ) : ?>
+								<strong><?php echo esc_html( $r['name'] ); ?></strong> <span style="color:#64748b;">(<?php echo esc_html( $r['slug'] ); ?>)</span>
+							<?php elseif ( $tab === 'units' ) : ?>
+								<strong><?php echo esc_html( $r['code'] ); ?></strong> — <?php echo esc_html( $r['name'] ); ?>
+							<?php elseif ( $tab === 'conversions' ) : ?>
+								1 <?php echo esc_html( $unit_names[ (int) $r['from_unit_id'] ] ?? ( '#' . (int) $r['from_unit_id'] ) ); ?> = <?php echo esc_html( MoneyFormat::decimal( (float) $r['multiplier'], 4 ) ); ?> <?php echo esc_html( $unit_names[ (int) $r['to_unit_id'] ] ?? ( '#' . (int) $r['to_unit_id'] ) ); ?>
+								<span style="color:#64748b;"><?php echo $r['product_id'] ? '· khusus produk #' . (int) $r['product_id'] : '· global'; ?></span>
+							<?php else : ?>
+								<strong><?php echo esc_html( $r['code'] ); ?></strong> — <?php echo esc_html( $r['name'] ); ?> <span style="color:#64748b;"><?php echo esc_html( (string) ( $r['address'] ?? '' ) ); ?> · <?php echo (int) ( $r['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></span>
+							<?php endif; ?>
+						</td>
+						<?php if ( $can_manage ) : ?>
+							<td style="white-space:nowrap;text-align:right;">
+								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => $tab, 'master_edit' => (int) $r['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'master', 'tab' => 'stok', 'master_tab' => $tab, 'product_edit' => 0, 'master_edit' => (int) $r['id'], 'warehouse_id' => 0 ] ); ?>>Ubah</a>
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Hapus data ini?" style="display:inline;margin-left:8px;">
+									<input type="hidden" name="action" value="sb_fe_master_delete">
+									<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_master_delete' ) ); ?>">
+									<input type="hidden" name="entity" value="<?php echo esc_attr( $entity ); ?>">
+									<input type="hidden" name="master_id" value="<?php echo esc_attr( (int) $r['id'] ); ?>">
+									<button type="submit" style="background:none;border:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;">Hapus</button>
+								</form>
+							</td>
+						<?php endif; ?>
+					</tr>
+				<?php endforeach; ?>
+				<?php if ( ! $rows ) : ?><tr><td colspan="2" style="padding:20px;text-align:center;color:#64748b;">Belum ada data.</td></tr><?php endif; ?>
+				</tbody>
+			</table>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	// ── Handler admin-post (front-end, fallback tanpa JavaScript) ────────────
 
 	public static function handleTransfer(): void {
 		if ( ! current_user_can( 'sb_manage_inventory' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_stock_transfer' );
 		try {
-			( new StockService( $GLOBALS['wpdb'] ) )->transfer_stock(
-				(int) ( $_POST['product_id'] ?? 0 ),
-				(int) ( $_POST['from_warehouse_id'] ?? 0 ),
-				(int) ( $_POST['to_warehouse_id'] ?? 0 ),
-				(float) ( $_POST['qty'] ?? 0 ),
-				null,
-				sanitize_text_field( $_POST['notes'] ?? '' ) ?: null,
-				get_current_user_id()
-			);
+			self::processTransfer( $_POST );
 			wp_safe_redirect( self::page_url() . '?transferred=1' );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( 'Gagal transfer stok: ' . $e->getMessage() ) );
@@ -337,22 +848,86 @@ class StockFrontend {
 	public static function handleAdjust(): void {
 		if ( ! current_user_can( 'sb_manage_inventory' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_stock_adjust' );
-		$product_id   = (int) ( $_POST['product_id'] ?? 0 );
-		$warehouse_id = (int) ( $_POST['warehouse_id'] ?? 0 );
-		$qty          = (float) ( $_POST['qty'] ?? 0 );
-		$direction    = sanitize_text_field( $_POST['direction'] ?? 'in' );
-		$notes        = sanitize_text_field( $_POST['notes'] ?? '' );
 		try {
-			$stock = new StockService( $GLOBALS['wpdb'] );
-			if ( $direction === 'out' ) {
-				$stock->deduct_stock( $product_id, $warehouse_id, $qty, 'manual_adjustment', null, null, 0, $notes, get_current_user_id() );
-			} else {
-				$stock->add_stock( $product_id, $warehouse_id, $qty, 'manual_adjustment', null, null, 0, $notes, get_current_user_id() );
-			}
+			self::processAdjust( $_POST );
 			wp_safe_redirect( self::page_url() . '?adjusted=1' );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( 'Gagal penyesuaian stok: ' . $e->getMessage() ) );
 		}
 		exit;
+	}
+
+	public static function handleProductSave(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_PRODUCTS ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_product_save' );
+		try {
+			self::processProductSave( $_POST );
+			wp_safe_redirect( add_query_arg( [ 'view' => 'master', 'master_tab' => 'products' ], self::page_url() ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleProductDelete(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_PRODUCTS ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_product_delete' );
+		try {
+			self::processProductDelete( $_POST );
+			wp_safe_redirect( add_query_arg( [ 'view' => 'master', 'master_tab' => 'products' ], self::page_url() ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleMasterSave(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_INVENTORY ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_master_save' );
+		try {
+			$result = self::processMasterSave( $_POST );
+			wp_safe_redirect( add_query_arg( [ 'view' => 'master', 'master_tab' => $result['frag_params']['master_tab'] ?? 'products' ], self::page_url() ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleMasterDelete(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_INVENTORY ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_master_delete' );
+		try {
+			self::processMasterDelete( $_POST );
+			wp_safe_redirect( add_query_arg( [ 'view' => 'master' ], self::page_url() ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	// ── Handler AJAX (tanpa reload, Fase 3) ──────────────────────────────────
+
+	public static function ajaxTransfer(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_INVENTORY, 'sb_stock_transfer', static fn (): array => self::processTransfer( $_POST ), 'stock' );
+	}
+
+	public static function ajaxAdjust(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_INVENTORY, 'sb_stock_adjust', static fn (): array => self::processAdjust( $_POST ), 'stock' );
+	}
+
+	public static function ajaxProductSave(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_PRODUCTS, 'sb_product_save', static fn (): array => self::processProductSave( $_POST ), 'stock' );
+	}
+
+	public static function ajaxProductDelete(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_PRODUCTS, 'sb_product_delete', static fn (): array => self::processProductDelete( $_POST ), 'stock' );
+	}
+
+	public static function ajaxMasterSave(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_INVENTORY, 'sb_master_save', static fn (): array => self::processMasterSave( $_POST ), 'stock' );
+	}
+
+	public static function ajaxMasterDelete(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_INVENTORY, 'sb_master_delete', static fn (): array => self::processMasterDelete( $_POST ), 'stock' );
 	}
 }

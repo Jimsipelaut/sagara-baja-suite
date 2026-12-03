@@ -1,0 +1,944 @@
+/**
+ * Sagara Baja Suite — Stylesheet Front-End Bersama (0.13.1)
+ *
+ * Dipakai SEMUA shortcode front-end plugin ([sb_dashboard], [sb_pos],
+ * [sb_sales], [sb_stock], [sb_purchasing], [sb_reports], [sb_hr],
+ * [sb_payroll], [sb_scan_attendance]). Dimuat oleh
+ * SagaraBaja\Core\Frontend\FrontendAssets HANYA di halaman yang memuat
+ * shortcode plugin (termasuk halaman Elementor — terdeteksi dari slug,
+ * isi konten, atau data Elementor).
+ *
+ * Palet BIRU–PUTIH mengikuti logo Sagara Baja
+ * (assets/images/logo.png — biru royal dominan ± #0050f0):
+ *
+ *   --sb-blue        #0050e6  biru utama (tombol, tautan, aksen)
+ *   --sb-blue-dark   #003fa8  biru gelap (hover, ujung gradasi hero)
+ *   --sb-navy        #0a2470  biru malam (teks penekanan di atas terang)
+ *   --sb-sky         #e8f1fe  biru sangat muda (latar header tabel, chip)
+ *   --sb-mist        #f4f8ff  latar halaman/section bergantian
+ *   --sb-border      #d3e0f5  garis tepi kartu & tabel
+ *   --sb-ink         #0f172a  teks utama
+ *   --sb-muted       #64748b  teks sekunder
+ *   --sb-white       #ffffff  latar kartu
+ *   --sb-success     #059669  status baik/terbuka
+ *   --sb-danger      #b91c1c  status buruk/ditolak
+ *
+ * Semua aturan dibatasi (scoped) ke pembungkus `.sb-app` yang kini
+ * dirender setiap shortcode, supaya tidak bocor ke tema/Elementor.
+ * Gaya inline lama pada markup tetap menang di titik yang spesifik —
+ * berkas ini adalah fondasi bersama: container, tipografi, kartu,
+ * tabel, tombol, formulir, dan aturan responsif (yang tidak bisa
+ * dilakukan gaya inline).
+ */
+
+/* ── Fondasi ─────────────────────────────────────────────────────────── */
+.sb-app {
+	--sb-blue: #0050e6;
+	--sb-blue-dark: #003fa8;
+	--sb-navy: #0a2470;
+	--sb-sky: #e8f1fe;
+	--sb-mist: #f4f8ff;
+	--sb-border: #d3e0f5;
+	--sb-ink: #0f172a;
+	--sb-muted: #64748b;
+	--sb-white: #ffffff;
+	--sb-success: #059669;
+	--sb-danger: #b91c1c;
+	--sb-radius: 12px;
+	--sb-shadow: 0 1px 3px rgba(10, 36, 112, .08), 0 4px 14px rgba(10, 36, 112, .05);
+
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+	color: var(--sb-ink);
+	line-height: 1.55;
+	font-size: 15px;
+}
+
+.sb-app *,
+.sb-app *::before,
+.sb-app *::after {
+	box-sizing: border-box;
+}
+
+.sb-app img {
+	max-width: 100%;
+	height: auto;
+}
+
+.sb-app a {
+	color: var(--sb-blue);
+}
+
+.sb-app h2 {
+	font-size: 24px;
+	line-height: 1.25;
+	margin: 0 0 16px;
+	color: var(--sb-ink);
+}
+
+.sb-app h3 {
+	font-size: 17px;
+	line-height: 1.3;
+	margin: 0 0 10px;
+	color: var(--sb-ink);
+}
+
+.sb-app p {
+	margin: 0 0 12px;
+}
+
+/* ── Container ───────────────────────────────────────────────────────── */
+.sb-app.sb-container {
+	max-width: 1100px;
+	margin: 0 auto;
+	padding: 24px 16px 40px;
+	width: 100%;
+}
+
+.sb-app.sb-container-narrow {
+	max-width: 680px;
+}
+
+/* ── Kartu, hero, tile ───────────────────────────────────────────────── */
+.sb-card {
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 18px;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-hero {
+	background: linear-gradient(135deg, var(--sb-blue-dark), var(--sb-blue));
+	border-radius: 16px;
+	padding: 28px;
+	color: #fff;
+	margin-bottom: 20px;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-hero h2,
+.sb-hero h3,
+.sb-hero p {
+	color: #fff;
+}
+
+.sb-tile-grid,
+.sb-summary-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	gap: 14px;
+}
+
+.sb-summary-grid {
+	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+	margin-bottom: 20px;
+}
+
+.sb-tile {
+	display: block;
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 20px;
+	text-decoration: none;
+	color: var(--sb-ink);
+	box-shadow: var(--sb-shadow);
+	transition: border-color .15s ease, transform .15s ease;
+}
+
+a.sb-tile:hover {
+	border-color: var(--sb-blue);
+	transform: translateY(-1px);
+}
+
+.sb-tile-disabled {
+	background: var(--sb-mist);
+	border: 1px dashed var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 20px;
+	color: var(--sb-muted);
+}
+
+.sb-card-label {
+	font-size: 12px;
+	color: var(--sb-muted);
+	text-transform: uppercase;
+	letter-spacing: .5px;
+}
+
+.sb-card-value {
+	font-size: 22px;
+	font-weight: 700;
+	margin-top: 6px;
+}
+
+.sb-card-sub {
+	font-size: 13px;
+	color: var(--sb-muted);
+}
+
+/* ── Kartu tengah (login / akses ditolak) ────────────────────────────── */
+.sb-app.sb-auth-card,
+.sb-app.sb-denied-card {
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: 16px;
+	box-shadow: 0 10px 30px rgba(10, 36, 112, .10);
+}
+
+.sb-app.sb-denied-card {
+	border-color: #fecaca;
+}
+
+/* ── Tabel ───────────────────────────────────────────────────────────── */
+.sb-app table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 14px;
+}
+
+.sb-app table th {
+	background: var(--sb-sky);
+	color: var(--sb-navy);
+	text-align: left;
+	font-weight: 600;
+}
+
+.sb-app table th,
+.sb-app table td {
+	padding: 10px 12px;
+}
+
+.sb-app table tbody tr {
+	border-top: 1px solid var(--sb-border);
+}
+
+.sb-app .sb-table-wrap {
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	overflow-x: auto;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* ── Tombol & formulir ───────────────────────────────────────────────── */
+.sb-btn {
+	display: inline-block;
+	padding: 9px 18px;
+	border-radius: 8px;
+	border: 1px solid var(--sb-blue);
+	background: var(--sb-blue);
+	color: #fff;
+	font-weight: 600;
+	font-size: 14px;
+	cursor: pointer;
+	text-decoration: none;
+	line-height: 1.4;
+}
+
+.sb-btn:hover {
+	background: var(--sb-blue-dark);
+	border-color: var(--sb-blue-dark);
+	color: #fff;
+}
+
+.sb-btn-ghost {
+	background: var(--sb-white);
+	color: var(--sb-blue);
+}
+
+.sb-btn-ghost:hover {
+	background: var(--sb-sky);
+	color: var(--sb-blue-dark);
+}
+
+.sb-app input[type="text"],
+.sb-app input[type="search"],
+.sb-app input[type="number"],
+.sb-app input[type="month"],
+.sb-app input[type="date"],
+.sb-app input[type="email"],
+.sb-app input[type="password"],
+.sb-app select,
+.sb-app textarea {
+	padding: 8px 10px;
+	border: 1px solid var(--sb-border);
+	border-radius: 8px;
+	font: inherit;
+	font-size: 14px;
+	color: var(--sb-ink);
+	background: #fff;
+	max-width: 100%;
+}
+
+.sb-app input:focus,
+.sb-app select:focus,
+.sb-app textarea:focus {
+	outline: 2px solid var(--sb-sky);
+	border-color: var(--sb-blue);
+}
+
+.sb-app label {
+	font-size: 14px;
+}
+
+/* ── Pemberitahuan & lencana ─────────────────────────────────────────── */
+.sb-notice {
+	border-radius: 8px;
+	padding: 12px 16px;
+	margin-bottom: 14px;
+	font-size: 14px;
+}
+
+.sb-notice-success {
+	background: #ecfdf5;
+	border: 1px solid #a7f3d0;
+	color: #065f46;
+}
+
+.sb-notice-error {
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	color: var(--sb-danger);
+}
+
+.sb-badge {
+	display: inline-block;
+	font-size: 11px;
+	font-weight: 600;
+	background: var(--sb-sky);
+	color: var(--sb-navy);
+	border-radius: 10px;
+	padding: 2px 8px;
+	vertical-align: middle;
+}
+
+/* ── POS (terminal layar penuh, tema gelapnya dipertahankan) ─────────── */
+.sb-app.sb-pos-app {
+	font-size: 14px;
+}
+
+/* ── Kerangka aplikasi (Fase 3.1): bar atas, nav, kepala halaman ─────── */
+.sb-appbar {
+	background: linear-gradient(135deg, var(--sb-blue-dark), var(--sb-blue));
+	border-radius: 16px;
+	padding: 16px 20px 12px;
+	margin-bottom: 20px;
+	color: #fff;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-appbar-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	flex-wrap: wrap;
+}
+
+.sb-brand {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	text-decoration: none;
+	color: #fff;
+	min-width: 0;
+}
+
+.sb-app .sb-brand {
+	color: #fff;
+}
+
+.sb-brand-logo {
+	width: 44px;
+	height: 44px;
+	object-fit: contain;
+	background: #fff;
+	border-radius: 10px;
+	padding: 4px;
+	flex-shrink: 0;
+}
+
+.sb-brand-text {
+	display: flex;
+	flex-direction: column;
+	line-height: 1.25;
+	min-width: 0;
+}
+
+.sb-brand-name {
+	font-size: 19px;
+	font-weight: 700;
+	letter-spacing: .2px;
+}
+
+.sb-brand-tag {
+	font-size: 12.5px;
+	opacity: .85;
+}
+
+.sb-userbox {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	font-size: 14px;
+}
+
+.sb-user-name {
+	font-weight: 600;
+}
+
+.sb-app .sb-user-logout {
+	color: #fff;
+	border: 1px solid rgba(255, 255, 255, .55);
+	border-radius: 999px;
+	padding: 5px 14px;
+	text-decoration: none;
+	font-weight: 600;
+	font-size: 13px;
+}
+
+.sb-app .sb-user-logout:hover {
+	background: rgba(255, 255, 255, .15);
+}
+
+/* ── Notifikasi perubahan (0.16.0): lonceng + panel + toast ─────────── */
+.sb-notif {
+	position: relative;
+}
+
+.sb-notif-bell {
+	position: relative;
+	background: rgba(255, 255, 255, .12);
+	border: 1px solid rgba(255, 255, 255, .35);
+	border-radius: 999px;
+	width: 38px;
+	height: 38px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	font-size: 17px;
+	line-height: 1;
+	padding: 0;
+}
+
+.sb-notif-bell:hover {
+	background: rgba(255, 255, 255, .22);
+}
+
+.sb-notif-badge {
+	position: absolute;
+	top: -6px;
+	right: -6px;
+	min-width: 20px;
+	height: 20px;
+	padding: 0 5px;
+	border-radius: 999px;
+	background: #dc2626;
+	color: #fff;
+	font-size: 11.5px;
+	font-weight: 700;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-shadow: 0 2px 6px rgba(15, 23, 42, .35);
+}
+
+.sb-notif-badge[hidden] {
+	display: none;
+}
+
+.sb-notif-panel {
+	position: absolute;
+	right: 0;
+	top: calc(100% + 10px);
+	width: min(360px, 88vw);
+	max-height: 420px;
+	overflow-y: auto;
+	background: #fff;
+	color: var(--sb-ink);
+	border: 1px solid var(--sb-border);
+	border-radius: 14px;
+	box-shadow: 0 18px 50px rgba(15, 23, 42, .28);
+	z-index: 9999;
+	text-align: left;
+}
+
+.sb-notif-panel[hidden] {
+	display: none;
+}
+
+.sb-notif-head {
+	font-weight: 700;
+	font-size: 13.5px;
+	padding: 12px 16px 8px;
+	color: var(--sb-navy);
+}
+
+.sb-notif-list {
+	list-style: none;
+	margin: 0;
+	padding: 0 8px 10px;
+}
+
+.sb-notif-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 9px 8px;
+	border-top: 1px solid var(--sb-border);
+	font-size: 13px;
+}
+
+.sb-notif-item:first-child {
+	border-top: none;
+}
+
+.sb-notif-module {
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: .4px;
+	text-transform: uppercase;
+	color: var(--sb-blue);
+}
+
+.sb-notif-text {
+	color: var(--sb-ink);
+	line-height: 1.45;
+}
+
+.sb-notif-time {
+	font-size: 11.5px;
+	color: var(--sb-muted);
+}
+
+.sb-notif-empty {
+	margin: 0;
+	padding: 4px 16px 14px;
+	font-size: 13px;
+	color: var(--sb-muted);
+}
+
+#sb-change-toasts {
+	position: fixed;
+	top: 16px;
+	right: 16px;
+	z-index: 100000;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	max-width: min(360px, 92vw);
+	font-family: system-ui, sans-serif;
+}
+
+.sb-change-toast {
+	background: #fff;
+	color: #0f172a;
+	border: 1px solid #d3e0f5;
+	border-left: 5px solid #0050e6;
+	border-radius: 12px;
+	box-shadow: 0 10px 34px rgba(15, 23, 42, .25);
+	padding: 11px 36px 11px 14px;
+	position: relative;
+	font-size: 13.5px;
+	line-height: 1.45;
+}
+
+.sb-change-toast-module {
+	display: block;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: .4px;
+	text-transform: uppercase;
+	color: #0050e6;
+	margin-bottom: 2px;
+}
+
+.sb-change-toast-time {
+	display: block;
+	font-size: 11.5px;
+	color: #64748b;
+	margin-top: 3px;
+}
+
+.sb-change-toast-close {
+	position: absolute;
+	top: 6px;
+	right: 8px;
+	background: none;
+	border: none;
+	font-size: 16px;
+	line-height: 1;
+	color: #64748b;
+	cursor: pointer;
+	padding: 4px;
+}
+
+.sb-change-toast-close:hover {
+	color: #0f172a;
+}
+
+.sb-mainnav {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin-top: 14px;
+	border-top: 1px solid rgba(255, 255, 255, .25);
+	padding-top: 12px;
+}
+
+.sb-app .sb-mainnav a {
+	color: #fff;
+	text-decoration: none;
+	font-size: 13.5px;
+	font-weight: 600;
+	padding: 6px 13px;
+	border-radius: 999px;
+	opacity: .92;
+}
+
+.sb-app .sb-mainnav a:hover {
+	background: rgba(255, 255, 255, .16);
+	opacity: 1;
+}
+
+.sb-app .sb-mainnav a.is-active {
+	background: #fff;
+	color: var(--sb-blue-dark);
+	opacity: 1;
+}
+
+.sb-pagehead {
+	margin-bottom: 16px;
+}
+
+.sb-breadcrumb {
+	font-size: 13px;
+	color: var(--sb-muted);
+	margin-bottom: 4px;
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+.sb-app .sb-breadcrumb a {
+	color: var(--sb-blue);
+	text-decoration: none;
+}
+
+.sb-app .sb-breadcrumb a:hover {
+	text-decoration: underline;
+}
+
+.sb-crumb-current {
+	color: var(--sb-ink);
+	font-weight: 600;
+}
+
+.sb-app .sb-pagetitle {
+	font-size: 24px;
+	margin: 0;
+}
+
+/* ── Tab (Fase 3.1) ──────────────────────────────────────────────────── */
+.sb-tabs {
+	display: flex;
+	gap: 4px;
+	flex-wrap: wrap;
+	border-bottom: 2px solid var(--sb-border);
+	margin-bottom: 18px;
+}
+
+.sb-app .sb-tab {
+	padding: 9px 16px;
+	text-decoration: none;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--sb-muted);
+	border-bottom: 3px solid transparent;
+	margin-bottom: -2px;
+}
+
+.sb-app .sb-tab:hover {
+	color: var(--sb-blue-dark);
+}
+
+.sb-app .sb-tab.is-active {
+	color: var(--sb-blue-dark);
+	border-bottom-color: var(--sb-blue);
+}
+
+/* Pilihan berbentuk pil (sub-nav master data, pemilih laporan) */
+.sb-pills {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-bottom: 18px;
+}
+
+.sb-app .sb-pill {
+	padding: 9px 16px;
+	border-radius: 999px;
+	text-decoration: none;
+	font-size: 14px;
+	font-weight: 600;
+	background: var(--sb-white);
+	color: var(--sb-ink);
+	border: 1px solid var(--sb-border);
+}
+
+.sb-app .sb-pill.is-active {
+	background: var(--sb-blue);
+	border-color: var(--sb-blue);
+	color: #fff;
+}
+
+/* ── Stepper tahapan proses (Fase 3.1) ───────────────────────────────── */
+.sb-stepper {
+	display: flex;
+	list-style: none;
+	margin: 0 0 18px;
+	padding: 16px 18px;
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	box-shadow: var(--sb-shadow);
+	overflow-x: auto;
+}
+
+.sb-step {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1 1 0;
+	min-width: max-content;
+	position: relative;
+	padding-right: 14px;
+}
+
+.sb-step:not(:last-child)::after {
+	content: "";
+	flex: 1 1 24px;
+	height: 2px;
+	background: var(--sb-border);
+	margin-left: 6px;
+	min-width: 18px;
+}
+
+.sb-step.is-done:not(:last-child)::after {
+	background: var(--sb-blue);
+}
+
+.sb-step-dot {
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 13px;
+	font-weight: 700;
+	background: var(--sb-mist);
+	color: var(--sb-muted);
+	border: 2px solid var(--sb-border);
+	flex-shrink: 0;
+}
+
+.sb-step.is-done .sb-step-dot {
+	background: var(--sb-blue);
+	border-color: var(--sb-blue);
+	color: #fff;
+}
+
+.sb-step.is-current .sb-step-dot {
+	background: #fff;
+	border-color: var(--sb-blue);
+	color: var(--sb-blue-dark);
+	box-shadow: 0 0 0 4px var(--sb-sky);
+}
+
+.sb-step-label {
+	font-size: 13.5px;
+	font-weight: 600;
+	color: var(--sb-muted);
+	white-space: nowrap;
+}
+
+.sb-step.is-done .sb-step-label {
+	color: var(--sb-ink);
+}
+
+.sb-step.is-current .sb-step-label {
+	color: var(--sb-blue-dark);
+}
+
+/* ── Langkah berikutnya + varian tombol (Fase 3.1) ───────────────────── */
+.sb-next-action {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	flex-wrap: wrap;
+	background: var(--sb-sky);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 14px 18px;
+	margin-bottom: 18px;
+}
+
+.sb-next-action-text {
+	display: flex;
+	flex-direction: column;
+	line-height: 1.35;
+}
+
+.sb-next-action-label {
+	font-size: 11.5px;
+	text-transform: uppercase;
+	letter-spacing: .6px;
+	color: var(--sb-muted);
+	font-weight: 600;
+}
+
+.sb-next-action-text strong {
+	font-size: 16px;
+	color: var(--sb-navy);
+}
+
+.sb-next-action-btns {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+.sb-next-action-btns form {
+	margin: 0;
+}
+
+.sb-btn-primary {
+	padding: 11px 22px;
+	font-size: 15px;
+	border-radius: 10px;
+	box-shadow: 0 2px 8px rgba(0, 80, 230, .35);
+}
+
+.sb-btn-secondary {
+	background: var(--sb-white);
+	color: var(--sb-blue-dark);
+	border: 1px solid var(--sb-border);
+}
+
+.sb-btn-secondary:hover {
+	background: var(--sb-mist);
+	border-color: var(--sb-blue);
+	color: var(--sb-blue-dark);
+}
+
+.sb-btn-danger {
+	background: var(--sb-white);
+	color: var(--sb-danger);
+	border: 1px solid #fecaca;
+}
+
+.sb-btn-danger:hover {
+	background: #fef2f2;
+	border-color: var(--sb-danger);
+	color: var(--sb-danger);
+}
+
+.sb-actions {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+.sb-actions form {
+	margin: 0;
+}
+
+/* Jarak antar-seksi vertikal di dalam fragmen */
+.sb-section {
+	margin-bottom: 18px;
+}
+
+/* Baris filter ringkas (form GET di atas daftar) */
+.sb-filterbar {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+	margin-bottom: 14px;
+	font-size: 14px;
+}
+
+/* ── Responsif ───────────────────────────────────────────────────────── */
+@media (max-width: 720px) {
+	.sb-app.sb-container {
+		padding: 16px 12px 32px;
+	}
+
+	.sb-app h2 {
+		font-size: 20px;
+	}
+
+	.sb-hero {
+		padding: 20px;
+		border-radius: 12px;
+	}
+
+	.sb-tile-grid,
+	.sb-summary-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.sb-app table {
+		font-size: 13px;
+	}
+
+	.sb-app table th,
+	.sb-app table td {
+		padding: 8px;
+	}
+
+	.sb-appbar {
+		padding: 14px 14px 10px;
+		border-radius: 12px;
+	}
+
+	.sb-brand-name {
+		font-size: 17px;
+	}
+
+	.sb-mainnav {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		padding-bottom: 4px;
+	}
+
+	.sb-app .sb-mainnav a {
+		white-space: nowrap;
+	}
+
+	.sb-stepper {
+		padding: 12px;
+	}
+
+	.sb-next-action {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.sb-next-action-btns {
+		justify-content: flex-start;
+	}
+}

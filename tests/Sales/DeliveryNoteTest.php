@@ -4,6 +4,7 @@ namespace SagaraBaja\Tests\Sales;
 require_once __DIR__ . '/../../tests/bootstrap.php';
 
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Sales\Services\SaleService;
 use SagaraBaja\Modules\Sales\Services\DeliveryNoteService;
@@ -241,7 +242,7 @@ class DeliveryNotePrintServiceTest {
 		assert( str_contains( $html, 'B 9413 FUD' ) && str_contains( $html, 'Aziz' ), 'Kotak kendaraan + supir harus tampil.' );
 		assert( str_contains( $html, 'Hollow Galvanis 40x40' ), 'Nama barang harus tampil.' );
 		assert( str_contains( $html, 'Tebal 1,2 mm' ) && str_contains( $html, '(Biru)' ), 'Ketebalan + warna kategori harus tampil seperti FKP.' );
-		assert( str_contains( $html, '4,00 Batang' ), 'Jumlah + satuan harus tampil.' );
+		assert( str_contains( $html, '4 Batang' ), 'Jumlah + satuan harus tampil sebagai nilai aktual (0.16.1: bukan "4,00").' );
 		assert( str_contains( $html, 'PENGAMBILAN BARANG' ), 'Keterangan harus tampil.' );
 		assert( str_contains( $html, 'Penerima' ) && str_contains( $html, 'Gudang' ) && str_contains( $html, 'Hormat Kami' ), 'Tanda tangan harus 3 pihak: Penerima, Gudang, Hormat Kami.' );
 		assert( str_contains( $html, '( Dita )' ), 'Nama terang penerbit harus tercetak di Hormat Kami.' );
@@ -253,5 +254,12 @@ class DeliveryNotePrintServiceTest {
 		$html_logo  = $svc->render( $note, $sale, $items, $store_logo, $customer, 'Dita' );
 		assert( str_contains( $html_logo, '<img' ) && str_contains( $html_logo, 'https://example.test/logo.png' ), 'Logo harus tampil bila pengaturan logo terisi.' );
 		echo "  [PASS] test_render_delivery_note_logo_slot\n";
+
+		// Logo bawaan dari default pengaturan tampil tanpa perlu diisi manual.
+		$GLOBALS['_mock_options'] = [];
+		$store_default = SettingsRepository::get_all();
+		$html_default  = $svc->render( $note, $sale, $items, $store_default, $customer, 'Dita' );
+		assert( str_contains( $html_default, '<img' ) && str_contains( $html_default, SB_PLUGIN_URL . 'assets/images/logo.png' ), 'Logo bawaan harus tampil di surat jalan bila store_logo default.' );
+		echo "  [PASS] test_render_delivery_note_default_logo\n";
 	}
 }

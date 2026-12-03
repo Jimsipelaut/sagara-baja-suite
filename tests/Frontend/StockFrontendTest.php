@@ -87,7 +87,11 @@ class StockFrontendTest {
 		assert( str_contains( $html, 'Hollow Galvanis 40x40' ), 'Daftar stok harus memuat nama barang.' );
 		assert( str_contains( $html, 'Gudang Utama' ) && str_contains( $html, 'Toko Display' ), 'Daftar stok harus memuat kedua gudang.' );
 		assert( str_contains( $html, 'biru' ), 'Badge warna ketebalan 1,2 mm (biru) harus tampil.' );
-		assert( str_contains( $html, 'Kartu Stok' ), 'Kartu stok/mutasi terbaru harus tampil.' );
+		// Fase 3.1: kartu stok pindah ke tab Mutasi; halaman utama memuat
+		// bilah tab Stok | Mutasi | Master Data.
+		assert( str_contains( $html, 'sb-tabs' ) && str_contains( $html, 'Mutasi' ) && str_contains( $html, 'Master Data' ), 'Bilah tab Stok | Mutasi | Master Data harus tampil.' );
+		$mutasi = StockFrontend::render_fragment( [ 'view' => '', 'tab' => 'mutasi', 'warehouse_id' => 0 ] );
+		assert( str_contains( $mutasi, 'Kartu Stok' ), 'Kartu stok/mutasi terbaru harus tampil di tab Mutasi.' );
 		assert( str_contains( $html, 'Stok Menipis' ), 'Seksi stok menipis harus tampil.' );
 		echo "  [PASS] test_balances_per_warehouse_and_thickness_badge\n";
 	}
@@ -102,6 +106,8 @@ class StockFrontendTest {
 		$html = StockFrontend::render_shortcode();
 		assert( str_contains( $html, 'sb_fe_stock_transfer' ), 'Petugas gudang harus melihat form transfer front-end.' );
 		assert( str_contains( $html, 'sb_fe_stock_adjust' ), 'Petugas gudang harus melihat form penyesuaian front-end.' );
+		assert( str_contains( $html, 'data-sb-decimal' ), 'Input qty form stok harus memakai format-live desimal (data-sb-decimal).' );
+		assert( str_contains( $html, 'type="text" inputmode="decimal"' ), 'Input qty harus type="text" supaya bisa menampilkan pemisah ribuan.' );
 		echo "  [PASS] test_write_forms_only_for_manage_cap\n";
 	}
 

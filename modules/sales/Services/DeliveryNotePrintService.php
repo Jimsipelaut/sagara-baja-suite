@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Helpers\MoneyFormat;
+
 /**
  * DeliveryNotePrintService
  *
@@ -10,15 +12,17 @@ namespace SagaraBaja\Modules\Sales\Services;
  *
  * Struktur mengikuti contoh surat jalan lapangan asli (Aneka Baja
  * Padurenan + PT Star Prima Mandiri, diterima 1 Des 2026):
- *   kop toko → judul SURAT JALAN + nomor + tanggal/jam → pelanggan
- *   (kode — nama, telepon, alamat) → kotak No. Kendaraan + supir →
+ *   kop toko → judul SURAT JALAN + nomor + tanggal/jam → blok
+ *   DIANTAR KEPADA (penerima + alamat antar + telepon; fallback data
+ *   pelanggan, sejak 0.16.1) → pelanggan (kode — nama, telepon,
+ *   alamat) → kotak No. Kendaraan + supir →
  *   tabel barang (Nama & Ukuran | Jumlah + satuan) + total item →
  *   keterangan → tanda tangan Penerima / Gudang / Hormat Kami
  *   (nama terang kasir penerbit).
  *
  * Kop logo: ditampilkan HANYA bila pengaturan 'store_logo' terisi
- * (URL gambar). Pengaturan saat ini belum punya field logo, jadi
- * kop tampil sebagai teks — sama seperti contoh Aneka Baja.
+ * (URL gambar). Pengaturan kini punya field logo di halaman Pengaturan
+ * dan default-nya logo bawaan toko (assets/images/logo.png).
  *
  * Output: string HTML UTF-8. Caller bertanggung jawab echo + exit.
  */
@@ -64,6 +68,36 @@ class DeliveryNotePrintService {
 			$cust_phone = '';
 		}
 
+		// ── Diantar Kepada (penerima di lokasi antar, 0.16.1) ─────────────
+		// Blok UTAMA surat jalan: barang diterima oleh orang di alamat
+		// ini, yang sering berbeda dari pembeli. Rantai fallback:
+		// isian penerima pada surat jalan → data pelanggan → "Umum".
+		$rcp_name  = trim( (string) ( $note['recipient_name'] ?? '' ) );
+		$rcp_addr  = trim( (string) ( $note['recipient_address'] ?? '' ) );
+		$rcp_phone = trim( (string) ( $note['recipient_phone'] ?? '' ) );
+		if ( $rcp_name === '' && $customer ) {
+			$rcp_name = trim( (string) ( $customer['name'] ?? '' ) );
+		}
+		if ( $rcp_addr === '' && $customer ) {
+			$rcp_addr = trim( (string) ( $customer['address'] ?? '' ) );
+		}
+		if ( $rcp_phone === '' && $customer ) {
+			$rcp_phone = trim( (string) ( $customer['phone'] ?? '' ) );
+		}
+		if ( $rcp_name === '' ) {
+			$rcp_name = 'Umum';
+		}
+		$rcp_name_html  = esc_html( $rcp_name );
+		$rcp_addr_html  = $rcp_addr !== '' ? "<p style='margin:2px 0'>" . nl2br( esc_html( $rcp_addr ) ) . '</p>' : '';
+		$rcp_phone_html = $rcp_phone !== '' ? "<p style='margin:2px 0'>Telp: " . esc_html( $rcp_phone ) . '</p>' : '';
+		$recipient_box  = "
+<div style='border:2px solid #111;padding:10px 12px;margin-top:12px'>
+  <p style='margin:0 0 4px;font-size:13px;letter-spacing:1px'><strong>DIANTAR KEPADA:</strong></p>
+  <p style='margin:2px 0;font-size:14px'><strong>{$rcp_name_html}</strong></p>
+  {$rcp_addr_html}
+  {$rcp_phone_html}
+</div>";
+
 		// ── Kendaraan / Supir ──────────────────────────────────────────────
 		$vehicle = esc_html( $note['vehicle_no'] ?? '' );
 		$driver  = esc_html( $note['driver_name'] ?? '' );
@@ -98,7 +132,7 @@ class DeliveryNotePrintService {
 			$unit_name = esc_html( $item['unit_name'] ?? "Sat.#{$item['unit_id']}" );
 			$qty_val   = (float) $item['qty'];
 			$total_qty += $qty_val;
-			$qty = number_format( $qty_val, 2, ',', '.' );
+			$qty = MoneyFormat::qty( $qty_val );
 
 			$rows_html .= "
 			<tr>
@@ -108,7 +142,7 @@ class DeliveryNotePrintService {
 			</tr>";
 			$no++;
 		}
-		$total_qty_fmt = number_format( $total_qty, 2, ',', '.' );
+		$total_qty_fmt = MoneyFormat::qty( $total_qty );
 
 		// ── Keterangan ─────────────────────────────────────────────────────
 		$notes = trim( (string) ( $note['notes'] ?? '' ) );
@@ -186,7 +220,8 @@ class DeliveryNotePrintService {
 </div>
 
 <hr>
-<p style='margin-bottom:2px'><strong>Pelanggan:</strong></p>
+{$recipient_box}
+<p style='margin:12px 0 2px'><strong>Pelanggan:</strong></p>
 <p style='margin:2px 0'><strong>{$cust_label}</strong></p>
 " . ( $cust_addr ? "<p style='margin:2px 0'>{$cust_addr}</p>" : '' ) .
 ( $cust_phone ? "<p style='margin:2px 0'>Telp: {$cust_phone}</p>" : '' ) . "

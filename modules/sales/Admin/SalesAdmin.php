@@ -9,6 +9,7 @@ use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Settings\SettingsRepository;
@@ -161,6 +162,7 @@ class SalesAdmin {
 		$nonce     = wp_create_nonce( 'sb_sale_draft' );
 
 		echo '<div class="wrap"><h1>Kasir / POS — Transaksi Baru</h1>';
+		echo MoneyFormat::script();
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		echo '<input type="hidden" name="action" value="sb_sale_draft">';
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
@@ -185,7 +187,7 @@ class SalesAdmin {
 		echo '</select></p>';
 
 		// Diskon dokumen
-		echo '<p><label>Diskon Dokumen (Rp):</label><br><input type="number" name="discount_amount" value="0" min="0"></p>';
+		echo '<p><label>Diskon Dokumen (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="discount_amount" value="Rp 0"></p>';
 
 		// Baris barang
 		echo '<h3>Baris Barang</h3>';
@@ -198,9 +200,9 @@ class SalesAdmin {
 			echo '<option value="' . esc_attr( $p['id'] ) . '" data-unit="' . esc_attr( $p['base_unit_id'] ) . '" data-price="' . esc_attr( $p['sell_price_retail'] ) . '">' . esc_html( $p['sku'] . ' — ' . $p['name'] ) . '</option>';
 		}
 		echo '</select><input type="hidden" name="items[0][unit_id]" value="1"></td>';
-		echo '<td><input type="number" name="items[0][qty]" value="1" min="0.01" step="0.01" required></td>';
-		echo '<td><input type="number" name="items[0][unit_price]" value="" placeholder="Harga" required></td>';
-		echo '<td><input type="number" name="items[0][discount_amount]" value="0" min="0"></td>';
+		echo '<td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="items[0][qty]" value="1" required></td>';
+		echo '<td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="items[0][unit_price]" value="" placeholder="Harga" required></td>';
+		echo '<td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="items[0][discount_amount]" value="Rp 0"></td>';
 		echo '</tr>';
 		echo '</tbody></table>';
 
@@ -219,6 +221,7 @@ class SalesAdmin {
 		$nonce = wp_create_nonce( 'sb_save_customer' );
 
 		echo '<div class="wrap"><h1>Master Pelanggan</h1>';
+		echo MoneyFormat::script();
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;margin-bottom:20px;border:1px solid #ccd0d4">';
 		echo '<h3 style="margin-top:0">Tambah Pelanggan</h3>';
 		echo '<input type="hidden" name="action" value="sb_save_customer">';
@@ -227,7 +230,7 @@ class SalesAdmin {
 		echo '<p><label>Nama:</label><br><input type="text" name="name" required style="width:400px"></p>';
 		echo '<p><label>Telepon:</label><br><input type="text" name="phone"></p>';
 		echo '<p><label>Alamat:</label><br><textarea name="address" rows="2" style="width:400px"></textarea></p>';
-		echo '<p><label>Limit Kredit (Rp):</label><br><input type="number" name="credit_limit" value="0" min="0"></p>';
+		echo '<p><label>Limit Kredit (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="Rp 0"></p>';
 		echo '<button type="submit" class="button button-primary">Simpan</button>';
 		echo '</form>';
 
@@ -283,6 +286,7 @@ class SalesAdmin {
 		}
 
 		echo '<div class="wrap"><h1>Manajemen Shift Kasir</h1>';
+		echo MoneyFormat::script();
 		if ( $open_shift ) {
 			echo '<div style="background:#e7f7e7;padding:12px;border-left:4px solid #46b450;margin-bottom:16px">';
 			echo '<strong>Shift Aktif</strong> — Dibuka: ' . esc_html( $open_shift['opened_at'] ) . ' | Modal: Rp ' . esc_html( number_format( (int) $open_shift['opening_cash'], 0, ',', '.' ) );
@@ -291,7 +295,7 @@ class SalesAdmin {
 			echo '<input type="hidden" name="action" value="sb_shift_close">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $close_nonce ) . '">';
 			echo '<input type="hidden" name="shift_id" value="' . esc_attr( $open_shift['id'] ) . '">';
-			echo '<p><label>Uang Fisik Akhir Shift (Rp):</label><br><input type="number" name="closing_cash" value="0" min="0" required></p>';
+			echo '<p><label>Uang Fisik Akhir Shift (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="closing_cash" value="Rp 0" required></p>';
 			echo '<p><label>Catatan:</label><br><input type="text" name="notes" style="width:400px"></p>';
 			echo '<button type="submit" class="button button-secondary">Tutup Shift</button>';
 			echo '</form>';
@@ -304,7 +308,7 @@ class SalesAdmin {
 				echo '<option value="' . esc_attr( $w['id'] ) . '">' . esc_html( $w['name'] ) . '</option>';
 			}
 			echo '</select></p>';
-			echo '<p><label>Modal Awal (Rp):</label><br><input type="number" name="opening_cash" value="0" min="0"></p>';
+			echo '<p><label>Modal Awal (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="opening_cash" value="Rp 0"></p>';
 			echo '<button type="submit" class="button button-primary">Buka Shift</button>';
 			echo '</form>';
 		}
@@ -340,6 +344,7 @@ class SalesAdmin {
 					echo '<button type="submit" class="button">Void Surat Jalan</button>';
 					echo '</form>';
 				} elseif ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
+					$dn_customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
 					echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:520px">';
 					echo '<h3 style="margin-top:0">Buat Surat Jalan</h3>';
 					echo '<input type="hidden" name="action" value="sb_delivery_note_create">';
@@ -347,6 +352,9 @@ class SalesAdmin {
 					echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
 					echo '<p><label>No. Kendaraan:</label><br><input type="text" name="vehicle_no" style="width:100%"></p>';
 					echo '<p><label>Nama Supir:</label><br><input type="text" name="driver_name" style="width:100%"></p>';
+					echo '<p><label>Nama Penerima:</label><br><input type="text" name="recipient_name" value="' . esc_attr( $dn_customer['name'] ?? '' ) . '" style="width:100%"></p>';
+					echo '<p><label>Alamat Pengiriman:</label><br><textarea name="recipient_address" rows="2" style="width:100%">' . esc_textarea( $dn_customer['address'] ?? '' ) . '</textarea></p>';
+					echo '<p><label>Telepon Penerima:</label><br><input type="text" name="recipient_phone" value="' . esc_attr( $dn_customer['phone'] ?? '' ) . '" style="width:100%"></p>';
 					echo '<p><label>Keterangan:</label><br><textarea name="notes" rows="2" style="width:100%"></textarea></p>';
 					echo '<button type="submit" class="button button-primary">Terbitkan Surat Jalan</button>';
 					echo '</form>';
@@ -407,9 +415,9 @@ class SalesAdmin {
 			$items[] = [
 				'product_id'      => (int) ( $row['product_id'] ?? 0 ),
 				'unit_id'         => (int) ( $row['unit_id'] ?? 1 ),
-				'qty'             => (float) ( $row['qty'] ?? 0 ),
-				'unit_price'      => (int) ( $row['unit_price'] ?? 0 ),
-				'discount_amount' => (int) ( $row['discount_amount'] ?? 0 ),
+				'qty'             => MoneyFormat::parse_post_decimal( $row['qty'] ?? 0 ),
+				'unit_price'      => MoneyFormat::parse_post_money( $row['unit_price'] ?? 0 ),
+				'discount_amount' => MoneyFormat::parse_post_money( $row['discount_amount'] ?? 0 ),
 			];
 		}
 
@@ -420,7 +428,7 @@ class SalesAdmin {
 				'warehouse_id'    => (int) ( $_POST['warehouse_id'] ?? 0 ),
 				'cashier_user_id' => (int) ( $_POST['cashier_user_id'] ?? get_current_user_id() ),
 				'customer_id'     => (int) ( $_POST['customer_id'] ?? 0 ) ?: null,
-				'discount_amount' => (int) ( $_POST['discount_amount'] ?? 0 ),
+				'discount_amount' => MoneyFormat::parse_post_money( $_POST['discount_amount'] ?? 0 ),
 				'notes'           => sanitize_textarea_field( $_POST['notes'] ?? '' ),
 				'items'           => $items,
 			] );
@@ -479,7 +487,7 @@ class SalesAdmin {
 		try {
 			$pid = $this->sale_service->addPayment( $sale_id, [
 				'method'          => sanitize_text_field( $_POST['method'] ?? 'tunai' ),
-				'amount'          => (int) ( $_POST['amount'] ?? 0 ),
+				'amount'          => MoneyFormat::parse_post_money( $_POST['amount'] ?? 0 ),
 				'reference'       => sanitize_text_field( $_POST['reference'] ?? '' ),
 				'notes'           => sanitize_textarea_field( $_POST['notes'] ?? '' ),
 				'idempotency_key' => $idem_key,
@@ -500,7 +508,7 @@ class SalesAdmin {
 			$sid = $this->shift_service->open(
 				get_current_user_id(),
 				(int) ( $_POST['warehouse_id'] ?? 0 ),
-				(int) ( $_POST['opening_cash'] ?? 0 )
+				MoneyFormat::parse_post_money( $_POST['opening_cash'] ?? 0 )
 			);
 			$this->audit->log( 'shift_open', 'sb_cashier_shifts', $sid, null, [] );
 			wp_redirect( admin_url( 'admin.php?page=sb-shifts&opened=1' ) );
@@ -516,7 +524,7 @@ class SalesAdmin {
 		try {
 			$this->shift_service->close(
 				(int) ( $_POST['shift_id'] ?? 0 ),
-				(int) ( $_POST['closing_cash'] ?? 0 ),
+				MoneyFormat::parse_post_money( $_POST['closing_cash'] ?? 0 ),
 				sanitize_text_field( $_POST['notes'] ?? '' )
 			);
 			$this->audit->log( 'shift_close', 'sb_cashier_shifts', (int) $_POST['shift_id'], null, [] );
@@ -536,7 +544,7 @@ class SalesAdmin {
 				'name'         => sanitize_text_field( $_POST['name'] ?? '' ),
 				'phone'        => sanitize_text_field( $_POST['phone'] ?? '' ),
 				'address'      => sanitize_textarea_field( $_POST['address'] ?? '' ),
-				'credit_limit' => (int) ( $_POST['credit_limit'] ?? 0 ),
+				'credit_limit' => MoneyFormat::parse_post_money( $_POST['credit_limit'] ?? 0 ),
 			] );
 			$this->audit->log( 'customer_created', 'sb_customers', $id, null, [] );
 			wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
@@ -590,9 +598,12 @@ class SalesAdmin {
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
 			$note = $this->delivery_notes->create( $sale_id, [
-				'vehicle_no'  => sanitize_text_field( $_POST['vehicle_no'] ?? '' ),
-				'driver_name' => sanitize_text_field( $_POST['driver_name'] ?? '' ),
-				'notes'       => sanitize_textarea_field( $_POST['notes'] ?? '' ),
+				'vehicle_no'       => sanitize_text_field( $_POST['vehicle_no'] ?? '' ),
+				'driver_name'      => sanitize_text_field( $_POST['driver_name'] ?? '' ),
+				'recipient_name'   => sanitize_text_field( $_POST['recipient_name'] ?? '' ),
+				'recipient_address' => sanitize_textarea_field( $_POST['recipient_address'] ?? '' ),
+				'recipient_phone'  => sanitize_text_field( $_POST['recipient_phone'] ?? '' ),
+				'notes'            => sanitize_textarea_field( $_POST['notes'] ?? '' ),
 			], get_current_user_id() );
 			wp_redirect( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $sale_id . '&sj_created=' . $note['id'] ) );
 		} catch ( \Throwable $e ) {

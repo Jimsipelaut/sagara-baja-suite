@@ -1,6 +1,10 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\MoneyFormat;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
@@ -108,8 +112,79 @@ class PurchaseOrderService {
 			$po_id = (int) $this->wpdb->insert_id;
 			$this->insertItems( $po_id, $items );
 
+			ChangeLog::note( 'purchasing', "PO {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
+			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 			return $po_id;
+
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
+	}
+
+	/**
+	 * Ubah draft PO (Fase 3 — form ubah PO di halaman depan /pembelian/).
+	 * Hanya status 'draft' dan belum ada penerimaan; header + seluruh baris
+	 * diganti, total dihitung ulang di server persis seperti createDraft.
+	 *
+	 * @param array $data Sama seperti createDraft().
+	 * @throws \InvalidArgumentException
+	 * @throws \RuntimeException jika PO tidak ditemukan / bukan draft.
+	 */
+	public function updateDraft( int $po_id, array $data ): void {
+		$this->validateHeader( $data );
+		$items = $this->validateItems( $data['items'] ?? [] );
+
+		$subtotal        = $this->calcSubtotal( $items );
+		$discount_amount = (int) ( $data['discount_amount'] ?? 0 );
+		$tax_amount      = 0;
+		$grand_total     = $subtotal - $discount_amount + $tax_amount;
+
+		if ( $grand_total < 0 ) {
+			throw new \InvalidArgumentException( 'Total akhir tidak boleh negatif. Periksa diskon.' );
+		}
+
+		Transaction::begin( $this->wpdb );
+		try {
+			$po = $this->lockPo( $po_id );
+			if ( $po['status'] !== 'draft' ) {
+				throw new \RuntimeException( "Hanya draft yang bisa diubah. Status saat ini: {$po['status']}." );
+			}
+			if ( $this->hasAnyReceipt( $po_id ) ) {
+				throw new \RuntimeException( 'PO yang sudah ada penerimaan barang tidak bisa diubah.' );
+			}
+
+			$ok = $this->wpdb->update( $this->t_pos, [
+				'supplier_id'     => (int) $data['supplier_id'],
+				'warehouse_id'    => (int) $data['warehouse_id'],
+				'po_date'         => $data['po_date'],
+				'expected_date'   => $data['expected_date'] ?? null,
+				'subtotal'        => $subtotal,
+				'discount_amount' => $discount_amount,
+				'tax_amount'      => $tax_amount,
+				'grand_total'     => $grand_total,
+				'notes'           => $data['notes'] ?? null,
+			], [ 'id' => $po_id ] );
+
+			if ( $ok === false ) {
+				throw new \RuntimeException( 'Gagal mengubah draft PO: ' . $this->wpdb->last_error );
+			}
+
+			$this->wpdb->delete( $this->t_items, [ 'po_id' => $po_id ] );
+			$this->insertItems( $po_id, $items );
+
+			AuditLogger::log(
+				'po_update',
+				'purchase_order',
+				$po['doc_number'],
+				[ 'grand_total' => (int) $po['grand_total'] ],
+				[ 'grand_total' => $grand_total ]
+			);
+
+			ChangeLog::note( 'purchasing', "Draft PO {$po['doc_number']} diubah — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
+			DataVersion::bump( 'purchasing' );
+			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {
 			Transaction::rollback( $this->wpdb );
@@ -145,6 +220,8 @@ class PurchaseOrderService {
 				[ 'status' => 'disetujui' ]
 			);
 
+			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} disetujui — total " . MoneyFormat::rupiah( (int) $po['grand_total'] ) . '.' );
+			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {
@@ -182,6 +259,8 @@ class PurchaseOrderService {
 				'status'        => 'batal',
 				'cancel_reason' => $reason,
 			], [ 'id' => $po_id ] );
+			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} dibatalkan — alasan: {$reason}." );
+			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {

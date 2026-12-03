@@ -1,6 +1,10 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\MoneyFormat;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
@@ -156,6 +160,7 @@ class SupplierPaymentService {
 			if ( $idem_key !== null ) {
 				$existing = $this->findByIdempotencyKey( $po_id, $idem_key );
 				if ( $existing !== null ) {
+					DataVersion::bump( 'purchasing', 'accounting' );
 					Transaction::commit( $this->wpdb );
 					return $this->buildResultFromRow( $existing, $po );
 				}
@@ -196,6 +201,7 @@ class SupplierPaymentService {
 				if ( $idem_key !== null && stripos( (string) $this->wpdb->last_error, 'Duplicate' ) !== false ) {
 					$existing = $this->findByIdempotencyKey( $po_id, $idem_key );
 					if ( $existing !== null ) {
+						DataVersion::bump( 'purchasing', 'accounting' );
 						Transaction::commit( $this->wpdb );
 						return $this->buildResultFromRow( $existing, $po );
 					}
@@ -239,6 +245,9 @@ class SupplierPaymentService {
 				[ 'payment_number' => $payment_no, 'amount' => $amount, 'method' => $method, 'paid_amount' => $new_paid, 'outstanding' => $new_outstanding, 'status' => $status ]
 			);
 
+			ChangeLog::note( 'purchasing', 'Pembayaran hutang ' . MoneyFormat::rupiah( $amount ) . " untuk PO {$po['doc_number']} ({$payment_no})" . ( $new_outstanding === 0 ? ' — PO LUNAS.' : ' — sisa hutang ' . MoneyFormat::rupiah( $new_outstanding ) . '.' ) );
+			ChangeLog::note( 'accounting', "Pembayaran hutang {$payment_no} sebesar " . MoneyFormat::rupiah( $amount ) . " dicatat untuk PO {$po['doc_number']}." );
+			DataVersion::bump( 'purchasing', 'accounting' );
 			Transaction::commit( $this->wpdb );
 
 			return [

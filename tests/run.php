@@ -17,6 +17,7 @@ require_once __DIR__ . '/Core/NumberingServiceTest.php';
 require_once __DIR__ . '/Core/TransactionTest.php';
 require_once __DIR__ . '/Core/AuditLoggerTest.php';
 require_once __DIR__ . '/Core/RolesTest.php';
+require_once __DIR__ . '/Core/MoneyFormatTest.php';
 require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
 require_once __DIR__ . '/Core/AccessControlTest.php';
 
@@ -24,6 +25,7 @@ require_once __DIR__ . '/Core/AccessControlTest.php';
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
 require_once __DIR__ . '/Inventory/StockServiceTest.php';
 require_once __DIR__ . '/Inventory/ProductRepositoryTest.php';
+require_once __DIR__ . '/Inventory/InventoryAdminTest.php';
 require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
 require_once __DIR__ . '/Inventory/StockOpnameTest.php';
 require_once __DIR__ . '/Inventory/DummyDataSeederTest.php';
@@ -32,6 +34,7 @@ require_once __DIR__ . '/Inventory/DummyDataSeederTest.php';
 require_once __DIR__ . '/Sales/SalesTest.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
+require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
 require_once __DIR__ . '/Sales/PosPriceOverrideTest.php';
 
 // Sprint 3 Purchasing Test Suites
@@ -78,11 +81,18 @@ require_once __DIR__ . '/Frontend/PurchasingFrontendTest.php';
 require_once __DIR__ . '/Frontend/ReportsFrontendTest.php';
 require_once __DIR__ . '/Frontend/HrFrontendTest.php';
 require_once __DIR__ . '/Frontend/PayrollFrontendTest.php';
+require_once __DIR__ . '/Frontend/ScanFrontendTest.php';
+require_once __DIR__ . '/Frontend/FrontendAssetsTest.php';
+require_once __DIR__ . '/Frontend/Fase3FrontendTest.php';
+require_once __DIR__ . '/Frontend/Fase31ShellTest.php';
+require_once __DIR__ . '/Frontend/Fase32CanvasTest.php';
+require_once __DIR__ . '/Frontend/ChangeLogNotifTest.php';
 
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
     'Roles & Capabilities' => new \SagaraBaja\Tests\Core\RolesTest(),
+    'MoneyFormat'          => new \SagaraBaja\Tests\Core\MoneyFormatTest(),
     'NumberingService'     => new \SagaraBaja\Tests\Core\NumberingServiceTest(),
     'Transaction'          => new \SagaraBaja\Tests\Core\TransactionTest(),
     'AuditLogger'          => new \SagaraBaja\Tests\Core\AuditLoggerTest(),
@@ -90,6 +100,7 @@ $tests = [
     'UnitConversion'       => new \SagaraBaja\Tests\Inventory\UnitConversionTest(),
     'StockService'         => new \SagaraBaja\Tests\Inventory\StockServiceTest(),
     'ProductRepository'    => new \SagaraBaja\Tests\Inventory\ProductRepositoryTest(),
+    'InventoryAdmin'       => new \SagaraBaja\Tests\Inventory\InventoryAdminTest(),
     'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),
     'StockOpname'          => new \SagaraBaja\Tests\Inventory\StockOpnameTest(),
     'DummyDataSeeder'      => new \SagaraBaja\Tests\Inventory\DummyDataSeederTest(),
@@ -101,6 +112,7 @@ $tests = [
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
+    'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),
     'PurchaseOrderService' => new \SagaraBaja\Tests\Purchasing\PurchaseOrderTest(),
     'GoodsReceiptService'  => new \SagaraBaja\Tests\Purchasing\GoodsReceiptTest(),
@@ -126,6 +138,12 @@ $tests = [
     'ReportsFrontend'      => new \SagaraBaja\Tests\Frontend\ReportsFrontendTest(),
     'HrFrontend'           => new \SagaraBaja\Tests\Frontend\HrFrontendTest(),
     'PayrollFrontend'      => new \SagaraBaja\Tests\Frontend\PayrollFrontendTest(),
+    'ScanFrontend'         => new \SagaraBaja\Tests\Frontend\ScanFrontendTest(),
+    'FrontendAssets'       => new \SagaraBaja\Tests\Frontend\FrontendAssetsTest(),
+    'Fase3Frontend'        => new \SagaraBaja\Tests\Frontend\Fase3FrontendTest(),
+    'Fase31Shell'          => new \SagaraBaja\Tests\Frontend\Fase31ShellTest(),
+    'Fase32Canvas'         => new \SagaraBaja\Tests\Frontend\Fase32CanvasTest(),
+    'ChangeLogNotif'       => new \SagaraBaja\Tests\Frontend\ChangeLogNotifTest(),
 ];
 
 $failed = 0;

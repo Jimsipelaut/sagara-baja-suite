@@ -1,6 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
@@ -54,7 +57,10 @@ class DeliveryNoteService {
 	/**
 	 * Terbitkan surat jalan untuk satu penjualan.
 	 *
-	 * @param array{vehicle_no?:string, driver_name?:string, notes?:string} $data
+	 * @param array{vehicle_no?:string, driver_name?:string, notes?:string, recipient_name?:string, recipient_address?:string, recipient_phone?:string} $data
+	 *        recipient_* adalah penerima di lokasi antar (0.16.1) —
+	 *        diisi awal dari data pelanggan oleh form, dapat diubah;
+	 *        kosong berarti renderer cetak memakai fallback pelanggan.
 	 * @return array Baris surat jalan yang baru dibuat.
 	 * @throws \RuntimeException jika penjualan tidak ada, belum terbit,
 	 *                           atau sudah punya surat jalan aktif.
@@ -82,16 +88,19 @@ class DeliveryNoteService {
 			$issued_at = current_time( 'mysql' );
 
 			$ok = $this->wpdb->insert( $this->t_notes, [
-				'doc_number'  => $doc_no,
-				'sale_id'     => $sale_id,
-				'issued_at'   => $issued_at,
-				'vehicle_no'  => self::cleanText( $data['vehicle_no'] ?? null ),
-				'driver_name' => self::cleanText( $data['driver_name'] ?? null ),
-				'notes'       => self::cleanText( $data['notes'] ?? null ),
-				'status'      => 'issued',
-				'created_by'  => $created_by,
-				'created_at'  => $issued_at,
-				'updated_at'  => $issued_at,
+				'doc_number'       => $doc_no,
+				'sale_id'          => $sale_id,
+				'issued_at'        => $issued_at,
+				'vehicle_no'       => self::cleanText( $data['vehicle_no'] ?? null ),
+				'driver_name'      => self::cleanText( $data['driver_name'] ?? null ),
+				'recipient_name'   => self::cleanText( $data['recipient_name'] ?? null ),
+				'recipient_address' => self::cleanText( $data['recipient_address'] ?? null ),
+				'recipient_phone'  => self::cleanText( $data['recipient_phone'] ?? null ),
+				'notes'            => self::cleanText( $data['notes'] ?? null ),
+				'status'           => 'issued',
+				'created_by'       => $created_by,
+				'created_at'       => $issued_at,
+				'updated_at'       => $issued_at,
 			] );
 			if ( $ok === false ) {
 				throw new \RuntimeException( 'Gagal menerbitkan surat jalan: ' . $this->wpdb->last_error );
@@ -104,14 +113,18 @@ class DeliveryNoteService {
 				$note_id,
 				null,
 				[
-					'doc_number' => $doc_no,
-					'sale_id'    => $sale_id,
-					'sale_doc'   => $sale['doc_number'],
-					'vehicle_no' => self::cleanText( $data['vehicle_no'] ?? null ),
-					'driver_name' => self::cleanText( $data['driver_name'] ?? null ),
+					'doc_number'      => $doc_no,
+					'sale_id'         => $sale_id,
+					'sale_doc'        => $sale['doc_number'],
+					'vehicle_no'      => self::cleanText( $data['vehicle_no'] ?? null ),
+					'driver_name'     => self::cleanText( $data['driver_name'] ?? null ),
+					'recipient_name'  => self::cleanText( $data['recipient_name'] ?? null ),
+					'recipient_phone' => self::cleanText( $data['recipient_phone'] ?? null ),
 				]
 			);
 
+			ChangeLog::note( 'sales', "Surat jalan {$doc_no} diterbitkan untuk penjualan {$sale['doc_number']}." );
+			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 
 			$note = $this->find( $note_id );
@@ -169,6 +182,8 @@ class DeliveryNoteService {
 				[ 'status' => 'void', 'reason' => trim( $reason ), 'doc_number' => $note['doc_number'] ]
 			);
 
+			ChangeLog::note( 'sales', "Surat jalan {$note['doc_number']} dibatalkan — alasan: " . trim( $reason ) . '.' );
+			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {

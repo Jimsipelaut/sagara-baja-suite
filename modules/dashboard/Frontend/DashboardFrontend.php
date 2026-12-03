@@ -1,7 +1,10 @@
 <?php
 namespace SagaraBaja\Modules\Dashboard\Frontend;
 
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\SyncEngine;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -28,7 +31,7 @@ class DashboardFrontend {
 
 	public const PAGE_SLUG   = 'dashboard';
 	public const PAGE_OPTION = 'sb_dashboard_page_id';
-	public const PAGE_TITLE  = 'Dashboard — Sagara Baja';
+	public const PAGE_TITLE  = 'Dashboard';
 
 	public static function register(): void {
 		add_shortcode( 'sb_dashboard', [ self::class, 'render_shortcode' ] );
@@ -36,7 +39,27 @@ class DashboardFrontend {
 	}
 
 	public static function ensure_page(): int {
-		return PageManager::ensure_page( self::PAGE_SLUG, self::PAGE_TITLE, '[sb_dashboard]', self::PAGE_OPTION );
+		$page_id = PageManager::ensure_page( self::PAGE_SLUG, self::PAGE_TITLE, '[sb_dashboard]', self::PAGE_OPTION );
+		if ( $page_id > 0 ) {
+			self::ensure_front_page( $page_id );
+		}
+		return $page_id;
+	}
+
+	/**
+	 * Halaman depan situs = Dashboard (instruksi user, 0.15.1).
+	 *
+	 * Root situs sebelumnya tertuju ke Kasir POS (ensure_pos_page lama
+	 * memasang POS sebagai beranda). Kini beranda adalah Dashboard:
+	 * atur `show_on_front` = 'page' dan `page_on_front` = halaman
+	 * Dashboard ini — idempoten, hanya menulis bila belum menunjuk ke
+	 * halaman Dashboard ini.
+	 */
+	public static function ensure_front_page( int $page_id ): void {
+		if ( (int) get_option( 'page_on_front', 0 ) !== $page_id ) {
+			update_option( 'show_on_front', 'page' );
+			update_option( 'page_on_front', $page_id );
+		}
 	}
 
 	/**
@@ -114,6 +137,14 @@ class DashboardFrontend {
 				'url'   => PageManager::page_url( 'sb_hr_page_id', 'karyawan' ),
 			],
 			[
+				'key'   => 'scan',
+				'label' => 'Scan Absensi',
+				'icon'  => '📱',
+				'desc'  => 'Absen masuk & pulang dari HP',
+				'caps'  => [ 'sb_record_attendance' ],
+				'url'   => PageManager::page_url( 'sb_scan_page_id', 'scan-absensi' ),
+			],
+			[
 				'key'   => 'penggajian',
 				'label' => 'Penggajian',
 				'icon'  => '💰',
@@ -127,7 +158,7 @@ class DashboardFrontend {
 				'icon'  => '⚙️',
 				'desc'  => 'Profil toko & konfigurasi sistem',
 				'caps'  => [ 'sb_manage_settings' ],
-				'url'   => admin_url( 'admin.php?page=sb-settings' ),
+				'url'   => PageManager::page_url( 'sb_settings_page_id', 'pengaturan' ),
 			],
 		];
 
@@ -211,33 +242,35 @@ class DashboardFrontend {
 			return self::render_login_view();
 		}
 
+		SyncEngine::enqueue();
 		$user     = wp_get_current_user();
 		$settings = SettingsRepository::get_all();
 		$tiles    = self::tiles_for_current_user();
 
 		ob_start();
 		?>
-		<div style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
-			<div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);border-radius:16px;padding:28px;color:#fff;margin-bottom:20px;">
+		<div class="sb-app sb-container">
+			<?php echo AppShell::bar( 'dashboard' ); ?>
+			<div class="sb-hero">
 				<p style="margin:0 0 4px;font-size:13px;letter-spacing:1px;text-transform:uppercase;opacity:.85;"><?php echo esc_html( $settings['store_name'] ); ?></p>
 				<h2 style="margin:0 0 6px;font-size:26px;">Halo, <?php echo esc_html( $user->display_name ); ?> 👋</h2>
 				<p style="margin:0;font-size:14px;opacity:.9;"><?php echo esc_html( $settings['store_tagline'] ); ?> — pilih modul untuk mulai bekerja. Operasional harian berjalan dari sini, tanpa perlu masuk wp-admin.</p>
 			</div>
 
-			<?php echo self::render_summaries( (int) $user->ID ); ?>
+			<div<?php echo SyncEngine::fragment_attrs( 'dashboard' ); ?>><?php echo self::render_summaries( (int) $user->ID ); ?></div>
 
-			<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;">
+			<div class="sb-tile-grid">
 				<?php foreach ( $tiles as $tile ) : ?>
 					<?php if ( $tile['url'] ) : ?>
-						<a href="<?php echo esc_url( $tile['url'] ); ?>" style="display:block;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:20px;text-decoration:none;color:#0f172a;box-shadow:0 1px 3px rgba(15,23,42,.06);">
+						<a class="sb-tile" href="<?php echo esc_url( $tile['url'] ); ?>">
 							<div style="font-size:30px;margin-bottom:10px;"><?php echo esc_html( $tile['icon'] ); ?></div>
 							<div style="font-size:16px;font-weight:700;margin-bottom:4px;"><?php echo esc_html( $tile['label'] ); ?></div>
 							<div style="font-size:13px;color:#64748b;"><?php echo esc_html( $tile['desc'] ); ?></div>
 						</a>
 					<?php else : ?>
-						<div style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:12px;padding:20px;color:#94a3b8;">
+						<div class="sb-tile-disabled">
 							<div style="font-size:30px;margin-bottom:10px;opacity:.55;"><?php echo esc_html( $tile['icon'] ); ?></div>
-							<div style="font-size:16px;font-weight:700;margin-bottom:4px;"><?php echo esc_html( $tile['label'] ); ?> <span style="font-size:11px;background:#e2e8f0;color:#475569;border-radius:10px;padding:2px 8px;vertical-align:middle;">Segera</span></div>
+							<div style="font-size:16px;font-weight:700;margin-bottom:4px;"><?php echo esc_html( $tile['label'] ); ?> <span class="sb-badge">Segera</span></div>
 							<div style="font-size:13px;"><?php echo esc_html( $tile['desc'] ); ?> — halaman front-end-nya menyusul fase berikutnya.</div>
 						</div>
 					<?php endif; ?>
@@ -245,15 +278,27 @@ class DashboardFrontend {
 			</div>
 
 			<?php if ( ! $tiles ) : ?>
-				<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:12px;padding:20px;color:#991b1b;">
+				<div class="sb-notice sb-notice-error" style="margin-top:20px;">
 					Akun Anda belum memiliki akses ke modul apa pun. Hubungi Super Admin toko.
 				</div>
 			<?php endif; ?>
-
-			<p style="margin-top:20px;font-size:13px;color:#64748b;"><a href="<?php echo esc_url( wp_logout_url( home_url() ) ); ?>" style="color:#2563eb;">Keluar (Logout)</a></p>
 		</div>
 		<?php
 		return ob_get_clean();
+	}
+
+	/**
+	 * Fragmen modul 'dashboard' untuk mesin sinkron (Fase 3): blok
+	 * ringkasan saja, dirender ulang saat versi data modul mana pun
+	 * berubah.
+	 *
+	 * @param array<string,mixed> $params
+	 */
+	public static function render_fragment( array $params ): string {
+		if ( ! is_user_logged_in() ) {
+			return '';
+		}
+		return self::render_summaries( get_current_user_id() );
 	}
 
 	private static function render_summaries( int $user_id ): string {
@@ -262,35 +307,35 @@ class DashboardFrontend {
 
 		if ( current_user_can( 'sb_view_sales' ) || current_user_can( 'sb_access_dashboard' ) ) {
 			$sum = self::sales_today_summary();
-			$cards .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">'
-				. '<div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.5px;">Penjualan Hari Ini</div>'
-				. '<div style="font-size:22px;font-weight:700;margin-top:6px;">Rp ' . esc_html( number_format( $sum['total'], 0, ',', '.' ) ) . '</div>'
-				. '<div style="font-size:13px;color:#64748b;">' . esc_html( (string) $sum['count'] ) . ' dokumen terbit/lunas</div></div>';
+			$cards .= '<div class="sb-card">'
+				. '<div class="sb-card-label">Penjualan Hari Ini</div>'
+				. '<div class="sb-card-value">' . esc_html( MoneyFormat::rupiah( $sum['total'] ) ) . '</div>'
+				. '<div class="sb-card-sub">' . esc_html( MoneyFormat::decimal( (float) $sum['count'], 0 ) ) . ' dokumen terbit/lunas</div></div>';
 		}
 
 		if ( current_user_can( 'sb_view_inventory' ) ) {
 			$low = self::low_stock_products();
 			$names = array_slice( array_map( static fn( $r ) => $r['name'], $low ), 0, 5 );
-			$cards .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">'
-				. '<div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.5px;">Stok Menipis</div>'
-				. '<div style="font-size:22px;font-weight:700;margin-top:6px;">' . esc_html( (string) count( $low ) ) . ' produk</div>'
-				. '<div style="font-size:13px;color:#64748b;">' . ( $names ? esc_html( implode( ', ', $names ) ) : 'Semua stok di atas batas minimum.' ) . '</div></div>';
+			$cards .= '<div class="sb-card">'
+				. '<div class="sb-card-label">Stok Menipis</div>'
+				. '<div class="sb-card-value">' . esc_html( MoneyFormat::decimal( (float) count( $low ), 0 ) ) . ' produk</div>'
+				. '<div class="sb-card-sub">' . ( $names ? esc_html( implode( ', ', $names ) ) : 'Semua stok di atas batas minimum.' ) . '</div></div>';
 		}
 
 		if ( current_user_can( 'sb_manage_shifts' ) ) {
 			$shift = self::open_shift_for( $user_id );
-			$cards .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">'
-				. '<div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.5px;">Shift Kasir Saya</div>'
+			$cards .= '<div class="sb-card">'
+				. '<div class="sb-card-label">Shift Kasir Saya</div>'
 				. ( $shift
-					? '<div style="font-size:22px;font-weight:700;margin-top:6px;color:#059669;">Terbuka</div><div style="font-size:13px;color:#64748b;">' . esc_html( (string) ( $shift['warehouse_name'] ?? '' ) ) . ' — sejak ' . esc_html( date( 'H:i', strtotime( (string) $shift['opened_at'] ) ) ) . '</div>'
-					: '<div style="font-size:22px;font-weight:700;margin-top:6px;color:#94a3b8;">Belum Dibuka</div><div style="font-size:13px;color:#64748b;">Buka shift dari terminal POS sebelum bertransaksi.</div>' )
+					? '<div class="sb-card-value" style="color:#059669;">Terbuka</div><div class="sb-card-sub">' . esc_html( (string) ( $shift['warehouse_name'] ?? '' ) ) . ' — sejak ' . esc_html( date( 'H:i', strtotime( (string) $shift['opened_at'] ) ) ) . '</div>'
+					: '<div class="sb-card-value" style="color:#94a3b8;">Belum Dibuka</div><div class="sb-card-sub">Buka shift dari terminal POS sebelum bertransaksi.</div>' )
 				. '</div>';
 		}
 
 		if ( $cards === '' ) {
 			return '';
 		}
-		return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-bottom:20px;">' . $cards . '</div>';
+		return '<div class="sb-summary-grid">' . $cards . '</div>';
 	}
 
 	private static function render_login_view(): string {
@@ -298,8 +343,12 @@ class DashboardFrontend {
 		$login_url = wp_login_url( self::page_url() );
 		ob_start();
 		?>
-		<div style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
-			<div style="font-size:40px;margin-bottom:12px;">🏗️</div>
+		<div class="sb-app sb-auth-card" style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
+			<?php if ( ! empty( $settings['store_logo'] ) ) : ?>
+				<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" style="max-height:64px;max-width:200px;object-fit:contain;margin-bottom:12px;">
+			<?php else : ?>
+				<div style="font-size:40px;margin-bottom:12px;">🏗️</div>
+			<?php endif; ?>
 			<h2 style="margin:0 0 8px;font-size:22px;"><?php echo esc_html( $settings['store_name'] ); ?></h2>
 			<p style="margin:0 0 22px;color:#64748b;font-size:14px;">Dashboard operasional toko. Silakan masuk dengan akun staf Anda — setelah masuk Anda langsung diarahkan ke sini, tanpa perlu membuka wp-admin.</p>
 			<a href="<?php echo esc_url( $login_url ); ?>" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:600;">Masuk (Login)</a>

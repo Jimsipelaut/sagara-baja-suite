@@ -52,6 +52,15 @@ class Plugin {
             PayrollComponentAdmin::register();
         }
 
+        // Stylesheet front-end bersama (biru–putih) — hanya dimuat di
+        // halaman yang memuat shortcode plugin (0.13.1).
+        \SagaraBaja\Core\Frontend\FrontendAssets::register();
+
+        // Kanvas aplikasi (0.15.1): halaman plugin dirender sebagai
+        // aplikasi polos tanpa header/judul/menu tema + admin bar
+        // disembunyikan khusus di halaman aplikasi.
+        \SagaraBaja\Core\Frontend\AppCanvas::register();
+
         // Registrasi antarmuka Kasir POS Frontend & Shortcode [sb_pos]
         \SagaraBaja\Modules\Sales\Frontend\PosFrontend::register();
 
@@ -69,6 +78,14 @@ class Plugin {
         \SagaraBaja\Modules\Accounting\Frontend\ReportsFrontend::register();
         \SagaraBaja\Modules\Hr\Frontend\HrFrontend::register();
         \SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend::register();
+
+        // Halaman Scan Absensi front-end untuk pegawai (0.13.0).
+        \SagaraBaja\Modules\Attendance\Frontend\ScanFrontend::register();
+
+        // Fase 3 Dashboard Depan: mesin sinkron tanpa refresh (endpoint
+        // versi data + fragmen) dan halaman Pengaturan Toko front-end.
+        \SagaraBaja\Core\Frontend\SyncEngine::register();
+        \SagaraBaja\Core\Frontend\SettingsFrontend::register();
 
         // Jalankan hook modul-modul
         do_action( 'sb_suite_loaded' );
@@ -94,8 +111,10 @@ class Plugin {
             [ 'executed_migrations' => $executed ]
         );
 
-        // 4. Pastikan laman Kasir POS terpasang & menjadi beranda utama
-        \SagaraBaja\Modules\Sales\Frontend\PosFrontend::ensure_pos_page( true );
+        // 4. Pastikan laman Kasir POS terpasang. Sejak 0.15.1 POS TIDAK
+        //    lagi dipasang sebagai beranda — halaman depan situs adalah
+        //    Dashboard (instruksi user), diatur oleh DashboardFrontend.
+        \SagaraBaja\Modules\Sales\Frontend\PosFrontend::ensure_pos_page( false );
 
         // 5. Pastikan laman Dashboard Depan & Penjualan terpasang
         //    (idempoten — page id disimpan di option oleh PageManager)
@@ -108,6 +127,12 @@ class Plugin {
         \SagaraBaja\Modules\Accounting\Frontend\ReportsFrontend::ensure_page();
         \SagaraBaja\Modules\Hr\Frontend\HrFrontend::ensure_page();
         \SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend::ensure_page();
+
+        // 7. Pastikan laman Scan Absensi front-end terpasang (idempoten)
+        \SagaraBaja\Modules\Attendance\Frontend\ScanFrontend::ensure_page();
+
+        // 8. Pastikan laman Pengaturan Toko front-end terpasang (Fase 3, idempoten)
+        \SagaraBaja\Core\Frontend\SettingsFrontend::ensure_page();
 
         flush_rewrite_rules();
     }

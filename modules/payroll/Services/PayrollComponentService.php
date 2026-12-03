@@ -1,6 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Payroll\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Audit\AuditLogger;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -146,6 +149,8 @@ class PayrollComponentService {
 			null,
 			[ 'id' => $id, 'name' => $name, 'kind' => $kind, 'calc_type' => $calc_type, 'calc_value' => $value ]
 		);
+		ChangeLog::note( 'payroll', "Komponen gaji '{$name}' ditambahkan." );
+		DataVersion::bump( 'payroll' );
 		return $id;
 	}
 
@@ -225,6 +230,8 @@ class PayrollComponentService {
 			$row,
 			$updated
 		);
+		ChangeLog::note( 'payroll', "Komponen gaji '" . (string) ( $updated['name'] ?? $row['name'] ?? '' ) . "' diubah." );
+		DataVersion::bump( 'payroll' );
 		return $updated;
 	}
 
@@ -253,6 +260,8 @@ class PayrollComponentService {
 			[ 'is_active' => (int) ( $row['is_active'] ?? 0 ) ],
 			[ 'is_active' => (int) ( $updated['is_active'] ?? 0 ) ]
 		);
+		ChangeLog::note( 'payroll', "Komponen gaji '" . (string) ( $row['name'] ?? '' ) . "' " . ( $active ? 'diaktifkan.' : 'dinonaktifkan.' ) );
+		DataVersion::bump( 'payroll' );
 		return $updated;
 	}
 
@@ -284,6 +293,8 @@ class PayrollComponentService {
 			$row,
 			null
 		);
+		ChangeLog::note( 'payroll', "Komponen gaji '" . (string) ( $row['name'] ?? '' ) . "' dihapus." );
+		DataVersion::bump( 'payroll' );
 	}
 
 	/**
