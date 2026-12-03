@@ -1,10 +1,14 @@
 <?php
 namespace SagaraBaja\Modules\Accounting\Frontend;
 
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\CashBankService;
+use SagaraBaja\Modules\Accounting\Services\ExpenseService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
@@ -30,9 +34,14 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   - jurnal + kas & bank (sb_view_accounting): JournalService::listJournals
  *     dan CashBankService (saldo selalu turunan jurnal).
  *
- * Satu-satunya aksi tulis: Tutup Periode untuk pemegang
- * sb_close_period (cap yang sama dengan back office), lewat
- * PeriodService dengan nonce yang sama; redirect kembali ke /laporan/.
+ * Aksi tulis: Tutup Periode untuk pemegang sb_close_period (cap yang
+ * sama dengan back office), lewat PeriodService dengan nonce yang sama;
+ * redirect kembali ke /laporan/.
+ *
+ * Fase 3 menambahkan pencatatan Biaya Operasional (ExpenseService,
+ * cap sb_manage_journal — sebelumnya hanya AccountingAdmin di wp-admin)
+ * dan mengubah semua form menjadi pengiriman AJAX tanpa reload; isi
+ * halaman adalah fragmen modul 'accounting' untuk mesin sinkron.
  */
 class ReportsFrontend {
 
@@ -44,6 +53,9 @@ class ReportsFrontend {
 		add_shortcode( 'sb_reports', [ self::class, 'render_shortcode' ] );
 		add_action( 'init', [ self::class, 'maybe_ensure_page' ] );
 		add_action( 'admin_post_sb_fe_close_period', [ self::class, 'handleClosePeriod' ] );
+		add_action( 'wp_ajax_sb_fe_close_period',    [ self::class, 'ajaxClosePeriod' ] );
+		add_action( 'admin_post_sb_fe_record_expense', [ self::class, 'handleRecordExpense' ] );
+		add_action( 'wp_ajax_sb_fe_record_expense',    [ self::class, 'ajaxRecordExpense' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -88,6 +100,10 @@ class ReportsFrontend {
 		return new CashBankService( $GLOBALS['wpdb'], self::journal() );
 	}
 
+	private static function expenses(): ExpenseService {
+		return new ExpenseService( $GLOBALS['wpdb'], self::journal() );
+	}
+
 	private static function rp( int $amount ): string {
 		return 'Rp ' . number_format( $amount, 0, ',', '.' );
 	}
@@ -103,8 +119,50 @@ class ReportsFrontend {
 		if ( ! $can_reports && ! $can_books ) {
 			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang melihat pembukuan & laporan.' );
 		}
+		SyncEngine::enqueue();
+		$params = self::current_params();
+		return self::wrap( '<div' . SyncEngine::fragment_attrs( 'accounting', $params ) . '>' . self::render_fragment( $params ) . '</div>' );
+	}
 
-		$report = sanitize_text_field( $_GET['report'] ?? 'labarugi' );
+	/**
+	 * Konteks halaman saat ini dari query string.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private static function current_params(): array {
+		return [
+			'report' => sanitize_text_field( wp_unslash( $_GET['report'] ?? 'labarugi' ) ),
+			'from'   => sanitize_text_field( wp_unslash( $_GET['from'] ?? '' ) ),
+			'to'     => sanitize_text_field( wp_unslash( $_GET['to'] ?? '' ) ),
+			'as_of'  => sanitize_text_field( wp_unslash( $_GET['as_of'] ?? '' ) ),
+		];
+	}
+
+	/**
+	 * Fragmen modul 'accounting' untuk mesin sinkron (Fase 3).
+	 *
+	 * @param array<string,mixed> $params
+	 */
+	public static function render_fragment( array $params ): string {
+		if ( ! is_user_logged_in() ) {
+			return self::render_login_view();
+		}
+		$can_reports = current_user_can( 'sb_view_financial_reports' );
+		$can_books   = current_user_can( 'sb_view_accounting' );
+		if ( ! $can_reports && ! $can_books ) {
+			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang melihat pembukuan & laporan.' );
+		}
+		return self::render_main_inner( $params );
+	}
+
+	/**
+	 * @param array<string,mixed> $params
+	 */
+	private static function render_main_inner( array $params ): string {
+		$can_reports = current_user_can( 'sb_view_financial_reports' );
+		$can_books   = current_user_can( 'sb_view_accounting' );
+
+		$report = (string) ( $params['report'] ?? 'labarugi' );
 		$allowed = [ 'labarugi', 'neraca', 'aruskas', 'bukubesar', 'piutang', 'jurnal', 'kas' ];
 		if ( ! in_array( $report, $allowed, true ) ) {
 			$report = 'labarugi';
@@ -118,9 +176,9 @@ class ReportsFrontend {
 		}
 
 		$today = substr( current_time( 'mysql' ), 0, 10 );
-		$from  = sanitize_text_field( $_GET['from'] ?? '' );
-		$to    = sanitize_text_field( $_GET['to'] ?? '' );
-		$as_of = sanitize_text_field( $_GET['as_of'] ?? '' );
+		$from  = (string) ( $params['from'] ?? '' );
+		$to    = (string) ( $params['to'] ?? '' );
+		$as_of = (string) ( $params['as_of'] ?? '' );
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $from ) )  $from  = substr( $today, 0, 8 ) . '01';
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $to ) )    $to    = $today;
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $as_of ) ) $as_of = $today;
@@ -154,10 +212,52 @@ class ReportsFrontend {
 			case 'kas':       echo self::render_cash_bank(); break;
 			default:          echo self::render_income_statement( $from, $to ); break;
 		}
+		echo self::render_expense_section();
 		echo self::render_close_period_section();
 		?>
 		<?php
-		return self::wrap( ob_get_clean() );
+		return (string) ob_get_clean();
+	}
+
+	/** Formulir + daftar Biaya Operasional — hanya untuk pemegang sb_manage_journal (Fase 3). */
+	private static function render_expense_section(): string {
+		if ( ! current_user_can( Capabilities::MANAGE_JOURNAL ) ) {
+			return '';
+		}
+		$accounts = array_values( array_filter(
+			self::journal()->listAccounts( true ),
+			static fn( $acc ) => ( $acc['type'] ?? '' ) === 'expense'
+		) );
+		$expenses = self::expenses()->listExpenses( 20 );
+		ob_start();
+		echo MoneyFormat::script();
+		?>
+		<h3 style="margin:18px 0 10px;">Biaya Operasional</h3>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;max-width:560px;margin-bottom:14px;">
+			<input type="hidden" name="action" value="sb_fe_record_expense">
+			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_record_expense' ) ); ?>">
+			<div style="display:grid;gap:10px;">
+				<label style="font-size:13px;">Tanggal<br><input type="date" name="date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Akun Beban<br>
+					<select name="expense_account_code" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+						<?php foreach ( $accounts as $acc ) : ?><option value="<?php echo esc_attr( (string) $acc['code'] ); ?>"><?php echo esc_html( (string) $acc['code'] . ' — ' . (string) $acc['name'] ); ?></option><?php endforeach; ?>
+					</select></label>
+				<label style="font-size:13px;">Jumlah (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Sumber Dana<br>
+					<select name="source" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><option value="kas">Kas</option><option value="bank">Bank</option></select></label>
+				<label style="font-size:13px;">Keterangan<br><input type="text" name="description" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+			</div>
+			<p style="margin:14px 0 0;"><button type="submit" style="padding:11px 18px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Catat Biaya</button></p>
+		</form>
+		<?php if ( $expenses ) : ?>
+			<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:6px 16px;">
+				<?php foreach ( $expenses as $e ) : ?>
+					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( (string) ( $e['journal_no'] ?? '' ) ); ?></strong> — <?php echo esc_html( (string) ( $e['journal_date'] ?? '' ) ); ?> · <?php echo esc_html( (string) ( $e['description'] ?? '' ) ); ?></p>
+				<?php endforeach; ?>
+			</div>
+		<?php endif; ?>
+		<?php
+		return (string) ob_get_clean();
 	}
 
 	private static function filter_form( string $report, string $from, string $to, string $as_of, string $extra = '' ): string {
@@ -410,7 +510,7 @@ class ReportsFrontend {
 				<?php endforeach; ?>
 			</div>
 		<?php endif; ?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;max-width:480px;">
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Tutup periode sampai tanggal ini? Jurnal periode itu akan dikunci." style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;max-width:480px;">
 			<input type="hidden" name="action" value="sb_fe_close_period">
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_close_period' ) ); ?>">
 			<label style="font-size:13px;display:block;margin-bottom:12px;">Tanggal Akhir Periode<br>
@@ -446,7 +546,38 @@ class ReportsFrontend {
 		return ob_get_clean();
 	}
 
-	// ── Handler admin-post (front-end) ───────────────────────────────────────
+	// ── Proses (dipakai jalur admin-post & AJAX) ─────────────────────────────
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processClosePeriod( array $post ): array {
+		$close = self::periods()->closePeriod(
+			sanitize_text_field( wp_unslash( $post['period_end'] ?? '' ) ),
+			get_current_user_id()
+		);
+		$label = ! empty( $close['closing_journal']['journal_no'] ) ? ' — jurnal penutup ' . (string) $close['closing_journal']['journal_no'] : '';
+		return [ 'message' => 'Periode berhasil ditutup' . $label . '.' ];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processRecordExpense( array $post ): array {
+		self::expenses()->recordExpense( [
+			'date'                 => sanitize_text_field( wp_unslash( $post['date'] ?? '' ) ),
+			'expense_account_code' => sanitize_text_field( wp_unslash( $post['expense_account_code'] ?? '' ) ),
+			'amount'               => MoneyFormat::parse_post_money( $post['amount'] ?? 0 ),
+			'source'               => sanitize_text_field( wp_unslash( $post['source'] ?? '' ) ),
+			'description'          => sanitize_textarea_field( wp_unslash( $post['description'] ?? '' ) ),
+			'created_by'           => get_current_user_id(),
+		] );
+		return [ 'message' => 'Biaya operasional berhasil dicatat.' ];
+	}
+
+	// ── Handler admin-post (front-end, fallback tanpa JavaScript) ────────────
 
 	public static function handleClosePeriod(): void {
 		if ( ! current_user_can( 'sb_close_period' ) ) wp_die( 'Akses ditolak.' );
@@ -465,5 +596,27 @@ class ReportsFrontend {
 			wp_safe_redirect( self::page_url() . '?close_error=' . urlencode( $e->getMessage() ) );
 		}
 		exit;
+	}
+
+	public static function handleRecordExpense(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_JOURNAL ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_record_expense' );
+		try {
+			self::processRecordExpense( $_POST );
+			wp_safe_redirect( self::page_url() . '?expense=1' );
+		} catch ( \Throwable $e ) {
+			wp_safe_redirect( self::page_url() . '?close_error=' . urlencode( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	// ── Handler AJAX (tanpa reload, Fase 3) ──────────────────────────────────
+
+	public static function ajaxClosePeriod(): void {
+		SyncEngine::handle_ajax( Capabilities::CLOSE_PERIOD, 'sb_close_period', static fn (): array => self::processClosePeriod( $_POST ), 'accounting' );
+	}
+
+	public static function ajaxRecordExpense(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_JOURNAL, 'sb_record_expense', static fn (): array => self::processRecordExpense( $_POST ), 'accounting' );
 	}
 }

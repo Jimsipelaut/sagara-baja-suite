@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Services;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
@@ -199,6 +201,7 @@ class GoodsReceiptService {
 				}
 			}
 
+			DataVersion::bump( 'purchasing', 'stock' );
 			Transaction::commit( $this->wpdb );
 			return $receipt_id;
 

@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Payroll\Services;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Audit\AuditLogger;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -146,6 +148,7 @@ class PayrollComponentService {
 			null,
 			[ 'id' => $id, 'name' => $name, 'kind' => $kind, 'calc_type' => $calc_type, 'calc_value' => $value ]
 		);
+		DataVersion::bump( 'payroll' );
 		return $id;
 	}
 
@@ -225,6 +228,7 @@ class PayrollComponentService {
 			$row,
 			$updated
 		);
+		DataVersion::bump( 'payroll' );
 		return $updated;
 	}
 
@@ -253,6 +257,7 @@ class PayrollComponentService {
 			[ 'is_active' => (int) ( $row['is_active'] ?? 0 ) ],
 			[ 'is_active' => (int) ( $updated['is_active'] ?? 0 ) ]
 		);
+		DataVersion::bump( 'payroll' );
 		return $updated;
 	}
 
@@ -284,6 +289,7 @@ class PayrollComponentService {
 			$row,
 			null
 		);
+		DataVersion::bump( 'payroll' );
 	}
 
 	/**

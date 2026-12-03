@@ -2,12 +2,18 @@
 namespace SagaraBaja\Modules\Hr\Frontend;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Attendance\Frontend\ScanFrontend;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
+use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
+use SagaraBaja\Modules\Hr\Admin\HrAdmin;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeHistoryRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -45,6 +51,21 @@ class HrFrontend {
 		add_shortcode( 'sb_hr', [ self::class, 'render_shortcode' ] );
 		add_action( 'init', [ self::class, 'maybe_ensure_page' ] );
 		add_action( 'admin_post_sb_fe_leave_decide', [ self::class, 'handleLeaveDecide' ] );
+		add_action( 'wp_ajax_sb_fe_leave_decide',    [ self::class, 'ajaxLeaveDecide' ] );
+		// Fase 3: pengajuan izin + master karyawan penuh (CRUD, dokumen, riwayat).
+		add_action( 'admin_post_sb_fe_leave_submit', [ self::class, 'handleLeaveSubmit' ] );
+		add_action( 'wp_ajax_sb_fe_leave_submit',    [ self::class, 'ajaxLeaveSubmit' ] );
+		add_action( 'admin_post_sb_fe_employee_save', [ self::class, 'handleEmployeeSave' ] );
+		add_action( 'wp_ajax_sb_fe_employee_save',    [ self::class, 'ajaxEmployeeSave' ] );
+		add_action( 'admin_post_sb_fe_employee_deactivate', [ self::class, 'handleEmployeeDeactivate' ] );
+		add_action( 'wp_ajax_sb_fe_employee_deactivate',    [ self::class, 'ajaxEmployeeDeactivate' ] );
+		add_action( 'admin_post_sb_fe_employee_reset_device', [ self::class, 'handleEmployeeResetDevice' ] );
+		add_action( 'wp_ajax_sb_fe_employee_reset_device',    [ self::class, 'ajaxEmployeeResetDevice' ] );
+		add_action( 'admin_post_sb_fe_employee_document_upload', [ self::class, 'handleDocumentUpload' ] );
+		add_action( 'wp_ajax_sb_fe_employee_document_upload',    [ self::class, 'ajaxDocumentUpload' ] );
+		add_action( 'admin_post_sb_fe_employee_document_delete', [ self::class, 'handleDocumentDelete' ] );
+		add_action( 'wp_ajax_sb_fe_employee_document_delete',    [ self::class, 'ajaxDocumentDelete' ] );
+		add_action( 'admin_post_sb_fe_employee_document_download', [ self::class, 'handleDocumentDownload' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -122,31 +143,75 @@ class HrFrontend {
 		if ( ! $can_employees && ! $can_attendance ) {
 			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang melihat karyawan & absensi.' );
 		}
+		SyncEngine::enqueue();
+		$params = self::current_params();
+		return self::wrap( '<div' . SyncEngine::fragment_attrs( 'hr', $params ) . '>' . self::render_fragment( $params ) . '</div>' );
+	}
+
+	/**
+	 * Konteks halaman saat ini dari query string.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private static function current_params(): array {
+		return [
+			'view'        => sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ) === 'employee' ? 'employee' : '',
+			'employee_id' => (int) ( $_GET['employee_id'] ?? 0 ),
+			'tab'         => sanitize_key( wp_unslash( $_GET['tab'] ?? 'data' ) ),
+			'month'       => sanitize_text_field( wp_unslash( $_GET['month'] ?? '' ) ),
+			's'           => sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ),
+		];
+	}
+
+	/**
+	 * Fragmen modul 'hr' untuk mesin sinkron (Fase 3).
+	 *
+	 * @param array<string,mixed> $params
+	 */
+	public static function render_fragment( array $params ): string {
+		if ( ! is_user_logged_in() ) {
+			return self::render_login_view();
+		}
+		$can_employees  = current_user_can( 'sb_view_employees' );
+		$can_attendance = current_user_can( 'sb_record_attendance' );
+		if ( ! $can_employees && ! $can_attendance ) {
+			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang melihat karyawan & absensi.' );
+		}
+		if ( ( $params['view'] ?? '' ) === 'employee' && $can_employees ) {
+			return self::render_employee_detail_inner( (int) ( $params['employee_id'] ?? 0 ), (string) ( $params['tab'] ?? 'data' ) );
+		}
 
 		ob_start();
 		?>
 		<h2 style="margin:0 0 16px;font-size:24px;">Karyawan &amp; Absensi</h2>
 		<?php if ( isset( $_GET['leave_decided'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Keputusan izin/cuti berhasil disimpan.</div><?php endif; ?>
-		<?php if ( ! empty( $_GET['leave_error'] ) ) : ?><div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;margin-bottom:14px;"><?php echo esc_html( sanitize_text_field( $_GET['leave_error'] ) ); ?></div><?php endif; ?>
+		<?php if ( ! empty( $_GET['leave_error'] ) ) : ?><div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;margin-bottom:14px;"><?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['leave_error'] ) ) ); ?></div><?php endif; ?>
 		<?php
 		if ( $can_employees ) {
-			echo self::render_employees_section();
+			echo self::render_employees_section( $params );
 		}
 		if ( $can_attendance ) {
-			echo self::render_attendance_section();
+			echo self::render_attendance_section( $params );
 			echo self::render_leaves_section();
 		}
 		?>
 		<?php
-		return self::wrap( ob_get_clean() );
+		return (string) ob_get_clean();
 	}
 
-	private static function render_employees_section(): string {
-		$search    = sanitize_text_field( $_GET['s'] ?? '' );
+	/**
+	 * @param array<string,mixed> $params
+	 */
+	private static function render_employees_section( array $params = [] ): string {
+		$search    = (string) ( $params['s'] ?? '' );
 		$employees = self::list_employees( $search );
+		$can_manage = current_user_can( Capabilities::MANAGE_EMPLOYEES );
 		ob_start();
 		?>
 		<h3 style="margin:0 0 10px;">Daftar Karyawan</h3>
+		<?php if ( $can_manage ) : ?>
+			<p style="margin:0 0 12px;"><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => 0 ], self::page_url() ) ); ?>" style="background:#0050f0;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;display:inline-block;">+ Tambah Karyawan</a></p>
+		<?php endif; ?>
 		<form method="get" style="margin-bottom:12px;font-size:14px;">
 			<input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="Cari nama atau kode…" style="padding:8px;border:1px solid #cbd5e1;border-radius:6px;min-width:240px;">
 			<button type="submit" style="padding:8px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Cari</button>
@@ -158,7 +223,7 @@ class HrFrontend {
 				<?php foreach ( $employees as $emp ) : ?>
 					<tr style="border-top:1px solid #e2e8f0;">
 						<td style="padding:12px;"><strong><?php echo esc_html( $emp['employee_code'] ); ?></strong></td>
-						<td style="padding:12px;"><?php echo esc_html( $emp['name'] ); ?></td>
+						<td style="padding:12px;"><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'] ], self::page_url() ) ); ?>" style="color:#2563eb;font-weight:600;text-decoration:none;"><?php echo esc_html( $emp['name'] ); ?></a></td>
 						<td style="padding:12px;"><?php echo esc_html( $emp['position'] ); ?></td>
 						<td style="padding:12px;"><?php echo esc_html( ! empty( $emp['is_active'] ) ? 'Aktif' : 'Nonaktif' ); ?></td>
 					</tr>
@@ -171,8 +236,11 @@ class HrFrontend {
 		return ob_get_clean();
 	}
 
-	private static function render_attendance_section(): string {
-		$month_param = sanitize_text_field( $_GET['month'] ?? '' );
+	/**
+	 * @param array<string,mixed> $params
+	 */
+	private static function render_attendance_section( array $params = [] ): string {
+		$month_param = (string) ( $params['month'] ?? '' );
 		if ( ! preg_match( '/^\d{4}-\d{2}$/', $month_param ) ) {
 			$month_param = date( 'Y-m' );
 		}
@@ -220,6 +288,23 @@ class HrFrontend {
 		ob_start();
 		?>
 		<h3 style="margin:0 0 10px;">Pengajuan Izin &amp; Cuti</h3>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;">
+			<input type="hidden" name="action" value="sb_fe_leave_submit">
+			<?php wp_nonce_field( 'sb_fe_leave_submit_action' ); ?>
+			<h4 style="margin:0 0 12px;">Ajukan Izin / Cuti / Sakit</h4>
+			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
+				<label style="font-size:13px;">Karyawan<br>
+					<select name="employee_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+						<?php foreach ( ( new EmployeeRepository() )->list( '', 1000, 0 ) as $emp ) : ?><?php if ( ! empty( $emp['is_active'] ) ) : ?><option value="<?php echo esc_attr( (int) $emp['id'] ); ?>"><?php echo esc_html( $emp['name'] . ' (' . $emp['employee_code'] . ')' ); ?></option><?php endif; ?><?php endforeach; ?>
+					</select></label>
+				<label style="font-size:13px;">Jenis<br>
+					<select name="type" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><option value="izin">Izin</option><option value="cuti">Cuti</option><option value="sakit">Sakit</option></select></label>
+				<label style="font-size:13px;">Mulai<br><input type="date" name="start_date" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Selesai<br><input type="date" name="end_date" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Alasan<br><input type="text" name="reason" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+			</div>
+			<p style="margin:12px 0 0;"><button type="submit" style="padding:10px 18px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Kirim Pengajuan</button></p>
+		</form>
 		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
 			<table style="width:100%;border-collapse:collapse;font-size:14px;">
 				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Karyawan</th><th style="padding:12px;">Jenis</th><th style="padding:12px;">Tanggal</th><th style="padding:12px;">Alasan</th><th style="padding:12px;">Status</th><th style="padding:12px;">Keputusan</th></tr></thead>
@@ -233,17 +318,19 @@ class HrFrontend {
 						<td style="padding:12px;"><?php echo esc_html( self::leave_status_label( (string) $leave['status'] ) ); ?></td>
 						<td style="padding:12px;white-space:nowrap;">
 							<?php if ( $can_approve && (string) $leave['status'] === 'diajukan' ) : ?>
-								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;">
 									<input type="hidden" name="action" value="sb_fe_leave_decide">
 									<input type="hidden" name="sb_leave_decide_nonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_leave_decide_action' ) ); ?>">
 									<input type="hidden" name="leave_id" value="<?php echo esc_attr( (int) $leave['id'] ); ?>">
-									<button type="submit" name="decision" value="disetujui" style="padding:7px 12px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;">Setujui</button>
+									<input type="hidden" name="decision" value="disetujui">
+									<button type="submit" style="padding:7px 12px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;">Setujui</button>
 								</form>
-								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;">
 									<input type="hidden" name="action" value="sb_fe_leave_decide">
 									<input type="hidden" name="sb_leave_decide_nonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_leave_decide_action' ) ); ?>">
 									<input type="hidden" name="leave_id" value="<?php echo esc_attr( (int) $leave['id'] ); ?>">
-									<button type="submit" name="decision" value="ditolak" style="padding:7px 12px;background:#fff;border:1px solid #dc2626;color:#dc2626;border-radius:6px;cursor:pointer;">Tolak</button>
+									<input type="hidden" name="decision" value="ditolak">
+									<button type="submit" style="padding:7px 12px;background:#fff;border:1px solid #dc2626;color:#dc2626;border-radius:6px;cursor:pointer;">Tolak</button>
 								</form>
 							<?php else : ?>
 								<span style="color:#64748b;">—</span>
@@ -284,21 +371,538 @@ class HrFrontend {
 		return ob_get_clean();
 	}
 
-	// ── Handler admin-post (front-end) ───────────────────────────────────────
+	// ── Detail karyawan (Fase 3: data + dokumen + riwayat) ───────────────────
+
+	private static function detail_url( int $employee_id, string $tab = 'data' ): string {
+		return add_query_arg( [ 'view' => 'employee', 'employee_id' => $employee_id, 'tab' => $tab ], self::page_url() );
+	}
+
+	private static function render_employee_detail_inner( int $employee_id, string $tab ): string {
+		$can_manage = current_user_can( Capabilities::MANAGE_EMPLOYEES );
+		$repo       = new EmployeeRepository();
+		$employee   = $employee_id > 0 ? $repo->find( $employee_id ) : null;
+		if ( $employee_id > 0 && ! $employee ) {
+			return '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:16px;">Karyawan tidak ditemukan. <a href="' . esc_url( self::page_url() ) . '">Kembali ke daftar</a></div>';
+		}
+		if ( ! in_array( $tab, [ 'data', 'dokumen', 'riwayat' ], true ) ) {
+			$tab = 'data';
+		}
+		$is_new = $employee === null;
+
+		ob_start();
+		?>
+		<h2 style="margin:0 0 6px;font-size:24px;"><?php echo $is_new ? 'Tambah Karyawan' : esc_html( $employee['name'] . ' (' . $employee['employee_code'] . ')' ); ?></h2>
+		<p style="margin:0 0 16px;font-size:14px;color:#64748b;"><a href="<?php echo esc_url( self::page_url() ); ?>">← Kembali ke daftar karyawan</a></p>
+		<?php if ( ! $is_new ) : ?>
+			<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;">
+				<?php foreach ( [ 'data' => 'Data Karyawan', 'dokumen' => 'Dokumen', 'riwayat' => 'Riwayat' ] as $key => $label ) : ?>
+					<a href="<?php echo esc_url( self::detail_url( $employee_id, $key ) ); ?>" style="padding:9px 16px;border-radius:999px;text-decoration:none;font-size:14px;font-weight:600;<?php echo $tab === $key ? 'background:#0050f0;color:#fff;' : 'background:#fff;color:#0f172a;border:1px solid #cbd5e1;'; ?>"><?php echo esc_html( $label ); ?></a>
+				<?php endforeach; ?>
+			</div>
+		<?php endif; ?>
+		<?php
+		if ( $tab === 'dokumen' && ! $is_new ) {
+			echo self::render_employee_documents( $employee, $can_manage );
+		} elseif ( $tab === 'riwayat' && ! $is_new ) {
+			echo self::render_employee_history( $employee );
+		} else {
+			echo self::render_employee_form( $employee, $can_manage );
+		}
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * @param array|null $employee
+	 */
+	private static function render_employee_form( ?array $employee, bool $can_manage ): string {
+		$e = $employee ?: [];
+		ob_start();
+		?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;max-width:720px;">
+			<input type="hidden" name="action" value="sb_fe_employee_save">
+			<?php wp_nonce_field( 'sb_fe_employee_save_action' ); ?>
+			<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) ( $e['id'] ?? 0 ) ); ?>">
+			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+				<?php if ( empty( $e['id'] ) ) : ?>
+					<label style="font-size:13px;">Kode Karyawan (kosong = otomatis)<br><input type="text" name="employee_code" value="" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<?php endif; ?>
+				<label style="font-size:13px;">Nama<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $e['name'] ?? '' ) ); ?>" required <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Jabatan<br><input type="text" name="position" value="<?php echo esc_attr( (string) ( $e['position'] ?? '' ) ); ?>" required <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">NIK (KTP)<br><input type="text" name="nik" value="<?php echo esc_attr( (string) ( $e['nik'] ?? '' ) ); ?>" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Tempat Lahir<br><input type="text" name="birth_place" value="<?php echo esc_attr( (string) ( $e['birth_place'] ?? '' ) ); ?>" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Tanggal Lahir<br><input type="date" name="birth_date" value="<?php echo esc_attr( (string) ( $e['birth_date'] ?? '' ) ); ?>" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Jenis Kelamin<br>
+					<select name="gender" <?php echo $can_manage ? '' : 'disabled'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+						<option value="">—</option>
+						<option value="L" <?php echo ( $e['gender'] ?? '' ) === 'L' ? 'selected' : ''; ?>>Laki-laki (L)</option>
+						<option value="P" <?php echo ( $e['gender'] ?? '' ) === 'P' ? 'selected' : ''; ?>>Perempuan (P)</option>
+					</select></label>
+				<label style="font-size:13px;">Agama<br><input type="text" name="religion" value="<?php echo esc_attr( (string) ( $e['religion'] ?? '' ) ); ?>" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Telepon<br><input type="text" name="phone" value="<?php echo esc_attr( (string) ( $e['phone'] ?? '' ) ); ?>" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">ID Akun Login WP (user_id)<br><input type="number" name="user_id" value="<?php echo esc_attr( (string) ( $e['user_id'] ?? '' ) ); ?>" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;grid-column:1/-1;">Alamat<br><textarea name="address" rows="2" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $e['address'] ?? '' ) ); ?></textarea></label>
+			</div>
+			<?php if ( $can_manage ) : ?>
+				<p style="margin:14px 0 0;"><button type="submit" style="padding:10px 18px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Simpan Karyawan</button></p>
+			<?php endif; ?>
+		</form>
+		<?php if ( $can_manage && ! empty( $e['id'] ) ) : ?>
+			<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Reset perangkat absensi karyawan ini? Pegawai harus menautkan ulang HP-nya saat scan berikutnya." style="margin:0;">
+					<input type="hidden" name="action" value="sb_fe_employee_reset_device">
+					<?php wp_nonce_field( 'sb_fe_employee_reset_device_action' ); ?>
+					<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $e['id'] ); ?>">
+					<button type="submit" style="padding:10px 16px;background:#fff;border:1px solid #d97706;color:#92400e;border-radius:8px;font-weight:600;cursor:pointer;">Reset Perangkat Absensi</button>
+				</form>
+				<?php if ( ! empty( $e['is_active'] ) ) : ?>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Nonaktifkan karyawan ini?" style="margin:0;">
+						<input type="hidden" name="action" value="sb_fe_employee_deactivate">
+						<?php wp_nonce_field( 'sb_fe_employee_deactivate_action' ); ?>
+						<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $e['id'] ); ?>">
+						<button type="submit" style="padding:10px 16px;background:#fff;border:1px solid #dc2626;color:#dc2626;border-radius:8px;font-weight:600;cursor:pointer;">Nonaktifkan Karyawan</button>
+					</form>
+				<?php endif; ?>
+			</div>
+		<?php endif; ?>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * @param array $employee
+	 */
+	private static function render_employee_documents( array $employee, bool $can_manage ): string {
+		$docs = ( new EmployeeDocumentRepository() )->listByEmployee( (int) $employee['id'] );
+		ob_start();
+		?>
+		<?php if ( $can_manage ) : ?>
+			<form method="post" enctype="multipart/form-data" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;max-width:640px;">
+				<input type="hidden" name="action" value="sb_fe_employee_document_upload">
+				<?php wp_nonce_field( 'sb_fe_employee_document_upload_action' ); ?>
+				<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $employee['id'] ); ?>">
+				<h3 style="margin:0 0 12px;font-size:16px;">Unggah Dokumen</h3>
+				<div style="display:grid;gap:10px;">
+					<label style="font-size:13px;">Jenis Dokumen<br>
+						<select name="doc_type" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+							<option value="ktp">KTP</option><option value="kk">KK</option><option value="npwp">NPWP</option><option value="ijazah">Ijazah</option><option value="kontrak">Kontrak</option><option value="lainnya">Lainnya</option>
+						</select></label>
+					<label style="font-size:13px;">Label<br><input type="text" name="label" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Berkas (PDF/JPG/PNG, maks 5 MB)<br><input type="file" name="document_file" required accept=".pdf,.jpg,.jpeg,.png" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				</div>
+				<p style="margin:14px 0 0;"><button type="submit" style="padding:10px 18px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Unggah</button></p>
+			</form>
+		<?php endif; ?>
+		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:6px 16px;">
+			<?php if ( ! $docs ) : ?>
+				<p style="font-size:14px;color:#64748b;">Belum ada dokumen untuk karyawan ini.</p>
+			<?php else : ?>
+				<?php foreach ( $docs as $doc ) : ?>
+					<?php $dl = admin_url( 'admin-post.php?action=sb_fe_employee_document_download&document_id=' . (int) $doc['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_fe_employee_document_download' ) ); ?>
+					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:10px 0;margin:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+						<strong><?php echo esc_html( (string) $doc['label'] ); ?></strong>
+						<span style="color:#64748b;"><?php echo esc_html( (string) $doc['doc_type'] ); ?> · <?php echo esc_html( number_format( (int) $doc['file_size'] / 1024, 0, ',', '.' ) ); ?> KB · <?php echo esc_html( (string) $doc['created_at'] ); ?></span>
+						<a href="<?php echo esc_url( $dl ); ?>" style="color:#2563eb;">Unduh</a>
+						<?php if ( $can_manage ) : ?>
+							<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Hapus dokumen ini?" style="display:inline;margin:0;">
+								<input type="hidden" name="action" value="sb_fe_employee_document_delete">
+								<?php wp_nonce_field( 'sb_fe_employee_document_delete_action' ); ?>
+								<input type="hidden" name="document_id" value="<?php echo esc_attr( (int) $doc['id'] ); ?>">
+								<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $employee['id'] ); ?>">
+								<button type="submit" style="background:none;border:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;">Hapus</button>
+							</form>
+						<?php endif; ?>
+					</p>
+				<?php endforeach; ?>
+			<?php endif; ?>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * @param array $employee
+	 */
+	private static function render_employee_history( array $employee ): string {
+		$rows = ( new EmployeeHistoryRepository() )->listByEmployee( (int) $employee['id'] );
+		ob_start();
+		?>
+		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:6px 16px;">
+			<?php if ( ! $rows ) : ?>
+				<p style="font-size:14px;color:#64748b;">Belum ada riwayat perubahan.</p>
+			<?php else : ?>
+				<?php foreach ( $rows as $row ) : ?>
+					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:10px 0;margin:0;">
+						<strong><?php echo esc_html( (string) $row['event'] ); ?></strong>
+						<span style="color:#64748b;"><?php echo esc_html( (string) $row['created_at'] ); ?></span><br>
+						<?php if ( ! empty( $row['old_value'] ) || ! empty( $row['new_value'] ) ) : ?><span><?php echo esc_html( (string) ( $row['old_value'] ?? '' ) ); ?> → <?php echo esc_html( (string) ( $row['new_value'] ?? '' ) ); ?></span><br><?php endif; ?>
+						<?php if ( ! empty( $row['note'] ) ) : ?><span style="color:#64748b;"><?php echo esc_html( (string) $row['note'] ); ?></span><?php endif; ?>
+					</p>
+				<?php endforeach; ?>
+			<?php endif; ?>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	// ── Proses (dipakai jalur admin-post & AJAX) ─────────────────────────────
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processLeaveDecide( array $post ): array {
+		$leave_id = (int) ( $post['leave_id'] ?? 0 );
+		$decision = sanitize_text_field( wp_unslash( $post['decision'] ?? '' ) );
+		( new AttendanceService() )->decideLeave( $leave_id, $decision, get_current_user_id() );
+		AuditLogger::log( 'leave_decide', 'leave', (string) $leave_id, [ 'status' => 'diajukan' ], [ 'status' => $decision ] );
+		return [ 'message' => 'Keputusan izin/cuti berhasil disimpan.' ];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processLeaveSubmit( array $post ): array {
+		( new AttendanceService() )->recordLeave(
+			(int) ( $post['employee_id'] ?? 0 ),
+			sanitize_text_field( wp_unslash( $post['type'] ?? '' ) ),
+			sanitize_text_field( wp_unslash( $post['start_date'] ?? '' ) ),
+			sanitize_text_field( wp_unslash( $post['end_date'] ?? '' ) ),
+			sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) ) ?: null
+		);
+		return [ 'message' => 'Pengajuan izin/cuti berhasil dikirim.' ];
+	}
+
+	/**
+	 * Data karyawan dari kiriman form (pola HrAdmin::handle_save_employee).
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array<string,mixed>
+	 */
+	public static function employee_data_from_post( array $post ): array {
+		$data = [
+			'name'        => sanitize_text_field( wp_unslash( $post['name'] ?? '' ) ),
+			'position'    => sanitize_text_field( wp_unslash( $post['position'] ?? '' ) ),
+			'birth_place' => sanitize_text_field( wp_unslash( $post['birth_place'] ?? '' ) ),
+			'birth_date'  => sanitize_text_field( wp_unslash( $post['birth_date'] ?? '' ) ) ?: null,
+			'gender'      => sanitize_text_field( wp_unslash( $post['gender'] ?? '' ) ) ?: null,
+			'religion'    => sanitize_text_field( wp_unslash( $post['religion'] ?? '' ) ),
+			'address'     => sanitize_textarea_field( wp_unslash( $post['address'] ?? '' ) ),
+			'nik'         => sanitize_text_field( wp_unslash( $post['nik'] ?? '' ) ) ?: null,
+			'phone'       => sanitize_text_field( wp_unslash( $post['phone'] ?? '' ) ),
+			'user_id'     => (int) ( $post['user_id'] ?? 0 ) ?: null,
+		];
+		return $data;
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processEmployeeSave( array $post ): array {
+		$employee_id = (int) ( $post['employee_id'] ?? 0 );
+		$data        = self::employee_data_from_post( $post );
+		$repo        = new EmployeeRepository();
+		if ( $employee_id > 0 ) {
+			$repo->update( $employee_id, $data );
+			$message = 'Data karyawan berhasil diubah.';
+			$id      = $employee_id;
+		} else {
+			$code = sanitize_text_field( wp_unslash( $post['employee_code'] ?? '' ) );
+			if ( $code !== '' ) {
+				$data['employee_code'] = $code;
+			}
+			$id      = $repo->create( $data );
+			$message = 'Karyawan baru berhasil ditambahkan.';
+		}
+		return [
+			'message'     => $message,
+			'frag_params' => [ 'view' => 'employee', 'employee_id' => $id, 'tab' => 'data' ],
+		];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processEmployeeDeactivate( array $post ): array {
+		$employee_id = (int) ( $post['employee_id'] ?? 0 );
+		( new EmployeeRepository() )->deactivate( $employee_id );
+		return [
+			'message'     => 'Karyawan dinonaktifkan.',
+			'frag_params' => [ 'view' => 'employee', 'employee_id' => $employee_id, 'tab' => 'data' ],
+		];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processEmployeeResetDevice( array $post ): array {
+		$employee_id = (int) ( $post['employee_id'] ?? 0 );
+		if ( $employee_id <= 0 || ! ( new EmployeeRepository() )->find( $employee_id ) ) {
+			throw new \InvalidArgumentException( 'Karyawan tidak ditemukan.' );
+		}
+		( new ScanService() )->resetDevice( $employee_id );
+		return [ 'message' => 'Perangkat absensi karyawan berhasil direset.' ];
+	}
+
+	/**
+	 * Unggah dokumen karyawan — validasi sama dengan HrAdmin
+	 * (tipe pdf/jpg/png, maks 5 MB, folder terlindungi sb-employee-docs).
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processDocumentUpload( array $post ): array {
+		$employee_id = (int) ( $post['employee_id'] ?? 0 );
+		$employee    = ( new EmployeeRepository() )->find( $employee_id );
+		if ( ! $employee ) {
+			throw new \InvalidArgumentException( 'Karyawan tidak ditemukan.' );
+		}
+		$doc_type = sanitize_text_field( wp_unslash( $post['doc_type'] ?? '' ) );
+		$label    = sanitize_text_field( wp_unslash( $post['label'] ?? '' ) );
+		if ( $label === '' ) {
+			$label = $doc_type;
+		}
+		$moved = self::handle_document_upload_file();
+		( new EmployeeDocumentRepository() )->create( $employee_id, [
+			'doc_type'    => $doc_type,
+			'label'       => $label,
+			'file_path'   => $moved['file_path'],
+			'file_size'   => $moved['file_size'],
+			'mime_type'   => $moved['mime_type'],
+			'uploaded_by' => get_current_user_id(),
+		] );
+		AuditLogger::log( 'upload_employee_document', 'employee_document', (string) $employee['employee_code'], null, [ 'doc_type' => $doc_type, 'label' => $label ] );
+		return [
+			'message'     => 'Dokumen berhasil diunggah.',
+			'frag_params' => [ 'view' => 'employee', 'employee_id' => $employee_id, 'tab' => 'dokumen' ],
+		];
+	}
+
+	/**
+	 * @return array{file_path:string, file_size:int, mime_type:string}
+	 */
+	private static function handle_document_upload_file(): array {
+		if ( empty( $_FILES['document_file'] ) || ! is_array( $_FILES['document_file'] ) ) {
+			throw new \InvalidArgumentException( 'Pilih berkas dokumen yang akan diunggah.' );
+		}
+		$file = $_FILES['document_file'];
+		if ( (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE ) === UPLOAD_ERR_NO_FILE ) {
+			throw new \InvalidArgumentException( 'Pilih berkas dokumen yang akan diunggah.' );
+		}
+		if ( (int) $file['error'] !== UPLOAD_ERR_OK ) {
+			throw new \RuntimeException( 'Gagal mengunggah dokumen.' );
+		}
+		if ( (int) $file['size'] > EmployeeDocumentRepository::MAX_SIZE ) {
+			throw new \InvalidArgumentException( 'Dokumen maksimal 5 MB.' );
+		}
+		$ext = strtolower( pathinfo( (string) $file['name'], PATHINFO_EXTENSION ) );
+		if ( ! in_array( $ext, [ 'jpg', 'jpeg', 'png', 'pdf' ], true ) ) {
+			throw new \InvalidArgumentException( 'Dokumen harus berupa file pdf, jpg, jpeg, atau png.' );
+		}
+		add_filter( 'upload_dir', [ HrAdmin::class, 'employee_document_upload_dir' ] );
+		$moved = wp_handle_upload( $file, [
+			'test_form' => false,
+			'mimes'     => [ 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'pdf' => 'application/pdf' ],
+		] );
+		remove_filter( 'upload_dir', [ HrAdmin::class, 'employee_document_upload_dir' ] );
+		if ( ! empty( $moved['error'] ) ) {
+			throw new \RuntimeException( (string) $moved['error'] );
+		}
+		self::ensure_docs_protection();
+		$uploads = wp_upload_dir();
+		$base    = rtrim( (string) $uploads['basedir'], '/' ) . '/';
+		return [
+			'file_path' => ltrim( str_replace( $base, '', (string) $moved['file'] ), '/' ),
+			'file_size' => (int) $file['size'],
+			'mime_type' => (string) ( $moved['type'] ?? '' ),
+		];
+	}
+
+	/** Samakan perlindungan folder dokumen dengan HrAdmin. */
+	private static function ensure_docs_protection(): void {
+		$uploads = wp_upload_dir();
+		$dir     = rtrim( (string) $uploads['basedir'], '/' ) . '/sb-employee-docs';
+		if ( ! is_dir( $dir ) ) {
+			return;
+		}
+		if ( ! file_exists( $dir . '/index.php' ) ) {
+			file_put_contents( $dir . '/index.php', "<?php\n// Mencegah penelusuran isi folder.\n" );
+		}
+		if ( ! file_exists( $dir . '/.htaccess' ) ) {
+			file_put_contents( $dir . '/.htaccess', "Options -Indexes\n<Files *>\n\tOrder Deny,Allow\n\tDeny from all\n</Files>\n" );
+		}
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processDocumentDelete( array $post ): array {
+		$document_id = (int) ( $post['document_id'] ?? 0 );
+		$employee_id = (int) ( $post['employee_id'] ?? 0 );
+		$deleted     = ( new EmployeeDocumentRepository() )->delete( $document_id );
+		if ( ! $deleted ) {
+			throw new \InvalidArgumentException( 'Dokumen tidak ditemukan.' );
+		}
+		$uploads = wp_upload_dir();
+		$path    = rtrim( (string) $uploads['basedir'], '/' ) . '/' . ltrim( (string) $deleted['file_path'], '/' );
+		$real    = realpath( $path );
+		$base    = realpath( rtrim( (string) $uploads['basedir'], '/' ) );
+		if ( $real !== false && $base !== false && strpos( $real, $base ) === 0 && is_file( $real ) ) {
+			unlink( $real );
+		}
+		$employee = ( new EmployeeRepository() )->find( $employee_id );
+		AuditLogger::log( 'delete_employee_document', 'employee_document', $employee ? (string) $employee['employee_code'] : null, [ 'label' => (string) $deleted['label'] ], null );
+		return [
+			'message'     => 'Dokumen berhasil dihapus.',
+			'frag_params' => [ 'view' => 'employee', 'employee_id' => $employee_id, 'tab' => 'dokumen' ],
+		];
+	}
+
+	// ── Handler admin-post (front-end, fallback tanpa JavaScript) ────────────
 
 	public static function handleLeaveDecide(): void {
 		if ( ! current_user_can( 'sb_approve_leave' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_leave_decide_action', 'sb_leave_decide_nonce' );
-
-		$leave_id = (int) ( $_POST['leave_id'] ?? 0 );
-		$decision = sanitize_text_field( wp_unslash( $_POST['decision'] ?? '' ) );
 		try {
-			( new AttendanceService() )->decideLeave( $leave_id, $decision, get_current_user_id() );
-			AuditLogger::log( 'leave_decide', 'leave', (string) $leave_id, [ 'status' => 'diajukan' ], [ 'status' => $decision ] );
+			self::processLeaveDecide( $_POST );
 			wp_safe_redirect( self::page_url() . '?leave_decided=1' );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			wp_safe_redirect( self::page_url() . '?leave_error=' . urlencode( $e->getMessage() ) );
 		}
 		exit;
+	}
+
+	public static function handleLeaveSubmit(): void {
+		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_fe_leave_submit_action' );
+		try {
+			self::processLeaveSubmit( $_POST );
+			wp_safe_redirect( self::page_url() . '?leave_decided=1' );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			wp_safe_redirect( self::page_url() . '?leave_error=' . urlencode( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleEmployeeSave(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_fe_employee_save_action' );
+		try {
+			$result = self::processEmployeeSave( $_POST );
+			wp_safe_redirect( self::detail_url( (int) $result['frag_params']['employee_id'] ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleEmployeeDeactivate(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_fe_employee_deactivate_action' );
+		try {
+			self::processEmployeeDeactivate( $_POST );
+			wp_safe_redirect( self::page_url() );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleEmployeeResetDevice(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_fe_employee_reset_device_action' );
+		$employee_id = (int) ( $_POST['employee_id'] ?? 0 );
+		try {
+			self::processEmployeeResetDevice( $_POST );
+			wp_safe_redirect( self::detail_url( $employee_id ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleDocumentUpload(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_fe_employee_document_upload_action' );
+		$employee_id = (int) ( $_POST['employee_id'] ?? 0 );
+		try {
+			self::processDocumentUpload( $_POST );
+			wp_safe_redirect( self::detail_url( $employee_id, 'dokumen' ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleDocumentDelete(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_fe_employee_document_delete_action' );
+		$employee_id = (int) ( $_POST['employee_id'] ?? 0 );
+		try {
+			self::processDocumentDelete( $_POST );
+			wp_safe_redirect( self::detail_url( $employee_id, 'dokumen' ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleDocumentDownload(): void {
+		if ( ! current_user_can( Capabilities::VIEW_EMPLOYEES ) ) wp_die( 'Akses ditolak.' );
+		$document_id = (int) ( $_GET['document_id'] ?? 0 );
+		if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'sb_fe_employee_document_download' ) ) {
+			wp_die( 'Sesi tidak valid.' );
+		}
+		$doc = ( new EmployeeDocumentRepository() )->find( $document_id );
+		if ( ! $doc ) {
+			wp_die( 'Dokumen tidak ditemukan.' );
+		}
+		$uploads = wp_upload_dir();
+		$base    = realpath( rtrim( (string) $uploads['basedir'], '/' ) );
+		$path    = rtrim( (string) $uploads['basedir'], '/' ) . '/' . ltrim( (string) $doc['file_path'], '/' );
+		$real    = realpath( $path );
+		if ( $real === false || $base === false || strpos( $real, $base ) !== 0 || ! is_file( $real ) ) {
+			wp_die( 'Berkas dokumen tidak ditemukan.' );
+		}
+		nocache_headers();
+		header( 'Content-Type: ' . (string) $doc['mime_type'] );
+		header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( basename( (string) $doc['file_path'] ) ) . '"' );
+		header( 'Content-Length: ' . (string) filesize( $real ) );
+		readfile( $real );
+		exit;
+	}
+
+	// ── Handler AJAX (tanpa reload, Fase 3) ──────────────────────────────────
+
+	public static function ajaxLeaveDecide(): void {
+		SyncEngine::handle_ajax_nonce_field( Capabilities::APPROVE_LEAVE, 'sb_leave_decide_action', 'sb_leave_decide_nonce', static fn (): array => self::processLeaveDecide( $_POST ), 'hr' );
+	}
+
+	public static function ajaxLeaveSubmit(): void {
+		SyncEngine::handle_ajax( Capabilities::RECORD_ATTENDANCE, 'sb_fe_leave_submit_action', static fn (): array => self::processLeaveSubmit( $_POST ), 'hr' );
+	}
+
+	public static function ajaxEmployeeSave(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_EMPLOYEES, 'sb_fe_employee_save_action', static fn (): array => self::processEmployeeSave( $_POST ), 'hr' );
+	}
+
+	public static function ajaxEmployeeDeactivate(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_EMPLOYEES, 'sb_fe_employee_deactivate_action', static fn (): array => self::processEmployeeDeactivate( $_POST ), 'hr' );
+	}
+
+	public static function ajaxEmployeeResetDevice(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_EMPLOYEES, 'sb_fe_employee_reset_device_action', static fn (): array => self::processEmployeeResetDevice( $_POST ), 'hr' );
+	}
+
+	public static function ajaxDocumentUpload(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_EMPLOYEES, 'sb_fe_employee_document_upload_action', static fn (): array => self::processDocumentUpload( $_POST ), 'hr' );
+	}
+
+	public static function ajaxDocumentDelete(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_EMPLOYEES, 'sb_fe_employee_document_delete_action', static fn (): array => self::processDocumentDelete( $_POST ), 'hr' );
 	}
 }

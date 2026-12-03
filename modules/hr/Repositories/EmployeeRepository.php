@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Hr\Repositories;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Document\NumberingService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -112,6 +114,7 @@ class EmployeeRepository {
 			$this->current_user_id()
 		);
 
+		DataVersion::bump( 'hr' );
 		return $id;
 	}
 
@@ -274,6 +277,7 @@ class EmployeeRepository {
 			}
 		}
 
+		DataVersion::bump( 'hr' );
 		return $affected;
 	}
 
@@ -290,6 +294,7 @@ class EmployeeRepository {
 				$this->current_user_id()
 			);
 		}
+		DataVersion::bump( 'hr' );
 	}
 
 	private function current_user_id(): int {

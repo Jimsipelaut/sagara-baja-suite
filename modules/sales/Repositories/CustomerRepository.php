@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Repositories;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 /**
  * CustomerRepository
  *
@@ -55,6 +57,7 @@ class CustomerRepository {
 			throw new \RuntimeException( 'Gagal menyimpan pelanggan: ' . $this->wpdb->last_error );
 		}
 
+		DataVersion::bump( 'sales' );
 		return (int) $this->wpdb->insert_id;
 	}
 
@@ -126,6 +129,7 @@ class CustomerRepository {
 		if ( isset( $data['notes'] ) )        $payload['notes']        = $data['notes'];
 		if ( isset( $data['is_active'] ) )    $payload['is_active']    = (int) $data['is_active'];
 
+		DataVersion::bump( 'sales' );
 		return (int) $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
 	}
 
@@ -134,5 +138,6 @@ class CustomerRepository {
 	 */
 	public function deactivate( int $id ): void {
 		$this->wpdb->update( $this->table, [ 'is_active' => 0 ], [ 'id' => $id ] );
+		DataVersion::bump( 'sales' );
 	}
 }

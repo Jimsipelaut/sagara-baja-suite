@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Attendance\Services;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
@@ -152,6 +154,7 @@ class AttendanceService {
 		if ( ! $row ) {
 			throw new \RuntimeException( 'Absensi masuk tersimpan tetapi tidak dapat dibaca kembali.' );
 		}
+		DataVersion::bump( 'hr' );
 		return $row;
 	}
 
@@ -186,6 +189,7 @@ class AttendanceService {
 		if ( ! $updated ) {
 			throw new \RuntimeException( 'Absensi pulang tersimpan tetapi tidak dapat dibaca kembali.' );
 		}
+		DataVersion::bump( 'hr' );
 		return $updated;
 	}
 
@@ -282,6 +286,7 @@ class AttendanceService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
+		DataVersion::bump( 'hr' );
 	}
 
 	/**
@@ -343,6 +348,7 @@ class AttendanceService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
+		DataVersion::bump( 'hr' );
 	}
 
 	/**

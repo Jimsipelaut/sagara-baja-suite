@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Inventory\Repositories;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 
@@ -117,6 +119,7 @@ class ProductRepository {
             $record
         );
 
+        DataVersion::bump( 'stock' );
         return $product_id;
     }
 
@@ -205,6 +208,7 @@ class ProductRepository {
             $existing,
             $changes
         );
+        DataVersion::bump( 'stock' );
     }
 
     /**
@@ -249,6 +253,7 @@ class ProductRepository {
             $existing,
             null
         );
+        DataVersion::bump( 'stock' );
     }
 
     /**

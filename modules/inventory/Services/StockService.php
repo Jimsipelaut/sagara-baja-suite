@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Inventory\Services;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 
@@ -89,6 +91,7 @@ class StockService {
                 [ 'qty' => $new_balance, 'delta' => $base_qty, 'ref_type' => $ref_type, 'ref_id' => $ref_id ]
             );
 
+            DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
             return [
@@ -176,6 +179,7 @@ class StockService {
                 [ 'qty' => $new_balance, 'delta' => -$base_qty, 'ref_type' => $ref_type, 'ref_id' => $ref_id ]
             );
 
+            DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
             return [
@@ -240,6 +244,7 @@ class StockService {
                 $user_id
             );
 
+            DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
             return [

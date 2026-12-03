@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
@@ -112,6 +114,7 @@ class DeliveryNoteService {
 				]
 			);
 
+			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 
 			$note = $this->find( $note_id );
@@ -169,6 +172,7 @@ class DeliveryNoteService {
 				[ 'status' => 'void', 'reason' => trim( $reason ), 'doc_number' => $note['doc_number'] ]
 			);
 
+			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {

@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
@@ -112,6 +114,7 @@ class SaleService {
 			$sale_id = (int) $this->wpdb->insert_id;
 			$this->insertItems( $sale_id, $items );
 
+			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 			return $sale_id;
 
@@ -180,6 +183,7 @@ class SaleService {
 				);
 			}
 
+			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {
@@ -236,6 +240,7 @@ class SaleService {
 			if ( $idem_key !== null ) {
 				$existing = $this->findByIdempotencyKey( $sale_id, $idem_key );
 				if ( $existing !== null ) {
+					DataVersion::bump( 'sales' );
 					Transaction::commit( $this->wpdb );
 					return (int) $existing['id'];
 				}
@@ -263,6 +268,7 @@ class SaleService {
 				if ( $idem_key !== null && stripos( (string) $this->wpdb->last_error, 'Duplicate' ) !== false ) {
 					$existing = $this->findByIdempotencyKey( $sale_id, $idem_key );
 					if ( $existing !== null ) {
+						DataVersion::bump( 'sales' );
 						Transaction::commit( $this->wpdb );
 						return (int) $existing['id'];
 					}
@@ -300,6 +306,7 @@ class SaleService {
 				);
 			}
 
+			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 			return $payment_id;
 
@@ -382,6 +389,7 @@ class SaleService {
 				}
 			}
 
+			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 
 		} catch ( \Throwable $e ) {

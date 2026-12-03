@@ -220,6 +220,12 @@ if ( ! function_exists( 'esc_attr' ) ) {
     }
 }
 
+if ( ! function_exists( 'esc_textarea' ) ) {
+    function esc_textarea( $text ) {
+        return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' );
+    }
+}
+
 if ( ! function_exists( 'wp_create_nonce' ) ) {
     function wp_create_nonce( $action ) {
         return 'nonce-' . $action;
@@ -264,6 +270,52 @@ if ( ! function_exists( 'check_admin_referer' ) ) {
 if ( ! function_exists( 'wp_die' ) ) {
     function wp_die( $message = '', $title = '', $args = [] ) {
         throw new SB_Test_Wp_Die_Exception( (string) $message );
+    }
+}
+
+// ── Mock AJAX (Fase 3): wp_send_json_* mencatat payload lalu melempar
+// SB_Test_Json_Exception agar tes bisa mengasersi respons tanpa exit;
+// check_ajax_referer berperilaku sama seperti check_admin_referer.
+if ( ! class_exists( 'SB_Test_Json_Exception' ) ) {
+    class SB_Test_Json_Exception extends \Exception {
+        public array $payload = [];
+        public function __construct( array $payload ) {
+            $this->payload = $payload;
+            parent::__construct( 'json: ' . (string) wp_json_encode( $payload ) );
+        }
+    }
+}
+
+if ( ! function_exists( 'check_ajax_referer' ) ) {
+    function check_ajax_referer( $action = -1, $query_arg = false, $stop = true ) {
+        $nonce = '';
+        if ( $query_arg && isset( $_REQUEST[ $query_arg ] ) ) {
+            $nonce = $_REQUEST[ $query_arg ];
+        } elseif ( isset( $_REQUEST['_ajax_nonce'] ) ) {
+            $nonce = $_REQUEST['_ajax_nonce'];
+        } elseif ( isset( $_REQUEST['_wpnonce'] ) ) {
+            $nonce = $_REQUEST['_wpnonce'];
+        }
+        if ( ! wp_verify_nonce( $nonce, $action ) ) {
+            throw new SB_Test_Wp_Die_Exception( 'Nonce AJAX tidak valid.' );
+        }
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_send_json_success' ) ) {
+    function wp_send_json_success( $data = null, $status_code = null, $flags = 0 ) {
+        $payload = [ 'success' => true, 'data' => $data ];
+        $GLOBALS['_mock_json_response'] = $payload;
+        throw new SB_Test_Json_Exception( $payload );
+    }
+}
+
+if ( ! function_exists( 'wp_send_json_error' ) ) {
+    function wp_send_json_error( $data = null, $status_code = null, $flags = 0 ) {
+        $payload = [ 'success' => false, 'data' => $data ];
+        $GLOBALS['_mock_json_response'] = $payload;
+        throw new SB_Test_Json_Exception( $payload );
     }
 }
 
@@ -864,6 +916,18 @@ class MockWPDB extends wpdb {
             return $found ? ( $output === 'ARRAY_A' ? $found : (object) $found ) : null;
         }
 
+        // Generic lookup by code: sb_suppliers, sb_customers (Fase 3 — findByCode)
+        if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE code = '([^']+)'/is", $query, $m ) ) {
+            $tbl  = 'wp_' . $m[1];
+            $code = $m[2];
+            foreach ( $this->tables[ $tbl ] ?? [] as $row ) {
+                if ( ( $row['code'] ?? '' ) === $code ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
         // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
         if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE.*(?:id|\.id) = (\d+)/is", $query, $m ) ) {
             $tbl = 'wp_' . $m[1];
@@ -889,6 +953,42 @@ class MockWPDB extends wpdb {
 
     public function get_var( string $query ) {
         $this->queries[] = $query;
+
+        // COUNT(*) generik dengan syarat kesetaraan sederhana (Fase 3 —
+        // pagar MasterDataRepository: produk per satuan, konversi per satuan).
+        if ( preg_match( "/SELECT COUNT\\(\\*\\) FROM [`]?wp_(sb_[a-z_]+)[`]? WHERE (.+)$/i", trim( $query ), $m ) ) {
+            $tbl   = 'wp_' . $m[1];
+            $where = trim( $m[2] );
+            $is_or = stripos( $where, ' OR ' ) !== false;
+            $parts = preg_split( $is_or ? '/\\s+OR\\s+/i' : '/\\s+AND\\s+/i', $where );
+            $conds = [];
+            $ok    = true;
+            foreach ( $parts as $part ) {
+                if ( preg_match( "/^([a-z_]+) = (\\d+)$/", trim( $part ), $cm ) ) {
+                    $conds[] = [ $cm[1], (int) $cm[2] ];
+                } elseif ( preg_match( "/^([a-z_]+) = '([^']*)'$/", trim( $part ), $cm ) ) {
+                    $conds[] = [ $cm[1], $cm[2] ];
+                } else {
+                    $ok = false;
+                    break;
+                }
+            }
+            if ( $ok && $conds ) {
+                $count = 0;
+                foreach ( $this->tables[ $tbl ] ?? [] as $row ) {
+                    $hits = 0;
+                    foreach ( $conds as [ $col, $val ] ) {
+                        if ( ( $row[ $col ] ?? null ) == $val ) {
+                            $hits++;
+                        }
+                    }
+                    if ( $is_or ? $hits > 0 : $hits === count( $conds ) ) {
+                        $count++;
+                    }
+                }
+                return $count;
+            }
+        }
 
         // Tanggal tutup terbesar: MAX(period_end) penutupan periode (PeriodService/JournalService Slice C)
         if ( preg_match( "/SELECT MAX\(period_end\) FROM [`]?wp_sb_period_closes[`]?/i", $query, $m ) ) {
@@ -1962,6 +2062,19 @@ class MockWPDB extends wpdb {
             usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
             if ( preg_match( "/LIMIT (\d+) OFFSET (\d+)/i", $query, $lm ) ) {
                 $rows = array_slice( $rows, (int) $lm[2], (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Fallback generik Fase 3: SELECT * polos dari satu tabel sb_
+        // (tanpa WHERE/JOIN) — mis. MasterDataRepository::list_categories/
+        // list_units/list_conversions. Handler spesifik di atas tetap
+        // didahulukan; ini hanya penangkap terakhir sebelum [].
+        if ( preg_match( "/^SELECT \\* FROM [`]?wp_(sb_[a-z_]+)[`]?(\\s+ORDER BY [a-z_\\.]+ (ASC|DESC))?(\\s+LIMIT (\\d+))?\\s*$/i", trim( $query ), $m ) ) {
+            $tbl  = 'wp_' . $m[1];
+            $rows = array_values( $this->tables[ $tbl ] ?? [] );
+            if ( ! empty( $m[5] ) ) {
+                $rows = array_slice( $rows, 0, (int) $m[5] );
             }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }

@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Payroll\Services;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Document\NumberingService;
@@ -170,6 +172,7 @@ class PayrollService {
 			[ 'base_salary' => (int) ( $employee['base_salary'] ?? 0 ) ],
 			[ 'base_salary' => $amount ]
 		);
+		DataVersion::bump( 'payroll' );
 	}
 
 	// ── Lembur ─────────────────────────────────────────────────────────────
@@ -221,6 +224,7 @@ class PayrollService {
 		if ( $result === false ) {
 			throw new \RuntimeException( 'Gagal menyimpan pengajuan lembur: ' . $this->wpdb->last_error );
 		}
+		DataVersion::bump( 'payroll' );
 		return (int) $this->wpdb->insert_id;
 	}
 
@@ -246,6 +250,7 @@ class PayrollService {
 			'decided_at' => $this->now(),
 			'updated_at' => $this->now(),
 		], [ 'id' => $overtimeId ] );
+		DataVersion::bump( 'payroll' );
 	}
 
 	public function findOvertimeRequest( int $id ): ?array {
@@ -357,6 +362,7 @@ class PayrollService {
 		if ( $result === false ) {
 			throw new \RuntimeException( 'Gagal menyimpan pengajuan kasbon: ' . $this->wpdb->last_error );
 		}
+		DataVersion::bump( 'payroll' );
 		return (int) $this->wpdb->insert_id;
 	}
 
@@ -382,6 +388,7 @@ class PayrollService {
 			'decided_at' => $this->now(),
 			'updated_at' => $this->now(),
 		], [ 'id' => $advanceId ] );
+		DataVersion::bump( 'payroll' );
 	}
 
 	public function findCashAdvance( int $id ): ?array {
@@ -573,6 +580,7 @@ class PayrollService {
 				[ 'total_gross' => (int) $created['total_gross'], 'total_net' => (int) $created['total_net'], 'items' => count( $created['items'] ) ]
 			);
 
+			DataVersion::bump( 'payroll' );
 			Transaction::commit( $this->wpdb );
 			return $created;
 
@@ -651,6 +659,7 @@ class PayrollService {
 				[ 'status' => 'terkunci', 'journal_id' => $journal_id, 'total_gross' => $total_gross ]
 			);
 
+			DataVersion::bump( 'payroll' );
 			Transaction::commit( $this->wpdb );
 			return $locked;
 
@@ -788,6 +797,7 @@ class PayrollService {
 			$this->wpdb->update( $this->items, $payload, [ 'id' => $itemId ] );
 			$this->refreshPeriodTotals( (int) $item['period_id'] );
 
+			DataVersion::bump( 'payroll' );
 			Transaction::commit( $this->wpdb );
 		} catch ( \Throwable $e ) {
 			Transaction::rollback( $this->wpdb );

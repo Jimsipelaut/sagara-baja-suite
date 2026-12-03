@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Services;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
@@ -156,6 +158,7 @@ class SupplierPaymentService {
 			if ( $idem_key !== null ) {
 				$existing = $this->findByIdempotencyKey( $po_id, $idem_key );
 				if ( $existing !== null ) {
+					DataVersion::bump( 'purchasing', 'accounting' );
 					Transaction::commit( $this->wpdb );
 					return $this->buildResultFromRow( $existing, $po );
 				}
@@ -196,6 +199,7 @@ class SupplierPaymentService {
 				if ( $idem_key !== null && stripos( (string) $this->wpdb->last_error, 'Duplicate' ) !== false ) {
 					$existing = $this->findByIdempotencyKey( $po_id, $idem_key );
 					if ( $existing !== null ) {
+						DataVersion::bump( 'purchasing', 'accounting' );
 						Transaction::commit( $this->wpdb );
 						return $this->buildResultFromRow( $existing, $po );
 					}
@@ -239,6 +243,7 @@ class SupplierPaymentService {
 				[ 'payment_number' => $payment_no, 'amount' => $amount, 'method' => $method, 'paid_amount' => $new_paid, 'outstanding' => $new_outstanding, 'status' => $status ]
 			);
 
+			DataVersion::bump( 'purchasing', 'accounting' );
 			Transaction::commit( $this->wpdb );
 
 			return [

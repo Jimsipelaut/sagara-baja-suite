@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Dashboard\Frontend;
 
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 
@@ -136,7 +137,7 @@ class DashboardFrontend {
 				'icon'  => '⚙️',
 				'desc'  => 'Profil toko & konfigurasi sistem',
 				'caps'  => [ 'sb_manage_settings' ],
-				'url'   => admin_url( 'admin.php?page=sb-settings' ),
+				'url'   => PageManager::page_url( 'sb_settings_page_id', 'pengaturan' ),
 			],
 		];
 
@@ -220,6 +221,7 @@ class DashboardFrontend {
 			return self::render_login_view();
 		}
 
+		SyncEngine::enqueue();
 		$user     = wp_get_current_user();
 		$settings = SettingsRepository::get_all();
 		$tiles    = self::tiles_for_current_user();
@@ -236,7 +238,7 @@ class DashboardFrontend {
 				<p style="margin:0;font-size:14px;opacity:.9;"><?php echo esc_html( $settings['store_tagline'] ); ?> — pilih modul untuk mulai bekerja. Operasional harian berjalan dari sini, tanpa perlu masuk wp-admin.</p>
 			</div>
 
-			<?php echo self::render_summaries( (int) $user->ID ); ?>
+			<div<?php echo SyncEngine::fragment_attrs( 'dashboard' ); ?>><?php echo self::render_summaries( (int) $user->ID ); ?></div>
 
 			<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;">
 				<?php foreach ( $tiles as $tile ) : ?>
@@ -266,6 +268,20 @@ class DashboardFrontend {
 		</div>
 		<?php
 		return ob_get_clean();
+	}
+
+	/**
+	 * Fragmen modul 'dashboard' untuk mesin sinkron (Fase 3): blok
+	 * ringkasan saja, dirender ulang saat versi data modul mana pun
+	 * berubah.
+	 *
+	 * @param array<string,mixed> $params
+	 */
+	public static function render_fragment( array $params ): string {
+		if ( ! is_user_logged_in() ) {
+			return '';
+		}
+		return self::render_summaries( get_current_user_id() );
 	}
 
 	private static function render_summaries( int $user_id ): string {

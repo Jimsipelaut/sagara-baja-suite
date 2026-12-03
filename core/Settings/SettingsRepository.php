@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Core\Settings;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
 }
@@ -87,6 +89,7 @@ class SettingsRepository {
             'store_logo' => esc_url_raw( $data['store_logo'] ?? $current['store_logo'] ),
         ];
 
+        DataVersion::bump( 'settings' );
         return update_option( self::OPTION_KEY, $clean );
     }
 

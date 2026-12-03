@@ -77,6 +77,11 @@ class Plugin {
         // Halaman Scan Absensi front-end untuk pegawai (0.13.0).
         \SagaraBaja\Modules\Attendance\Frontend\ScanFrontend::register();
 
+        // Fase 3 Dashboard Depan: mesin sinkron tanpa refresh (endpoint
+        // versi data + fragmen) dan halaman Pengaturan Toko front-end.
+        \SagaraBaja\Core\Frontend\SyncEngine::register();
+        \SagaraBaja\Core\Frontend\SettingsFrontend::register();
+
         // Jalankan hook modul-modul
         do_action( 'sb_suite_loaded' );
     }
@@ -118,6 +123,9 @@ class Plugin {
 
         // 7. Pastikan laman Scan Absensi front-end terpasang (idempoten)
         \SagaraBaja\Modules\Attendance\Frontend\ScanFrontend::ensure_page();
+
+        // 8. Pastikan laman Pengaturan Toko front-end terpasang (Fase 3, idempoten)
+        \SagaraBaja\Core\Frontend\SettingsFrontend::ensure_page();
 
         flush_rewrite_rules();
     }

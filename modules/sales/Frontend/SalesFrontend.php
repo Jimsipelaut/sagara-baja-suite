@@ -2,6 +2,8 @@
 namespace SagaraBaja\Modules\Sales\Frontend;
 
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\SyncEngine;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -49,6 +51,17 @@ class SalesFrontend {
 		add_action( 'admin_post_sb_fe_print_delivery_note',  [ self::class, 'handlePrintDeliveryNote' ] );
 		add_action( 'admin_post_sb_fe_delivery_note_create', [ self::class, 'handleDeliveryNoteCreate' ] );
 		add_action( 'admin_post_sb_fe_delivery_note_void',   [ self::class, 'handleDeliveryNoteVoid' ] );
+		add_action( 'wp_ajax_sb_fe_delivery_note_create',    [ self::class, 'ajaxDeliveryNoteCreate' ] );
+		add_action( 'wp_ajax_sb_fe_delivery_note_void',      [ self::class, 'ajaxDeliveryNoteVoid' ] );
+		// Fase 3: pembayaran piutang + void penjualan + master pelanggan.
+		add_action( 'admin_post_sb_fe_sale_payment',    [ self::class, 'handleSalePayment' ] );
+		add_action( 'wp_ajax_sb_fe_sale_payment',       [ self::class, 'ajaxSalePayment' ] );
+		add_action( 'admin_post_sb_fe_sale_void',       [ self::class, 'handleSaleVoid' ] );
+		add_action( 'wp_ajax_sb_fe_sale_void',          [ self::class, 'ajaxSaleVoid' ] );
+		add_action( 'admin_post_sb_fe_customer_save',   [ self::class, 'handleCustomerSave' ] );
+		add_action( 'wp_ajax_sb_fe_customer_save',      [ self::class, 'ajaxCustomerSave' ] );
+		add_action( 'admin_post_sb_fe_customer_deactivate', [ self::class, 'handleCustomerDeactivate' ] );
+		add_action( 'wp_ajax_sb_fe_customer_deactivate',    [ self::class, 'ajaxCustomerDeactivate' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -112,8 +125,41 @@ class SalesFrontend {
 			return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Akun Anda tidak memiliki wewenang melihat penjualan.</p><p><a href="' . esc_url( wp_logout_url( home_url() ) ) . '">Keluar (Logout)</a></p></div>';
 		}
 
-		$sale_id = (int) ( $_GET['sale_id'] ?? 0 );
-		return $sale_id > 0 ? self::render_detail( $sale_id ) : self::render_list();
+		SyncEngine::enqueue();
+		$params = self::current_params();
+		return self::wrap( '<div' . SyncEngine::fragment_attrs( 'sales', $params ) . '>' . self::render_fragment( $params ) . '</div>' );
+	}
+
+	/**
+	 * Konteks halaman saat ini dari query string.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private static function current_params(): array {
+		return [
+			'view'          => sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ) === 'customers' ? 'customers' : '',
+			'sale_id'       => (int) ( $_GET['sale_id'] ?? 0 ),
+			'customer_edit' => (int) ( $_GET['customer_edit'] ?? 0 ),
+		];
+	}
+
+	/**
+	 * Fragmen modul 'sales' untuk mesin sinkron (Fase 3).
+	 *
+	 * @param array<string,mixed> $params
+	 */
+	public static function render_fragment( array $params ): string {
+		if ( ! is_user_logged_in() ) {
+			return self::render_login_view();
+		}
+		if ( ! current_user_can( 'sb_view_sales' ) ) {
+			return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Akun Anda tidak memiliki wewenang melihat penjualan.</p></div>';
+		}
+		if ( ( $params['view'] ?? '' ) === 'customers' ) {
+			return self::render_customers_inner( (int) ( $params['customer_edit'] ?? 0 ) );
+		}
+		$sale_id = (int) ( $params['sale_id'] ?? 0 );
+		return $sale_id > 0 ? self::render_detail_inner( $sale_id ) : self::render_list_inner();
 	}
 
 	private static function wrap( string $inner ): string {
@@ -123,6 +169,10 @@ class SalesFrontend {
 	}
 
 	private static function render_list(): string {
+		return self::wrap( self::render_list_inner() );
+	}
+
+	private static function render_list_inner(): string {
 		$sales    = self::list_sales();
 		$customer = [];
 		foreach ( self::customers()->list( '', 200 ) as $c ) {
@@ -132,6 +182,9 @@ class SalesFrontend {
 		ob_start();
 		?>
 		<h2 style="margin:0 0 16px;font-size:24px;">Penjualan</h2>
+		<?php if ( current_user_can( 'sb_process_sale' ) ) : ?>
+			<p style="margin:0 0 14px;"><a href="<?php echo esc_url( add_query_arg( 'view', 'customers', self::page_url() ) ); ?>" style="background:#fff;color:#0f172a;border:1px solid #cbd5e1;padding:9px 16px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;display:inline-block;">Master Pelanggan</a></p>
+		<?php endif; ?>
 		<?php if ( isset( $_GET['sj_created'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Surat jalan berhasil diterbitkan.</div><?php endif; ?>
 		<?php if ( isset( $_GET['sj_voided'] ) ) : ?><div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Surat jalan berhasil dibatalkan (void).</div><?php endif; ?>
 		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
@@ -159,14 +212,18 @@ class SalesFrontend {
 			</table>
 		</div>
 		<?php
-		return self::wrap( ob_get_clean() );
+		return (string) ob_get_clean();
 	}
 
 	private static function render_detail( int $sale_id ): string {
+		return self::wrap( self::render_detail_inner( $sale_id ) );
+	}
+
+	private static function render_detail_inner( int $sale_id ): string {
 		$sales = self::sales();
 		$sale  = $sales->find( $sale_id );
 		if ( ! $sale ) {
-			return self::wrap( '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:16px;">Dokumen penjualan tidak ditemukan. <a href="' . esc_url( self::page_url() ) . '">Kembali ke daftar</a></div>' );
+			return '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:16px;">Dokumen penjualan tidak ditemukan. <a href="' . esc_url( self::page_url() ) . '">Kembali ke daftar</a></div>';
 		}
 
 		$items    = $sales->getItems( $sale_id );
@@ -219,13 +276,45 @@ class SalesFrontend {
 			</div>
 		<?php endif; ?>
 
+		<?php echo MoneyFormat::script(); ?>
+		<?php $outstanding = (int) $sale['grand_total'] - (int) $sale['paid_amount']; ?>
+		<?php if ( $can_process && $sale['status'] === 'terbit' && $outstanding > 0 ) : ?>
+			<h3 style="margin:0 0 10px;">Catat Pembayaran (Piutang)</h3>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;max-width:560px;margin-bottom:18px;">
+				<input type="hidden" name="action" value="sb_fe_sale_payment">
+				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_payment' ) ); ?>">
+				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
+				<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
+				<label style="font-size:13px;display:block;margin-bottom:10px;">Jumlah Bayar (Rp) — sisa tagihan Rp <?php echo esc_html( number_format( $outstanding, 0, ',', '.' ) ); ?><br>
+					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( $outstanding ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;display:block;margin-bottom:10px;">Metode<br>
+					<select name="method" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option><option value="kasbon">Kasbon</option></select></label>
+				<label style="font-size:13px;display:block;margin-bottom:10px;">Referensi<br>
+					<input type="text" name="reference" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;display:block;margin-bottom:12px;">Catatan<br>
+					<input type="text" name="notes" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<button type="submit" style="padding:11px 18px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Simpan Pembayaran</button>
+			</form>
+		<?php endif; ?>
+
+		<?php if ( $can_process && $sale['status'] === 'terbit' ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan (void) penjualan ini? Stok akan dikembalikan." style="background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:18px;max-width:560px;margin-bottom:18px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
+				<input type="hidden" name="action" value="sb_fe_sale_void">
+				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_void' ) ); ?>">
+				<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
+				<label style="font-size:13px;flex:1;min-width:200px;">Alasan Void<br>
+					<input type="text" name="reason" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<button type="submit" style="padding:10px 16px;background:#fff;border:1px solid #dc2626;color:#dc2626;border-radius:6px;font-weight:600;cursor:pointer;">Void Penjualan</button>
+			</form>
+		<?php endif; ?>
+
 		<h3 style="margin:0 0 10px;">Surat Jalan</h3>
 		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">
 			<?php if ( $active ) : ?>
 				<?php $sj_print = admin_url( 'admin-post.php?action=sb_fe_print_delivery_note&id=' . $active['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_sj_' . $active['id'] ) ); ?>
 				<p style="margin:0 0 12px;">Surat jalan aktif: <strong><?php echo esc_html( $active['doc_number'] ); ?></strong> — <a href="<?php echo esc_url( $sj_print ); ?>" target="_blank">Cetak</a></p>
 				<?php if ( $can_process ) : ?>
-					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:flex;gap:8px;flex-wrap:wrap;">
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Void surat jalan ini?" style="display:flex;gap:8px;flex-wrap:wrap;">
 						<input type="hidden" name="action" value="sb_fe_delivery_note_void">
 						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_delivery_note_void' ) ); ?>">
 						<input type="hidden" name="note_id" value="<?php echo esc_attr( $active['id'] ); ?>">
@@ -235,7 +324,7 @@ class SalesFrontend {
 				<?php endif; ?>
 			<?php elseif ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) : ?>
 				<?php if ( $can_process ) : ?>
-					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:grid;gap:10px;max-width:520px;">
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;max-width:520px;">
 						<input type="hidden" name="action" value="sb_fe_delivery_note_create">
 						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_delivery_note_create' ) ); ?>">
 						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
@@ -260,7 +349,72 @@ class SalesFrontend {
 			<?php endif; ?>
 		</div>
 		<?php
-		return self::wrap( ob_get_clean() );
+		return (string) ob_get_clean();
+	}
+
+	// ── Master pelanggan (Fase 3) ────────────────────────────────────────────
+
+	private static function render_customers_inner( int $edit_id ): string {
+		$can_manage = current_user_can( 'sb_process_sale' );
+		$repo       = self::customers();
+		$rows       = $repo->list( '', 200 );
+		$editing    = $edit_id > 0 ? $repo->find( $edit_id ) : null;
+
+		ob_start();
+		echo MoneyFormat::script();
+		?>
+		<h2 style="margin:0 0 6px;font-size:24px;">Master Pelanggan</h2>
+		<p style="margin:0 0 16px;font-size:14px;color:#64748b;"><a href="<?php echo esc_url( self::page_url() ); ?>">← Kembali ke daftar penjualan</a></p>
+		<?php if ( $can_manage ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;max-width:640px;">
+				<input type="hidden" name="action" value="sb_fe_customer_save">
+				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_customer_save' ) ); ?>">
+				<input type="hidden" name="customer_id" value="<?php echo esc_attr( $editing ? (int) $editing['id'] : 0 ); ?>">
+				<h3 style="margin:0 0 12px;font-size:16px;"><?php echo $editing ? 'Ubah Pelanggan' : 'Tambah Pelanggan'; ?></h3>
+				<div style="display:grid;gap:10px;">
+					<label style="font-size:13px;">Kode<br><input type="text" name="code" value="<?php echo esc_attr( (string) ( $editing['code'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Nama<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Telepon<br><input type="text" name="phone" value="<?php echo esc_attr( (string) ( $editing['phone'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Alamat<br><textarea name="address" rows="2" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $editing['address'] ?? '' ) ); ?></textarea></label>
+					<label style="font-size:13px;">Batas Kredit (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Catatan<br><input type="text" name="notes" value="<?php echo esc_attr( (string) ( $editing['notes'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				</div>
+				<p style="margin:14px 0 0;"><button type="submit" style="padding:10px 18px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Simpan Pelanggan</button>
+				<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( 'view', 'customers', self::page_url() ) ); ?>" style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
+			</form>
+		<?php endif; ?>
+		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
+			<table style="width:100%;border-collapse:collapse;font-size:14px;">
+				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Kode</th><th style="padding:12px;">Nama</th><th style="padding:12px;">Telepon</th><th style="padding:12px;">Batas Kredit</th><th style="padding:12px;">Status</th><?php if ( $can_manage ) : ?><th style="padding:12px;">Aksi</th><?php endif; ?></tr></thead>
+				<tbody>
+				<?php foreach ( $rows as $c ) : ?>
+					<tr style="border-top:1px solid #e2e8f0;">
+						<td style="padding:12px;"><?php echo esc_html( $c['code'] ); ?></td>
+						<td style="padding:12px;"><?php echo esc_html( $c['name'] ); ?></td>
+						<td style="padding:12px;"><?php echo esc_html( (string) ( $c['phone'] ?? '' ) ); ?></td>
+						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::rupiah( (int) ( $c['credit_limit'] ?? 0 ) ) ); ?></td>
+						<td style="padding:12px;"><?php echo (int) ( $c['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></td>
+						<?php if ( $can_manage ) : ?>
+							<td style="padding:12px;white-space:nowrap;">
+								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'customers', 'customer_edit' => (int) $c['id'] ], self::page_url() ) ); ?>" style="color:#2563eb;">Ubah</a>
+								<?php if ( (int) ( $c['is_active'] ?? 1 ) === 1 ) : ?>
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Nonaktifkan pelanggan ini?" style="display:inline;margin-left:8px;">
+										<input type="hidden" name="action" value="sb_fe_customer_deactivate">
+										<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_customer_deactivate' ) ); ?>">
+										<input type="hidden" name="customer_id" value="<?php echo esc_attr( (int) $c['id'] ); ?>">
+										<button type="submit" style="background:none;border:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;">Nonaktifkan</button>
+									</form>
+								<?php endif; ?>
+							</td>
+						<?php endif; ?>
+					</tr>
+				<?php endforeach; ?>
+				<?php if ( ! $rows ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada pelanggan.</td></tr><?php endif; ?>
+				</tbody>
+			</table>
+		</div>
+		<?php
+		return (string) ob_get_clean();
 	}
 
 	private static function render_login_view(): string {
@@ -325,16 +479,105 @@ class SalesFrontend {
 		exit;
 	}
 
+	// ── Proses (dipakai jalur admin-post & AJAX) ─────────────────────────────
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processDeliveryNoteCreate( array $post ): array {
+		self::notes()->create( (int) ( $post['sale_id'] ?? 0 ), [
+			'vehicle_no'  => sanitize_text_field( $post['vehicle_no'] ?? '' ),
+			'driver_name' => sanitize_text_field( $post['driver_name'] ?? '' ),
+			'notes'       => sanitize_textarea_field( $post['notes'] ?? '' ),
+		], get_current_user_id() );
+		return [ 'message' => 'Surat jalan berhasil diterbitkan.' ];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processDeliveryNoteVoid( array $post ): array {
+		self::notes()->void(
+			(int) ( $post['note_id'] ?? 0 ),
+			sanitize_textarea_field( $post['void_reason'] ?? '' ),
+			get_current_user_id()
+		);
+		return [ 'message' => 'Surat jalan berhasil dibatalkan (void).' ];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processSalePayment( array $post ): array {
+		self::sales()->addPayment( (int) ( $post['sale_id'] ?? 0 ), [
+			'amount'          => MoneyFormat::parse_post_money( $post['amount'] ?? 0 ),
+			'method'          => sanitize_text_field( $post['method'] ?? 'tunai' ),
+			'reference'       => sanitize_text_field( $post['reference'] ?? '' ),
+			'notes'           => sanitize_textarea_field( $post['notes'] ?? '' ),
+			'idempotency_key' => sanitize_text_field( $post['idempotency_key'] ?? '' ),
+			'created_by'      => get_current_user_id(),
+		] );
+		return [ 'message' => 'Pembayaran penjualan berhasil dicatat.' ];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processSaleVoid( array $post ): array {
+		self::sales()->void(
+			(int) ( $post['sale_id'] ?? 0 ),
+			sanitize_textarea_field( $post['reason'] ?? '' ),
+			get_current_user_id()
+		);
+		return [ 'message' => 'Penjualan berhasil dibatalkan (void).' ];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processCustomerSave( array $post ): array {
+		$customer_id = (int) ( $post['customer_id'] ?? 0 );
+		$data = [
+			'code'         => sanitize_text_field( $post['code'] ?? '' ),
+			'name'         => sanitize_text_field( $post['name'] ?? '' ),
+			'phone'        => sanitize_text_field( $post['phone'] ?? '' ),
+			'address'      => sanitize_textarea_field( $post['address'] ?? '' ),
+			'credit_limit' => MoneyFormat::parse_post_money( $post['credit_limit'] ?? 0 ),
+			'notes'        => sanitize_textarea_field( $post['notes'] ?? '' ),
+		];
+		$repo = self::customers();
+		if ( $customer_id > 0 ) {
+			$repo->update( $customer_id, $data );
+			$message = 'Pelanggan berhasil diubah.';
+		} else {
+			$repo->create( $data );
+			$message = 'Pelanggan baru berhasil ditambahkan.';
+		}
+		return [ 'message' => $message, 'frag_params' => [ 'view' => 'customers', 'customer_edit' => 0 ] ];
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processCustomerDeactivate( array $post ): array {
+		self::customers()->deactivate( (int) ( $post['customer_id'] ?? 0 ) );
+		return [ 'message' => 'Pelanggan dinonaktifkan.' ];
+	}
+
+	// ── Handler admin-post (front-end, fallback tanpa JavaScript) ────────────
+
 	public static function handleDeliveryNoteCreate(): void {
 		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_delivery_note_create' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
-			self::notes()->create( $sale_id, [
-				'vehicle_no'  => sanitize_text_field( $_POST['vehicle_no'] ?? '' ),
-				'driver_name' => sanitize_text_field( $_POST['driver_name'] ?? '' ),
-				'notes'       => sanitize_textarea_field( $_POST['notes'] ?? '' ),
-			], get_current_user_id() );
+			self::processDeliveryNoteCreate( $_POST );
 			wp_safe_redirect( self::detail_url( $sale_id ) . '&sj_created=1' );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( 'Gagal membuat surat jalan: ' . $e->getMessage() ) );
@@ -346,16 +589,90 @@ class SalesFrontend {
 		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_delivery_note_void' );
 		$note_id = (int) ( $_POST['note_id'] ?? 0 );
-		$reason  = sanitize_textarea_field( $_POST['void_reason'] ?? '' );
 		try {
-			$notes   = self::notes();
-			$note    = $notes->find( $note_id );
-			$notes->void( $note_id, $reason, get_current_user_id() );
+			$note = self::notes()->find( $note_id );
+			self::processDeliveryNoteVoid( $_POST );
 			$sale_id = $note ? (int) $note['sale_id'] : 0;
 			wp_safe_redirect( self::detail_url( $sale_id ) . '&sj_voided=' . $note_id );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
 		exit;
+	}
+
+	public static function handleSalePayment(): void {
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_sale_payment' );
+		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
+		try {
+			self::processSalePayment( $_POST );
+			wp_safe_redirect( self::detail_url( $sale_id ) . '&paid=1' );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleSaleVoid(): void {
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_sale_void' );
+		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
+		try {
+			self::processSaleVoid( $_POST );
+			wp_safe_redirect( self::detail_url( $sale_id ) . '&voided=1' );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleCustomerSave(): void {
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_customer_save' );
+		try {
+			self::processCustomerSave( $_POST );
+			wp_safe_redirect( add_query_arg( 'view', 'customers', self::page_url() ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleCustomerDeactivate(): void {
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_customer_deactivate' );
+		try {
+			self::processCustomerDeactivate( $_POST );
+			wp_safe_redirect( add_query_arg( 'view', 'customers', self::page_url() ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	// ── Handler AJAX (tanpa reload, Fase 3) ──────────────────────────────────
+
+	public static function ajaxDeliveryNoteCreate(): void {
+		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_delivery_note_create', static fn (): array => self::processDeliveryNoteCreate( $_POST ), 'sales' );
+	}
+
+	public static function ajaxDeliveryNoteVoid(): void {
+		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_delivery_note_void', static fn (): array => self::processDeliveryNoteVoid( $_POST ), 'sales' );
+	}
+
+	public static function ajaxSalePayment(): void {
+		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_sale_payment', static fn (): array => self::processSalePayment( $_POST ), 'sales' );
+	}
+
+	public static function ajaxSaleVoid(): void {
+		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_sale_void', static fn (): array => self::processSaleVoid( $_POST ), 'sales' );
+	}
+
+	public static function ajaxCustomerSave(): void {
+		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_customer_save', static fn (): array => self::processCustomerSave( $_POST ), 'sales' );
+	}
+
+	public static function ajaxCustomerDeactivate(): void {
+		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_customer_deactivate', static fn (): array => self::processCustomerDeactivate( $_POST ), 'sales' );
 	}
 }

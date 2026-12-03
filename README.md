@@ -86,15 +86,28 @@ Halaman front-end (dibuat otomatis saat aktivasi, idempoten — page id tersimpa
 |---|---|---|---|
 | Dashboard Utama | `/dashboard/` | `[sb_dashboard]` | Sapaan, tile menu per peran (semua bertaut), ringkasan penjualan hari ini / stok menipis / shift aktif |
 | POS Kasir | `/pos/` (juga beranda) | `[sb_pos]` | Terminal kasir layar penuh + shift |
-| Penjualan | `/penjualan/` | `[sb_sales]` | Daftar + detail penjualan, cetak invoice, surat jalan |
-| Stok & Gudang | `/stok/` | `[sb_stock]` | Saldo per gudang + badge warna ketebalan, kartu stok, stok menipis; transfer + penyesuaian stok (`sb_manage_inventory`) |
-| Pembelian | `/pembelian/` | `[sb_purchasing]` | Daftar + detail PO; penerimaan barang + pembayaran hutang (`sb_manage_purchasing`) |
-| Pembukuan & Laporan | `/laporan/` | `[sb_reports]` | Laba rugi, neraca, arus kas, buku besar, umur piutang, jurnal, kas & bank; tutup periode (`sb_close_period`) |
-| Karyawan & Absensi | `/karyawan/` | `[sb_hr]` | Daftar karyawan, rekap absensi bulanan, izin/cuti + persetujuan (`sb_approve_leave`), tautan halaman Scan Absensi front-end |
-| Penggajian | `/penggajian/` | `[sb_payroll]` | Periode gaji: pratinjau → proses → kunci, cetak slip gaji, laporan penggajian (CRUD komponen gaji tetap di wp-admin) |
+| Penjualan | `/penjualan/` | `[sb_sales]` | Daftar + detail penjualan, cetak invoice, surat jalan, tambah pembayaran + batalkan penjualan, master pelanggan |
+| Stok & Gudang | `/stok/` | `[sb_stock]` | Saldo per gudang + badge warna ketebalan, kartu stok, stok menipis; transfer + penyesuaian stok (`sb_manage_inventory`); Master Data: barang, kategori, satuan & konversi, gudang |
+| Pembelian | `/pembelian/` | `[sb_purchasing]` | Daftar + detail PO; **buat + ubah PO**, setujui/batalkan, penerimaan barang + pembayaran hutang (`sb_manage_purchasing`), master supplier |
+| Pembukuan & Laporan | `/laporan/` | `[sb_reports]` | Laba rugi, neraca, arus kas, buku besar, umur piutang, jurnal, kas & bank; catat biaya operasional (`sb_manage_journal`); tutup periode (`sb_close_period`) |
+| Karyawan & Absensi | `/karyawan/` | `[sb_hr]` | CRUD karyawan + dokumen + riwayat, nonaktifkan + reset perangkat, rekap absensi bulanan, izin/cuti + persetujuan (`sb_approve_leave`), tautan halaman Scan Absensi front-end |
+| Penggajian | `/penggajian/` | `[sb_payroll]` | Periode gaji: pratinjau → proses → kunci, ubah item draft, cetak slip gaji, laporan penggajian; komponen gaji (Super Admin), lembur, kasbon, gaji pokok |
 | Scan Absensi | `/scan-absensi/` | `[sb_scan_attendance]` | Pegawai login lalu scan barcode untuk dirinya sendiri (tanpa dropdown karyawan); identitas dari akun login yang ditautkan ke data karyawan; GPS + jarak + device binding + jam buka 07:00/terlambat 08:00; scan kedua = pulang |
+| Pengaturan Toko | `/pengaturan/` | `[sb_settings]` | Form pengaturan toko (nama, slogan, alamat, kontak, logo, jam absensi) — hanya Super Admin (`sb_manage_settings`) |
 
 **Kunci wp-admin (`AccessControl`):** user `sb_admin`/`sb_cashier`/`sb_warehouse`/`sb_finance`/`sb_employee` yang membuka /wp-admin dialihkan ke Dashboard Utama, admin bar disembunyikan, dan login diarahkan ke Dashboard Utama. Yang tetap boleh wp-admin: `administrator` + `sb_owner` (Super Admin, akun Owner). admin-ajax.php & admin-post.php dikecualikan (dipakai POS dan cetak dokumen front-end); daftar peran yang dikunci bisa diubah via konstanta `SB_LOCKED_ADMIN_ROLES` atau filter `sb_locked_admin_roles`.
+
+### Semua form di halaman depan + tanpa refresh (sejak 0.14.0, Fase 3)
+
+Sejak 0.14.0 **tidak ada lagi form operasional yang hanya ada di wp-admin** — setiap input/output plugin bisa dilakukan dari halaman depan pada tabel di atas (menu wp-admin plugin tetap tampil untuk administrator/sb_owner sebagai jalur cadangan). Yang tetap di wp-admin hanyalah milik **WP inti, bukan form plugin**: manajemen user WordPress, WPCode, Elementor, dan pengelolaan plugin itu sendiri. Dua pengecualian bentuk: POS memang sudah AJAX penuh sejak awal, dan halaman Scan Absensi mempertahankan alur redirect-nya (halaman kios satu tujuan — hasil scan adalah layarnya).
+
+Semua form halaman depan (atribut `data-sb-form`) dikirim via **AJAX** (`admin-ajax.php`) dan hasilnya mengganti fragmen halaman di tempat — tidak ada reload penuh untuk simpan/hapus/setujui. Handler admin-post tetap terdaftar sebagai fallback bila JavaScript mati. Di baliknya:
+
+- `Core\Frontend\DataVersion` — penanda versi data per modul (dashboard, sales, stock, purchasing, hr, payroll, accounting, settings) di option `sb_data_versions`. Setiap penulisan yang berhasil di service/repository — dari halaman depan, wp-admin, maupun POS — menaikkan versi modulnya; versi `dashboard` ikut naik karena ringkasannya agregat.
+- `Core\Frontend\SyncEngine` — endpoint ringan `sb_data_versions` (peta versi) dan `sb_fe_fragment` (HTML fragmen satu modul), plus pembungkus handler AJAX seragam (cek capability → nonce → proses → JSON berisi pesan + versi terbaru + fragmen pengganti).
+- `assets/js/sb-sync.js` — memeriksa versi tiap **±20 detik** (dilewati saat tab tidak terlihat) dan memuat ulang hanya fragmen modul yang versinya berubah; **BroadcastChannel** memberi sinkron instan antar-tab dalam browser yang sama.
+
+Batas yang jujur: antar perangkat/peramban, sinkronnya **per interval polling (±20 detik), bukan push server** — tetapi halaman tidak pernah perlu di-refresh manual. Cetak dokumen (invoice, surat jalan, slip gaji) tetap tautan biasa karena hasilnya dokumen cetak, bukan pengiriman form.
 
 ### Tampilan front-end biru–putih (sejak 0.13.1)
 
@@ -139,7 +152,7 @@ sagara-baja-suite/
 │   ├── reports/            # Kerangka — Sprint 7 (dashboard + ekspor menyusul; laporan per modul ada di modul masing-masing)
 │   ├── invoice/            # Kerangka — dokumen cetak saat ini di sales/PdfInvoiceService
 │   └── pos/                # Kerangka — terminal POS saat ini di sales/PosFrontend
-├── assets/                 # css/sb-frontend.css (gaya front-end bersama) + images/logo.png
+├── assets/                 # css/sb-frontend.css (gaya front-end bersama) + js/sb-sync.js (AJAX + sinkron antar-halaman) + images/logo.png
 ├── snippets/               # Snippet siap tempel untuk situs: header WPCode biru–putih
 ├── database/               # SQL dump siap pakai
 └── tests/                  # Unit test mandiri (tanpa PHPUnit)

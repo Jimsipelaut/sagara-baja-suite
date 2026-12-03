@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Accounting\Services;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 
@@ -225,6 +227,7 @@ class PeriodService {
 				]
 			);
 
+			DataVersion::bump( 'accounting' );
 			Transaction::commit( $this->wpdb );
 
 			$close = $this->getClose( $close_id );
