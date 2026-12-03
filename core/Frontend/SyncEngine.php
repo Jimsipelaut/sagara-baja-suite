@@ -26,6 +26,7 @@ class SyncEngine {
 	public static function register(): void {
 		add_action( 'wp_ajax_sb_data_versions', [ self::class, 'ajax_versions' ] );
 		add_action( 'wp_ajax_sb_fe_fragment', [ self::class, 'ajax_fragment' ] );
+		add_action( 'wp_ajax_sb_notif_mark_read', [ self::class, 'ajax_notif_mark_read' ] );
 	}
 
 	/**
@@ -64,12 +65,46 @@ class SyncEngine {
 		return (string) $class::render_fragment( $params );
 	}
 
-	/** Endpoint: peta versi data per modul. */
+	/** Endpoint: peta versi data per modul + peristiwa perubahan baru. */
 	public static function ajax_versions(): void {
 		if ( ! is_user_logged_in() ) {
 			wp_send_json_error( [ 'message' => 'Silakan masuk terlebih dahulu.' ], 401 );
 		}
-		wp_send_json_success( [ 'versions' => DataVersion::all() ] );
+		wp_send_json_success( array_merge( [ 'versions' => DataVersion::all() ], self::events_payload() ) );
+	}
+
+	/**
+	 * Muatan notifikasi untuk respons AJAX (0.16.0): peristiwa yang boleh
+	 * diterima user semasa sejak id terakhir yang dilihat klien
+	 * (parameter sb_since_event), id peristiwa terakhir, dan jumlah
+	 * belum dibaca untuk lonceng. Peristiwa perbuatan sendiri ikut
+	 * dikirim — penekanannya terjadi di klien (user_id + client_id).
+	 *
+	 * @return array{events:array<int,array<string,mixed>>, latest_event_id:int, unread:int}
+	 */
+	public static function events_payload(): array {
+		$since = isset( $_POST['sb_since_event'] ) ? (int) $_POST['sb_since_event'] : 0;
+		$events = [];
+		foreach ( ChangeLog::visible_since( $since ) as $event ) {
+			$events[] = ChangeLog::client_shape( $event );
+		}
+		return [
+			'events'          => $events,
+			'latest_event_id' => ChangeLog::latest_id(),
+			'unread'          => ChangeLog::unread_count( (int) get_current_user_id() ),
+		];
+	}
+
+	/** Endpoint: panel lonceng dibuka — tandai semua peristiwa terbaca. */
+	public static function ajax_notif_mark_read(): void {
+		if ( ! is_user_logged_in() ) {
+			wp_send_json_error( [ 'message' => 'Silakan masuk terlebih dahulu.' ], 401 );
+		}
+		ChangeLog::mark_read( (int) get_current_user_id() );
+		wp_send_json_success( [
+			'unread'          => 0,
+			'latest_event_id' => ChangeLog::latest_id(),
+		] );
 	}
 
 	/** Endpoint: HTML fragmen satu modul untuk konteks yang diminta. */
@@ -86,7 +121,7 @@ class SyncEngine {
 			}
 		}
 		$html = self::render_fragment( $module, $params );
-		wp_send_json_success( [ 'module' => $module, 'html' => $html, 'versions' => DataVersion::all() ] );
+		wp_send_json_success( array_merge( [ 'module' => $module, 'html' => $html, 'versions' => DataVersion::all() ], self::events_payload() ) );
 	}
 
 	/**
@@ -148,7 +183,7 @@ class SyncEngine {
 		foreach ( $fragment_modules as $module ) {
 			$fragments[ $module ] = self::render_fragment( $module, $params );
 		}
-		wp_send_json_success( [
+		wp_send_json_success( array_merge( [
 			'message'     => isset( $result['message'] ) ? (string) $result['message'] : 'Tersimpan.',
 			'versions'    => DataVersion::all(),
 			'fragments'   => $fragments,
@@ -157,7 +192,7 @@ class SyncEngine {
 			// dan URL (pushState), agar penyegaran berkala tidak mengembalikan
 			// user ke view lama (mis. form buat PO) setelah konteks berpindah.
 			'frag_params' => $params,
-		] );
+		], self::events_payload() ) );
 	}
 
 	/**
@@ -176,9 +211,15 @@ class SyncEngine {
 		wp_enqueue_script( 'sb-sync', SB_PLUGIN_URL . 'assets/js/sb-sync.js', [], SB_VERSION, true );
 		if ( function_exists( 'wp_localize_script' ) ) {
 			wp_localize_script( 'sb-sync', 'SB_SYNC', [
-				'ajaxUrl'  => admin_url( 'admin-ajax.php' ),
-				'interval' => 20000,
-				'versions' => DataVersion::all(),
+				'ajaxUrl'         => admin_url( 'admin-ajax.php' ),
+				'interval'        => 20000,
+				'versions'        => DataVersion::all(),
+				// Notifikasi Perubahan (0.16.0): id user semasa (penekanan
+				// peristiwa perbuatan sendiri di klien) + id peristiwa
+				// terakhir saat halaman dimuat (toast hanya untuk yang
+				// datang sesudahnya; riwayat tampil di panel lonceng).
+				'userId'          => function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0,
+				'latestEventId'   => ChangeLog::latest_id(),
 			] );
 		}
 	}

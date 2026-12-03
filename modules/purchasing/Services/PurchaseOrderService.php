@@ -1,7 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -110,6 +112,7 @@ class PurchaseOrderService {
 			$po_id = (int) $this->wpdb->insert_id;
 			$this->insertItems( $po_id, $items );
 
+			ChangeLog::note( 'purchasing', "PO {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 			return $po_id;
@@ -179,6 +182,7 @@ class PurchaseOrderService {
 				[ 'grand_total' => $grand_total ]
 			);
 
+			ChangeLog::note( 'purchasing', "Draft PO {$po['doc_number']} diubah — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 
@@ -216,6 +220,7 @@ class PurchaseOrderService {
 				[ 'status' => 'disetujui' ]
 			);
 
+			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} disetujui — total " . MoneyFormat::rupiah( (int) $po['grand_total'] ) . '.' );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 
@@ -254,6 +259,7 @@ class PurchaseOrderService {
 				'status'        => 'batal',
 				'cancel_reason' => $reason,
 			], [ 'id' => $po_id ] );
+			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} dibatalkan — alasan: {$reason}." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 

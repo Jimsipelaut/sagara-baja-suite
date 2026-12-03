@@ -1,7 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -243,6 +245,8 @@ class SupplierPaymentService {
 				[ 'payment_number' => $payment_no, 'amount' => $amount, 'method' => $method, 'paid_amount' => $new_paid, 'outstanding' => $new_outstanding, 'status' => $status ]
 			);
 
+			ChangeLog::note( 'purchasing', 'Pembayaran hutang ' . MoneyFormat::rupiah( $amount ) . " untuk PO {$po['doc_number']} ({$payment_no})" . ( $new_outstanding === 0 ? ' — PO LUNAS.' : ' — sisa hutang ' . MoneyFormat::rupiah( $new_outstanding ) . '.' ) );
+			ChangeLog::note( 'accounting', "Pembayaran hutang {$payment_no} sebesar " . MoneyFormat::rupiah( $amount ) . " dicatat untuk PO {$po['doc_number']}." );
 			DataVersion::bump( 'purchasing', 'accounting' );
 			Transaction::commit( $this->wpdb );
 

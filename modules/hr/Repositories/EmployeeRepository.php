@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Hr\Repositories;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Document\NumberingService;
@@ -114,6 +115,7 @@ class EmployeeRepository {
 			$this->current_user_id()
 		);
 
+		ChangeLog::note( 'hr', "Karyawan baru ditambahkan: {$name}." );
 		DataVersion::bump( 'hr' );
 		return $id;
 	}
@@ -277,6 +279,7 @@ class EmployeeRepository {
 			}
 		}
 
+		ChangeLog::note( 'hr', 'Data karyawan ' . (string) ( $payload['name'] ?? $current['name'] ?? "#{$id}" ) . ' diubah.' );
 		DataVersion::bump( 'hr' );
 		return $affected;
 	}
@@ -294,6 +297,7 @@ class EmployeeRepository {
 				$this->current_user_id()
 			);
 		}
+		ChangeLog::note( 'hr', 'Karyawan ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
 		DataVersion::bump( 'hr' );
 	}
 

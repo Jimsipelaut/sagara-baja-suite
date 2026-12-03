@@ -80,6 +80,17 @@ class DataVersion {
 		}
 		if ( $changed ) {
 			update_option( self::OPTION_KEY, $current, false );
+			// Notifikasi Perubahan (0.16.0): setiap bump juga menjadi
+			// satu peristiwa yang bisa dibaca manusia di halaman lain —
+			// pesan spesifik dari ChangeLog::note() bila ada, selain itu
+			// pesan generik per modul. Hanya modul yang disebut eksplisit
+			// yang dicatat; kenaikan implisit 'dashboard' tidak membuat
+			// peristiwa sendiri (Dashboard menerima semua modul).
+			foreach ( $modules as $module ) {
+				if ( in_array( $module, self::modules(), true ) ) {
+					ChangeLog::record_for_bump( $module );
+				}
+			}
 		}
 	}
 }

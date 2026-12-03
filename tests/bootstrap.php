@@ -100,6 +100,22 @@ if ( ! function_exists( 'update_option' ) ) {
     }
 }
 
+// Mock user_meta (Notifikasi Perubahan 0.16.0 — penanda baca lonceng).
+$GLOBALS['_mock_user_meta'] = [];
+if ( ! function_exists( 'get_user_meta' ) ) {
+    function get_user_meta( $user_id, $key = '', $single = false ) {
+        $value = $GLOBALS['_mock_user_meta'][ (int) $user_id ][ $key ] ?? '';
+        return $single ? $value : [ $value ];
+    }
+}
+
+if ( ! function_exists( 'update_user_meta' ) ) {
+    function update_user_meta( $user_id, $key, $value ) {
+        $GLOBALS['_mock_user_meta'][ (int) $user_id ][ $key ] = $value;
+        return true;
+    }
+}
+
 if ( ! function_exists( 'wp_parse_args' ) ) {
     function wp_parse_args( $args, $defaults = [] ) {
         if ( is_object( $args ) ) {

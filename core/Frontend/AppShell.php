@@ -83,6 +83,7 @@ class AppShell {
 		$user     = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
 		$name     = $user && ! empty( $user->display_name ) ? (string) $user->display_name : '';
 		$logout   = function_exists( 'wp_logout_url' ) ? wp_logout_url( home_url( '/' ) ) : '';
+		$notif    = self::notif_bell();
 
 		ob_start();
 		?>
@@ -100,6 +101,7 @@ class AppShell {
 					</span>
 				</a>
 				<div class="sb-userbox">
+					<?php echo $notif; // phpcs:ignore -- markup lonceng dirender notif_bell() dengan escaping internal. ?>
 					<?php if ( $name !== '' ) : ?>
 						<span class="sb-user-name"><?php echo esc_html( $name ); ?></span>
 					<?php endif; ?>
@@ -116,6 +118,55 @@ class AppShell {
 		</header>
 		<?php
 		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Lonceng notifikasi perubahan (0.16.0): badge jumlah belum dibaca +
+	 * panel daftar peristiwa terakhir yang boleh diterima user semasa
+	 * (ChangeLog, tersaring capability). Peristiwa baru selama sesi
+	 * berjalan ditambahkan sb-sync.js ke daftar yang sama; membuka panel
+	 * mengosongkan badge (endpoint sb_notif_mark_read). Waktu dirender
+	 * sebagai data-ts agar JS bisa menampilkannya relatif.
+	 */
+	public static function notif_bell(): string {
+		if ( ! is_user_logged_in() || ! function_exists( 'get_current_user_id' ) ) {
+			return '';
+		}
+		$user_id = (int) get_current_user_id();
+		$unread  = ChangeLog::unread_count( $user_id );
+		$events  = ChangeLog::recent_visible( 20 );
+		ob_start();
+		?>
+		<div class="sb-notif" data-sb-notif>
+			<button type="button" class="sb-notif-bell" data-sb-notif-toggle aria-label="Notifikasi perubahan" aria-haspopup="true" aria-expanded="false">
+				<span class="sb-notif-icon" aria-hidden="true">🔔</span>
+				<span class="sb-notif-badge" data-sb-notif-badge<?php echo $unread > 0 ? '' : ' hidden'; ?>><?php echo esc_html( (string) $unread ); ?></span>
+			</button>
+			<div class="sb-notif-panel" data-sb-notif-panel hidden>
+				<div class="sb-notif-head">Perubahan Terbaru</div>
+				<ul class="sb-notif-list" data-sb-notif-list>
+					<?php foreach ( $events as $event ) : ?>
+						<li class="sb-notif-item" data-event-id="<?php echo esc_attr( (string) (int) ( $event['id'] ?? 0 ) ); ?>">
+							<span class="sb-notif-module"><?php echo esc_html( ChangeLog::module_label( (string) ( $event['module'] ?? '' ) ) ); ?></span>
+							<span class="sb-notif-text"><?php echo esc_html( (string) ( $event['message'] ?? '' ) ); ?></span>
+							<time class="sb-notif-time" data-ts="<?php echo esc_attr( (string) (int) ( $event['ts'] ?? 0 ) ); ?>" datetime="<?php echo esc_attr( (string) ( $event['time'] ?? '' ) ); ?>"><?php echo esc_html( self::notif_time_label( $event ) ); ?></time>
+						</li>
+					<?php endforeach; ?>
+				</ul>
+				<p class="sb-notif-empty" data-sb-notif-empty<?php echo $events === [] ? '' : ' hidden'; ?>>Belum ada perubahan tercatat.</p>
+			</div>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/** Label waktu awal untuk item panel (JS memperbaruinya jadi relatif). */
+	private static function notif_time_label( array $event ): string {
+		$time = (string) ( $event['time'] ?? '' );
+		if ( function_exists( 'human_time_diff' ) && ! empty( $event['ts'] ) ) {
+			return human_time_diff( (int) $event['ts'], time() ) . ' lalu';
+		}
+		return strlen( $time ) >= 16 ? substr( $time, 0, 16 ) : $time;
 	}
 
 	/**

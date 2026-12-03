@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Attendance\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\Transaction;
@@ -209,7 +210,7 @@ class AttendanceService {
 		if ( ! in_array( $type, self::LEAVE_TYPES, true ) ) {
 			throw new \InvalidArgumentException( 'Jenis izin/cuti tidak dikenal.' );
 		}
-		$this->requireActiveEmployee( $employeeId );
+		$employee = $this->requireActiveEmployee( $employeeId );
 		$start = $this->normalizeDate( $startDate );
 		$end   = $this->normalizeDate( $endDate );
 		if ( $end < $start ) {
@@ -281,6 +282,10 @@ class AttendanceService {
 			}
 
 			Transaction::commit( $this->wpdb );
+			// Notifikasi langsung (0.16.0): bump 'hr' di bawah blok ini
+			// tidak terjangkau karena return di dalam try, jadi peristiwa
+			// pengajuan dicatat eksplisit di sini.
+			ChangeLog::record( 'hr', "Pengajuan {$type} atas nama " . (string) ( $employee['name'] ?? 'karyawan' ) . " ({$start} s.d. {$end}) diajukan." );
 			return $leave_id;
 		} catch ( \Throwable $e ) {
 			Transaction::rollback( $this->wpdb );
@@ -348,6 +353,8 @@ class AttendanceService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
+		$decided_employee = ( new EmployeeRepository( $this->wpdb ) )->find( (int) $leave['employee_id'] );
+		ChangeLog::note( 'hr', "Pengajuan {$leave['type']} atas nama " . (string) ( $decided_employee['name'] ?? 'karyawan' ) . " ({$leave['start_date']} s.d. {$leave['end_date']}) {$decision}." );
 		DataVersion::bump( 'hr' );
 	}
 

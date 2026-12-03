@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Inventory\Repositories;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -119,6 +120,7 @@ class ProductRepository {
             $record
         );
 
+        ChangeLog::note( 'stock', "Barang baru ditambahkan: {$name} ({$sku})." );
         DataVersion::bump( 'stock' );
         return $product_id;
     }
@@ -208,6 +210,7 @@ class ProductRepository {
             $existing,
             $changes
         );
+        ChangeLog::note( 'stock', 'Barang ' . (string) ( $changes['name'] ?? $existing['name'] ?? $existing['sku'] ) . ' (' . (string) $existing['sku'] . ') diubah.' );
         DataVersion::bump( 'stock' );
     }
 
@@ -253,6 +256,7 @@ class ProductRepository {
             $existing,
             null
         );
+        ChangeLog::note( 'stock', 'Barang ' . (string) ( $existing['name'] ?? $existing['sku'] ) . ' (' . (string) $existing['sku'] . ') dihapus permanen.' );
         DataVersion::bump( 'stock' );
     }
 

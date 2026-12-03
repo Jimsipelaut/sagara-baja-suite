@@ -1,7 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Document\NumberingService;
@@ -114,6 +116,7 @@ class SaleService {
 			$sale_id = (int) $this->wpdb->insert_id;
 			$this->insertItems( $sale_id, $items );
 
+			ChangeLog::note( 'sales', "Draft penjualan {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 			return $sale_id;
@@ -183,6 +186,7 @@ class SaleService {
 				);
 			}
 
+			ChangeLog::note( 'sales', "Penjualan {$sale['doc_number']} diterbitkan — total " . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . ( $publish_status === 'lunas' ? ' dan langsung lunas.' : '.' ) );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 
@@ -306,6 +310,7 @@ class SaleService {
 				);
 			}
 
+			ChangeLog::note( 'sales', 'Pembayaran ' . MoneyFormat::rupiah( $amount ) . " diterima untuk penjualan {$sale['doc_number']}" . ( $new_status === 'lunas' ? ' — penjualan LUNAS.' : '.' ) );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 			return $payment_id;
@@ -389,6 +394,7 @@ class SaleService {
 				}
 			}
 
+			ChangeLog::note( 'sales', "Penjualan {$sale['doc_number']} dibatalkan — alasan: {$reason}." );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 

@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Accounting\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\Transaction;
@@ -227,6 +228,7 @@ class PeriodService {
 				]
 			);
 
+			ChangeLog::note( 'accounting', "Periode pembukuan s.d. {$period_end} ditutup." );
 			DataVersion::bump( 'accounting' );
 			Transaction::commit( $this->wpdb );
 

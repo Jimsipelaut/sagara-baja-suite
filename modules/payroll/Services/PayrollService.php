@@ -1,7 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Payroll\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Database\Transaction;
@@ -172,6 +174,7 @@ class PayrollService {
 			[ 'base_salary' => (int) ( $employee['base_salary'] ?? 0 ) ],
 			[ 'base_salary' => $amount ]
 		);
+		ChangeLog::note( 'payroll', 'Gaji pokok ' . (string) ( $employee['name'] ?? 'karyawan' ) . ' diatur ke ' . MoneyFormat::rupiah( $amount ) . '.' );
 		DataVersion::bump( 'payroll' );
 	}
 
@@ -186,7 +189,7 @@ class PayrollService {
 	 * @throws \InvalidArgumentException
 	 */
 	public function requestOvertime( int $employeeId, string $workDate, int $minutes, ?string $reason = null, ?int $componentId = null ): int {
-		$this->requireActiveEmployee( $employeeId );
+		$employee = $this->requireActiveEmployee( $employeeId );
 		$date = $this->normalizeDate( $workDate );
 		if ( $minutes <= 0 ) {
 			throw new \InvalidArgumentException( 'Durasi lembur harus lebih dari 0 menit.' );
@@ -224,6 +227,7 @@ class PayrollService {
 		if ( $result === false ) {
 			throw new \RuntimeException( 'Gagal menyimpan pengajuan lembur: ' . $this->wpdb->last_error );
 		}
+		ChangeLog::note( 'payroll', 'Pengajuan lembur atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . " ({$date}, {$minutes} menit) diajukan." );
 		DataVersion::bump( 'payroll' );
 		return (int) $this->wpdb->insert_id;
 	}
@@ -250,6 +254,8 @@ class PayrollService {
 			'decided_at' => $this->now(),
 			'updated_at' => $this->now(),
 		], [ 'id' => $overtimeId ] );
+		$ot_employee = ( new EmployeeRepository( $this->wpdb ) )->find( (int) ( $row['employee_id'] ?? 0 ) );
+		ChangeLog::note( 'payroll', 'Pengajuan lembur atas nama ' . (string) ( $ot_employee['name'] ?? 'karyawan' ) . " ({$row['work_date']}) {$decision}." );
 		DataVersion::bump( 'payroll' );
 	}
 
@@ -338,7 +344,7 @@ class PayrollService {
 	 * @throws \InvalidArgumentException
 	 */
 	public function requestCashAdvance( int $employeeId, int $amount, string $requestDate, ?string $reason = null ): int {
-		$this->requireActiveEmployee( $employeeId );
+		$employee = $this->requireActiveEmployee( $employeeId );
 		$date = $this->normalizeDate( $requestDate );
 		if ( $amount <= 0 ) {
 			throw new \InvalidArgumentException( 'Jumlah kasbon harus lebih dari 0.' );
@@ -362,6 +368,7 @@ class PayrollService {
 		if ( $result === false ) {
 			throw new \RuntimeException( 'Gagal menyimpan pengajuan kasbon: ' . $this->wpdb->last_error );
 		}
+		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . ' sebesar ' . MoneyFormat::rupiah( $amount ) . ' diajukan.' );
 		DataVersion::bump( 'payroll' );
 		return (int) $this->wpdb->insert_id;
 	}
@@ -388,6 +395,8 @@ class PayrollService {
 			'decided_at' => $this->now(),
 			'updated_at' => $this->now(),
 		], [ 'id' => $advanceId ] );
+		$ca_employee = ( new EmployeeRepository( $this->wpdb ) )->find( (int) ( $row['employee_id'] ?? 0 ) );
+		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . (string) ( $ca_employee['name'] ?? 'karyawan' ) . ' sebesar ' . MoneyFormat::rupiah( (int) ( $row['amount'] ?? 0 ) ) . " {$decision}." );
 		DataVersion::bump( 'payroll' );
 	}
 
@@ -580,6 +589,7 @@ class PayrollService {
 				[ 'total_gross' => (int) $created['total_gross'], 'total_net' => (int) $created['total_net'], 'items' => count( $created['items'] ) ]
 			);
 
+			ChangeLog::note( 'payroll', "Payroll periode {$period} diproses — " . count( $created['items'] ) . ' karyawan, total bersih ' . MoneyFormat::rupiah( (int) $created['total_net'] ) . '.' );
 			DataVersion::bump( 'payroll' );
 			Transaction::commit( $this->wpdb );
 			return $created;
@@ -659,6 +669,7 @@ class PayrollService {
 				[ 'status' => 'terkunci', 'journal_id' => $journal_id, 'total_gross' => $total_gross ]
 			);
 
+			ChangeLog::note( 'payroll', "Payroll periode {$period} dikunci — total bruto " . MoneyFormat::rupiah( (int) $total_gross ) . '.' );
 			DataVersion::bump( 'payroll' );
 			Transaction::commit( $this->wpdb );
 			return $locked;

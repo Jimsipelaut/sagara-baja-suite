@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\Transaction;
@@ -201,6 +202,7 @@ class GoodsReceiptService {
 				}
 			}
 
+			ChangeLog::note( 'purchasing', "Penerimaan barang {$receipt_no} untuk PO {$po['doc_number']} — " . count( $clean ) . ' jenis barang, status PO kini ' . str_replace( '_', ' ', $new_status ) . '.' );
 			DataVersion::bump( 'purchasing', 'stock' );
 			Transaction::commit( $this->wpdb );
 			return $receipt_id;

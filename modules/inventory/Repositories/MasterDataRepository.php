@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Inventory\Repositories;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -69,6 +70,7 @@ class MasterDataRepository {
         }
         $id = (int) $this->wpdb->insert_id;
         AuditLogger::log( 'create_category', 'category', (string) $id, null, [ 'name' => $name, 'slug' => $slug ] );
+        ChangeLog::note( 'stock', "Kategori barang '{$name}' ditambahkan." );
         DataVersion::bump( 'stock' );
         return $id;
     }
@@ -97,6 +99,7 @@ class MasterDataRepository {
             throw new \RuntimeException( 'Gagal mengubah kategori: ' . $this->wpdb->last_error );
         }
         AuditLogger::log( 'update_category', 'category', (string) $id, [ 'name' => $existing['name'] ], [ 'name' => $name ] );
+        ChangeLog::note( 'stock', "Kategori barang '{$name}' diubah." );
         DataVersion::bump( 'stock' );
     }
 
@@ -115,6 +118,7 @@ class MasterDataRepository {
         }
         $this->wpdb->delete( $this->table_categories, [ 'id' => $id ] );
         AuditLogger::log( 'delete_category', 'category', (string) $id, [ 'name' => $existing['name'] ], null );
+        ChangeLog::note( 'stock', "Kategori barang '{$existing['name']}' dihapus." );
         DataVersion::bump( 'stock' );
     }
 
@@ -161,6 +165,7 @@ class MasterDataRepository {
         }
         $id = (int) $this->wpdb->insert_id;
         AuditLogger::log( 'create_unit', 'unit', (string) $id, null, [ 'code' => $code, 'name' => $name ] );
+        ChangeLog::note( 'stock', "Satuan '{$name}' ({$code}) ditambahkan." );
         DataVersion::bump( 'stock' );
         return $id;
     }
@@ -184,6 +189,7 @@ class MasterDataRepository {
             throw new \RuntimeException( 'Gagal mengubah satuan: ' . $this->wpdb->last_error );
         }
         AuditLogger::log( 'update_unit', 'unit', (string) $id, [ 'code' => $existing['code'] ], [ 'code' => $code, 'name' => $name ] );
+        ChangeLog::note( 'stock', "Satuan '{$name}' ({$code}) diubah." );
         DataVersion::bump( 'stock' );
     }
 
@@ -202,6 +208,7 @@ class MasterDataRepository {
         }
         $this->wpdb->delete( $this->table_units, [ 'id' => $id ] );
         AuditLogger::log( 'delete_unit', 'unit', (string) $id, [ 'code' => $existing['code'] ], null );
+        ChangeLog::note( 'stock', "Satuan '{$existing['code']}' dihapus." );
         DataVersion::bump( 'stock' );
     }
 
@@ -245,6 +252,7 @@ class MasterDataRepository {
                 throw new \RuntimeException( 'Gagal mengubah konversi: ' . $this->wpdb->last_error );
             }
             AuditLogger::log( 'update_conversion', 'unit_conversion', (string) $id, null, [ 'multiplier' => $multiplier ] );
+            ChangeLog::note( 'stock', 'Aturan konversi satuan diubah.' );
             DataVersion::bump( 'stock' );
             return $id;
         }
@@ -259,6 +267,7 @@ class MasterDataRepository {
         }
         $new_id = (int) $this->wpdb->insert_id;
         AuditLogger::log( 'create_conversion', 'unit_conversion', (string) $new_id, null, [ 'from' => $from_unit_id, 'to' => $to_unit_id, 'multiplier' => $multiplier ] );
+        ChangeLog::note( 'stock', 'Aturan konversi satuan ditambahkan.' );
         DataVersion::bump( 'stock' );
         return $new_id;
     }
@@ -269,6 +278,7 @@ class MasterDataRepository {
         }
         $this->wpdb->delete( $this->table_conversions, [ 'id' => $id ] );
         AuditLogger::log( 'delete_conversion', 'unit_conversion', (string) $id, null, null );
+        ChangeLog::note( 'stock', 'Aturan konversi satuan dihapus.' );
         DataVersion::bump( 'stock' );
     }
 
@@ -308,6 +318,7 @@ class MasterDataRepository {
         }
         $id = (int) $this->wpdb->insert_id;
         AuditLogger::log( 'create_warehouse', 'warehouse', (string) $id, null, [ 'code' => $code, 'name' => $name ] );
+        ChangeLog::note( 'stock', "Gudang '{$name}' ({$code}) ditambahkan." );
         DataVersion::bump( 'stock' );
         return $id;
     }
@@ -336,6 +347,7 @@ class MasterDataRepository {
             throw new \RuntimeException( 'Gagal mengubah gudang: ' . $this->wpdb->last_error );
         }
         AuditLogger::log( 'update_warehouse', 'warehouse', (string) $id, [ 'code' => $existing['code'] ], [ 'code' => $code, 'name' => $name, 'is_active' => $is_active ? 1 : 0 ] );
+        ChangeLog::note( 'stock', "Gudang '{$name}' ({$code}) diubah." );
         DataVersion::bump( 'stock' );
     }
 
@@ -351,6 +363,7 @@ class MasterDataRepository {
         }
         $this->wpdb->delete( $this->table_warehouses, [ 'id' => $id ] );
         AuditLogger::log( 'delete_warehouse', 'warehouse', (string) $id, [ 'code' => $existing['code'] ], null );
+        ChangeLog::note( 'stock', "Gudang '{$existing['code']}' dihapus." );
         DataVersion::bump( 'stock' );
     }
 }

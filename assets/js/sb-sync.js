@@ -21,6 +21,24 @@
     var ajaxUrl = cfg.ajaxUrl || '/wp-admin/admin-ajax.php';
     var interval = parseInt(cfg.interval, 10) || 20000;
     var knownVersions = cfg.versions || {};
+    var myUserId = parseInt(cfg.userId, 10) || 0;
+    var lastEventId = parseInt(cfg.latestEventId, 10) || 0;
+
+    // Token per tab (Notifikasi Perubahan 0.16.0): disimpan di
+    // sessionStorage — tab yang sama mempertahankannya, tab baru dapat
+    // token baru. Dikirim sebagai sb_client_id pada setiap permintaan
+    // AJAX; server mencatatnya di peristiwa agar tab pelaku tidak
+    // menerima notif atas perbuatannya sendiri.
+    var clientId = '';
+    try {
+        clientId = window.sessionStorage.getItem('sb_client_id') || '';
+        if (!clientId) {
+            clientId = 'tab-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+            window.sessionStorage.setItem('sb_client_id', clientId);
+        }
+    } catch (e) {
+        clientId = 'tab-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    }
 
     var channel = null;
     try {
@@ -44,6 +62,8 @@
     function post(data) {
         var fd = new FormData();
         Object.keys(data).forEach(function (k) { fd.append(k, data[k]); });
+        fd.append('sb_client_id', clientId);
+        fd.append('sb_since_event', String(lastEventId));
         return fetch(ajaxUrl, { method: 'POST', body: fd, credentials: 'same-origin' })
             .then(function (r) { return r.json(); });
     }
@@ -57,6 +77,7 @@
                 if (res && res.success && res.data) {
                     els.forEach(function (el) { el.innerHTML = res.data.html; });
                     if (res.data.versions) { knownVersions = res.data.versions; }
+                    processEvents(res.data.events, res.data);
                     document.dispatchEvent(new CustomEvent('sb:fragment-updated', { detail: { module: module } }));
                 }
             })
@@ -80,6 +101,7 @@
         post({ action: 'sb_data_versions' })
             .then(function (res) {
                 if (!res || !res.success || !res.data || !res.data.versions) { return; }
+                processEvents(res.data.events, res.data);
                 var changed = diffVersions(res.data.versions).filter(function (m) {
                     return pageModules().indexOf(m) !== -1;
                 });
@@ -91,6 +113,7 @@
 
     if (channel) {
         channel.onmessage = function (ev) {
+            if (ev.data && ev.data.events) { processEvents(ev.data.events, ev.data); }
             var next = (ev.data && ev.data.versions) || null;
             if (!next) { return; }
             var changed = diffVersions(next).filter(function (m) {
@@ -101,9 +124,9 @@
         };
     }
 
-    function broadcast(versions) {
+    function broadcast(versions, events) {
         if (channel && versions) {
-            try { channel.postMessage({ versions: versions }); } catch (e) { /* abaikan */ }
+            try { channel.postMessage({ versions: versions, events: events || [] }); } catch (e) { /* abaikan */ }
         }
     }
 
@@ -122,6 +145,149 @@
         toastEl._t = window.setTimeout(function () { toastEl.style.display = 'none'; }, 4500);
     }
 
+    /* ---------- notifikasi perubahan antar-halaman (0.16.0) ---------- */
+    function relTime(ts) {
+        var sec = Math.floor(Date.now() / 1000) - (parseInt(ts, 10) || 0);
+        if (!ts || sec < 60) { return 'baru saja'; }
+        if (sec < 3600) { return Math.floor(sec / 60) + ' mnt lalu'; }
+        if (sec < 86400) { return Math.floor(sec / 3600) + ' jam lalu'; }
+        return Math.floor(sec / 86400) + ' hari lalu';
+    }
+
+    // Modul yang toast-nya relevan di halaman ini: modul halaman itu
+    // sendiri; Dashboard menerima semua; Stok ikut menerima Penjualan
+    // (stok keluar) dan Pembelian (stok masuk).
+    function toastModuleSet() {
+        var mods = pageModules();
+        if (mods.indexOf('dashboard') !== -1) { return null; }
+        var set = {};
+        mods.forEach(function (m) { set[m] = true; });
+        if (set.stock) { set.sales = true; set.purchasing = true; }
+        return set;
+    }
+
+    function setBadge(n) {
+        var badge = document.querySelector('[data-sb-notif-badge]');
+        if (!badge) { return; }
+        badge.textContent = String(n);
+        badge.hidden = !(n > 0);
+    }
+
+    function panelPrepend(ev) {
+        var list = document.querySelector('[data-sb-notif-list]');
+        if (!list) { return; }
+        if (list.querySelector('[data-event-id="' + ev.id + '"]')) { return; }
+        var li = document.createElement('li');
+        li.className = 'sb-notif-item';
+        li.setAttribute('data-event-id', String(ev.id));
+        var mod = document.createElement('span');
+        mod.className = 'sb-notif-module';
+        mod.textContent = ev.label || ev.module || '';
+        var txt = document.createElement('span');
+        txt.className = 'sb-notif-text';
+        txt.textContent = ev.message || '';
+        var tim = document.createElement('time');
+        tim.className = 'sb-notif-time';
+        tim.setAttribute('data-ts', String(ev.ts || 0));
+        tim.textContent = relTime(ev.ts);
+        li.appendChild(mod);
+        li.appendChild(txt);
+        li.appendChild(tim);
+        list.insertBefore(li, list.firstChild);
+        while (list.children.length > 20) { list.removeChild(list.lastChild); }
+        var empty = document.querySelector('[data-sb-notif-empty]');
+        if (empty) { empty.hidden = true; }
+    }
+
+    var changeToastBox = null;
+    function changeToast(ev) {
+        if (!changeToastBox) {
+            changeToastBox = document.createElement('div');
+            changeToastBox.id = 'sb-change-toasts';
+            document.body.appendChild(changeToastBox);
+        }
+        var box = document.createElement('div');
+        box.className = 'sb-change-toast';
+        var mod = document.createElement('span');
+        mod.className = 'sb-change-toast-module';
+        mod.textContent = ev.label || ev.module || '';
+        var msg = document.createElement('span');
+        msg.textContent = ev.message || '';
+        var tim = document.createElement('span');
+        tim.className = 'sb-change-toast-time';
+        tim.textContent = relTime(ev.ts);
+        var close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'sb-change-toast-close';
+        close.setAttribute('aria-label', 'Tutup notifikasi');
+        close.textContent = '×';
+        close.addEventListener('click', function () {
+            if (box.parentNode) { box.parentNode.removeChild(box); }
+        });
+        box.appendChild(mod);
+        box.appendChild(msg);
+        box.appendChild(tim);
+        box.appendChild(close);
+        changeToastBox.appendChild(box);
+        window.setTimeout(function () {
+            if (box.parentNode) { box.parentNode.removeChild(box); }
+        }, 8000);
+    }
+
+    // Terima daftar peristiwa dari respons AJAX / BroadcastChannel:
+    // majukan kursor, tambahkan ke panel lonceng, dan toast-kan yang
+    // relevan dengan halaman ini — kecuali perbuatan tab ini sendiri
+    // (user_id + client_id sama), yang ditekan.
+    function processEvents(events, data) {
+        if (Array.isArray(events)) {
+            var relevant = toastModuleSet();
+            events.forEach(function (ev) {
+                if (!ev || typeof ev.id !== 'number' || ev.id <= lastEventId) { return; }
+                lastEventId = ev.id;
+                panelPrepend(ev);
+                var own = (ev.actor_id === myUserId) && (ev.client_id === clientId);
+                if (!own && (relevant === null || relevant[ev.module])) {
+                    changeToast(ev);
+                }
+            });
+        }
+        if (data && typeof data.latest_event_id === 'number' && data.latest_event_id > lastEventId) {
+            lastEventId = data.latest_event_id;
+        }
+        if (data && typeof data.unread === 'number') { setBadge(data.unread); }
+    }
+
+    // Lonceng: buka/tutup panel; membuka panel menandai semua terbaca.
+    document.addEventListener('click', function (e) {
+        var toggle = e.target.closest ? e.target.closest('[data-sb-notif-toggle]') : null;
+        var panel = document.querySelector('[data-sb-notif-panel]');
+        if (toggle) {
+            if (!panel) { return; }
+            var opening = panel.hidden;
+            panel.hidden = !opening;
+            toggle.setAttribute('aria-expanded', opening ? 'true' : 'false');
+            if (opening) {
+                post({ action: 'sb_notif_mark_read' })
+                    .then(function (res) {
+                        if (res && res.success) { setBadge(0); }
+                    })
+                    .catch(function () { /* abaikan */ });
+            }
+            return;
+        }
+        if (panel && !panel.hidden && !(e.target.closest && e.target.closest('[data-sb-notif]'))) {
+            panel.hidden = true;
+            var btn = document.querySelector('[data-sb-notif-toggle]');
+            if (btn) { btn.setAttribute('aria-expanded', 'false'); }
+        }
+    });
+
+    // Waktu relatif untuk item panel yang dirender server.
+    Array.prototype.forEach.call(document.querySelectorAll('.sb-notif-time[data-ts]'), function (el) {
+        var ts = parseInt(el.getAttribute('data-ts'), 10) || 0;
+        if (ts > 0) { el.textContent = relTime(ts); }
+    });
+
     /* ---------- pengiriman form tanpa reload ---------- */
     document.addEventListener('submit', function (e) {
         var form = e.target;
@@ -139,6 +305,8 @@
             fd = new FormData(form);
         }
         fd.append('sb_frag_params', fragWrap ? (fragWrap.getAttribute('data-sb-params') || '{}') : '{}');
+        fd.append('sb_client_id', clientId);
+        fd.append('sb_since_event', String(lastEventId));
 
         var buttons = form.querySelectorAll('button, input[type="submit"]');
         buttons.forEach(function (b) { b.disabled = true; });
@@ -156,9 +324,10 @@
                     return;
                 }
                 var data = res.data || {};
+                processEvents(data.events, data);
                 if (data.versions) {
                     knownVersions = data.versions;
-                    broadcast(data.versions);
+                    broadcast(data.versions, data.events);
                 }
                 if (data.fragments) {
                     Object.keys(data.fragments).forEach(function (module) {
@@ -220,6 +389,7 @@
                 wrap.innerHTML = res.data.html;
                 setFragmentParams(wrap, params);
                 if (res.data.versions) { knownVersions = res.data.versions; }
+                processEvents(res.data.events, res.data);
                 if (push && url) {
                     try { history.pushState({ sbParams: params }, '', url); } catch (e) { /* abaikan */ }
                 }

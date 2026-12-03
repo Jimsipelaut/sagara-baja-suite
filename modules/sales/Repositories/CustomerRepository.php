@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Repositories;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 /**
@@ -57,6 +58,7 @@ class CustomerRepository {
 			throw new \RuntimeException( 'Gagal menyimpan pelanggan: ' . $this->wpdb->last_error );
 		}
 
+		ChangeLog::note( 'sales', "Pelanggan baru ditambahkan: {$name}." );
 		DataVersion::bump( 'sales' );
 		return (int) $this->wpdb->insert_id;
 	}
@@ -129,6 +131,7 @@ class CustomerRepository {
 		if ( isset( $data['notes'] ) )        $payload['notes']        = $data['notes'];
 		if ( isset( $data['is_active'] ) )    $payload['is_active']    = (int) $data['is_active'];
 
+		ChangeLog::note( 'sales', "Data pelanggan {$name} diubah." );
 		DataVersion::bump( 'sales' );
 		return (int) $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
 	}
@@ -137,7 +140,9 @@ class CustomerRepository {
 	 * Non-aktifkan pelanggan (soft delete). Data tidak dihapus.
 	 */
 	public function deactivate( int $id ): void {
+		$current = $this->find( $id );
 		$this->wpdb->update( $this->table, [ 'is_active' => 0 ], [ 'id' => $id ] );
+		ChangeLog::note( 'sales', 'Pelanggan ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
 		DataVersion::bump( 'sales' );
 	}
 }

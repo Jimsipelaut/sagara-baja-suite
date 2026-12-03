@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\Transaction;
@@ -114,6 +115,7 @@ class DeliveryNoteService {
 				]
 			);
 
+			ChangeLog::note( 'sales', "Surat jalan {$doc_no} diterbitkan untuk penjualan {$sale['doc_number']}." );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 
@@ -172,6 +174,7 @@ class DeliveryNoteService {
 				[ 'status' => 'void', 'reason' => trim( $reason ), 'doc_number' => $note['doc_number'] ]
 			);
 
+			ChangeLog::note( 'sales', "Surat jalan {$note['doc_number']} dibatalkan — alasan: " . trim( $reason ) . '.' );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 

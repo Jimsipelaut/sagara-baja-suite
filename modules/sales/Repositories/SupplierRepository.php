@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Repositories;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 /**
@@ -54,6 +55,7 @@ class SupplierRepository {
 			throw new \RuntimeException( 'Gagal menyimpan supplier: ' . $this->wpdb->last_error );
 		}
 
+		ChangeLog::note( 'purchasing', "Supplier baru ditambahkan: {$name}." );
 		DataVersion::bump( 'purchasing' );
 		return (int) $this->wpdb->insert_id;
 	}
@@ -108,12 +110,15 @@ class SupplierRepository {
 		if ( isset( $data['notes'] ) )     $payload['notes']     = $data['notes'];
 		if ( isset( $data['is_active'] ) ) $payload['is_active'] = (int) $data['is_active'];
 
+		ChangeLog::note( 'purchasing', "Data supplier {$name} diubah." );
 		DataVersion::bump( 'purchasing' );
 		return (int) $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
 	}
 
 	public function deactivate( int $id ): void {
+		$current = $this->find( $id );
 		$this->wpdb->update( $this->table, [ 'is_active' => 0 ], [ 'id' => $id ] );
+		ChangeLog::note( 'purchasing', 'Supplier ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
 		DataVersion::bump( 'purchasing' );
 	}
 }

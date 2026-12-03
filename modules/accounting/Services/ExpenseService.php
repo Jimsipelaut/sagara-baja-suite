@@ -1,7 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Accounting\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
 
@@ -126,6 +128,7 @@ class ExpenseService {
 				[ 'account_code' => self::SOURCE_ACCOUNTS[ $source ], 'debit' => 0, 'credit' => $amount ],
 			], $description, $created_by );
 
+			ChangeLog::note( 'accounting', "Biaya operasional dicatat: {$description} — " . MoneyFormat::rupiah( $amount ) . '.' );
 			DataVersion::bump( 'accounting' );
 			Transaction::commit( $this->wpdb );
 			return $journal;
