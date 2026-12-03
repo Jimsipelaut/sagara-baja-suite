@@ -154,6 +154,14 @@ Dua perbaikan dokumen cetak atas laporan user:
 - **Surat jalan memuat penerima pengiriman.** `sb_delivery_notes` punya kolom `recipient_name` / `recipient_address` / `recipient_phone` (Migration_019). Form pembuatan surat jalan (front-end maupun wp-admin) menampilkan ketiganya **terisi awal dari data pelanggan** penjualan dan dapat diubah — penerima di lokasi antar sering berbeda dari pembeli. Cetakan menampilkan blok berbingkai **"DIANTAR KEPADA:"** sebagai blok utama dengan rantai fallback: isian penerima tersimpan → data pelanggan → "Umum"; blok Pelanggan tetap ada di bawahnya sebagai info pembeli.
 - **Kuantitas tercetak sebagai nilai aktual.** Semua dokumen cetak (Faktur Penjualan, nota/struk POS — keduanya dari `PdfInvoiceService` — dan surat jalan termasuk totalnya) memformat jumlah dengan `MoneyFormat::qty()`: bulat tanpa desimal (5 → "5"), pecahan dengan koma Indonesia tanpa nol ekor (2.5 → "2,5"), ribuan berpemisah titik. Format uang tidak berubah (tetap integer Rupiah).
 
+### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
+
+Atas instruksi pemilik toko, **setiap penjualan baru wajib terikat ke pelanggan terdaftar** — tidak ada lagi konsep "pelanggan umum":
+
+- **Validasi di `SaleService`.** Membuat penjualan (checkout POS maupun form penjualan) tanpa `customer_id` yang valid dan aktif ditolak di server dengan pesan "Pilih atau daftarkan pelanggan dulu — penjualan umum tidak tersedia." Opsi "Umum" sudah tidak ada di semua pemilih pelanggan. Pembayaran kasbon/tempo dengan sendirinya selalu terikat pelanggan terdaftar.
+- **Daftar cepat di POS.** Di samping pemilih pelanggan ada tombol **"+ Pelanggan Baru"** yang membuka form ringkas — Nama, Alamat lengkap, dan Telepon (ketiganya wajib) — disimpan lewat endpoint `sb_pos_customer_quick` ke master pelanggan yang sama (`CustomerRepository::createQuick()`, kode pelanggan otomatis berurutan `PLG-####`). Pelanggan baru langsung terpilih untuk transaksi yang sedang berjalan; kasir boleh memakai jalur cepat ini dengan capability penjualan yang ia pegang, sementara CRUD master pelanggan penuh tetap pada capability master seperti sebelumnya.
+- **Data lama tidak berubah.** Penjualan historis tanpa pelanggan tetap tampil dan tercetak seperti semula (label "Umum" pada invoice/surat jalan kini hanya muncul untuk dokumen lama tersebut); penjualan baru selalu tampil dengan nama pelanggan.
+
 ### Tampilan front-end biru–putih (sejak 0.13.1)
 
 Semua shortcode front-end memakai satu stylesheet bersama, `assets/css/sb-frontend.css`, yang dimuat oleh `Core\Frontend\FrontendAssets` **hanya** di halaman yang memuat shortcode plugin — dideteksi dari slug halaman plugin, shortcode di isi konten, atau shortcode di data Elementor (`_elementor_data`, tempat widget Shortcode Elementor menyimpan teksnya). Setiap output shortcode terbungkus container `.sb-app` (maks. 1100px, terpusat) dengan kartu, tabel, tombol, dan formulir bergaya sama, plus aturan responsif untuk HP.

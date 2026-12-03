@@ -2088,6 +2088,17 @@ class MockWPDB extends wpdb {
             return $rows;
         }
 
+        // Kode pelanggan PLG-% (CustomerRepository::generateCode, 0.17.0)
+        if ( preg_match( "/SELECT code FROM [`]?wp_sb_customers[`]? WHERE code LIKE 'PLG-%'/i", $query, $m ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_customers'] as $row ) {
+                if ( str_starts_with( (string) ( $row['code'] ?? '' ), 'PLG-' ) ) {
+                    $rows[] = [ 'code' => $row['code'] ];
+                }
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
         // Daftar pelanggan aktif urut nama (CustomerRepository::list)
         if ( preg_match( "/FROM [`]?wp_sb_customers[`]? WHERE is_active = 1 ORDER BY name ASC/i", $query, $m ) ) {
             $rows = [];

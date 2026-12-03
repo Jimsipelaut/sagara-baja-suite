@@ -40,6 +40,11 @@ class PosPriceOverrideTest {
 			'code' => 'BTG',
 			'name' => 'Batang',
 		] );
+		// 0.17.0: penjualan wajib berpelanggan — seed satu pelanggan aktif.
+		$wpdb->insert( $wpdb->prefix . 'sb_customers', [
+			'id' => 1, 'code' => 'PLG-0001', 'name' => 'Pelanggan Uji',
+			'phone' => '081200000001', 'address' => 'Jl. Uji No. 1', 'is_active' => 1,
+		] );
 		$wpdb->insert( $wpdb->prefix . 'sb_products', [
 			'id'                  => 1,
 			'sku'                 => 'BJA-001',
@@ -130,6 +135,7 @@ class PosPriceOverrideTest {
 			'sale_date'       => date( 'Y-m-d' ),
 			'warehouse_id'    => 1,
 			'cashier_user_id' => 1,
+			'customer_id'     => 1,
 			'discount_amount' => 5000,
 			'items'           => $items,
 		] );
@@ -173,6 +179,7 @@ class PosPriceOverrideTest {
 			'sale_date'       => date( 'Y-m-d' ),
 			'warehouse_id'    => 1,
 			'cashier_user_id' => 1,
+			'customer_id'     => 1,
 			'discount_amount' => 50000,
 			'items'           => $items,
 		] );

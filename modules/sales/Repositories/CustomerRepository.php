@@ -58,9 +58,78 @@ class CustomerRepository {
 			throw new \RuntimeException( 'Gagal menyimpan pelanggan: ' . $this->wpdb->last_error );
 		}
 
+		// Tangkap insert_id SEKARANG: ChangeLog/DataVersion di bawah
+		// menulis option (INSERT wp_options) yang menimpa insert_id —
+		// tanpa ini, daftar cepat 0.17.0 mengembalikan ID option.
+		$new_id = (int) $this->wpdb->insert_id;
+
 		ChangeLog::note( 'sales', "Pelanggan baru ditambahkan: {$name}." );
 		DataVersion::bump( 'sales' );
-		return (int) $this->wpdb->insert_id;
+		return $new_id;
+	}
+
+	/**
+	 * Hasilkan kode pelanggan otomatis berikutnya: 'PLG-' + nomor urut
+	 * 4 digit dari kode PLG terbesar yang sudah ada (PLG-0001, PLG-0002, …).
+	 * Dipakai daftar cepat (0.17.0) agar kasir tidak perlu mengarang kode.
+	 */
+	public function generateCode(): string {
+		$rows = $this->wpdb->get_results(
+			"SELECT code FROM {$this->table} WHERE code LIKE 'PLG-%'",
+			ARRAY_A
+		);
+		$max = 0;
+		foreach ( (array) $rows as $row ) {
+			if ( preg_match( '/^PLG-(\d+)$/', (string) ( $row['code'] ?? '' ), $m ) ) {
+				$max = max( $max, (int) $m[1] );
+			}
+		}
+		return 'PLG-' . str_pad( (string) ( $max + 1 ), 4, '0', STR_PAD_LEFT );
+	}
+
+	/**
+	 * Daftar cepat pelanggan baru (0.17.0) — jalur walk-in dari POS /
+	 * form penjualan: nama, alamat, dan telepon WAJIB lengkap; kode
+	 * dibuat otomatis. Mengembalikan ID pelanggan baru agar langsung
+	 * terpilih untuk penjualan semasa.
+	 *
+	 * @param array{name:string, address:string, phone:string} $data
+	 * @throws \InvalidArgumentException jika nama/alamat/telepon kosong.
+	 */
+	public function createQuick( array $data ): int {
+		$name    = trim( (string) ( $data['name'] ?? '' ) );
+		$address = trim( (string) ( $data['address'] ?? '' ) );
+		$phone   = trim( (string) ( $data['phone'] ?? '' ) );
+
+		if ( $name === '' ) {
+			throw new \InvalidArgumentException( 'Nama pelanggan wajib diisi.' );
+		}
+		if ( $address === '' ) {
+			throw new \InvalidArgumentException( 'Alamat pelanggan wajib diisi — semua pembeli harus punya alamat lengkap.' );
+		}
+		if ( $phone === '' ) {
+			throw new \InvalidArgumentException( 'Telepon pelanggan wajib diisi.' );
+		}
+
+		// Kode otomatis; bila balapan dengan pendaftaran lain sampai
+		// kode bentrok, coba lagi dengan kode berikutnya (maks 3 kali).
+		$last_error = null;
+		for ( $attempt = 0; $attempt < 3; $attempt++ ) {
+			try {
+				return $this->create( [
+					'code'    => $this->generateCode(),
+					'name'    => $name,
+					'address' => $address,
+					'phone'   => $phone,
+				] );
+			} catch ( \InvalidArgumentException $e ) {
+				$last_error = $e;
+				if ( stripos( $e->getMessage(), 'sudah digunakan' ) === false ) {
+					throw $e;
+				}
+			}
+		}
+		throw $last_error ?? new \RuntimeException( 'Gagal membuat kode pelanggan otomatis.' );
 	}
 
 	/**
