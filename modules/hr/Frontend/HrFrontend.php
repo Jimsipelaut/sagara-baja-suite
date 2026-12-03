@@ -46,7 +46,7 @@ class HrFrontend {
 
 	public const PAGE_SLUG   = 'karyawan';
 	public const PAGE_OPTION = 'sb_hr_page_id';
-	public const PAGE_TITLE  = 'Karyawan & Absensi — Sagara Baja';
+	public const PAGE_TITLE  = 'Karyawan & Absensi';
 
 	public static function register(): void {
 		add_shortcode( 'sb_hr', [ self::class, 'render_shortcode' ] );

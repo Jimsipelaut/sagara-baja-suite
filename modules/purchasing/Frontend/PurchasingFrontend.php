@@ -48,7 +48,7 @@ class PurchasingFrontend {
 
 	public const PAGE_SLUG   = 'pembelian';
 	public const PAGE_OPTION = 'sb_purchasing_page_id';
-	public const PAGE_TITLE  = 'Pembelian — Sagara Baja';
+	public const PAGE_TITLE  = 'Pembelian';
 
 	public static function register(): void {
 		add_shortcode( 'sb_purchasing', [ self::class, 'render_shortcode' ] );

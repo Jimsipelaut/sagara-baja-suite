@@ -48,7 +48,7 @@ class ReportsFrontend {
 
 	public const PAGE_SLUG   = 'laporan';
 	public const PAGE_OPTION = 'sb_reports_page_id';
-	public const PAGE_TITLE  = 'Pembukuan & Laporan — Sagara Baja';
+	public const PAGE_TITLE  = 'Pembukuan & Laporan';
 
 	public static function register(): void {
 		add_shortcode( 'sb_reports', [ self::class, 'render_shortcode' ] );

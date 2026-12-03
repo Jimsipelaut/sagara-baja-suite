@@ -43,7 +43,7 @@ class SalesFrontend {
 
 	public const PAGE_SLUG   = 'penjualan';
 	public const PAGE_OPTION = 'sb_sales_page_id';
-	public const PAGE_TITLE  = 'Penjualan — Sagara Baja';
+	public const PAGE_TITLE  = 'Penjualan';
 
 	public static function register(): void {
 		add_shortcode( 'sb_sales', [ self::class, 'render_shortcode' ] );

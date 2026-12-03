@@ -131,6 +131,14 @@ atau lewat filter di tema/plugin pendamping: `add_filter( 'sb_app_shell_enabled'
 
 **Pengecualian POS:** halaman kasir adalah terminal layar penuh (gelap) yang sudah memiliki header bermereknya sendiri (logo + nama toko + kasir + shift), jadi tidak dibungkus kerangka aplikasi terang. Layar tamu (ajakan login) dan kartu "Akses Ditolak" juga tetap tanpa bar atas.
 
+### Kanvas aplikasi: tema tidak terlihat + beranda Dashboard (sejak 0.15.1, Fase 3.2)
+
+Sejak 0.15.1 halaman-halaman plugin adalah **aplikasi penuh**, bukan halaman blog bertema. `Core\Frontend\AppCanvas` (filter `template_include`, prioritas 99) menukar template setiap halaman aplikasi dengan **template kanvas bawaan plugin** `templates/app-canvas.php` — berkas polos yang hanya memuat `wp_head()`, konten halaman (`the_content()`), dan `wp_footer()`. Header tema, judul halaman tema, menu daftar-semua-halaman bawaan WordPress, dan sidebar tema **tidak dirender sama sekali** di halaman aplikasi; yang tampil hanya bar aplikasi plugin + konten modulnya. Aset plugin (`sb-frontend.css`, `sb-sync.js`) tetap termuat lewat `wp_head()`/`wp_footer()` kanvas. Halaman yang dikenali sebagai halaman aplikasi memakai aturan yang sama dengan pemuat aset: slug halaman yang dikelola plugin (dashboard, pos, penjualan, stok, pembelian, laporan, karyawan, penggajian, scan-absensi, pengaturan), halaman yang kontennya memuat shortcode plugin, atau halaman rakitan Elementor yang meta `_elementor_data`-nya memuat shortcode plugin. Halaman WordPress di luar itu tidak disentuh dan tetap memakai tema seperti biasa.
+
+Melengkapinya: **judul halaman plugin bersih** tanpa sufiks nama toko ("Dashboard", "Penjualan", "Pengaturan Toko", dst. — judul tab browser tetap wajar lewat mekanisme WordPress), judul halaman lama yang masih bersufiks **bermigrasi otomatis dan idempoten** setiap halaman dipastikan (`PageManager`), dan **admin bar WordPress disembunyikan khusus di halaman aplikasi** untuk semua peran — wp-admin tetap dapat dibuka langsung lewat URL oleh peran yang berhak.
+
+**Halaman depan situs adalah Dashboard.** Atas instruksi pemilik situs, root situs menunjuk ke halaman Dashboard plugin (`show_on_front` = page, `page_on_front` = halaman Dashboard) — diatur idempoten saat aktivasi/pembuatan halaman Dashboard; halaman Kasir POS tidak lagi dipasang sebagai beranda dan tetap diakses dari /pos/ atau navigasi aplikasi.
+
 ### Tampilan front-end biru–putih (sejak 0.13.1)
 
 Semua shortcode front-end memakai satu stylesheet bersama, `assets/css/sb-frontend.css`, yang dimuat oleh `Core\Frontend\FrontendAssets` **hanya** di halaman yang memuat shortcode plugin — dideteksi dari slug halaman plugin, shortcode di isi konten, atau shortcode di data Elementor (`_elementor_data`, tempat widget Shortcode Elementor menyimpan teksnya). Setiap output shortcode terbungkus container `.sb-app` (maks. 1100px, terpusat) dengan kartu, tabel, tombol, dan formulir bergaya sama, plus aturan responsif untuk HP.

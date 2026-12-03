@@ -46,7 +46,7 @@ class PayrollFrontend {
 
 	public const PAGE_SLUG   = 'penggajian';
 	public const PAGE_OPTION = 'sb_payroll_page_id';
-	public const PAGE_TITLE  = 'Penggajian — Sagara Baja';
+	public const PAGE_TITLE  = 'Penggajian';
 
 	public static function register(): void {
 		add_shortcode( 'sb_payroll', [ self::class, 'render_shortcode' ] );

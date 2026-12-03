@@ -42,7 +42,7 @@ class StockFrontend {
 
 	public const PAGE_SLUG   = 'stok';
 	public const PAGE_OPTION = 'sb_stock_page_id';
-	public const PAGE_TITLE  = 'Stok & Gudang — Sagara Baja';
+	public const PAGE_TITLE  = 'Stok & Gudang';
 
 	public static function register(): void {
 		add_shortcode( 'sb_stock', [ self::class, 'render_shortcode' ] );

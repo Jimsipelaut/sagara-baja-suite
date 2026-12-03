@@ -32,7 +32,7 @@ class SettingsFrontend {
 
 	public const PAGE_SLUG   = 'pengaturan';
 	public const PAGE_OPTION = 'sb_settings_page_id';
-	public const PAGE_TITLE  = 'Pengaturan Toko — Sagara Baja';
+	public const PAGE_TITLE  = 'Pengaturan Toko';
 
 	public static function register(): void {
 		add_shortcode( 'sb_settings', [ self::class, 'render_shortcode' ] );

@@ -36,7 +36,7 @@ class ScanFrontend {
 
 	public const PAGE_SLUG   = 'scan-absensi';
 	public const PAGE_OPTION = 'sb_scan_page_id';
-	public const PAGE_TITLE  = 'Scan Absensi — Sagara Baja';
+	public const PAGE_TITLE  = 'Scan Absensi';
 
 	public static function register(): void {
 		add_shortcode( 'sb_scan_attendance', [ self::class, 'render_shortcode' ] );

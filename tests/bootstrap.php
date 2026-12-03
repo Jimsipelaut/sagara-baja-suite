@@ -427,6 +427,21 @@ if ( ! function_exists( 'wp_insert_post' ) ) {
     }
 }
 
+if ( ! function_exists( 'wp_update_post' ) ) {
+    function wp_update_post( $data ) {
+        $id = (int) ( $data['ID'] ?? 0 );
+        if ( $id > 0 && isset( $GLOBALS['_mock_posts'][ $id ] ) ) {
+            foreach ( [ 'post_title', 'post_name', 'post_content', 'post_status', 'post_type' ] as $key ) {
+                if ( isset( $data[ $key ] ) ) {
+                    $GLOBALS['_mock_posts'][ $id ][ $key ] = $data[ $key ];
+                }
+            }
+            $GLOBALS['_mock_post_updates'][] = $data;
+        }
+        return $id;
+    }
+}
+
 // In-Memory wpdb Mock
 if ( ! class_exists( 'wpdb' ) ) {
     class wpdb {
@@ -436,6 +451,7 @@ if ( ! class_exists( 'wpdb' ) ) {
 }
 
 class MockWPDB extends wpdb {
+    public string $posts = 'wp_posts';
     public array $tables = [];
     public array $queries = [];
     public array $inserted_rows = [];
@@ -1113,6 +1129,11 @@ class MockWPDB extends wpdb {
         // Status halaman by ID (PageManager::ensure_page)
         if ( preg_match( "/SELECT post_status FROM [`]?wp_posts[`]? WHERE ID = (\d+)/i", $query, $m ) ) {
             return $GLOBALS['_mock_posts'][ (int) $m[1] ]['post_status'] ?? null;
+        }
+
+        // Judul halaman by ID (PageManager::sync_title / migrasi judul 0.15.1)
+        if ( preg_match( "/SELECT post_title FROM [`]?wp_posts[`]? WHERE ID = (\d+)/i", $query, $m ) ) {
+            return $GLOBALS['_mock_posts'][ (int) $m[1] ]['post_title'] ?? null;
         }
 
         // Sequence number

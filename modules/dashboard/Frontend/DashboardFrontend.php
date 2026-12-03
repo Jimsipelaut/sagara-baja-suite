@@ -31,7 +31,7 @@ class DashboardFrontend {
 
 	public const PAGE_SLUG   = 'dashboard';
 	public const PAGE_OPTION = 'sb_dashboard_page_id';
-	public const PAGE_TITLE  = 'Dashboard — Sagara Baja';
+	public const PAGE_TITLE  = 'Dashboard';
 
 	public static function register(): void {
 		add_shortcode( 'sb_dashboard', [ self::class, 'render_shortcode' ] );
@@ -39,7 +39,27 @@ class DashboardFrontend {
 	}
 
 	public static function ensure_page(): int {
-		return PageManager::ensure_page( self::PAGE_SLUG, self::PAGE_TITLE, '[sb_dashboard]', self::PAGE_OPTION );
+		$page_id = PageManager::ensure_page( self::PAGE_SLUG, self::PAGE_TITLE, '[sb_dashboard]', self::PAGE_OPTION );
+		if ( $page_id > 0 ) {
+			self::ensure_front_page( $page_id );
+		}
+		return $page_id;
+	}
+
+	/**
+	 * Halaman depan situs = Dashboard (instruksi user, 0.15.1).
+	 *
+	 * Root situs sebelumnya tertuju ke Kasir POS (ensure_pos_page lama
+	 * memasang POS sebagai beranda). Kini beranda adalah Dashboard:
+	 * atur `show_on_front` = 'page' dan `page_on_front` = halaman
+	 * Dashboard ini — idempoten, hanya menulis bila belum menunjuk ke
+	 * halaman Dashboard ini.
+	 */
+	public static function ensure_front_page( int $page_id ): void {
+		if ( (int) get_option( 'page_on_front', 0 ) !== $page_id ) {
+			update_option( 'show_on_front', 'page' );
+			update_option( 'page_on_front', $page_id );
+		}
 	}
 
 	/**

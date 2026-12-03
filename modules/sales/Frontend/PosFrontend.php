@@ -54,7 +54,7 @@ class PosFrontend {
 
 		if ( ! $page_id ) {
 			$page_id = wp_insert_post( [
-				'post_title'     => 'Kasir POS — Sagara Baja',
+				'post_title'     => 'Kasir POS',
 				'post_name'      => 'pos',
 				'post_content'    => '[sb_pos]',
 				'post_status'    => 'publish',
@@ -62,6 +62,15 @@ class PosFrontend {
 				'comment_status' => 'closed',
 				'ping_status'    => 'closed',
 			] );
+		} elseif ( function_exists( 'wp_update_post' ) ) {
+			// Migrasi judul idempoten (0.15.1): halaman lama yang masih
+			// berjudul "Kasir POS — Sagara Baja" dibersihkan.
+			$current_title = $wpdb->get_var(
+				$wpdb->prepare( "SELECT post_title FROM {$wpdb->posts} WHERE ID = %d", $page_id )
+			);
+			if ( is_string( $current_title ) && $current_title !== 'Kasir POS' ) {
+				wp_update_post( [ 'ID' => (int) $page_id, 'post_title' => 'Kasir POS' ] );
+			}
 		}
 
 		if ( $set_as_front && $page_id && ! is_wp_error( $page_id ) ) {

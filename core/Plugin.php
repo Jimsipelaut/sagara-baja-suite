@@ -56,6 +56,11 @@ class Plugin {
         // halaman yang memuat shortcode plugin (0.13.1).
         \SagaraBaja\Core\Frontend\FrontendAssets::register();
 
+        // Kanvas aplikasi (0.15.1): halaman plugin dirender sebagai
+        // aplikasi polos tanpa header/judul/menu tema + admin bar
+        // disembunyikan khusus di halaman aplikasi.
+        \SagaraBaja\Core\Frontend\AppCanvas::register();
+
         // Registrasi antarmuka Kasir POS Frontend & Shortcode [sb_pos]
         \SagaraBaja\Modules\Sales\Frontend\PosFrontend::register();
 
@@ -106,8 +111,10 @@ class Plugin {
             [ 'executed_migrations' => $executed ]
         );
 
-        // 4. Pastikan laman Kasir POS terpasang & menjadi beranda utama
-        \SagaraBaja\Modules\Sales\Frontend\PosFrontend::ensure_pos_page( true );
+        // 4. Pastikan laman Kasir POS terpasang. Sejak 0.15.1 POS TIDAK
+        //    lagi dipasang sebagai beranda — halaman depan situs adalah
+        //    Dashboard (instruksi user), diatur oleh DashboardFrontend.
+        \SagaraBaja\Modules\Sales\Frontend\PosFrontend::ensure_pos_page( false );
 
         // 5. Pastikan laman Dashboard Depan & Penjualan terpasang
         //    (idempoten — page id disimpan di option oleh PageManager)
