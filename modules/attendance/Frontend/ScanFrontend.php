@@ -1,12 +1,12 @@
 <?php
 namespace SagaraBaja\Modules\Attendance\Frontend;
 
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Attendance\Admin\AttendanceAdmin;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
-use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -101,19 +101,15 @@ class ScanFrontend {
 		$service = new AttendanceService();
 		$today   = substr( (string) current_time( 'mysql' ), 0, 10 );
 		$day     = $service->getDay( (int) $employee['id'], $today );
-		$store   = SettingsRepository::get_all();
 
 		ob_start();
+		echo AppShell::head( 'Scan Absensi', self::page_url() );
 		?>
-		<?php if ( ! empty( $store['store_logo'] ) ) : ?>
-			<img src="<?php echo esc_url( $store['store_logo'] ); ?>" alt="Logo Sagara Baja" style="max-height:56px;max-width:180px;object-fit:contain;margin-bottom:10px;">
-		<?php endif; ?>
-		<h2 style="margin:0 0 6px;font-size:24px;">Scan Absensi</h2>
 		<p style="margin:0 0 16px;color:#475569;font-size:15px;"><?php echo esc_html( $employee['name'] . ' (' . $employee['employee_code'] . ')' ); ?> — <?php echo esc_html( $employee['position'] ); ?></p>
 
-		<?php if ( $notice === 'scanin' ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Absen masuk berhasil dicatat (<?php echo esc_html( AttendanceAdmin::status_label( $scan_status ) ); ?>).</div><?php endif; ?>
-		<?php if ( $notice === 'scanout' ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Absen pulang berhasil dicatat.</div><?php endif; ?>
-		<?php if ( $error !== '' ) : ?><div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;margin-bottom:14px;"><?php echo esc_html( $error ); ?></div><?php endif; ?>
+		<?php if ( $notice === 'scanin' ) : ?><div class="sb-notice sb-notice-success">Absen masuk berhasil dicatat (<?php echo esc_html( AttendanceAdmin::status_label( $scan_status ) ); ?>).</div><?php endif; ?>
+		<?php if ( $notice === 'scanout' ) : ?><div class="sb-notice sb-notice-success">Absen pulang berhasil dicatat.</div><?php endif; ?>
+		<?php if ( $error !== '' ) : ?><div class="sb-notice sb-notice-error"><?php echo esc_html( $error ); ?></div><?php endif; ?>
 
 		<p style="margin:0 0 8px;color:#475569;font-size:14px;">Mesin absen buka pukul <?php echo esc_html( $scan->openTime() ); ?>; masuk setelah <?php echo esc_html( $service->startTime() ); ?> dihitung terlambat. Scan kedua di hari yang sama tercatat sebagai pulang.</p>
 		<p style="margin:0 0 18px;font-size:14px;"><strong>Status hari ini:</strong>
@@ -126,22 +122,22 @@ class ScanFrontend {
 		<?php endif; ?>
 		</p>
 
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:20px;">
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sb-card">
 			<input type="hidden" name="action" value="sb_scan_attendance">
 			<input type="hidden" name="redirect_to" value="<?php echo esc_attr( self::page_url() ); ?>">
 			<?php wp_nonce_field( 'sb_scan_attendance_action', 'sb_scan_attendance_nonce' ); ?>
 			<div style="margin-bottom:16px;">
 				<label for="sb-fe-scan-barcode" style="display:block;font-weight:600;margin-bottom:6px;font-size:15px;">Nilai Barcode</label>
-				<input type="text" id="sb-fe-scan-barcode" name="barcode_value" required autocomplete="off" placeholder="Scan atau ketik nilai barcode" autofocus style="width:100%;box-sizing:border-box;padding:14px;font-size:17px;border:1px solid #cbd5e1;border-radius:8px;">
+				<input type="text" id="sb-fe-scan-barcode" name="barcode_value" required autocomplete="off" placeholder="Scan atau ketik nilai barcode" autofocus style="width:100%;box-sizing:border-box;padding:14px;font-size:17px;">
 			</div>
 			<div style="margin-bottom:16px;">
 				<span style="display:block;font-weight:600;margin-bottom:6px;font-size:15px;">Lokasi GPS</span>
-				<button type="button" id="sb-fe-scan-gps" style="padding:12px 20px;background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:8px;font-weight:600;cursor:pointer;font-size:15px;">Ambil GPS</button>
+				<button type="button" id="sb-fe-scan-gps" class="sb-btn sb-btn-secondary" style="padding:12px 20px;font-size:15px;">Ambil GPS</button>
 				<span id="sb-fe-scan-gps-msg" style="color:#64748b;font-size:14px;margin-left:8px;"></span><br>
-				<input type="text" id="sb-fe-scan-lat" name="latitude" readonly placeholder="Lintang" style="width:48%;box-sizing:border-box;padding:10px;font-size:15px;border:1px solid #e2e8f0;border-radius:8px;margin-top:8px;">
-				<input type="text" id="sb-fe-scan-lng" name="longitude" readonly placeholder="Bujur" style="width:48%;box-sizing:border-box;padding:10px;font-size:15px;border:1px solid #e2e8f0;border-radius:8px;margin-top:8px;">
+				<input type="text" id="sb-fe-scan-lat" name="latitude" readonly placeholder="Lintang" style="width:48%;box-sizing:border-box;padding:10px;font-size:15px;margin-top:8px;">
+				<input type="text" id="sb-fe-scan-lng" name="longitude" readonly placeholder="Bujur" style="width:48%;box-sizing:border-box;padding:10px;font-size:15px;margin-top:8px;">
 			</div>
-			<button type="submit" style="width:100%;padding:15px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:17px;cursor:pointer;">Scan</button>
+			<button type="submit" class="sb-btn sb-btn-primary" style="width:100%;padding:15px;font-size:17px;">Scan</button>
 		</form>
 		<p style="margin:14px 0 0;color:#64748b;font-size:13px;">Perangkat ini diikat ke akun Anda pada scan pertama (anti titip absen). Bila ganti HP, minta admin melepas ikatan dari halaman Karyawan.</p>
 		<script>
@@ -172,7 +168,7 @@ class ScanFrontend {
 	private static function render_unlinked_view(): string {
 		ob_start();
 		?>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:24px;text-align:center;">
+		<div class="sb-card" style="text-align:center;">
 			<h2 style="margin:0 0 10px;font-size:20px;">Akun Belum Ditautkan</h2>
 			<p style="margin:0 0 8px;color:#475569;font-size:15px;">Akun login Anda belum ditautkan ke data karyawan, jadi halaman ini belum bisa dipakai untuk scan.</p>
 			<p style="margin:0;color:#475569;font-size:15px;">Minta admin menautkan akun Anda di halaman Karyawan (kolom Akun Login).</p>
@@ -182,8 +178,11 @@ class ScanFrontend {
 	}
 
 	private static function wrap( string $inner ): string {
-		return '<div class="sb-app sb-container sb-container-narrow" style="max-width:680px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
-			. '<p style="margin:0 0 14px;font-size:13px;"><a href="' . esc_url( DashboardFrontend::page_url() ) . '" style="color:#2563eb;text-decoration:none;">← Dashboard</a></p>'
+		// Kerangka aplikasi yang sama seperti halaman lain (Fase 3.1),
+		// dalam container sempit khas halaman kios scan. Alur scan tetap
+		// redirect admin-post — halaman ini memang tanpa fragmen AJAX.
+		return '<div class="sb-app sb-container sb-container-narrow">'
+			. AppShell::bar( 'scan' )
 			. $inner . '</div>';
 	}
 

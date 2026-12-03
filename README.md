@@ -109,6 +109,28 @@ Semua form halaman depan (atribut `data-sb-form`) dikirim via **AJAX** (`admin-a
 
 Batas yang jujur: antar perangkat/peramban, sinkronnya **per interval polling (±20 detik), bukan push server** — tetapi halaman tidak pernah perlu di-refresh manual. Cetak dokumen (invoice, surat jalan, slip gaji) tetap tautan biasa karena hasilnya dokumen cetak, bukan pengiriman form.
 
+### Kerangka aplikasi + navigasi tanpa reload + stepper (sejak 0.15.0, Fase 3.1)
+
+Sejak 0.15.0 semua halaman depan (kecuali POS — lihat di bawah) dirender di dalam **kerangka aplikasi** yang sama oleh `Core\Frontend\AppShell`:
+
+- **Bar atas bermerek** — logo + nama toko dari Pengaturan, navigasi utama berisi hanya halaman yang boleh diakses user yang login (mengikuti capability, sumbernya sama dengan tile Dashboard) dengan penanda aktif pada halaman semasa, lalu nama user + tautan **Keluar**.
+- **Judul + breadcrumb** — setiap tampilan modul diawali breadcrumb *Dashboard / Modul / Sub-halaman* dan judul halaman; keduanya bagian dari fragmen, jadi ikut berganti saat tampilan berpindah.
+
+**Navigasi di dalam modul tidak lagi memuat ulang halaman.** Tautan daftar ↔ detail ↔ form, tab, dan form filter memakai atribut `data-sb-nav` / `data-sb-nav-form`: `sb-sync.js` memuat fragmen tujuan lewat endpoint `sb_fe_fragment`, mengganti konten di tempat, dan memperbarui URL dengan `pushState` (tombol Back/Forward browser tetap bekerja). URL berparameter (`?po_id=…`, `?view=…`, `?tab=…`) tetap sah sebagai tautan langsung dan fallback bila JavaScript mati. Master data kini tampil sebagai **tab** sejajar halaman operasional: Stok = *Stok | Mutasi | Master Data*, Pembelian = *Daftar PO | Supplier*, Karyawan = *Karyawan | Absensi & Izin*.
+
+**Alur bertahap dengan satu aksi utama.** Detail PO menampilkan stepper **Draft → Disetujui → Penerimaan Barang → Pembayaran → Selesai** dan kartu "Langkah berikutnya" berisi satu tombol primer sesuai status (draft: *Setujui PO*; disetujui: *Terima Barang*; diterima: *Bayar Hutang*; selesai: pemberitahuan lunas) — aksi lain tampil sekunder. Detail Penjualan memakai pola yang sama: **Terbit → Surat Jalan → Pembayaran → Lunas**.
+
+**Header ganda — matikan salah satu.** Plugin kini menggambar bar atasnya sendiri. Bila situs juga mengaktifkan **snippet header WPCode** (`snippets/wpcode-header-sagara-baja.php`), header akan tampil dobel. Matikan bar bawaan plugin dengan salah satu cara:
+
+```php
+// wp-config.php
+define( 'SB_APP_SHELL', false );
+```
+
+atau lewat filter di tema/plugin pendamping: `add_filter( 'sb_app_shell_enabled', '__return_false' );`
+
+**Pengecualian POS:** halaman kasir adalah terminal layar penuh (gelap) yang sudah memiliki header bermereknya sendiri (logo + nama toko + kasir + shift), jadi tidak dibungkus kerangka aplikasi terang. Layar tamu (ajakan login) dan kartu "Akses Ditolak" juga tetap tanpa bar atas.
+
 ### Tampilan front-end biru–putih (sejak 0.13.1)
 
 Semua shortcode front-end memakai satu stylesheet bersama, `assets/css/sb-frontend.css`, yang dimuat oleh `Core\Frontend\FrontendAssets` **hanya** di halaman yang memuat shortcode plugin — dideteksi dari slug halaman plugin, shortcode di isi konten, atau shortcode di data Elementor (`_elementor_data`, tempat widget Shortcode Elementor menyimpan teksnya). Setiap output shortcode terbungkus container `.sb-app` (maks. 1100px, terpusat) dengan kartu, tabel, tombol, dan formulir bergaya sama, plus aturan responsif untuk HP.

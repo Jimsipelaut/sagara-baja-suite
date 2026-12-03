@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Hr\Frontend;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
@@ -145,7 +146,7 @@ class HrFrontend {
 		}
 		SyncEngine::enqueue();
 		$params = self::current_params();
-		return self::wrap( '<div' . SyncEngine::fragment_attrs( 'hr', $params ) . '>' . self::render_fragment( $params ) . '</div>' );
+		return AppShell::page( 'karyawan', 'hr', $params, self::render_fragment( $params ) );
 	}
 
 	/**
@@ -154,13 +155,44 @@ class HrFrontend {
 	 * @return array<string,mixed>
 	 */
 	private static function current_params(): array {
+		$section = sanitize_key( wp_unslash( $_GET['section'] ?? '' ) );
 		return [
 			'view'        => sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ) === 'employee' ? 'employee' : '',
 			'employee_id' => (int) ( $_GET['employee_id'] ?? 0 ),
 			'tab'         => sanitize_key( wp_unslash( $_GET['tab'] ?? 'data' ) ),
+			'section'     => in_array( $section, [ 'karyawan', 'absensi' ], true ) ? $section : '',
 			'month'       => sanitize_text_field( wp_unslash( $_GET['month'] ?? '' ) ),
 			's'           => sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ),
 		];
+	}
+
+	/**
+	 * Tab modul Karyawan (Fase 3.1): Karyawan | Absensi & Izin — hanya
+	 * tab yang user berhak lihat yang ditawarkan.
+	 */
+	private static function render_section_tabs( string $active, bool $can_employees, bool $can_attendance, array $params ): string {
+		$base  = [ 'view' => '', 'employee_id' => 0, 'tab' => 'data', 'month' => (string) ( $params['month'] ?? '' ), 's' => '' ];
+		$items = [];
+		if ( $can_employees ) {
+			$items[] = [
+				'key'    => 'karyawan',
+				'label'  => 'Karyawan',
+				'url'    => self::page_url(),
+				'params' => array_merge( $base, [ 'section' => 'karyawan' ] ),
+			];
+		}
+		if ( $can_attendance ) {
+			$items[] = [
+				'key'    => 'absensi',
+				'label'  => 'Absensi & Izin',
+				'url'    => add_query_arg( 'section', 'absensi', self::page_url() ),
+				'params' => array_merge( $base, [ 'section' => 'absensi' ] ),
+			];
+		}
+		if ( count( $items ) < 2 ) {
+			return '';
+		}
+		return AppShell::tabs( $items, $active );
 	}
 
 	/**
@@ -181,16 +213,29 @@ class HrFrontend {
 			return self::render_employee_detail_inner( (int) ( $params['employee_id'] ?? 0 ), (string) ( $params['tab'] ?? 'data' ) );
 		}
 
-		ob_start();
-		?>
-		<h2 style="margin:0 0 16px;font-size:24px;">Karyawan &amp; Absensi</h2>
-		<?php if ( isset( $_GET['leave_decided'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Keputusan izin/cuti berhasil disimpan.</div><?php endif; ?>
-		<?php if ( ! empty( $_GET['leave_error'] ) ) : ?><div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;margin-bottom:14px;"><?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['leave_error'] ) ) ); ?></div><?php endif; ?>
-		<?php
-		if ( $can_employees ) {
-			echo self::render_employees_section( $params );
+		// Tab aktif: param section menang; tanpa param, Karyawan dulu bila
+		// berhak, selain itu Absensi & Izin.
+		$section = (string) ( $params['section'] ?? '' );
+		if ( $section !== 'absensi' && $section !== 'karyawan' ) {
+			$section = $can_employees ? 'karyawan' : 'absensi';
 		}
-		if ( $can_attendance ) {
+		if ( $section === 'karyawan' && ! $can_employees ) {
+			$section = 'absensi';
+		}
+		if ( $section === 'absensi' && ! $can_attendance ) {
+			$section = 'karyawan';
+		}
+
+		ob_start();
+		echo AppShell::head( 'Karyawan & Absensi', self::page_url() );
+		echo self::render_section_tabs( $section, $can_employees, $can_attendance, $params );
+		?>
+		<?php if ( isset( $_GET['leave_decided'] ) ) : ?><div class="sb-notice sb-notice-success">Keputusan izin/cuti berhasil disimpan.</div><?php endif; ?>
+		<?php if ( ! empty( $_GET['leave_error'] ) ) : ?><div class="sb-notice sb-notice-error"><?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['leave_error'] ) ) ); ?></div><?php endif; ?>
+		<?php
+		if ( $section === 'karyawan' ) {
+			echo self::render_employees_section( $params );
+		} else {
 			echo self::render_attendance_section( $params );
 			echo self::render_leaves_section();
 		}
@@ -208,24 +253,25 @@ class HrFrontend {
 		$can_manage = current_user_can( Capabilities::MANAGE_EMPLOYEES );
 		ob_start();
 		?>
-		<h3 style="margin:0 0 10px;">Daftar Karyawan</h3>
+		<h3>Daftar Karyawan</h3>
 		<?php if ( $can_manage ) : ?>
-			<p style="margin:0 0 12px;"><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => 0 ], self::page_url() ) ); ?>" style="background:#0050f0;color:#fff;padding:9px 16px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;display:inline-block;">+ Tambah Karyawan</a></p>
+			<p class="sb-actions" style="margin-bottom:12px;"><a class="sb-btn sb-btn-primary" href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => 0 ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'employee', 'employee_id' => 0, 'tab' => 'data', 'section' => 'karyawan', 'month' => '', 's' => '' ] ); ?>>+ Tambah Karyawan</a></p>
 		<?php endif; ?>
-		<form method="get" style="margin-bottom:12px;font-size:14px;">
-			<input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="Cari nama atau kode…" style="padding:8px;border:1px solid #cbd5e1;border-radius:6px;min-width:240px;">
-			<button type="submit" style="padding:8px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Cari</button>
+		<form method="get" class="sb-filterbar" data-sb-nav-form>
+			<input type="hidden" name="section" value="karyawan">
+			<input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="Cari nama atau kode…" style="min-width:240px;">
+			<button type="submit" class="sb-btn">Cari</button>
 		</form>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;margin-bottom:18px;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Kode</th><th style="padding:12px;">Nama</th><th style="padding:12px;">Jabatan</th><th style="padding:12px;">Status</th></tr></thead>
+		<div class="sb-table-wrap sb-section">
+			<table>
+				<thead><tr><th>Kode</th><th>Nama</th><th>Jabatan</th><th>Status</th></tr></thead>
 				<tbody>
 				<?php foreach ( $employees as $emp ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><strong><?php echo esc_html( $emp['employee_code'] ); ?></strong></td>
-						<td style="padding:12px;"><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'] ], self::page_url() ) ); ?>" style="color:#2563eb;font-weight:600;text-decoration:none;"><?php echo esc_html( $emp['name'] ); ?></a></td>
-						<td style="padding:12px;"><?php echo esc_html( $emp['position'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( ! empty( $emp['is_active'] ) ? 'Aktif' : 'Nonaktif' ); ?></td>
+					<tr>
+						<td><strong><?php echo esc_html( $emp['employee_code'] ); ?></strong></td>
+						<td><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'], 'tab' => 'data', 'section' => 'karyawan', 'month' => '', 's' => '' ] ); ?>><strong><?php echo esc_html( $emp['name'] ); ?></strong></a></td>
+						<td><?php echo esc_html( $emp['position'] ); ?></td>
+						<td><?php echo esc_html( ! empty( $emp['is_active'] ) ? 'Aktif' : 'Nonaktif' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				<?php if ( ! $employees ) : ?><tr><td colspan="4" style="padding:20px;text-align:center;color:#64748b;">Belum ada karyawan aktif.</td></tr><?php endif; ?>
@@ -249,24 +295,25 @@ class HrFrontend {
 
 		ob_start();
 		?>
-		<h3 style="margin:0 0 10px;">Rekap Absensi Bulanan</h3>
-		<form method="get" style="margin-bottom:12px;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-			<label>Bulan: <input type="month" name="month" value="<?php echo esc_attr( $month_param ); ?>" style="padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-			<button type="submit" style="padding:8px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Tampilkan</button>
-			<a href="<?php echo esc_url( self::scan_url() ); ?>" style="color:#2563eb;">Buka Halaman Scan Absensi →</a>
+		<h3>Rekap Absensi Bulanan</h3>
+		<form method="get" class="sb-filterbar" data-sb-nav-form>
+			<input type="hidden" name="section" value="absensi">
+			<label>Bulan: <input type="month" name="month" value="<?php echo esc_attr( $month_param ); ?>"></label>
+			<button type="submit" class="sb-btn">Tampilkan</button>
+			<a href="<?php echo esc_url( self::scan_url() ); ?>">Buka Halaman Scan Absensi →</a>
 		</form>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;margin-bottom:18px;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Karyawan</th><th style="padding:12px;">Hadir</th><th style="padding:12px;">Terlambat</th><th style="padding:12px;">Izin</th><th style="padding:12px;">Cuti</th><th style="padding:12px;">Sakit</th></tr></thead>
+		<div class="sb-table-wrap sb-section">
+			<table>
+				<thead><tr><th>Karyawan</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Cuti</th><th>Sakit</th></tr></thead>
 				<tbody>
 				<?php foreach ( $recap as $row ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><strong><?php echo esc_html( $row['name'] ); ?></strong> <span style="color:#64748b;">(<?php echo esc_html( $row['employee_code'] ); ?>)</span></td>
-						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['hadir'], 0 ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['terlambat'], 0 ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['izin'], 0 ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['cuti'], 0 ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['sakit'], 0 ) ); ?></td>
+					<tr>
+						<td><strong><?php echo esc_html( $row['name'] ); ?></strong> <span style="color:#64748b;">(<?php echo esc_html( $row['employee_code'] ); ?>)</span></td>
+						<td><?php echo esc_html( MoneyFormat::decimal( (float) $row['hadir'], 0 ) ); ?></td>
+						<td><?php echo esc_html( MoneyFormat::decimal( (float) $row['terlambat'], 0 ) ); ?></td>
+						<td><?php echo esc_html( MoneyFormat::decimal( (float) $row['izin'], 0 ) ); ?></td>
+						<td><?php echo esc_html( MoneyFormat::decimal( (float) $row['cuti'], 0 ) ); ?></td>
+						<td><?php echo esc_html( MoneyFormat::decimal( (float) $row['sakit'], 0 ) ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				<?php if ( ! $recap ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada data rekap.</td></tr><?php endif; ?>
@@ -287,8 +334,8 @@ class HrFrontend {
 
 		ob_start();
 		?>
-		<h3 style="margin:0 0 10px;">Pengajuan Izin &amp; Cuti</h3>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;">
+		<h3>Pengajuan Izin &amp; Cuti</h3>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 			<input type="hidden" name="action" value="sb_fe_leave_submit">
 			<?php wp_nonce_field( 'sb_fe_leave_submit_action' ); ?>
 			<h4 style="margin:0 0 12px;">Ajukan Izin / Cuti / Sakit</h4>
@@ -303,34 +350,34 @@ class HrFrontend {
 				<label style="font-size:13px;">Selesai<br><input type="date" name="end_date" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<label style="font-size:13px;">Alasan<br><input type="text" name="reason" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 			</div>
-			<p style="margin:12px 0 0;"><button type="submit" style="padding:10px 18px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Kirim Pengajuan</button></p>
+			<p style="margin:12px 0 0;"><button type="submit" class="sb-btn">Kirim Pengajuan</button></p>
 		</form>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Karyawan</th><th style="padding:12px;">Jenis</th><th style="padding:12px;">Tanggal</th><th style="padding:12px;">Alasan</th><th style="padding:12px;">Status</th><th style="padding:12px;">Keputusan</th></tr></thead>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>Karyawan</th><th>Jenis</th><th>Tanggal</th><th>Alasan</th><th>Status</th><th>Keputusan</th></tr></thead>
 				<tbody>
 				<?php foreach ( $leaves as $leave ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><?php echo esc_html( $names[ (int) $leave['employee_id'] ] ?? ( '#' . (int) $leave['employee_id'] ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::leave_type_label( (string) $leave['type'] ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( $leave['start_date'] . ' s.d. ' . $leave['end_date'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( $leave['reason'] ?? '-' ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::leave_status_label( (string) $leave['status'] ) ); ?></td>
-						<td style="padding:12px;white-space:nowrap;">
+					<tr>
+						<td><?php echo esc_html( $names[ (int) $leave['employee_id'] ] ?? ( '#' . (int) $leave['employee_id'] ) ); ?></td>
+						<td><?php echo esc_html( self::leave_type_label( (string) $leave['type'] ) ); ?></td>
+						<td><?php echo esc_html( $leave['start_date'] . ' s.d. ' . $leave['end_date'] ); ?></td>
+						<td><?php echo esc_html( $leave['reason'] ?? '-' ); ?></td>
+						<td><?php echo esc_html( self::leave_status_label( (string) $leave['status'] ) ); ?></td>
+						<td style="white-space:nowrap;">
 							<?php if ( $can_approve && (string) $leave['status'] === 'diajukan' ) : ?>
 								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;">
 									<input type="hidden" name="action" value="sb_fe_leave_decide">
 									<input type="hidden" name="sb_leave_decide_nonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_leave_decide_action' ) ); ?>">
 									<input type="hidden" name="leave_id" value="<?php echo esc_attr( (int) $leave['id'] ); ?>">
 									<input type="hidden" name="decision" value="disetujui">
-									<button type="submit" style="padding:7px 12px;background:#059669;color:#fff;border:none;border-radius:6px;cursor:pointer;">Setujui</button>
+									<button type="submit" class="sb-btn" style="padding:7px 12px;">Setujui</button>
 								</form>
 								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;">
 									<input type="hidden" name="action" value="sb_fe_leave_decide">
 									<input type="hidden" name="sb_leave_decide_nonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_leave_decide_action' ) ); ?>">
 									<input type="hidden" name="leave_id" value="<?php echo esc_attr( (int) $leave['id'] ); ?>">
 									<input type="hidden" name="decision" value="ditolak">
-									<button type="submit" style="padding:7px 12px;background:#fff;border:1px solid #dc2626;color:#dc2626;border-radius:6px;cursor:pointer;">Tolak</button>
+									<button type="submit" class="sb-btn sb-btn-danger" style="padding:7px 12px;">Tolak</button>
 								</form>
 							<?php else : ?>
 								<span style="color:#64748b;">—</span>
@@ -390,13 +437,12 @@ class HrFrontend {
 		$is_new = $employee === null;
 
 		ob_start();
+		echo AppShell::head( 'Karyawan & Absensi', self::page_url(), $is_new ? 'Tambah Karyawan' : $employee['name'] . ' (' . $employee['employee_code'] . ')' );
 		?>
-		<h2 style="margin:0 0 6px;font-size:24px;"><?php echo $is_new ? 'Tambah Karyawan' : esc_html( $employee['name'] . ' (' . $employee['employee_code'] . ')' ); ?></h2>
-		<p style="margin:0 0 16px;font-size:14px;color:#64748b;"><a href="<?php echo esc_url( self::page_url() ); ?>">← Kembali ke daftar karyawan</a></p>
 		<?php if ( ! $is_new ) : ?>
-			<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;">
+			<div class="sb-pills">
 				<?php foreach ( [ 'data' => 'Data Karyawan', 'dokumen' => 'Dokumen', 'riwayat' => 'Riwayat' ] as $key => $label ) : ?>
-					<a href="<?php echo esc_url( self::detail_url( $employee_id, $key ) ); ?>" style="padding:9px 16px;border-radius:999px;text-decoration:none;font-size:14px;font-weight:600;<?php echo $tab === $key ? 'background:#0050f0;color:#fff;' : 'background:#fff;color:#0f172a;border:1px solid #cbd5e1;'; ?>"><?php echo esc_html( $label ); ?></a>
+					<a class="sb-pill<?php echo $tab === $key ? ' is-active' : ''; ?>" href="<?php echo esc_url( self::detail_url( $employee_id, $key ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'employee', 'employee_id' => $employee_id, 'tab' => $key, 'section' => 'karyawan', 'month' => '', 's' => '' ] ); ?>><?php echo esc_html( $label ); ?></a>
 				<?php endforeach; ?>
 			</div>
 		<?php endif; ?>
@@ -418,7 +464,7 @@ class HrFrontend {
 		$e = $employee ?: [];
 		ob_start();
 		?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;max-width:720px;">
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card" style="max-width:720px;">
 			<input type="hidden" name="action" value="sb_fe_employee_save">
 			<?php wp_nonce_field( 'sb_fe_employee_save_action' ); ?>
 			<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) ( $e['id'] ?? 0 ) ); ?>">

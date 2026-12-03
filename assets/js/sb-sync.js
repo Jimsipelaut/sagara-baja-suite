@@ -9,6 +9,11 @@
  *   polling — bukan push server).
  * - Antar-tab dalam browser yang sama: BroadcastChannel memberi tahu
  *   tab lain segera setelah ada penulisan yang berhasil.
+ * - Navigasi antar-view di dalam satu modul (daftar ↔ detail ↔ form,
+ *   tab, filter) juga tanpa reload (Fase 3.1): tautan ber-atribut
+ *   data-sb-nav dan form GET ber-atribut data-sb-nav-form dimuat sebagai
+ *   fragmen AJAX, URL diperbarui via pushState, dan ?view= tetap
+ *   bekerja sebagai tautan langsung/fallback bila JS mati.
  */
 (function () {
     'use strict';
@@ -157,9 +162,17 @@
                 }
                 if (data.fragments) {
                     Object.keys(data.fragments).forEach(function (module) {
-                        fragmentEls(module).forEach(function (el) { el.innerHTML = data.fragments[module]; });
+                        fragmentEls(module).forEach(function (el) {
+                            el.innerHTML = data.fragments[module];
+                            // Konteks fragmen bisa berpindah karena submit ini
+                            // (mis. simpan PO baru -> detail PO): simpan params
+                            // hasil ke pembungkus + URL agar penyegaran berkala
+                            // dan tombol Back konsisten dengan view semasa.
+                            if (data.frag_params) { setFragmentParams(el, data.frag_params); }
+                        });
                         document.dispatchEvent(new CustomEvent('sb:fragment-updated', { detail: { module: module } }));
                     });
+                    if (data.frag_params) { syncUrlToParams(data.frag_params); }
                 }
                 toast(data.message || 'Tersimpan.', true);
             })
@@ -167,6 +180,98 @@
                 buttons.forEach(function (b) { b.disabled = false; });
                 toast('Koneksi gagal. Periksa jaringan lalu coba lagi.', false);
             });
+    });
+
+    /* ---------- navigasi antar-view tanpa reload (Fase 3.1) ---------- */
+    function setFragmentParams(el, params) {
+        el.setAttribute('data-sb-params', JSON.stringify(params || {}));
+    }
+
+    function paramsToQuery(params) {
+        var qs = new URLSearchParams();
+        Object.keys(params || {}).forEach(function (k) {
+            var v = params[k];
+            if (v === null || v === undefined || v === '') { return; }
+            qs.append(k, v);
+        });
+        return qs.toString();
+    }
+
+    function syncUrlToParams(params) {
+        var qs = paramsToQuery(params);
+        var target = window.location.pathname + (qs ? '?' + qs : '');
+        var current = window.location.pathname + window.location.search;
+        try {
+            if (target !== current) {
+                history.pushState({ sbParams: params }, '', target);
+            } else {
+                history.replaceState({ sbParams: params }, '', target);
+            }
+        } catch (e) { /* riwayat tidak tersedia; abaikan */ }
+    }
+
+    function navigateFragment(wrap, params, url, push) {
+        var module = wrap.getAttribute('data-sb-fragment');
+        return post({ action: 'sb_fe_fragment', module: module, params: JSON.stringify(params || {}) })
+            .then(function (res) {
+                if (!res || !res.success || !res.data || typeof res.data.html !== 'string') {
+                    throw new Error('fragmen tidak terbaca');
+                }
+                wrap.innerHTML = res.data.html;
+                setFragmentParams(wrap, params);
+                if (res.data.versions) { knownVersions = res.data.versions; }
+                if (push && url) {
+                    try { history.pushState({ sbParams: params }, '', url); } catch (e) { /* abaikan */ }
+                }
+                document.dispatchEvent(new CustomEvent('sb:fragment-updated', { detail: { module: module } }));
+                if (wrap.scrollIntoView) { wrap.scrollIntoView({ block: 'start' }); }
+            });
+    }
+
+    // Tautan di dalam fragmen yang menunjuk view lain pada halaman yang
+    // sama: muat sebagai fragmen, bukan reload penuh. Tautan lintas
+    // halaman (tile Dashboard, modul lain, cetak dokumen) dibiarkan
+    // sebagai navigasi biasa.
+    document.addEventListener('click', function (e) {
+        var link = e.target.closest ? e.target.closest('a[data-sb-nav]') : null;
+        if (!link) { return; }
+        var wrap = link.closest ? link.closest('[data-sb-fragment]') : null;
+        if (!wrap) { return; }
+        var href = link.getAttribute('href') || '';
+        try {
+            if (new URL(href, window.location.href).pathname !== window.location.pathname) { return; }
+        } catch (err) { return; }
+        var params = {};
+        try { params = JSON.parse(link.getAttribute('data-sb-params') || '{}'); } catch (err) { params = {}; }
+        e.preventDefault();
+        navigateFragment(wrap, params, href, true).catch(function () { window.location.href = href; });
+    });
+
+    // Form GET di dalam fragmen (filter status, cari, pilih bulan/gudang):
+    // perlakukan sebagai navigasi fragmen dengan params dari isian form.
+    document.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!form || !form.hasAttribute || !form.hasAttribute('data-sb-nav-form')) { return; }
+        var wrap = form.closest ? form.closest('[data-sb-fragment]') : null;
+        if (!wrap) { return; }
+        e.preventDefault();
+        var params = {};
+        new FormData(form).forEach(function (v, k) { params[k] = v; });
+        var qs = paramsToQuery(params);
+        var url = window.location.pathname + (qs ? '?' + qs : '');
+        navigateFragment(wrap, params, url, true).catch(function () { window.location.href = url; });
+    });
+
+    // Tombol Back/Forward: render ulang fragmen sesuai state/URL tujuan.
+    window.addEventListener('popstate', function (e) {
+        var wrap = document.querySelector('[data-sb-fragment]');
+        if (!wrap) { return; }
+        var params = (e.state && e.state.sbParams) || null;
+        if (!params) {
+            params = {};
+            new URLSearchParams(window.location.search).forEach(function (v, k) { params[k] = v; });
+        }
+        navigateFragment(wrap, params, null, false).catch(function () { window.location.reload(); });
     });
 
     /* ---------- baris item dinamis (PO / formulir berbaris) ---------- */

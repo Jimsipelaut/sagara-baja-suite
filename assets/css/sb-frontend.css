@@ -324,6 +324,386 @@ a.sb-tile:hover {
 	font-size: 14px;
 }
 
+/* ── Kerangka aplikasi (Fase 3.1): bar atas, nav, kepala halaman ─────── */
+.sb-appbar {
+	background: linear-gradient(135deg, var(--sb-blue-dark), var(--sb-blue));
+	border-radius: 16px;
+	padding: 16px 20px 12px;
+	margin-bottom: 20px;
+	color: #fff;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-appbar-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	flex-wrap: wrap;
+}
+
+.sb-brand {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	text-decoration: none;
+	color: #fff;
+	min-width: 0;
+}
+
+.sb-app .sb-brand {
+	color: #fff;
+}
+
+.sb-brand-logo {
+	width: 44px;
+	height: 44px;
+	object-fit: contain;
+	background: #fff;
+	border-radius: 10px;
+	padding: 4px;
+	flex-shrink: 0;
+}
+
+.sb-brand-text {
+	display: flex;
+	flex-direction: column;
+	line-height: 1.25;
+	min-width: 0;
+}
+
+.sb-brand-name {
+	font-size: 19px;
+	font-weight: 700;
+	letter-spacing: .2px;
+}
+
+.sb-brand-tag {
+	font-size: 12.5px;
+	opacity: .85;
+}
+
+.sb-userbox {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	font-size: 14px;
+}
+
+.sb-user-name {
+	font-weight: 600;
+}
+
+.sb-app .sb-user-logout {
+	color: #fff;
+	border: 1px solid rgba(255, 255, 255, .55);
+	border-radius: 999px;
+	padding: 5px 14px;
+	text-decoration: none;
+	font-weight: 600;
+	font-size: 13px;
+}
+
+.sb-app .sb-user-logout:hover {
+	background: rgba(255, 255, 255, .15);
+}
+
+.sb-mainnav {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	margin-top: 14px;
+	border-top: 1px solid rgba(255, 255, 255, .25);
+	padding-top: 12px;
+}
+
+.sb-app .sb-mainnav a {
+	color: #fff;
+	text-decoration: none;
+	font-size: 13.5px;
+	font-weight: 600;
+	padding: 6px 13px;
+	border-radius: 999px;
+	opacity: .92;
+}
+
+.sb-app .sb-mainnav a:hover {
+	background: rgba(255, 255, 255, .16);
+	opacity: 1;
+}
+
+.sb-app .sb-mainnav a.is-active {
+	background: #fff;
+	color: var(--sb-blue-dark);
+	opacity: 1;
+}
+
+.sb-pagehead {
+	margin-bottom: 16px;
+}
+
+.sb-breadcrumb {
+	font-size: 13px;
+	color: var(--sb-muted);
+	margin-bottom: 4px;
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+.sb-app .sb-breadcrumb a {
+	color: var(--sb-blue);
+	text-decoration: none;
+}
+
+.sb-app .sb-breadcrumb a:hover {
+	text-decoration: underline;
+}
+
+.sb-crumb-current {
+	color: var(--sb-ink);
+	font-weight: 600;
+}
+
+.sb-app .sb-pagetitle {
+	font-size: 24px;
+	margin: 0;
+}
+
+/* ── Tab (Fase 3.1) ──────────────────────────────────────────────────── */
+.sb-tabs {
+	display: flex;
+	gap: 4px;
+	flex-wrap: wrap;
+	border-bottom: 2px solid var(--sb-border);
+	margin-bottom: 18px;
+}
+
+.sb-app .sb-tab {
+	padding: 9px 16px;
+	text-decoration: none;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--sb-muted);
+	border-bottom: 3px solid transparent;
+	margin-bottom: -2px;
+}
+
+.sb-app .sb-tab:hover {
+	color: var(--sb-blue-dark);
+}
+
+.sb-app .sb-tab.is-active {
+	color: var(--sb-blue-dark);
+	border-bottom-color: var(--sb-blue);
+}
+
+/* Pilihan berbentuk pil (sub-nav master data, pemilih laporan) */
+.sb-pills {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-bottom: 18px;
+}
+
+.sb-app .sb-pill {
+	padding: 9px 16px;
+	border-radius: 999px;
+	text-decoration: none;
+	font-size: 14px;
+	font-weight: 600;
+	background: var(--sb-white);
+	color: var(--sb-ink);
+	border: 1px solid var(--sb-border);
+}
+
+.sb-app .sb-pill.is-active {
+	background: var(--sb-blue);
+	border-color: var(--sb-blue);
+	color: #fff;
+}
+
+/* ── Stepper tahapan proses (Fase 3.1) ───────────────────────────────── */
+.sb-stepper {
+	display: flex;
+	list-style: none;
+	margin: 0 0 18px;
+	padding: 16px 18px;
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	box-shadow: var(--sb-shadow);
+	overflow-x: auto;
+}
+
+.sb-step {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1 1 0;
+	min-width: max-content;
+	position: relative;
+	padding-right: 14px;
+}
+
+.sb-step:not(:last-child)::after {
+	content: "";
+	flex: 1 1 24px;
+	height: 2px;
+	background: var(--sb-border);
+	margin-left: 6px;
+	min-width: 18px;
+}
+
+.sb-step.is-done:not(:last-child)::after {
+	background: var(--sb-blue);
+}
+
+.sb-step-dot {
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 13px;
+	font-weight: 700;
+	background: var(--sb-mist);
+	color: var(--sb-muted);
+	border: 2px solid var(--sb-border);
+	flex-shrink: 0;
+}
+
+.sb-step.is-done .sb-step-dot {
+	background: var(--sb-blue);
+	border-color: var(--sb-blue);
+	color: #fff;
+}
+
+.sb-step.is-current .sb-step-dot {
+	background: #fff;
+	border-color: var(--sb-blue);
+	color: var(--sb-blue-dark);
+	box-shadow: 0 0 0 4px var(--sb-sky);
+}
+
+.sb-step-label {
+	font-size: 13.5px;
+	font-weight: 600;
+	color: var(--sb-muted);
+	white-space: nowrap;
+}
+
+.sb-step.is-done .sb-step-label {
+	color: var(--sb-ink);
+}
+
+.sb-step.is-current .sb-step-label {
+	color: var(--sb-blue-dark);
+}
+
+/* ── Langkah berikutnya + varian tombol (Fase 3.1) ───────────────────── */
+.sb-next-action {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	flex-wrap: wrap;
+	background: var(--sb-sky);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 14px 18px;
+	margin-bottom: 18px;
+}
+
+.sb-next-action-text {
+	display: flex;
+	flex-direction: column;
+	line-height: 1.35;
+}
+
+.sb-next-action-label {
+	font-size: 11.5px;
+	text-transform: uppercase;
+	letter-spacing: .6px;
+	color: var(--sb-muted);
+	font-weight: 600;
+}
+
+.sb-next-action-text strong {
+	font-size: 16px;
+	color: var(--sb-navy);
+}
+
+.sb-next-action-btns {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
+.sb-next-action-btns form {
+	margin: 0;
+}
+
+.sb-btn-primary {
+	padding: 11px 22px;
+	font-size: 15px;
+	border-radius: 10px;
+	box-shadow: 0 2px 8px rgba(0, 80, 230, .35);
+}
+
+.sb-btn-secondary {
+	background: var(--sb-white);
+	color: var(--sb-blue-dark);
+	border: 1px solid var(--sb-border);
+}
+
+.sb-btn-secondary:hover {
+	background: var(--sb-mist);
+	border-color: var(--sb-blue);
+	color: var(--sb-blue-dark);
+}
+
+.sb-btn-danger {
+	background: var(--sb-white);
+	color: var(--sb-danger);
+	border: 1px solid #fecaca;
+}
+
+.sb-btn-danger:hover {
+	background: #fef2f2;
+	border-color: var(--sb-danger);
+	color: var(--sb-danger);
+}
+
+.sb-actions {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+
+.sb-actions form {
+	margin: 0;
+}
+
+/* Jarak antar-seksi vertikal di dalam fragmen */
+.sb-section {
+	margin-bottom: 18px;
+}
+
+/* Baris filter ringkas (form GET di atas daftar) */
+.sb-filterbar {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	flex-wrap: wrap;
+	margin-bottom: 14px;
+	font-size: 14px;
+}
+
 /* ── Responsif ───────────────────────────────────────────────────────── */
 @media (max-width: 720px) {
 	.sb-app.sb-container {
@@ -351,5 +731,37 @@ a.sb-tile:hover {
 	.sb-app table th,
 	.sb-app table td {
 		padding: 8px;
+	}
+
+	.sb-appbar {
+		padding: 14px 14px 10px;
+		border-radius: 12px;
+	}
+
+	.sb-brand-name {
+		font-size: 17px;
+	}
+
+	.sb-mainnav {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		padding-bottom: 4px;
+	}
+
+	.sb-app .sb-mainnav a {
+		white-space: nowrap;
+	}
+
+	.sb-stepper {
+		padding: 12px;
+	}
+
+	.sb-next-action {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.sb-next-action-btns {
+		justify-content: flex-start;
 	}
 }

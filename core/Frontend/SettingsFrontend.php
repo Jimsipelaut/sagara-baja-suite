@@ -98,11 +98,7 @@ class SettingsFrontend {
 			return self::render_denied_view( 'Halaman pengaturan toko hanya untuk Super Admin (sb_owner).' );
 		}
 		SyncEngine::enqueue();
-		$notice = '';
-		if ( isset( $_GET['saved'] ) && sanitize_text_field( wp_unslash( $_GET['saved'] ) ) === '1' ) {
-			$notice = '<div style="background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d;padding:12px 16px;border-radius:10px;margin-bottom:16px;">Pengaturan berhasil disimpan.</div>';
-		}
-		return self::wrap( $notice . '<div' . SyncEngine::fragment_attrs( 'settings' ) . '>' . self::render_fragment( [] ) . '</div>' );
+		return AppShell::page( 'pengaturan', 'settings', [], self::render_fragment( [] ) );
 	}
 
 	/**
@@ -120,10 +116,11 @@ class SettingsFrontend {
 		}
 		$s = SettingsRepository::get_all();
 		ob_start();
+		echo AppShell::head( 'Pengaturan Toko', self::page_url() );
 		?>
-		<h2 style="margin:0 0 6px;font-size:22px;">Pengaturan Toko</h2>
-		<p style="margin:0 0 18px;color:#64748b;font-size:14px;">Nama, kontak, logo, dan jam operasional toko. Perubahan berlaku untuk semua dokumen dan halaman depan. Hanya Super Admin yang dapat mengubah halaman ini.</p>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:20px;display:grid;gap:14px;max-width:760px;">
+		<?php if ( isset( $_GET['saved'] ) && sanitize_text_field( wp_unslash( $_GET['saved'] ) ) === '1' ) : ?><div class="sb-notice sb-notice-success">Pengaturan berhasil disimpan.</div><?php endif; ?>
+		<p class="sb-card-sub" style="margin-bottom:18px;">Nama, kontak, logo, dan jam operasional toko. Perubahan berlaku untuk semua dokumen dan halaman depan. Hanya Super Admin yang dapat mengubah halaman ini.</p>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card" style="display:grid;gap:14px;max-width:760px;">
 			<input type="hidden" name="action" value="sb_fe_save_settings">
 			<?php wp_nonce_field( 'sb_fe_save_settings_action' ); ?>
 			<label style="display:grid;gap:6px;font-size:14px;">Nama Toko / Usaha
@@ -169,7 +166,7 @@ class SettingsFrontend {
 					<input type="text" name="currency_symbol" value="<?php echo esc_attr( (string) ( $s['currency_symbol'] ?? 'Rp' ) ); ?>" readonly style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">
 				</label>
 			</div>
-			<p style="margin:4px 0 0;"><button type="submit" style="background:#0050f0;color:#fff;border:0;padding:11px 22px;border-radius:8px;cursor:pointer;font-size:14px;">Simpan Pengaturan</button></p>
+			<p style="margin:4px 0 0;"><button type="submit" class="sb-btn sb-btn-primary">Simpan Pengaturan</button></p>
 		</form>
 		<?php
 		return (string) ob_get_clean();

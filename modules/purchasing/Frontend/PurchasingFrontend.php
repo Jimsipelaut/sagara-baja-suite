@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Frontend;
 
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Document\NumberingService;
@@ -169,7 +170,53 @@ class PurchasingFrontend {
 		}
 		SyncEngine::enqueue();
 		$params = self::current_params();
-		return self::wrap( '<div' . SyncEngine::fragment_attrs( 'purchasing', $params ) . '>' . self::render_fragment( $params ) . '</div>' );
+		return AppShell::page( 'pembelian', 'purchasing', $params, self::render_fragment( $params ) );
+	}
+
+	/**
+	 * Tab modul Pembelian (Fase 3.1): Daftar PO | Supplier — berpindah
+	 * via fragmen AJAX, master supplier bukan lagi tombol terpisah.
+	 */
+	private static function render_tabs( string $active ): string {
+		return AppShell::tabs(
+			[
+				[
+					'key'    => 'po',
+					'label'  => 'Daftar PO',
+					'url'    => self::page_url(),
+					'params' => [ 'view' => '', 'po_id' => 0, 'status' => '', 'supplier_edit' => 0 ],
+				],
+				[
+					'key'    => 'suppliers',
+					'label'  => 'Supplier',
+					'url'    => add_query_arg( 'view', 'suppliers', self::page_url() ),
+					'params' => [ 'view' => 'suppliers', 'po_id' => 0, 'status' => '', 'supplier_edit' => 0 ],
+				],
+			],
+			$active
+		);
+	}
+
+	/**
+	 * Indeks tahap stepper PO (Fase 3.1): Draft(0) → Disetujui(1) →
+	 * Penerimaan Barang(2) → Pembayaran(3) → Selesai(4). Tahap semasa
+	 * adalah pekerjaan berikutnya yang menunggu: PO disetujui menunggu
+	 * penerimaan (2), diterima penuh dengan sisa hutang menunggu
+	 * pembayaran (3), diterima + lunas selesai (4).
+	 *
+	 * @param array $po
+	 * @param array $out Ringkasan hutang dari SupplierPaymentService::getOutstanding().
+	 */
+	public static function po_stage( array $po, array $out ): int {
+		switch ( (string) ( $po['status'] ?? '' ) ) {
+			case 'disetujui':
+			case 'diterima_sebagian':
+				return 2;
+			case 'diterima':
+				return (int) ( $out['outstanding'] ?? 0 ) <= 0 ? 4 : 3;
+			default: // draft, batal, dan status tak dikenal mulai dari Draft.
+				return 0;
+		}
 	}
 
 	/**
@@ -233,28 +280,28 @@ class PurchasingFrontend {
 		$can_manage = current_user_can( 'sb_manage_purchasing' );
 
 		ob_start();
+		echo AppShell::head( 'Pembelian', self::page_url() );
+		echo self::render_tabs( 'po' );
 		?>
-		<h2 style="margin:0 0 16px;font-size:24px;">Pembelian — Daftar PO</h2>
-		<?php if ( isset( $_GET['created'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Draft PO baru berhasil dibuat.</div><?php endif; ?>
+		<?php if ( isset( $_GET['created'] ) ) : ?><div class="sb-notice sb-notice-success">Draft PO baru berhasil dibuat.</div><?php endif; ?>
 		<?php if ( $can_manage ) : ?>
-			<p style="margin:0 0 14px;display:flex;gap:10px;flex-wrap:wrap;">
-				<a href="<?php echo esc_url( add_query_arg( 'view', 'new', self::page_url() ) ); ?>" style="background:#0050f0;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">+ Buat PO Baru</a>
-				<a href="<?php echo esc_url( add_query_arg( 'view', 'suppliers', self::page_url() ) ); ?>" style="background:#fff;color:#0f172a;border:1px solid #cbd5e1;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Master Supplier</a>
+			<p class="sb-actions" style="margin-bottom:14px;">
+				<a class="sb-btn sb-btn-primary" href="<?php echo esc_url( add_query_arg( 'view', 'new', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'new', 'po_id' => 0, 'status' => '', 'supplier_edit' => 0 ] ); ?>>+ Buat PO Baru</a>
 			</p>
 		<?php endif; ?>
-		<form method="get" style="margin-bottom:14px;font-size:14px;">
+		<form method="get" class="sb-filterbar" data-sb-nav-form>
 			<label>Status:
-				<select name="status" onchange="this.form.submit()" style="padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+				<select name="status" onchange="this.form.submit()">
 					<?php foreach ( [ '' => '— Semua —', 'draft' => 'Draft', 'disetujui' => 'Disetujui', 'diterima_sebagian' => 'Diterima Sebagian', 'diterima' => 'Diterima', 'batal' => 'Batal' ] as $value => $label ) : ?>
 						<option value="<?php echo esc_attr( $value ); ?>" <?php echo $status_filter === $value ? 'selected' : ''; ?>><?php echo esc_html( $label ); ?></option>
 					<?php endforeach; ?>
 				</select>
 			</label>
 		</form>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;">
-					<th style="padding:12px;">No. PO</th><th style="padding:12px;">Tanggal</th><th style="padding:12px;">Supplier</th><th style="padding:12px;">Total</th><th style="padding:12px;">Dibayar</th><th style="padding:12px;">Sisa Hutang</th><th style="padding:12px;">Status PO</th><th style="padding:12px;">Status Bayar</th>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr>
+					<th>No. PO</th><th>Tanggal</th><th>Supplier</th><th>Total</th><th>Dibayar</th><th>Sisa Hutang</th><th>Status PO</th><th>Status Bayar</th>
 				</tr></thead>
 				<tbody>
 				<?php foreach ( $pos as $po ) : ?>
@@ -263,15 +310,15 @@ class PurchasingFrontend {
 					$outstanding = (int) $po['grand_total'] - (int) $po['paid_amount'];
 					$pay_status  = $outstanding === 0 ? 'Lunas' : ( (int) $po['paid_amount'] > 0 ? 'Sebagian' : 'Belum Bayar' );
 					?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><a href="<?php echo esc_url( self::detail_url( (int) $po['id'] ) ); ?>" style="color:#2563eb;font-weight:600;text-decoration:none;"><?php echo esc_html( $po['doc_number'] ); ?></a></td>
-						<td style="padding:12px;"><?php echo esc_html( $po['po_date'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( $supplier['name'] ?? ( 'ID#' . (int) $po['supplier_id'] ) ); ?></td>
-						<td style="padding:12px;">Rp <?php echo esc_html( number_format( (int) $po['grand_total'], 0, ',', '.' ) ); ?></td>
-						<td style="padding:12px;">Rp <?php echo esc_html( number_format( (int) $po['paid_amount'], 0, ',', '.' ) ); ?></td>
-						<td style="padding:12px;"><strong>Rp <?php echo esc_html( number_format( $outstanding, 0, ',', '.' ) ); ?></strong></td>
-						<td style="padding:12px;"><?php echo esc_html( self::status_label( (string) $po['status'] ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( $pay_status ); ?></td>
+					<tr>
+						<td><a href="<?php echo esc_url( self::detail_url( (int) $po['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'po_id' => (int) $po['id'], 'status' => '', 'supplier_edit' => 0 ] ); ?>><strong><?php echo esc_html( $po['doc_number'] ); ?></strong></a></td>
+						<td><?php echo esc_html( $po['po_date'] ); ?></td>
+						<td><?php echo esc_html( $supplier['name'] ?? ( 'ID#' . (int) $po['supplier_id'] ) ); ?></td>
+						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $po['grand_total'], 0, ',', '.' ) ); ?></td>
+						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $po['paid_amount'], 0, ',', '.' ) ); ?></td>
+						<td class="sb-num"><strong>Rp <?php echo esc_html( number_format( $outstanding, 0, ',', '.' ) ); ?></strong></td>
+						<td><?php echo esc_html( self::status_label( (string) $po['status'] ) ); ?></td>
+						<td><?php echo esc_html( $pay_status ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				<?php if ( ! $pos ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada PO.</td></tr><?php endif; ?>
@@ -308,58 +355,85 @@ class PurchasingFrontend {
 		$pay_label = $out['status'] === 'lunas' ? 'Lunas' : ( $out['status'] === 'sebagian' ? 'Sebagian' : 'Belum Bayar' );
 
 		ob_start();
+		echo MoneyFormat::script();
+		echo AppShell::head( 'Pembelian', self::page_url(), 'Detail ' . (string) $po['doc_number'] );
 		?>
-		<?php echo MoneyFormat::script(); ?>
-		<h2 style="margin:0 0 4px;font-size:24px;">Detail PO <?php echo esc_html( $po['doc_number'] ); ?></h2>
-		<p style="margin:0 0 16px;color:#64748b;font-size:14px;">
+		<p class="sb-card-sub" style="margin-bottom:16px;">
 			Supplier: <strong><?php echo esc_html( $supplier['name'] ?? ( 'ID#' . (int) $po['supplier_id'] ) ); ?></strong> ·
-			Tanggal: <?php echo esc_html( $po['po_date'] ); ?> · Status: <strong><?php echo esc_html( self::status_label( (string) $po['status'] ) ); ?></strong> ·
-			<a href="<?php echo esc_url( self::page_url() ); ?>">Semua PO</a>
+			Tanggal: <?php echo esc_html( $po['po_date'] ); ?> · Status: <strong><?php echo esc_html( self::status_label( (string) $po['status'] ) ); ?></strong>
 		</p>
-		<?php if ( isset( $_GET['paid'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Pembayaran hutang berhasil dicatat.</div><?php endif; ?>
-		<?php if ( isset( $_GET['received'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Penerimaan barang berhasil dicatat.</div><?php endif; ?>
-		<?php if ( isset( $_GET['updated'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Draft PO berhasil diubah.</div><?php endif; ?>
-		<?php if ( isset( $_GET['approved'] ) ) : ?><div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">PO berhasil disetujui.</div><?php endif; ?>
-		<?php if ( isset( $_GET['cancelled'] ) ) : ?><div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;margin-bottom:14px;">PO dibatalkan.</div><?php endif; ?>
+		<?php if ( isset( $_GET['paid'] ) ) : ?><div class="sb-notice sb-notice-success">Pembayaran hutang berhasil dicatat.</div><?php endif; ?>
+		<?php if ( isset( $_GET['received'] ) ) : ?><div class="sb-notice sb-notice-success">Penerimaan barang berhasil dicatat.</div><?php endif; ?>
+		<?php if ( isset( $_GET['updated'] ) ) : ?><div class="sb-notice sb-notice-success">Draft PO berhasil diubah.</div><?php endif; ?>
+		<?php if ( isset( $_GET['approved'] ) ) : ?><div class="sb-notice sb-notice-success">PO berhasil disetujui.</div><?php endif; ?>
+		<?php if ( isset( $_GET['cancelled'] ) ) : ?><div class="sb-notice sb-notice-error">PO dibatalkan.</div><?php endif; ?>
 
-		<?php if ( $can_manage && $is_draft ) : ?>
-			<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
-				<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'edit', 'po_id' => $po_id ], self::page_url() ) ); ?>" style="background:#fff;color:#0f172a;border:1px solid #cbd5e1;padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600;font-size:14px;">Ubah PO</a>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="margin:0;">
+		<?php
+		// Stepper tahapan + satu aksi utama berikutnya (Fase 3.1): alur PO
+		// dibaca dari atas ke bawah — tahap semasa ter-highlight, dan hanya
+		// aksi lanjutan yang relevan yang tampil menonjol.
+		if ( $po['status'] !== 'batal' ) {
+			echo AppShell::stepper( [ 'Draft', 'Disetujui', 'Penerimaan Barang', 'Pembayaran', 'Selesai' ], self::po_stage( $po, $out ) );
+			if ( $can_manage && $is_draft ) {
+				ob_start();
+				?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form>
 					<input type="hidden" name="action" value="sb_fe_po_approve">
 					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_approve' ) ); ?>">
 					<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
-					<button type="submit" style="padding:10px 16px;background:#059669;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Setujui PO</button>
+					<button type="submit" class="sb-btn sb-btn-primary">Setujui PO</button>
 				</form>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan PO ini?" style="margin:0;display:flex;gap:8px;">
+				<?php
+				$primary = (string) ob_get_clean();
+				ob_start();
+				?>
+				<a class="sb-btn sb-btn-secondary" href="<?php echo esc_url( add_query_arg( [ 'view' => 'edit', 'po_id' => $po_id ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'edit', 'po_id' => $po_id, 'status' => '', 'supplier_edit' => 0 ] ); ?>>Ubah PO</a>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan PO ini?" style="display:flex;gap:8px;">
 					<input type="hidden" name="action" value="sb_fe_po_cancel">
 					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_cancel' ) ); ?>">
 					<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
-					<input type="text" name="reason" placeholder="Alasan batal" required style="padding:9px;border:1px solid #cbd5e1;border-radius:8px;">
-					<button type="submit" style="padding:10px 16px;background:#dc2626;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Batalkan PO</button>
+					<input type="text" name="reason" placeholder="Alasan batal" required>
+					<button type="submit" class="sb-btn sb-btn-danger">Batalkan</button>
 				</form>
-			</div>
-		<?php endif; ?>
+				<?php
+				$secondary = (string) ob_get_clean();
+				echo AppShell::next_action( 'Setujui PO ini, atau ubah dulu bila ada yang keliru', $primary, $secondary );
+			} elseif ( $can_receive ) {
+				$primary = '<a class="sb-btn sb-btn-primary" href="#sb-po-receive">' . ( $po['status'] === 'diterima_sebagian' ? 'Terima Lanjutan' : 'Terima Barang' ) . '</a>';
+				$secondary = $can_pay ? '<a class="sb-btn sb-btn-secondary" href="#sb-po-pay">Catat Pembayaran</a>' : '';
+				echo AppShell::next_action(
+					$po['status'] === 'diterima_sebagian' ? 'Terima sisa barang, atau catat pembayaran untuk yang sudah diterima' : 'Terima barang dari supplier lewat formulir penerimaan di bawah',
+					$primary,
+					$secondary
+				);
+			} elseif ( $can_pay ) {
+				echo AppShell::next_action(
+					'Catat pembayaran hutang ke supplier — sisa Rp ' . number_format( (int) $out['outstanding'], 0, ',', '.' ),
+					'<a class="sb-btn sb-btn-primary" href="#sb-po-pay">Catat Pembayaran</a>'
+				);
+			}
+		}
+		?>
 
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;font-size:14px;">
+		<div class="sb-card sb-section" style="font-size:14px;">
 			<p style="margin:0 0 6px;">Total PO: <strong>Rp <?php echo esc_html( number_format( (int) $out['grand_total'], 0, ',', '.' ) ); ?></strong></p>
 			<p style="margin:0 0 6px;">Sudah Dibayar: Rp <?php echo esc_html( number_format( (int) $out['paid_amount'], 0, ',', '.' ) ); ?></p>
 			<p style="margin:0;">Sisa Hutang: <strong>Rp <?php echo esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ); ?></strong> · Status Bayar: <?php echo esc_html( $pay_label ); ?></p>
 			<?php if ( $po['status'] === 'batal' && ! empty( $po['cancel_reason'] ) ) : ?><p style="margin:6px 0 0;">Alasan Batal: <?php echo esc_html( $po['cancel_reason'] ); ?></p><?php endif; ?>
 		</div>
 
-		<h3 style="margin:0 0 10px;">Baris Barang</h3>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;margin-bottom:18px;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Produk</th><th style="padding:12px;">Qty Dipesan</th><th style="padding:12px;">Qty Diterima</th><th style="padding:12px;">Harga Satuan</th><th style="padding:12px;">Total Baris</th></tr></thead>
+		<h3>Baris Barang</h3>
+		<div class="sb-table-wrap sb-section">
+			<table>
+				<thead><tr><th>Produk</th><th>Qty Dipesan</th><th>Qty Diterima</th><th>Harga Satuan</th><th>Total Baris</th></tr></thead>
 				<tbody>
 				<?php foreach ( $items as $item ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><?php echo esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? ( 'ID#' . (int) $item['product_id'] ) ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $item['qty_ordered'] . ' ' . ( $item['unit_name'] ?? '' ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $item['qty_received'] ); ?></td>
-						<td style="padding:12px;">Rp <?php echo esc_html( number_format( (int) $item['unit_cost'], 0, ',', '.' ) ); ?></td>
-						<td style="padding:12px;">Rp <?php echo esc_html( number_format( (int) $item['line_total'], 0, ',', '.' ) ); ?></td>
+					<tr>
+						<td><?php echo esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? ( 'ID#' . (int) $item['product_id'] ) ) ); ?></td>
+						<td><?php echo esc_html( (string) $item['qty_ordered'] . ' ' . ( $item['unit_name'] ?? '' ) ); ?></td>
+						<td><?php echo esc_html( (string) $item['qty_received'] ); ?></td>
+						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $item['unit_cost'], 0, ',', '.' ) ); ?></td>
+						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $item['line_total'], 0, ',', '.' ) ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				</tbody>
@@ -367,31 +441,31 @@ class PurchasingFrontend {
 		</div>
 
 		<?php if ( $can_receive ) : ?>
-			<h3 style="margin:0 0 10px;">Penerimaan Barang</h3>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;">
+			<h3 id="sb-po-receive">Penerimaan Barang</h3>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 				<input type="hidden" name="action" value="sb_fe_goods_receipt">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_goods_receipt' ) ); ?>">
 				<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
-				<table style="width:100%;border-collapse:collapse;font-size:14px;margin-bottom:12px;">
-					<thead><tr style="text-align:left;"><th style="padding:8px;">Produk</th><th style="padding:8px;">Sisa Belum Diterima</th><th style="padding:8px;">Qty Diterima Sekarang</th></tr></thead>
+				<table style="margin-bottom:12px;">
+					<thead><tr><th>Produk</th><th>Sisa Belum Diterima</th><th>Qty Diterima Sekarang</th></tr></thead>
 					<tbody>
 					<?php foreach ( $items as $item ) : ?>
 						<?php $remaining = (float) $item['qty_ordered'] - (float) $item['qty_received']; ?>
-						<tr style="border-top:1px solid #e2e8f0;">
-							<td style="padding:8px;"><?php echo esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? ( 'ID#' . (int) $item['product_id'] ) ) ); ?></td>
-							<td style="padding:8px;"><?php echo esc_html( rtrim( rtrim( number_format( $remaining, 2, ',', '.' ), '0' ), ',' ) ); ?></td>
-							<td style="padding:8px;"><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty[<?php echo esc_attr( (int) $item['id'] ); ?>]" value="0" style="width:130px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
+						<tr>
+							<td><?php echo esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? ( 'ID#' . (int) $item['product_id'] ) ) ); ?></td>
+							<td><?php echo esc_html( rtrim( rtrim( number_format( $remaining, 2, ',', '.' ), '0' ), ',' ) ); ?></td>
+							<td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty[<?php echo esc_attr( (int) $item['id'] ); ?>]" value="0" style="width:130px;"></td>
 						</tr>
 					<?php endforeach; ?>
 					</tbody>
 				</table>
-				<label style="font-size:13px;">Catatan<br><input type="text" name="notes" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;margin-bottom:12px;"></label>
-				<button type="submit" style="padding:11px 18px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Catat Penerimaan</button>
+				<label style="font-size:13px;">Catatan<br><input type="text" name="notes" style="width:100%;margin-bottom:12px;"></label>
+				<button type="submit" class="sb-btn">Catat Penerimaan</button>
 			</form>
 		<?php endif; ?>
 
-		<h3 style="margin:0 0 10px;">Tanda Terima</h3>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:6px 16px;margin-bottom:18px;">
+		<h3>Tanda Terima</h3>
+		<div class="sb-card sb-section" style="padding-top:6px;padding-bottom:6px;">
 			<?php if ( ! $receipts ) : ?>
 				<p style="font-size:14px;color:#64748b;">Belum ada penerimaan barang untuk PO ini.</p>
 			<?php else : ?>
@@ -408,8 +482,8 @@ class PurchasingFrontend {
 			<?php endif; ?>
 		</div>
 
-		<h3 style="margin:0 0 10px;">Riwayat Pembayaran Hutang</h3>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:6px 16px;margin-bottom:18px;">
+		<h3>Riwayat Pembayaran Hutang</h3>
+		<div class="sb-card sb-section" style="padding-top:6px;padding-bottom:6px;">
 			<?php if ( ! $payments ) : ?>
 				<p style="font-size:14px;color:#64748b;">Belum ada pembayaran untuk PO ini.</p>
 			<?php else : ?>
@@ -420,26 +494,26 @@ class PurchasingFrontend {
 		</div>
 
 		<?php if ( $can_pay ) : ?>
-			<h3 style="margin:0 0 10px;">Catat Pembayaran Hutang</h3>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;max-width:560px;">
+			<h3 id="sb-po-pay">Catat Pembayaran Hutang</h3>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card" style="max-width:560px;">
 				<input type="hidden" name="action" value="sb_fe_supplier_payment">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_supplier_payment' ) ); ?>">
 				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Jumlah Bayar (Rp) — sisa hutang Rp <?php echo esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ); ?><br>
-					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $out['outstanding'] ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $out['outstanding'] ) ); ?>" required style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Metode<br>
-					<select name="method" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select></label>
+					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Tanggal Bayar<br>
-					<input type="date" name="payment_date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<input type="date" name="payment_date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Referensi (no. bukti transfer / kuitansi)<br>
-					<input type="text" name="reference" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<input type="text" name="reference" style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:12px;">Catatan<br>
-					<input type="text" name="notes" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-				<button type="submit" style="padding:11px 18px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Simpan Pembayaran</button>
+					<input type="text" name="notes" style="width:100%;"></label>
+				<button type="submit" class="sb-btn">Simpan Pembayaran</button>
 			</form>
 		<?php elseif ( $out['outstanding'] <= 0 ) : ?>
-			<p style="font-size:14px;"><strong>PO ini sudah lunas.</strong></p>
+			<div class="sb-notice sb-notice-success"><strong><?php echo $po['status'] === 'diterima' ? 'PO selesai — barang diterima penuh dan hutang sudah lunas.' : 'PO ini sudah lunas.'; ?></strong></div>
 		<?php elseif ( ! $can_manage ) : ?>
 			<p style="font-size:14px;color:#64748b;">Anda hanya bisa melihat — pencatatan pembayaran butuh hak kelola pembelian.</p>
 		<?php elseif ( ! $receipts ) : ?>
@@ -472,10 +546,10 @@ class PurchasingFrontend {
 		$rows       = $items ?: [ null ];
 
 		ob_start();
+		echo MoneyFormat::script();
+		echo AppShell::head( 'Pembelian', self::page_url(), $is_edit ? 'Ubah PO ' . (string) $po['doc_number'] : 'Buat PO Baru' );
 		?>
-		<?php echo MoneyFormat::script(); ?>
-		<h2 style="margin:0 0 16px;font-size:24px;"><?php echo $is_edit ? 'Ubah PO ' . esc_html( (string) $po['doc_number'] ) : 'Buat Purchase Order'; ?></h2>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card">
 			<input type="hidden" name="action" value="sb_fe_po_save">
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_save' ) ); ?>">
 			<input type="hidden" name="po_id" value="<?php echo esc_attr( $is_edit ? (int) $po['id'] : 0 ); ?>">
@@ -533,8 +607,12 @@ class PurchasingFrontend {
 				<label style="font-size:13px;">Catatan / Syarat<br>
 					<input type="text" name="notes" value="<?php echo esc_attr( (string) ( $po['notes'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 			</div>
-			<button type="submit" style="padding:11px 20px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;"><?php echo $is_edit ? 'Simpan Perubahan PO' : 'Simpan Draft PO'; ?></button>
-			<a href="<?php echo esc_url( self::page_url() ); ?>" style="margin-left:10px;font-size:14px;">Batal</a>
+			<button type="submit" class="sb-btn sb-btn-primary"><?php echo $is_edit ? 'Simpan Perubahan PO' : 'Simpan Draft PO'; ?></button>
+			<?php if ( $is_edit ) : ?>
+				<a href="<?php echo esc_url( self::detail_url( (int) $po['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'po_id' => (int) $po['id'], 'status' => '', 'supplier_edit' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal</a>
+			<?php else : ?>
+				<a href="<?php echo esc_url( self::page_url() ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'po_id' => 0, 'status' => '', 'supplier_edit' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal</a>
+			<?php endif; ?>
 		</form>
 		<?php
 		return (string) ob_get_clean();
@@ -549,11 +627,11 @@ class PurchasingFrontend {
 		$editing    = $edit_id > 0 ? $repo->find( $edit_id ) : null;
 
 		ob_start();
+		echo AppShell::head( 'Pembelian', self::page_url(), 'Supplier' );
+		echo self::render_tabs( 'suppliers' );
 		?>
-		<h2 style="margin:0 0 6px;font-size:24px;">Master Supplier</h2>
-		<p style="margin:0 0 16px;font-size:14px;color:#64748b;"><a href="<?php echo esc_url( self::page_url() ); ?>">← Kembali ke daftar PO</a></p>
 		<?php if ( $can_manage ) : ?>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;max-width:640px;">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:640px;">
 				<input type="hidden" name="action" value="sb_fe_supplier_save">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_supplier_save' ) ); ?>">
 				<input type="hidden" name="supplier_id" value="<?php echo esc_attr( $editing ? (int) $editing['id'] : 0 ); ?>">
@@ -565,24 +643,24 @@ class PurchasingFrontend {
 					<label style="font-size:13px;">Alamat<br><textarea name="address" rows="2" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $editing['address'] ?? '' ) ); ?></textarea></label>
 					<label style="font-size:13px;">Catatan<br><input type="text" name="notes" value="<?php echo esc_attr( (string) ( $editing['notes'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				</div>
-				<p style="margin:14px 0 0;"><button type="submit" style="padding:10px 18px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Simpan Supplier</button>
-				<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( 'view', 'suppliers', self::page_url() ) ); ?>" style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
+				<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Simpan Supplier</button>
+				<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( 'view', 'suppliers', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'suppliers', 'po_id' => 0, 'status' => '', 'supplier_edit' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
 			</form>
 		<?php endif; ?>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Kode</th><th style="padding:12px;">Nama</th><th style="padding:12px;">Telepon</th><th style="padding:12px;">Alamat</th><th style="padding:12px;">Status</th><?php if ( $can_manage ) : ?><th style="padding:12px;">Aksi</th><?php endif; ?></tr></thead>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>Kode</th><th>Nama</th><th>Telepon</th><th>Alamat</th><th>Status</th><?php if ( $can_manage ) : ?><th>Aksi</th><?php endif; ?></tr></thead>
 				<tbody>
 				<?php foreach ( $rows as $s ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><?php echo esc_html( $s['code'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( $s['name'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) ( $s['phone'] ?? '' ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) ( $s['address'] ?? '' ) ); ?></td>
-						<td style="padding:12px;"><?php echo (int) ( $s['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></td>
+					<tr>
+						<td><?php echo esc_html( $s['code'] ); ?></td>
+						<td><?php echo esc_html( $s['name'] ); ?></td>
+						<td><?php echo esc_html( (string) ( $s['phone'] ?? '' ) ); ?></td>
+						<td><?php echo esc_html( (string) ( $s['address'] ?? '' ) ); ?></td>
+						<td><?php echo (int) ( $s['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></td>
 						<?php if ( $can_manage ) : ?>
-							<td style="padding:12px;white-space:nowrap;">
-								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'suppliers', 'supplier_edit' => (int) $s['id'] ], self::page_url() ) ); ?>" style="color:#2563eb;">Ubah</a>
+							<td style="white-space:nowrap;">
+								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'suppliers', 'supplier_edit' => (int) $s['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'suppliers', 'po_id' => 0, 'status' => '', 'supplier_edit' => (int) $s['id'] ] ); ?>>Ubah</a>
 								<?php if ( (int) ( $s['is_active'] ?? 1 ) === 1 ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Nonaktifkan supplier ini?" style="display:inline;margin-left:8px;">
 										<input type="hidden" name="action" value="sb_fe_supplier_deactivate">

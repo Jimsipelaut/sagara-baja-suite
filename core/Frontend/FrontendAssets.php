@@ -41,6 +41,7 @@ class FrontendAssets {
 			'sb_hr',
 			'sb_payroll',
 			'sb_scan_attendance',
+			'sb_settings',
 		];
 	}
 
@@ -56,6 +57,7 @@ class FrontendAssets {
 			'karyawan',
 			'penggajian',
 			'scan-absensi',
+			'pengaturan',
 		];
 	}
 

@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Payroll\Frontend;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
@@ -120,7 +121,7 @@ class PayrollFrontend {
 		}
 		SyncEngine::enqueue();
 		$params = self::current_params();
-		return self::wrap( '<div' . SyncEngine::fragment_attrs( 'payroll', $params ) . '>' . self::render_fragment( $params ) . '</div>' );
+		return AppShell::page( 'penggajian', 'payroll', $params, self::render_fragment( $params ) );
 	}
 
 	/**
@@ -174,15 +175,43 @@ class PayrollFrontend {
 	private static function notices(): string {
 		$out = '';
 		if ( isset( $_GET['processed'] ) ) {
-			$out .= '<div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Periode berhasil diproses menjadi draft.</div>';
+			$out .= '<div class="sb-notice sb-notice-success">Periode berhasil diproses menjadi draft.</div>';
 		}
 		if ( isset( $_GET['locked'] ) ) {
-			$out .= '<div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:12px 16px;margin-bottom:14px;">Periode berhasil dikunci dan jurnal gaji diposting.</div>';
+			$out .= '<div class="sb-notice sb-notice-success">Periode berhasil dikunci dan jurnal gaji diposting.</div>';
 		}
 		if ( ! empty( $_GET['payroll_error'] ) ) {
-			$out .= '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:12px 16px;margin-bottom:14px;">' . esc_html( sanitize_text_field( $_GET['payroll_error'] ) ) . '</div>';
+			$out .= '<div class="sb-notice sb-notice-error">' . esc_html( sanitize_text_field( $_GET['payroll_error'] ) ) . '</div>';
 		}
 		return $out;
+	}
+
+	/**
+	 * Pilihan view Penggajian (Fase 3.1): pil navigasi antar-view yang
+	 * berpindah via fragmen AJAX — Periode | Laporan | Lembur | Kasbon |
+	 * Gaji Pokok | Komponen Gaji (Super Admin).
+	 */
+	private static function render_view_pills( string $active ): string {
+		$base  = [ 'period' => '', 'component_edit' => 0 ];
+		$items = [
+			[ 'key' => '', 'label' => 'Periode', 'url' => self::page_url(), 'params' => array_merge( $base, [ 'view' => '' ] ) ],
+			[ 'key' => 'report', 'label' => 'Laporan Penggajian', 'url' => add_query_arg( 'view', 'report', self::page_url() ), 'params' => array_merge( $base, [ 'view' => 'report' ] ) ],
+			[ 'key' => 'overtime', 'label' => 'Lembur', 'url' => add_query_arg( 'view', 'overtime', self::page_url() ), 'params' => array_merge( $base, [ 'view' => 'overtime' ] ) ],
+			[ 'key' => 'advances', 'label' => 'Kasbon', 'url' => add_query_arg( 'view', 'advances', self::page_url() ), 'params' => array_merge( $base, [ 'view' => 'advances' ] ) ],
+			[ 'key' => 'salaries', 'label' => 'Gaji Pokok', 'url' => add_query_arg( 'view', 'salaries', self::page_url() ), 'params' => array_merge( $base, [ 'view' => 'salaries' ] ) ],
+		];
+		if ( current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
+			$items[] = [ 'key' => 'components', 'label' => 'Komponen Gaji (Super Admin)', 'url' => add_query_arg( 'view', 'components', self::page_url() ), 'params' => array_merge( $base, [ 'view' => 'components' ] ) ];
+		}
+		ob_start();
+		?>
+		<div class="sb-pills">
+			<?php foreach ( $items as $item ) : ?>
+				<a class="sb-pill<?php echo $item['key'] === $active ? ' is-active' : ''; ?>" href="<?php echo esc_url( $item['url'] ); ?>"<?php echo SyncEngine::nav_attrs( $item['params'] ); ?>><?php echo esc_html( $item['label'] ); ?></a>
+			<?php endforeach; ?>
+		</div>
+		<?php
+		return (string) ob_get_clean();
 	}
 
 	private static function render_list(): string {
@@ -194,36 +223,29 @@ class PayrollFrontend {
 		$can_process = current_user_can( 'sb_process_payroll' );
 
 		ob_start();
+		echo AppShell::head( 'Penggajian', self::page_url() );
+		echo self::render_view_pills( '' );
 		?>
-		<h2 style="margin:0 0 16px;font-size:24px;">Penggajian</h2>
 		<?php echo self::notices(); ?>
-		<p style="margin:0 0 14px;font-size:14px;display:flex;gap:14px;flex-wrap:wrap;">
-			<a href="<?php echo esc_url( add_query_arg( 'view', 'report', self::page_url() ) ); ?>" style="color:#2563eb;">Laporan Penggajian</a>
-			<a href="<?php echo esc_url( add_query_arg( 'view', 'overtime', self::page_url() ) ); ?>" style="color:#2563eb;">Lembur</a>
-			<a href="<?php echo esc_url( add_query_arg( 'view', 'advances', self::page_url() ) ); ?>" style="color:#2563eb;">Kasbon</a>
-			<a href="<?php echo esc_url( add_query_arg( 'view', 'salaries', self::page_url() ) ); ?>" style="color:#2563eb;">Gaji Pokok</a>
-			<?php if ( current_user_can( Capabilities::MANAGE_SETTINGS ) ) : ?><a href="<?php echo esc_url( add_query_arg( 'view', 'components', self::page_url() ) ); ?>" style="color:#2563eb;">Komponen Gaji (Super Admin)</a><?php endif; ?>
-		</p>
-
 		<?php if ( $can_process ) : ?>
-			<form method="get" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:16px;font-size:14px;display:flex;gap:12px;align-items:end;flex-wrap:wrap;">
+			<form method="get" class="sb-card sb-section" data-sb-nav-form style="font-size:14px;display:flex;gap:12px;align-items:end;flex-wrap:wrap;">
 				<label>Periode Baru (pratinjau dulu, baru proses)<br>
-					<input type="month" name="period" value="<?php echo esc_attr( date( 'Y-m' ) ); ?>" required style="padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-				<button type="submit" style="padding:9px 18px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Lihat Pratinjau</button>
+					<input type="month" name="period" value="<?php echo esc_attr( date( 'Y-m' ) ); ?>" required></label>
+				<button type="submit" class="sb-btn">Lihat Pratinjau</button>
 			</form>
 		<?php endif; ?>
 
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Periode</th><th style="padding:12px;">Status</th><th style="padding:12px;">Total Bruto</th><th style="padding:12px;">Total Potongan</th><th style="padding:12px;">Total Neto</th></tr></thead>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>Periode</th><th>Status</th><th>Total Bruto</th><th>Total Potongan</th><th>Total Neto</th></tr></thead>
 				<tbody>
 				<?php foreach ( $periods as $p ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><a href="<?php echo esc_url( self::detail_url( (string) $p['period'] ) ); ?>" style="color:#2563eb;font-weight:600;text-decoration:none;"><?php echo esc_html( PayslipService::periodLabel( (string) $p['period'] ) ); ?></a></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $p['status'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) ( $p['total_gross'] ?? 0 ) ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) ( $p['total_deductions'] ?? 0 ) ) ); ?></td>
-						<td style="padding:12px;"><strong><?php echo esc_html( self::rp( (int) ( $p['total_net'] ?? 0 ) ) ); ?></strong></td>
+					<tr>
+						<td><a href="<?php echo esc_url( self::detail_url( (string) $p['period'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'period' => (string) $p['period'], 'component_edit' => 0 ] ); ?>><strong><?php echo esc_html( PayslipService::periodLabel( (string) $p['period'] ) ); ?></strong></a></td>
+						<td><?php echo esc_html( (string) $p['status'] ); ?></td>
+						<td class="sb-num"><?php echo esc_html( self::rp( (int) ( $p['total_gross'] ?? 0 ) ) ); ?></td>
+						<td class="sb-num"><?php echo esc_html( self::rp( (int) ( $p['total_deductions'] ?? 0 ) ) ); ?></td>
+						<td class="sb-num"><strong><?php echo esc_html( self::rp( (int) ( $p['total_net'] ?? 0 ) ) ); ?></strong></td>
 					</tr>
 				<?php endforeach; ?>
 				<?php if ( ! $periods ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada periode penggajian.</td></tr><?php endif; ?>
@@ -250,9 +272,9 @@ class PayrollFrontend {
 		$can_lock    = current_user_can( 'sb_lock_payroll' );
 
 		ob_start();
+		echo AppShell::head( 'Penggajian', self::page_url(), PayslipService::periodLabel( $period ) . ( $row ? ' — ' . (string) $row['status'] : ' — Pratinjau' ) );
+		echo self::render_view_pills( '' );
 		?>
-		<h2 style="margin:0 0 4px;font-size:24px;"><?php echo esc_html( PayslipService::periodLabel( $period ) ); ?><?php echo $row ? ' — ' . esc_html( (string) $row['status'] ) : ' — Pratinjau'; ?></h2>
-		<p style="margin:0 0 16px;color:#64748b;font-size:14px;"><a href="<?php echo esc_url( self::page_url() ); ?>">Semua Periode</a></p>
 		<?php echo self::notices(); ?>
 		<?php
 		if ( $row ) {
@@ -303,10 +325,10 @@ class PayrollFrontend {
 		ob_start();
 		echo MoneyFormat::script();
 		?>
-		<h3 style="margin:0 0 10px;">Ubah Item Draft</h3>
+		<h3>Ubah Item Draft</h3>
 		<?php foreach ( $items as $item ) : ?>
 			<?php $item_components = $component_service->listItemComponents( (int) $item['id'] ); ?>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:16px;margin-bottom:12px;">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card" style="margin-bottom:12px;">
 				<input type="hidden" name="action" value="sb_fe_payroll_update_item">
 				<?php wp_nonce_field( 'sb_fe_payroll_update_item_action' ); ?>
 				<input type="hidden" name="item_id" value="<?php echo esc_attr( (int) $item['id'] ); ?>">
@@ -320,7 +342,7 @@ class PayrollFrontend {
 						<label style="font-size:13px;"><?php echo esc_html( $names[ (int) $ic['component_id'] ] ?? ( 'Komponen #' . (int) $ic['component_id'] ) ); ?> (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="components[<?php echo esc_attr( (int) $ic['component_id'] ); ?>]" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $ic['amount'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<?php endforeach; ?>
 				</div>
-				<p style="margin:12px 0 0;"><button type="submit" style="padding:9px 16px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Simpan Item</button></p>
+				<p style="margin:12px 0 0;"><button type="submit" class="sb-btn">Simpan Item</button></p>
 			</form>
 		<?php endforeach; ?>
 		<?php
@@ -336,24 +358,24 @@ class PayrollFrontend {
 	private static function render_items_table( array $items, bool $stored ): string {
 		ob_start();
 		?>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;margin-bottom:18px;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Kode</th><th style="padding:12px;">Nama</th><th style="padding:12px;">Gaji Pokok</th><th style="padding:12px;">Lembur</th><th style="padding:12px;">Bruto</th><th style="padding:12px;">Kasbon</th><th style="padding:12px;">Potongan</th><th style="padding:12px;">Neto</th><?php echo $stored ? '<th style="padding:12px;">Aksi</th>' : ''; ?></tr></thead>
+		<div class="sb-table-wrap sb-section">
+			<table>
+				<thead><tr><th>Kode</th><th>Nama</th><th>Gaji Pokok</th><th>Lembur</th><th>Bruto</th><th>Kasbon</th><th>Potongan</th><th>Neto</th><?php echo $stored ? '<th>Aksi</th>' : ''; ?></tr></thead>
 				<tbody>
 				<?php if ( ! $items ) : ?><tr><td colspan="<?php echo $stored ? 9 : 8; ?>" style="padding:20px;text-align:center;color:#64748b;">Tidak ada karyawan aktif pada periode ini.</td></tr><?php endif; ?>
 				<?php foreach ( $items as $item ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><strong><?php echo esc_html( (string) ( $item['employee_code'] ?? '' ) ); ?></strong></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) ( $item['name'] ?? '' ) ); ?><br><span style="color:#64748b;font-size:12px;"><?php echo esc_html( (string) ( $item['position'] ?? '' ) ); ?></span></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) ( $item['base_salary'] ?? 0 ) ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( PayslipService::minutesLabel( (int) ( $item['overtime_minutes'] ?? 0 ) ) . ' — ' . self::rp( (int) ( $item['overtime_amount'] ?? 0 ) ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) ( $item['gross'] ?? 0 ) ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) ( $item['cash_advance_deduction'] ?? 0 ) ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) ( $item['total_deductions'] ?? 0 ) ) ); ?></td>
-						<td style="padding:12px;"><strong><?php echo esc_html( self::rp( (int) ( $item['net'] ?? 0 ) ) ); ?></strong></td>
+					<tr>
+						<td><strong><?php echo esc_html( (string) ( $item['employee_code'] ?? '' ) ); ?></strong></td>
+						<td><?php echo esc_html( (string) ( $item['name'] ?? '' ) ); ?><br><span style="color:#64748b;font-size:12px;"><?php echo esc_html( (string) ( $item['position'] ?? '' ) ); ?></span></td>
+						<td><?php echo esc_html( self::rp( (int) ( $item['base_salary'] ?? 0 ) ) ); ?></td>
+						<td><?php echo esc_html( PayslipService::minutesLabel( (int) ( $item['overtime_minutes'] ?? 0 ) ) . ' — ' . self::rp( (int) ( $item['overtime_amount'] ?? 0 ) ) ); ?></td>
+						<td><?php echo esc_html( self::rp( (int) ( $item['gross'] ?? 0 ) ) ); ?></td>
+						<td><?php echo esc_html( self::rp( (int) ( $item['cash_advance_deduction'] ?? 0 ) ) ); ?></td>
+						<td><?php echo esc_html( self::rp( (int) ( $item['total_deductions'] ?? 0 ) ) ); ?></td>
+						<td><strong><?php echo esc_html( self::rp( (int) ( $item['net'] ?? 0 ) ) ); ?></strong></td>
 						<?php if ( $stored ) : ?>
 							<?php $print_url = admin_url( 'admin-post.php?action=sb_fe_print_payslip&id=' . (int) $item['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_payslip_' . (int) $item['id'] ) ); ?>
-							<td style="padding:12px;"><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Slip Gaji</a></td>
+							<td><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Slip Gaji</a></td>
 						<?php endif; ?>
 					</tr>
 				<?php endforeach; ?>
@@ -371,7 +393,7 @@ class PayrollFrontend {
 			<input type="hidden" name="action" value="<?php echo esc_attr( $action ); ?>">
 			<input type="hidden" name="<?php echo esc_attr( $nonce_field ); ?>" value="<?php echo esc_attr( wp_create_nonce( $nonce_action ) ); ?>">
 			<input type="hidden" name="period" value="<?php echo esc_attr( $period ); ?>">
-			<button type="submit" style="padding:10px 16px;border-radius:6px;font-weight:600;cursor:pointer;<?php echo $primary ? 'background:#2563eb;color:#fff;border:none;' : 'background:#fff;border:1px solid #2563eb;color:#2563eb;'; ?>"><?php echo esc_html( $label ); ?></button>
+			<button type="submit" class="sb-btn<?php echo $primary ? '' : ' sb-btn-secondary'; ?>"><?php echo esc_html( $label ); ?></button>
 		</form>
 		<?php
 		return ob_get_clean();
@@ -395,13 +417,13 @@ class PayrollFrontend {
 		}
 
 		ob_start();
+		echo AppShell::head( 'Penggajian', self::page_url(), 'Laporan Penggajian' );
+		echo self::render_view_pills( 'report' );
 		?>
-		<h2 style="margin:0 0 4px;font-size:24px;">Laporan Penggajian</h2>
-		<p style="margin:0 0 16px;color:#64748b;font-size:14px;"><a href="<?php echo esc_url( self::page_url() ); ?>">← Semua Periode</a></p>
-		<form method="get" style="margin-bottom:14px;font-size:14px;">
+		<form method="get" class="sb-filterbar" data-sb-nav-form>
 			<input type="hidden" name="view" value="report">
 			<label>Periode:
-				<select name="period" onchange="this.form.submit()" style="padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+				<select name="period" onchange="this.form.submit()">
 					<?php foreach ( $periods as $p ) : ?>
 						<option value="<?php echo esc_attr( (string) $p['period'] ); ?>" <?php echo $period === (string) $p['period'] ? 'selected' : ''; ?>><?php echo esc_html( PayslipService::periodLabel( (string) $p['period'] ) . ' — ' . (string) $p['status'] ); ?></option>
 					<?php endforeach; ?>
@@ -417,20 +439,20 @@ class PayrollFrontend {
 			<?php echo self::render_items_table( $summary['items'], true ); ?>
 		<?php endif; ?>
 
-		<h3 style="margin:0 0 10px;">Kasbon Berjalan</h3>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Karyawan</th><th style="padding:12px;">Tanggal Pengajuan</th><th style="padding:12px;">Jumlah</th><th style="padding:12px;">Sudah Dipotong</th><th style="padding:12px;">Sisa</th><th style="padding:12px;">Status</th></tr></thead>
+		<h3>Kasbon Berjalan</h3>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>Karyawan</th><th>Tanggal Pengajuan</th><th>Jumlah</th><th>Sudah Dipotong</th><th>Sisa</th><th>Status</th></tr></thead>
 				<tbody>
 				<?php if ( ! $advances ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Tidak ada kasbon berjalan.</td></tr><?php endif; ?>
 				<?php foreach ( $advances as $adv ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><?php echo esc_html( $employees[ (int) $adv['employee_id'] ] ?? ( '#' . (int) $adv['employee_id'] ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) ( $adv['request_date'] ?? '' ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) ( $adv['amount'] ?? 0 ) ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) ( $adv['deducted_amount'] ?? 0 ) ) ); ?></td>
-						<td style="padding:12px;"><strong><?php echo esc_html( self::rp( (int) ( $adv['remaining'] ?? 0 ) ) ); ?></strong></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) ( $adv['status'] ?? '' ) ); ?></td>
+					<tr>
+						<td><?php echo esc_html( $employees[ (int) $adv['employee_id'] ] ?? ( '#' . (int) $adv['employee_id'] ) ); ?></td>
+						<td><?php echo esc_html( (string) ( $adv['request_date'] ?? '' ) ); ?></td>
+						<td><?php echo esc_html( self::rp( (int) ( $adv['amount'] ?? 0 ) ) ); ?></td>
+						<td><?php echo esc_html( self::rp( (int) ( $adv['deducted_amount'] ?? 0 ) ) ); ?></td>
+						<td><strong><?php echo esc_html( self::rp( (int) ( $adv['remaining'] ?? 0 ) ) ); ?></strong></td>
+						<td><?php echo esc_html( (string) ( $adv['status'] ?? '' ) ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				</tbody>
@@ -443,8 +465,9 @@ class PayrollFrontend {
 	// ── Seksi Fase 3: komponen, lembur, kasbon, gaji pokok ───────────────────
 
 	private static function section_header( string $title ): string {
-		return '<h2 style="margin:0 0 6px;font-size:24px;">' . esc_html( $title ) . '</h2>'
-			. '<p style="margin:0 0 16px;font-size:14px;color:#64748b;"><a href="' . esc_url( self::page_url() ) . '">← Kembali ke daftar periode</a></p>'
+		$view = [ 'Komponen Gaji' => 'components', 'Lembur' => 'overtime', 'Kasbon' => 'advances', 'Gaji Pokok Karyawan' => 'salaries' ][ $title ] ?? '';
+		return AppShell::head( 'Penggajian', self::page_url(), $title )
+			. self::render_view_pills( $view )
 			. self::notices();
 	}
 
@@ -468,11 +491,11 @@ class PayrollFrontend {
 		ob_start();
 		echo self::section_header( 'Komponen Gaji' );
 		?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;max-width:640px;">
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:640px;">
 			<input type="hidden" name="action" value="sb_fe_payroll_component_save">
 			<?php wp_nonce_field( 'sb_fe_payroll_component_save_action' ); ?>
 			<input type="hidden" name="component_id" value="<?php echo esc_attr( $editing ? (int) $editing['id'] : 0 ); ?>">
-			<h3 style="margin:0 0 12px;font-size:16px;"><?php echo $editing ? 'Ubah Komponen' : 'Tambah Komponen'; ?></h3>
+			<h3><?php echo $editing ? 'Ubah Komponen' : 'Tambah Komponen'; ?></h3>
 			<div style="display:grid;gap:10px;">
 				<?php if ( ! $editing ) : ?>
 					<label style="font-size:13px;">Kode (huruf kecil, angka, _)<br><input type="text" name="code" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
@@ -493,23 +516,23 @@ class PayrollFrontend {
 				<label style="font-size:13px;">Nilai Hitung (Rp tetap / persen / pengali — kosongkan untuk Manual)<br><input type="text" name="calc_value" value="<?php echo esc_attr( (string) ( $editing['calc_value'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<?php if ( $editing ) : ?><label style="font-size:13px;"><input type="checkbox" name="is_active" value="1" <?php echo (int) ( $editing['is_active'] ?? 1 ) === 1 ? 'checked' : ''; ?>> Komponen aktif</label><?php endif; ?>
 			</div>
-			<p style="margin:14px 0 0;"><button type="submit" style="padding:10px 18px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Simpan Komponen</button>
-			<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( 'view', 'components', self::page_url() ) ); ?>" style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
+			<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Simpan Komponen</button>
+			<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( 'view', 'components', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'components', 'period' => '', 'component_edit' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
 		</form>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Kode</th><th style="padding:12px;">Nama</th><th style="padding:12px;">Jenis</th><th style="padding:12px;">Cara Hitung</th><th style="padding:12px;">Nilai</th><th style="padding:12px;">Status</th><th style="padding:12px;">Aksi</th></tr></thead>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>Kode</th><th>Nama</th><th>Jenis</th><th>Cara Hitung</th><th>Nilai</th><th>Status</th><th>Aksi</th></tr></thead>
 				<tbody>
 				<?php foreach ( $rows as $c ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><code><?php echo esc_html( (string) $c['code'] ); ?></code></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $c['name'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $c['kind'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $c['calc_type'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) ( $c['calc_value'] ?? '—' ) ); ?></td>
-						<td style="padding:12px;"><?php echo (int) ( $c['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></td>
-						<td style="padding:12px;white-space:nowrap;">
-							<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'components', 'component_edit' => (int) $c['id'] ], self::page_url() ) ); ?>" style="color:#2563eb;">Ubah</a>
+					<tr>
+						<td><code><?php echo esc_html( (string) $c['code'] ); ?></code></td>
+						<td><?php echo esc_html( (string) $c['name'] ); ?></td>
+						<td><?php echo esc_html( (string) $c['kind'] ); ?></td>
+						<td><?php echo esc_html( (string) $c['calc_type'] ); ?></td>
+						<td><?php echo esc_html( (string) ( $c['calc_value'] ?? '—' ) ); ?></td>
+						<td><?php echo (int) ( $c['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></td>
+						<td style="white-space:nowrap;">
+							<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'components', 'component_edit' => (int) $c['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'components', 'period' => '', 'component_edit' => (int) $c['id'] ] ); ?>>Ubah</a>
 							<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;margin-left:8px;">
 								<input type="hidden" name="action" value="sb_fe_payroll_component_toggle">
 								<?php wp_nonce_field( 'sb_fe_payroll_component_toggle_action' ); ?>
@@ -550,10 +573,10 @@ class PayrollFrontend {
 		echo self::section_header( 'Lembur' );
 		?>
 		<?php if ( $can_process ) : ?>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 				<input type="hidden" name="action" value="sb_fe_overtime_save">
 				<?php wp_nonce_field( 'sb_fe_overtime_save_action' ); ?>
-				<h3 style="margin:0 0 12px;font-size:16px;">Ajukan Lembur</h3>
+				<h3>Ajukan Lembur</h3>
 				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
 					<label style="font-size:13px;">Karyawan<br>
 						<select name="employee_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
@@ -568,21 +591,21 @@ class PayrollFrontend {
 						</select></label>
 					<label style="font-size:13px;">Alasan<br><input type="text" name="reason" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				</div>
-				<p style="margin:12px 0 0;"><button type="submit" style="padding:10px 18px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Kirim Pengajuan</button></p>
+				<p style="margin:12px 0 0;"><button type="submit" class="sb-btn">Kirim Pengajuan</button></p>
 			</form>
 		<?php endif; ?>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Karyawan</th><th style="padding:12px;">Tanggal</th><th style="padding:12px;">Durasi</th><th style="padding:12px;">Alasan</th><th style="padding:12px;">Status</th><th style="padding:12px;">Keputusan</th></tr></thead>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>Karyawan</th><th>Tanggal</th><th>Durasi</th><th>Alasan</th><th>Status</th><th>Keputusan</th></tr></thead>
 				<tbody>
 				<?php foreach ( $rows as $r ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><?php echo esc_html( $names[ (int) $r['employee_id'] ] ?? ( '#' . (int) $r['employee_id'] ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $r['work_date'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( PayslipService::minutesLabel( (int) $r['minutes'] ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) ( $r['reason'] ?? '' ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $r['status'] ); ?></td>
-						<td style="padding:12px;white-space:nowrap;">
+					<tr>
+						<td><?php echo esc_html( $names[ (int) $r['employee_id'] ] ?? ( '#' . (int) $r['employee_id'] ) ); ?></td>
+						<td><?php echo esc_html( (string) $r['work_date'] ); ?></td>
+						<td><?php echo esc_html( PayslipService::minutesLabel( (int) $r['minutes'] ) ); ?></td>
+						<td><?php echo esc_html( (string) ( $r['reason'] ?? '' ) ); ?></td>
+						<td><?php echo esc_html( (string) $r['status'] ); ?></td>
+						<td style="white-space:nowrap;">
 							<?php if ( $can_approve && (string) $r['status'] === 'diajukan' ) : ?>
 								<?php foreach ( [ 'disetujui' => 'Setujui', 'ditolak' => 'Tolak' ] as $decision => $label ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;">
@@ -590,7 +613,7 @@ class PayrollFrontend {
 										<?php wp_nonce_field( 'sb_fe_overtime_decide_action' ); ?>
 										<input type="hidden" name="overtime_id" value="<?php echo esc_attr( (int) $r['id'] ); ?>">
 										<input type="hidden" name="decision" value="<?php echo esc_attr( $decision ); ?>">
-										<button type="submit" style="padding:7px 12px;border-radius:6px;cursor:pointer;<?php echo $decision === 'disetujui' ? 'background:#059669;color:#fff;border:none;' : 'background:#fff;border:1px solid #dc2626;color:#dc2626;'; ?>"><?php echo esc_html( $label ); ?></button>
+										<button type="submit" class="sb-btn<?php echo $decision === 'disetujui' ? '' : ' sb-btn-danger'; ?>" style="padding:7px 12px;"><?php echo esc_html( $label ); ?></button>
 									</form>
 								<?php endforeach; ?>
 							<?php else : ?>—<?php endif; ?>
@@ -620,10 +643,10 @@ class PayrollFrontend {
 		echo MoneyFormat::script();
 		?>
 		<?php if ( $can_process ) : ?>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin-bottom:18px;">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 				<input type="hidden" name="action" value="sb_fe_cash_advance_save">
 				<?php wp_nonce_field( 'sb_fe_cash_advance_save_action' ); ?>
-				<h3 style="margin:0 0 12px;font-size:16px;">Ajukan Kasbon</h3>
+				<h3>Ajukan Kasbon</h3>
 				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
 					<label style="font-size:13px;">Karyawan<br>
 						<select name="employee_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
@@ -633,21 +656,21 @@ class PayrollFrontend {
 					<label style="font-size:13px;">Tanggal Pengajuan<br><input type="date" name="request_date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Alasan<br><input type="text" name="reason" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				</div>
-				<p style="margin:12px 0 0;"><button type="submit" style="padding:10px 18px;background:#0050f0;color:#fff;border:none;border-radius:8px;font-weight:600;cursor:pointer;">Kirim Pengajuan</button></p>
+				<p style="margin:12px 0 0;"><button type="submit" class="sb-btn">Kirim Pengajuan</button></p>
 			</form>
 		<?php endif; ?>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Karyawan</th><th style="padding:12px;">Tanggal</th><th style="padding:12px;">Jumlah</th><th style="padding:12px;">Alasan</th><th style="padding:12px;">Status</th><th style="padding:12px;">Keputusan</th></tr></thead>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>Karyawan</th><th>Tanggal</th><th>Jumlah</th><th>Alasan</th><th>Status</th><th>Keputusan</th></tr></thead>
 				<tbody>
 				<?php foreach ( $rows as $r ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><?php echo esc_html( $names[ (int) $r['employee_id'] ] ?? ( '#' . (int) $r['employee_id'] ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $r['request_date'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) $r['amount'] ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) ( $r['reason'] ?? '' ) ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $r['status'] ); ?></td>
-						<td style="padding:12px;white-space:nowrap;">
+					<tr>
+						<td><?php echo esc_html( $names[ (int) $r['employee_id'] ] ?? ( '#' . (int) $r['employee_id'] ) ); ?></td>
+						<td><?php echo esc_html( (string) $r['request_date'] ); ?></td>
+						<td><?php echo esc_html( self::rp( (int) $r['amount'] ) ); ?></td>
+						<td><?php echo esc_html( (string) ( $r['reason'] ?? '' ) ); ?></td>
+						<td><?php echo esc_html( (string) $r['status'] ); ?></td>
+						<td style="white-space:nowrap;">
 							<?php if ( $can_process && (string) $r['status'] === 'diajukan' ) : ?>
 								<?php foreach ( [ 'disetujui' => 'Setujui', 'ditolak' => 'Tolak' ] as $decision => $label ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;">
@@ -655,7 +678,7 @@ class PayrollFrontend {
 										<?php wp_nonce_field( 'sb_fe_cash_advance_decide_action' ); ?>
 										<input type="hidden" name="advance_id" value="<?php echo esc_attr( (int) $r['id'] ); ?>">
 										<input type="hidden" name="decision" value="<?php echo esc_attr( $decision ); ?>">
-										<button type="submit" style="padding:7px 12px;border-radius:6px;cursor:pointer;<?php echo $decision === 'disetujui' ? 'background:#059669;color:#fff;border:none;' : 'background:#fff;border:1px solid #dc2626;color:#dc2626;'; ?>"><?php echo esc_html( $label ); ?></button>
+										<button type="submit" class="sb-btn<?php echo $decision === 'disetujui' ? '' : ' sb-btn-danger'; ?>" style="padding:7px 12px;"><?php echo esc_html( $label ); ?></button>
 									</form>
 								<?php endforeach; ?>
 							<?php else : ?>—<?php endif; ?>
@@ -678,24 +701,24 @@ class PayrollFrontend {
 		echo self::section_header( 'Gaji Pokok Karyawan' );
 		echo MoneyFormat::script();
 		?>
-		<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow-x:auto;">
-			<table style="width:100%;border-collapse:collapse;font-size:14px;">
-				<thead><tr style="background:#f8fafc;text-align:left;"><th style="padding:12px;">Kode</th><th style="padding:12px;">Nama</th><th style="padding:12px;">Jabatan</th><th style="padding:12px;">Gaji Pokok Saat Ini</th><?php if ( $can_manage ) : ?><th style="padding:12px;">Tetapkan Gaji Pokok</th><?php endif; ?></tr></thead>
+		<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>Kode</th><th>Nama</th><th>Jabatan</th><th>Gaji Pokok Saat Ini</th><?php if ( $can_manage ) : ?><th>Tetapkan Gaji Pokok</th><?php endif; ?></tr></thead>
 				<tbody>
 				<?php foreach ( $employees as $emp ) : ?>
-					<tr style="border-top:1px solid #e2e8f0;">
-						<td style="padding:12px;"><strong><?php echo esc_html( (string) $emp['employee_code'] ); ?></strong></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $emp['name'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $emp['position'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( self::rp( (int) ( $emp['base_salary'] ?? 0 ) ) ); ?></td>
+					<tr>
+						<td><strong><?php echo esc_html( (string) $emp['employee_code'] ); ?></strong></td>
+						<td><?php echo esc_html( (string) $emp['name'] ); ?></td>
+						<td><?php echo esc_html( (string) $emp['position'] ); ?></td>
+						<td><?php echo esc_html( self::rp( (int) ( $emp['base_salary'] ?? 0 ) ) ); ?></td>
 						<?php if ( $can_manage ) : ?>
-							<td style="padding:12px;">
+							<td>
 								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:flex;gap:8px;">
 									<input type="hidden" name="action" value="sb_fe_payroll_set_salary">
 									<?php wp_nonce_field( 'sb_fe_payroll_set_salary_action' ); ?>
 									<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
 									<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="base_salary" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $emp['base_salary'] ?? 0 ) ) ); ?>" style="width:150px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
-									<button type="submit" style="padding:8px 14px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Simpan</button>
+									<button type="submit" class="sb-btn">Simpan</button>
 								</form>
 							</td>
 						<?php endif; ?>

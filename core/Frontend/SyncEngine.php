@@ -149,9 +149,14 @@ class SyncEngine {
 			$fragments[ $module ] = self::render_fragment( $module, $params );
 		}
 		wp_send_json_success( [
-			'message'   => isset( $result['message'] ) ? (string) $result['message'] : 'Tersimpan.',
-			'versions'  => DataVersion::all(),
-			'fragments' => $fragments,
+			'message'     => isset( $result['message'] ) ? (string) $result['message'] : 'Tersimpan.',
+			'versions'    => DataVersion::all(),
+			'fragments'   => $fragments,
+			// Konteks fragmen hasil penggabungan (termasuk frag_params dari
+			// proses) — sb-sync.js menyimpannya ke data-sb-params pembungkus
+			// dan URL (pushState), agar penyegaran berkala tidak mengembalikan
+			// user ke view lama (mis. form buat PO) setelah konteks berpindah.
+			'frag_params' => $params,
 		] );
 	}
 
@@ -185,5 +190,18 @@ class SyncEngine {
 	 */
 	public static function fragment_attrs( string $module, array $params = [] ): string {
 		return ' data-sb-fragment="' . esc_attr( $module ) . '" data-sb-params="' . esc_attr( (string) wp_json_encode( $params ) ) . '"';
+	}
+
+	/**
+	 * Atribut tautan navigasi di dalam fragmen (Fase 3.1): tautan dengan
+	 * atribut ini dimuat ulang sebagai fragmen AJAX oleh sb-sync.js
+	 * (tanpa reload, URL diperbarui via pushState). Href-nya tetap URL
+	 * halaman yang sama + query, jadi tautan tetap bekerja sebagai
+	 * tautan langsung/fallback bila JavaScript mati.
+	 *
+	 * @param array<string,mixed> $params Konteks fragmen tujuan.
+	 */
+	public static function nav_attrs( array $params = [] ): string {
+		return ' data-sb-nav data-sb-params="' . esc_attr( (string) wp_json_encode( $params ) ) . '"';
 	}
 }
