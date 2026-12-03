@@ -92,7 +92,7 @@ class DashboardFrontendTest {
 	}
 
 	private function test_owner_sees_settings_tile(): void {
-		$this->loginWithCaps( [ 'sb_access_pos', 'sb_view_sales', 'sb_view_inventory', 'sb_view_purchasing', 'sb_view_accounting', 'sb_view_employees', 'sb_view_payroll', 'sb_manage_settings', 'sb_manage_shifts' ] );
+		$this->loginWithCaps( [ 'sb_access_pos', 'sb_view_sales', 'sb_view_inventory', 'sb_view_purchasing', 'sb_view_accounting', 'sb_view_employees', 'sb_record_attendance', 'sb_view_payroll', 'sb_manage_settings', 'sb_manage_shifts' ] );
 		$keys = array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
 		assert( $keys === [ 'pos', 'penjualan', 'stok', 'pembelian', 'pembukuan', 'karyawan', 'scan', 'penggajian', 'pengaturan' ], 'Owner harus melihat 9 tile lengkap berurutan (tile Scan Absensi setelah Karyawan, 0.13.0). Dapat: ' . implode( ',', $keys ) );
 		echo "  [PASS] test_owner_sees_settings_tile\n";

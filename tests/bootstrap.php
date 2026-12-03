@@ -5,6 +5,7 @@
 define( 'SB_TEST_SUITE', true );
 define( 'SB_VERSION', '0.2.0-inventory' );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
+define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
 define( 'SB_TABLE_PREFIX', 'sb_' );
 
 if ( ! defined( 'ARRAY_A' ) ) {
@@ -203,6 +204,12 @@ if ( ! function_exists( 'wp_logout_url' ) ) {
 
 if ( ! function_exists( 'esc_url' ) ) {
     function esc_url( $url ) {
+        return (string) $url;
+    }
+}
+
+if ( ! function_exists( 'esc_url_raw' ) ) {
+    function esc_url_raw( $url ) {
         return (string) $url;
     }
 }

@@ -206,6 +206,18 @@ class ScanFrontendTest {
 	}
 
 	public function test_scan_checkout_second_scan(): void {
+		global $wpdb;
+		// Jam masuk dimundurkan ke 00:00 hari ini supaya scan pulang
+		// ("sekarang") pasti lebih akhir: jam "sekarang" di harness
+		// adalah UTC (mock current_time memakai gmdate), jadi 07:00
+		// masih di masa depan saat suite dijalankan pagi hari WIB.
+		$moved = $wpdb->update(
+			$wpdb->prefix . 'sb_attendances',
+			[ 'check_in' => $this->today() . ' 00:00:00' ],
+			[ 'employee_id' => $this->linked_id, 'work_date' => $this->today() ]
+		);
+		assert( $moved === 1, 'Baris absen masuk hari ini harus ada untuk dimundurkan jamnya.' );
+
 		$this->resetRequest();
 		$this->loginAsEmployee();
 		$url    = $this->post_scan();
