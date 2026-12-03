@@ -52,6 +52,10 @@ class Plugin {
             PayrollComponentAdmin::register();
         }
 
+        // Stylesheet front-end bersama (biru–putih) — hanya dimuat di
+        // halaman yang memuat shortcode plugin (0.13.1).
+        \SagaraBaja\Core\Frontend\FrontendAssets::register();
+
         // Registrasi antarmuka Kasir POS Frontend & Shortcode [sb_pos]
         \SagaraBaja\Modules\Sales\Frontend\PosFrontend::register();
 

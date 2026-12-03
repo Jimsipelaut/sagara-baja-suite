@@ -1,0 +1,355 @@
+/**
+ * Sagara Baja Suite — Stylesheet Front-End Bersama (0.13.1)
+ *
+ * Dipakai SEMUA shortcode front-end plugin ([sb_dashboard], [sb_pos],
+ * [sb_sales], [sb_stock], [sb_purchasing], [sb_reports], [sb_hr],
+ * [sb_payroll], [sb_scan_attendance]). Dimuat oleh
+ * SagaraBaja\Core\Frontend\FrontendAssets HANYA di halaman yang memuat
+ * shortcode plugin (termasuk halaman Elementor — terdeteksi dari slug,
+ * isi konten, atau data Elementor).
+ *
+ * Palet BIRU–PUTIH mengikuti logo Sagara Baja
+ * (assets/images/logo.png — biru royal dominan ± #0050f0):
+ *
+ *   --sb-blue        #0050e6  biru utama (tombol, tautan, aksen)
+ *   --sb-blue-dark   #003fa8  biru gelap (hover, ujung gradasi hero)
+ *   --sb-navy        #0a2470  biru malam (teks penekanan di atas terang)
+ *   --sb-sky         #e8f1fe  biru sangat muda (latar header tabel, chip)
+ *   --sb-mist        #f4f8ff  latar halaman/section bergantian
+ *   --sb-border      #d3e0f5  garis tepi kartu & tabel
+ *   --sb-ink         #0f172a  teks utama
+ *   --sb-muted       #64748b  teks sekunder
+ *   --sb-white       #ffffff  latar kartu
+ *   --sb-success     #059669  status baik/terbuka
+ *   --sb-danger      #b91c1c  status buruk/ditolak
+ *
+ * Semua aturan dibatasi (scoped) ke pembungkus `.sb-app` yang kini
+ * dirender setiap shortcode, supaya tidak bocor ke tema/Elementor.
+ * Gaya inline lama pada markup tetap menang di titik yang spesifik —
+ * berkas ini adalah fondasi bersama: container, tipografi, kartu,
+ * tabel, tombol, formulir, dan aturan responsif (yang tidak bisa
+ * dilakukan gaya inline).
+ */
+
+/* ── Fondasi ─────────────────────────────────────────────────────────── */
+.sb-app {
+	--sb-blue: #0050e6;
+	--sb-blue-dark: #003fa8;
+	--sb-navy: #0a2470;
+	--sb-sky: #e8f1fe;
+	--sb-mist: #f4f8ff;
+	--sb-border: #d3e0f5;
+	--sb-ink: #0f172a;
+	--sb-muted: #64748b;
+	--sb-white: #ffffff;
+	--sb-success: #059669;
+	--sb-danger: #b91c1c;
+	--sb-radius: 12px;
+	--sb-shadow: 0 1px 3px rgba(10, 36, 112, .08), 0 4px 14px rgba(10, 36, 112, .05);
+
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+	color: var(--sb-ink);
+	line-height: 1.55;
+	font-size: 15px;
+}
+
+.sb-app *,
+.sb-app *::before,
+.sb-app *::after {
+	box-sizing: border-box;
+}
+
+.sb-app img {
+	max-width: 100%;
+	height: auto;
+}
+
+.sb-app a {
+	color: var(--sb-blue);
+}
+
+.sb-app h2 {
+	font-size: 24px;
+	line-height: 1.25;
+	margin: 0 0 16px;
+	color: var(--sb-ink);
+}
+
+.sb-app h3 {
+	font-size: 17px;
+	line-height: 1.3;
+	margin: 0 0 10px;
+	color: var(--sb-ink);
+}
+
+.sb-app p {
+	margin: 0 0 12px;
+}
+
+/* ── Container ───────────────────────────────────────────────────────── */
+.sb-app.sb-container {
+	max-width: 1100px;
+	margin: 0 auto;
+	padding: 24px 16px 40px;
+	width: 100%;
+}
+
+.sb-app.sb-container-narrow {
+	max-width: 680px;
+}
+
+/* ── Kartu, hero, tile ───────────────────────────────────────────────── */
+.sb-card {
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 18px;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-hero {
+	background: linear-gradient(135deg, var(--sb-blue-dark), var(--sb-blue));
+	border-radius: 16px;
+	padding: 28px;
+	color: #fff;
+	margin-bottom: 20px;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-hero h2,
+.sb-hero h3,
+.sb-hero p {
+	color: #fff;
+}
+
+.sb-tile-grid,
+.sb-summary-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+	gap: 14px;
+}
+
+.sb-summary-grid {
+	grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+	margin-bottom: 20px;
+}
+
+.sb-tile {
+	display: block;
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 20px;
+	text-decoration: none;
+	color: var(--sb-ink);
+	box-shadow: var(--sb-shadow);
+	transition: border-color .15s ease, transform .15s ease;
+}
+
+a.sb-tile:hover {
+	border-color: var(--sb-blue);
+	transform: translateY(-1px);
+}
+
+.sb-tile-disabled {
+	background: var(--sb-mist);
+	border: 1px dashed var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 20px;
+	color: var(--sb-muted);
+}
+
+.sb-card-label {
+	font-size: 12px;
+	color: var(--sb-muted);
+	text-transform: uppercase;
+	letter-spacing: .5px;
+}
+
+.sb-card-value {
+	font-size: 22px;
+	font-weight: 700;
+	margin-top: 6px;
+}
+
+.sb-card-sub {
+	font-size: 13px;
+	color: var(--sb-muted);
+}
+
+/* ── Kartu tengah (login / akses ditolak) ────────────────────────────── */
+.sb-app.sb-auth-card,
+.sb-app.sb-denied-card {
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: 16px;
+	box-shadow: 0 10px 30px rgba(10, 36, 112, .10);
+}
+
+.sb-app.sb-denied-card {
+	border-color: #fecaca;
+}
+
+/* ── Tabel ───────────────────────────────────────────────────────────── */
+.sb-app table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 14px;
+}
+
+.sb-app table th {
+	background: var(--sb-sky);
+	color: var(--sb-navy);
+	text-align: left;
+	font-weight: 600;
+}
+
+.sb-app table th,
+.sb-app table td {
+	padding: 10px 12px;
+}
+
+.sb-app table tbody tr {
+	border-top: 1px solid var(--sb-border);
+}
+
+.sb-app .sb-table-wrap {
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	overflow-x: auto;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* ── Tombol & formulir ───────────────────────────────────────────────── */
+.sb-btn {
+	display: inline-block;
+	padding: 9px 18px;
+	border-radius: 8px;
+	border: 1px solid var(--sb-blue);
+	background: var(--sb-blue);
+	color: #fff;
+	font-weight: 600;
+	font-size: 14px;
+	cursor: pointer;
+	text-decoration: none;
+	line-height: 1.4;
+}
+
+.sb-btn:hover {
+	background: var(--sb-blue-dark);
+	border-color: var(--sb-blue-dark);
+	color: #fff;
+}
+
+.sb-btn-ghost {
+	background: var(--sb-white);
+	color: var(--sb-blue);
+}
+
+.sb-btn-ghost:hover {
+	background: var(--sb-sky);
+	color: var(--sb-blue-dark);
+}
+
+.sb-app input[type="text"],
+.sb-app input[type="search"],
+.sb-app input[type="number"],
+.sb-app input[type="month"],
+.sb-app input[type="date"],
+.sb-app input[type="email"],
+.sb-app input[type="password"],
+.sb-app select,
+.sb-app textarea {
+	padding: 8px 10px;
+	border: 1px solid var(--sb-border);
+	border-radius: 8px;
+	font: inherit;
+	font-size: 14px;
+	color: var(--sb-ink);
+	background: #fff;
+	max-width: 100%;
+}
+
+.sb-app input:focus,
+.sb-app select:focus,
+.sb-app textarea:focus {
+	outline: 2px solid var(--sb-sky);
+	border-color: var(--sb-blue);
+}
+
+.sb-app label {
+	font-size: 14px;
+}
+
+/* ── Pemberitahuan & lencana ─────────────────────────────────────────── */
+.sb-notice {
+	border-radius: 8px;
+	padding: 12px 16px;
+	margin-bottom: 14px;
+	font-size: 14px;
+}
+
+.sb-notice-success {
+	background: #ecfdf5;
+	border: 1px solid #a7f3d0;
+	color: #065f46;
+}
+
+.sb-notice-error {
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	color: var(--sb-danger);
+}
+
+.sb-badge {
+	display: inline-block;
+	font-size: 11px;
+	font-weight: 600;
+	background: var(--sb-sky);
+	color: var(--sb-navy);
+	border-radius: 10px;
+	padding: 2px 8px;
+	vertical-align: middle;
+}
+
+/* ── POS (terminal layar penuh, tema gelapnya dipertahankan) ─────────── */
+.sb-app.sb-pos-app {
+	font-size: 14px;
+}
+
+/* ── Responsif ───────────────────────────────────────────────────────── */
+@media (max-width: 720px) {
+	.sb-app.sb-container {
+		padding: 16px 12px 32px;
+	}
+
+	.sb-app h2 {
+		font-size: 20px;
+	}
+
+	.sb-hero {
+		padding: 20px;
+		border-radius: 12px;
+	}
+
+	.sb-tile-grid,
+	.sb-summary-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.sb-app table {
+		font-size: 13px;
+	}
+
+	.sb-app table th,
+	.sb-app table td {
+		padding: 8px;
+	}
+}

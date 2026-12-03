@@ -81,6 +81,7 @@ require_once __DIR__ . '/Frontend/ReportsFrontendTest.php';
 require_once __DIR__ . '/Frontend/HrFrontendTest.php';
 require_once __DIR__ . '/Frontend/PayrollFrontendTest.php';
 require_once __DIR__ . '/Frontend/ScanFrontendTest.php';
+require_once __DIR__ . '/Frontend/FrontendAssetsTest.php';
 
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
@@ -132,6 +133,7 @@ $tests = [
     'HrFrontend'           => new \SagaraBaja\Tests\Frontend\HrFrontendTest(),
     'PayrollFrontend'      => new \SagaraBaja\Tests\Frontend\PayrollFrontendTest(),
     'ScanFrontend'         => new \SagaraBaja\Tests\Frontend\ScanFrontendTest(),
+    'FrontendAssets'       => new \SagaraBaja\Tests\Frontend\FrontendAssetsTest(),
 ];
 
 $failed = 0;

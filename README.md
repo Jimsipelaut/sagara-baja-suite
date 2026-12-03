@@ -36,7 +36,7 @@ Satu sistem terpadu yang menghubungkan transaksi harian toko dengan stok, pembuk
 | **Core** | ✅ Selesai | Peran & hak akses, audit log, penomoran dokumen, pengaturan toko; rencana: ikon dashboard per peran (kasir, 2 marketing, Super Admin, katalog produk) |
 | **Inventory** | ✅ Selesai | Barang, satuan & konversi, harga bertingkat, multi-gudang, kartu stok, stock opname, impor CSV; kategori warna berdasarkan ketebalan bahan (0,8 kuning; 1 merah; 1,2 biru; 1,6 oranye; 2 putih); CRUD produk di Master Barang khusus Super Admin — tambah/ubah/hapus permanen (ditolak bila sudah ada riwayat stok/penjualan/pembelian), SKU tidak bisa diubah (0.12.0; 0.12.1: nilai form dipertahankan bila validasi gagal; lebar kolom tabel diperbaiki; 0.13.0: hapus permanen menggantikan nonaktifkan; kotak isi harga di form produk dilebarkan (regular-text) agar nilai "Rp ..." tampil lengkap) |
 | **Sales & POS** | ✅ Selesai | Pelanggan, supplier, shift kasir, terminal POS frontend, invoice resmi berformat FKP (Faktur Penjualan standar) & nota non-resmi, surat jalan (SJ-SB/, dari penjualan terbit, format contoh lapangan, logo toko terpasang), pembayaran multi-metode, laporan umur piutang (jatuh tempo 14 hari), harga POS dapat diedit Super Admin saja (cap `sb_edit_pos_price`, validasi server-side + audit log, 0.11.0); logo toko terpasang di semua surat + kasir + dashboard (pengaturan `store_logo`, 0.13.0); rencana: surat pre order, diskon untuk customer tertentu, 6 data vendor menyusul |
-| **Dashboard Depan** | ✅ Selesai (0.13.0) | Pola E-Knowledge: operasional harian di front-end, wp-admin dikunci untuk peran operasional (hanya `administrator` + `sb_owner`); 9 halaman live — Dashboard Utama, POS, Penjualan (Fase 1, 0.9.0) + Stok & Gudang, Pembelian, Pembukuan & Laporan, Karyawan & Absensi, Penggajian (Fase 2, 0.10.0) + Scan Absensi (0.13.0); semua halaman modul memakai service/renderer back office yang sama |
+| **Dashboard Depan** | ✅ Selesai (0.13.0) | Pola E-Knowledge: operasional harian di front-end, wp-admin dikunci untuk peran operasional (hanya `administrator` + `sb_owner`); 9 halaman live — Dashboard Utama, POS, Penjualan (Fase 1, 0.9.0) + Stok & Gudang, Pembelian, Pembukuan & Laporan, Karyawan & Absensi, Penggajian (Fase 2, 0.10.0) + Scan Absensi (0.13.0); semua halaman modul memakai service/renderer back office yang sama; tampilan biru–putih bersama + snippet header WPCode (0.13.1, lihat "Tampilan front-end biru–putih" di §5) |
 | **Purchasing** | ✅ Selesai (Sprint 3 + Sprint 4 slice) | PO (draft → disetujui → diterima/batal), penerimaan barang (sebagian/penuh, tolak over-receipt), hutang usaha tercatat; pembayaran hutang selesai di Sprint 4 (AP payment + Admin UI Purchasing, Migration_005, nomor BYR-SB/) |
 | **Accounting** | ✅ Selesai (Sprint 4) | Bagan akun (COA standar 15 akun, termasuk 2102 Hutang Gaji sejak 0.8.6), jurnal otomatis dari penjualan/pembelian/pembayaran (idempoten per dokumen, nomor JUR-SB/), jurnal manual biaya operasional, kas & bank (saldo turunan jurnal), penutupan periode terkunci, laporan laba rugi/neraca/arus kas/buku besar; jurnal HPP menunggu keputusan costing Owner |
 | HR | ✅ Selesai (Sprint 5, tahap 1) | Master data karyawan + seeder data contoh (0.7.0); 6 data asli dimasukkan via admin (menunggu koreksi), absensi, izin/cuti, rekap bulanan (0.7.1), revisi scan GPS/barcode (0.8.2), halaman detail karyawan: tab Data/Dokumen/Riwayat — dokumen KTP/KK/NPWP/Kontrak Kerja/Lainnya (maks 5 MB, pdf/jpg/png) + riwayat perubahan otomatis (0.8.4); tautan akun login ↔ karyawan (kolom `user_id`, 0.13.0) |
@@ -96,6 +96,33 @@ Halaman front-end (dibuat otomatis saat aktivasi, idempoten — page id tersimpa
 
 **Kunci wp-admin (`AccessControl`):** user `sb_admin`/`sb_cashier`/`sb_warehouse`/`sb_finance`/`sb_employee` yang membuka /wp-admin dialihkan ke Dashboard Utama, admin bar disembunyikan, dan login diarahkan ke Dashboard Utama. Yang tetap boleh wp-admin: `administrator` + `sb_owner` (Super Admin, akun Owner). admin-ajax.php & admin-post.php dikecualikan (dipakai POS dan cetak dokumen front-end); daftar peran yang dikunci bisa diubah via konstanta `SB_LOCKED_ADMIN_ROLES` atau filter `sb_locked_admin_roles`.
 
+### Tampilan front-end biru–putih (sejak 0.13.1)
+
+Semua shortcode front-end memakai satu stylesheet bersama, `assets/css/sb-frontend.css`, yang dimuat oleh `Core\Frontend\FrontendAssets` **hanya** di halaman yang memuat shortcode plugin — dideteksi dari slug halaman plugin, shortcode di isi konten, atau shortcode di data Elementor (`_elementor_data`, tempat widget Shortcode Elementor menyimpan teksnya). Setiap output shortcode terbungkus container `.sb-app` (maks. 1100px, terpusat) dengan kartu, tabel, tombol, dan formulir bergaya sama, plus aturan responsif untuk HP.
+
+Palet mengikuti logo Sagara Baja (`assets/images/logo.png`, biru royal ± `#0050f0`) di atas putih:
+
+| Variabel CSS | Nilai | Pemakaian |
+|---|---|---|
+| `--sb-blue` | `#0050e6` | Biru utama: tombol, tautan, aksen |
+| `--sb-blue-dark` | `#003fa8` | Hover & ujung gelap gradasi hero/header |
+| `--sb-navy` | `#0a2470` | Teks penekanan di atas biru muda |
+| `--sb-sky` | `#e8f1fe` | Latar header tabel & chip |
+| `--sb-mist` | `#f4f8ff` | Latar section bergantian |
+| `--sb-border` | `#d3e0f5` | Garis tepi kartu & tabel |
+| `--sb-ink` / `--sb-muted` | `#0f172a` / `#64748b` | Teks utama / sekunder |
+| `--sb-white` | `#ffffff` | Latar kartu |
+
+**Header bermerek (WPCode):** berkas `snippets/wpcode-header-sagara-baja.php` adalah snippet PHP siap tempel untuk plugin WPCode di situs toko — mencetak header biru–putih (logo + nama toko dari Pengaturan, navigasi sesuai capability user, nama user + Keluar) hanya di 9 halaman front-end plugin, lewat hook `wp_body_open`. Petunjuk pemasangan lengkap ada di kepala berkas itu. Snippet bersifat mandiri (CSS-nya ikut tercetak), jadi header tetap tampil walau stylesheet plugin belum termuat.
+
+**Panduan merakit halaman di Elementor:** tidak perlu widget HTML khusus — shortcode merender seluruh isi halaman.
+
+1. Buat/edit Page WordPress (atau pakai halaman otomatis plugin — isinya sudah shortcode yang benar).
+2. Edit dengan Elementor → tambahkan satu **Section** (container penuh, lebar konten "Boxed" ±1100px selaras container plugin).
+3. Di dalam section, letakkan satu **widget Shortcode** dan isi dengan shortcode halamannya, mis. `[sb_dashboard]`, `[sb_sales]`, `[sb_stock]`, dst.
+4. Header: aktifkan snippet WPCode di atas; matikan header tema khusus untuk halaman-halaman plugin bila tampil dobel (Theme Builder → kondisi tampilan).
+5. Simpan. Stylesheet plugin termuat otomatis karena shortcode terdeteksi dari data Elementor — tidak perlu menambahkan CSS apa pun di Elementor.
+
 ```
 sagara-baja-suite/
 ├── sagara-baja-suite.php
@@ -112,7 +139,8 @@ sagara-baja-suite/
 │   ├── reports/            # Kerangka — Sprint 7 (dashboard + ekspor menyusul; laporan per modul ada di modul masing-masing)
 │   ├── invoice/            # Kerangka — dokumen cetak saat ini di sales/PdfInvoiceService
 │   └── pos/                # Kerangka — terminal POS saat ini di sales/PosFrontend
-├── assets/
+├── assets/                 # css/sb-frontend.css (gaya front-end bersama) + images/logo.png
+├── snippets/               # Snippet siap tempel untuk situs: header WPCode biru–putih
 ├── database/               # SQL dump siap pakai
 └── tests/                  # Unit test mandiri (tanpa PHPUnit)
 ```

@@ -315,7 +315,7 @@ class PosFrontend {
 
 		ob_start();
 		?>
-		<div id="sb-pos-app" style="display:flex;flex-direction:column;height:100vh;background:#090d16;">
+		<div id="sb-pos-app" class="sb-app sb-pos-app" style="display:flex;flex-direction:column;height:100vh;background:#090d16;">
 			<!-- Header Atas -->
 			<header style="background:#131c2e;border-bottom:1px solid #1e293b;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
 				<div style="display:flex;align-items:center;gap:12px;">

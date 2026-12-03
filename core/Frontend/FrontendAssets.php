@@ -1,0 +1,142 @@
+<?php
+namespace SagaraBaja\Core\Frontend;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+	exit;
+}
+
+/**
+ * FrontendAssets — pemuat stylesheet front-end bersama (0.13.1).
+ *
+ * Satu berkas CSS (assets/css/sb-frontend.css, palet biru–putih logo
+ * Sagara Baja) dipakai semua shortcode front-end plugin. Berkas hanya
+ * dimuat di halaman yang benar-benar memuat shortcode plugin, supaya
+ * halaman lain (blog, Elementor murni, dsb.) tidak ikut terbebani:
+ *
+ *   1. Slug halaman termasuk slug halaman front-end plugin
+ *      (pos, dashboard, penjualan, stok, pembelian, laporan,
+ *      karyawan, penggajian, scan-absensi), ATAU
+ *   2. Isi konten halaman memuat salah satu shortcode plugin, ATAU
+ *   3. Data Elementor halaman (`_elementor_data`) memuat shortcode
+ *      plugin — widget Shortcode Elementor menyimpan teksnya di meta
+ *      ini, BUKAN di post_content, jadi cek konten saja tidak cukup.
+ *
+ * POS dirender sebagai template layar penuh yang memanggil wp_head(),
+ * jadi stylesheet ikut termuat di sana lewat jalur yang sama.
+ */
+class FrontendAssets {
+
+	public const STYLE_HANDLE = 'sb-frontend';
+	public const STYLE_PATH   = 'assets/css/sb-frontend.css';
+
+	/** Shortcode front-end plugin yang memicu pemuatan stylesheet. */
+	public static function shortcodes(): array {
+		return [
+			'sb_pos',
+			'sb_dashboard',
+			'sb_sales',
+			'sb_stock',
+			'sb_purchasing',
+			'sb_reports',
+			'sb_hr',
+			'sb_payroll',
+			'sb_scan_attendance',
+		];
+	}
+
+	/** Slug halaman front-end yang dibuat otomatis oleh plugin. */
+	public static function page_slugs(): array {
+		return [
+			'pos',
+			'dashboard',
+			'penjualan',
+			'stok',
+			'pembelian',
+			'laporan',
+			'karyawan',
+			'penggajian',
+			'scan-absensi',
+		];
+	}
+
+	public static function register(): void {
+		add_action( 'wp_enqueue_scripts', [ self::class, 'enqueue' ] );
+	}
+
+	public static function style_url(): string {
+		return ( defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL : '' ) . self::STYLE_PATH;
+	}
+
+	public static function enqueue(): void {
+		if ( ! self::current_page_needs_assets() ) {
+			return;
+		}
+		if ( function_exists( 'wp_enqueue_style' ) ) {
+			wp_enqueue_style(
+				self::STYLE_HANDLE,
+				self::style_url(),
+				[],
+				defined( 'SB_VERSION' ) ? SB_VERSION : null
+			);
+		}
+	}
+
+	/**
+	 * Keputusan untuk halaman yang sedang diminta (konteks WordPress).
+	 */
+	public static function current_page_needs_assets(): bool {
+		if ( function_exists( 'is_admin' ) && is_admin() ) {
+			return false;
+		}
+		global $post;
+		if ( ! is_object( $post ) ) {
+			return false;
+		}
+		$elementor = '';
+		if ( function_exists( 'get_post_meta' ) && isset( $post->ID ) ) {
+			$meta = get_post_meta( (int) $post->ID, '_elementor_data', true );
+			$elementor = is_string( $meta ) ? $meta : '';
+		}
+		return self::post_needs_assets( $post, $elementor );
+	}
+
+	/**
+	 * Logika murni (bisa dites tanpa WordPress): apakah sebuah pos
+	 * (halaman) membutuhkan stylesheet front-end plugin?
+	 *
+	 * @param object $post            Objek pos dengan ->post_name & ->post_content.
+	 * @param string $elementor_data  Isi meta _elementor_data (JSON) bila ada.
+	 */
+	public static function post_needs_assets( object $post, string $elementor_data = '' ): bool {
+		$slug = isset( $post->post_name ) ? (string) $post->post_name : '';
+		if ( $slug !== '' && in_array( $slug, self::page_slugs(), true ) ) {
+			return true;
+		}
+		$content = isset( $post->post_content ) ? (string) $post->post_content : '';
+		if ( $content !== '' && self::text_has_plugin_shortcode( $content ) ) {
+			return true;
+		}
+		if ( $elementor_data !== '' && self::text_has_plugin_shortcode( $elementor_data ) ) {
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Cari kemunculan shortcode plugin di teks. Memakai has_shortcode()
+	 * bila tersedia (WordPress nyata), jatuh kembali ke pencarian teks
+	 * "[sb_..." supaya tetap bekerja di harness tes.
+	 */
+	public static function text_has_plugin_shortcode( string $text ): bool {
+		foreach ( self::shortcodes() as $tag ) {
+			if ( function_exists( 'has_shortcode' ) ) {
+				if ( has_shortcode( $text, $tag ) ) {
+					return true;
+				}
+			} elseif ( str_contains( $text, '[' . $tag ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+}

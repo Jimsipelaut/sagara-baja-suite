@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Dashboard\Frontend;
 
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -225,8 +226,8 @@ class DashboardFrontend {
 
 		ob_start();
 		?>
-		<div style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
-			<div style="background:linear-gradient(135deg,#1e3a8a,#2563eb);border-radius:16px;padding:28px;color:#fff;margin-bottom:20px;">
+		<div class="sb-app sb-container" style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+			<div class="sb-hero" style="background:linear-gradient(135deg,#003fa8,#0050e6);border-radius:16px;padding:28px;color:#fff;margin-bottom:20px;">
 				<?php if ( ! empty( $settings['store_logo'] ) ) : ?>
 					<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" style="height:56px;max-width:180px;object-fit:contain;background:#fff;border-radius:10px;padding:6px;margin-bottom:12px;">
 				<?php endif; ?>
@@ -240,13 +241,13 @@ class DashboardFrontend {
 			<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;">
 				<?php foreach ( $tiles as $tile ) : ?>
 					<?php if ( $tile['url'] ) : ?>
-						<a href="<?php echo esc_url( $tile['url'] ); ?>" style="display:block;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:20px;text-decoration:none;color:#0f172a;box-shadow:0 1px 3px rgba(15,23,42,.06);">
+						<a class="sb-tile" href="<?php echo esc_url( $tile['url'] ); ?>" style="display:block;background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:20px;text-decoration:none;color:#0f172a;box-shadow:0 1px 3px rgba(15,23,42,.06);">
 							<div style="font-size:30px;margin-bottom:10px;"><?php echo esc_html( $tile['icon'] ); ?></div>
 							<div style="font-size:16px;font-weight:700;margin-bottom:4px;"><?php echo esc_html( $tile['label'] ); ?></div>
 							<div style="font-size:13px;color:#64748b;"><?php echo esc_html( $tile['desc'] ); ?></div>
 						</a>
 					<?php else : ?>
-						<div style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:12px;padding:20px;color:#94a3b8;">
+						<div class="sb-tile-disabled" style="background:#f8fafc;border:1px dashed #cbd5e1;border-radius:12px;padding:20px;color:#94a3b8;">
 							<div style="font-size:30px;margin-bottom:10px;opacity:.55;"><?php echo esc_html( $tile['icon'] ); ?></div>
 							<div style="font-size:16px;font-weight:700;margin-bottom:4px;"><?php echo esc_html( $tile['label'] ); ?> <span style="font-size:11px;background:#e2e8f0;color:#475569;border-radius:10px;padding:2px 8px;vertical-align:middle;">Segera</span></div>
 							<div style="font-size:13px;"><?php echo esc_html( $tile['desc'] ); ?> — halaman front-end-nya menyusul fase berikutnya.</div>
@@ -273,24 +274,24 @@ class DashboardFrontend {
 
 		if ( current_user_can( 'sb_view_sales' ) || current_user_can( 'sb_access_dashboard' ) ) {
 			$sum = self::sales_today_summary();
-			$cards .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">'
+			$cards .= '<div class="sb-card" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">'
 				. '<div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.5px;">Penjualan Hari Ini</div>'
-				. '<div style="font-size:22px;font-weight:700;margin-top:6px;">Rp ' . esc_html( number_format( $sum['total'], 0, ',', '.' ) ) . '</div>'
-				. '<div style="font-size:13px;color:#64748b;">' . esc_html( (string) $sum['count'] ) . ' dokumen terbit/lunas</div></div>';
+				. '<div style="font-size:22px;font-weight:700;margin-top:6px;">' . esc_html( MoneyFormat::rupiah( $sum['total'] ) ) . '</div>'
+				. '<div style="font-size:13px;color:#64748b;">' . esc_html( MoneyFormat::decimal( (float) $sum['count'], 0 ) ) . ' dokumen terbit/lunas</div></div>';
 		}
 
 		if ( current_user_can( 'sb_view_inventory' ) ) {
 			$low = self::low_stock_products();
 			$names = array_slice( array_map( static fn( $r ) => $r['name'], $low ), 0, 5 );
-			$cards .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">'
+			$cards .= '<div class="sb-card" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">'
 				. '<div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.5px;">Stok Menipis</div>'
-				. '<div style="font-size:22px;font-weight:700;margin-top:6px;">' . esc_html( (string) count( $low ) ) . ' produk</div>'
+				. '<div style="font-size:22px;font-weight:700;margin-top:6px;">' . esc_html( MoneyFormat::decimal( (float) count( $low ), 0 ) ) . ' produk</div>'
 				. '<div style="font-size:13px;color:#64748b;">' . ( $names ? esc_html( implode( ', ', $names ) ) : 'Semua stok di atas batas minimum.' ) . '</div></div>';
 		}
 
 		if ( current_user_can( 'sb_manage_shifts' ) ) {
 			$shift = self::open_shift_for( $user_id );
-			$cards .= '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">'
+			$cards .= '<div class="sb-card" style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;">'
 				. '<div style="font-size:12px;color:#64748b;text-transform:uppercase;letter-spacing:.5px;">Shift Kasir Saya</div>'
 				. ( $shift
 					? '<div style="font-size:22px;font-weight:700;margin-top:6px;color:#059669;">Terbuka</div><div style="font-size:13px;color:#64748b;">' . esc_html( (string) ( $shift['warehouse_name'] ?? '' ) ) . ' — sejak ' . esc_html( date( 'H:i', strtotime( (string) $shift['opened_at'] ) ) ) . '</div>'
@@ -301,7 +302,7 @@ class DashboardFrontend {
 		if ( $cards === '' ) {
 			return '';
 		}
-		return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-bottom:20px;">' . $cards . '</div>';
+		return '<div class="sb-summary-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-bottom:20px;">' . $cards . '</div>';
 	}
 
 	private static function render_login_view(): string {
@@ -309,7 +310,7 @@ class DashboardFrontend {
 		$login_url = wp_login_url( self::page_url() );
 		ob_start();
 		?>
-		<div style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
+		<div class="sb-app sb-auth-card" style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
 			<?php if ( ! empty( $settings['store_logo'] ) ) : ?>
 				<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" style="max-height:64px;max-width:200px;object-fit:contain;margin-bottom:12px;">
 			<?php else : ?>

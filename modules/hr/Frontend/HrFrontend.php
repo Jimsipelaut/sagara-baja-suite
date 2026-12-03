@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Hr\Frontend;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Attendance\Frontend\ScanFrontend;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
@@ -193,11 +194,11 @@ class HrFrontend {
 				<?php foreach ( $recap as $row ) : ?>
 					<tr style="border-top:1px solid #e2e8f0;">
 						<td style="padding:12px;"><strong><?php echo esc_html( $row['name'] ); ?></strong> <span style="color:#64748b;">(<?php echo esc_html( $row['employee_code'] ); ?>)</span></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $row['hadir'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $row['terlambat'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $row['izin'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $row['cuti'] ); ?></td>
-						<td style="padding:12px;"><?php echo esc_html( (string) $row['sakit'] ); ?></td>
+						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['hadir'], 0 ) ); ?></td>
+						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['terlambat'], 0 ) ); ?></td>
+						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['izin'], 0 ) ); ?></td>
+						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['cuti'], 0 ) ); ?></td>
+						<td style="padding:12px;"><?php echo esc_html( MoneyFormat::decimal( (float) $row['sakit'], 0 ) ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				<?php if ( ! $recap ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada data rekap.</td></tr><?php endif; ?>
@@ -259,13 +260,13 @@ class HrFrontend {
 	}
 
 	private static function wrap( string $inner ): string {
-		return '<div style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
+		return '<div class="sb-app sb-container" style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
 			. '<p style="margin:0 0 14px;font-size:13px;"><a href="' . esc_url( DashboardFrontend::page_url() ) . '" style="color:#2563eb;text-decoration:none;">← Dashboard</a></p>'
 			. $inner . '</div>';
 	}
 
 	private static function render_denied_view( string $message ): string {
-		return '<div style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">' . esc_html( $message ) . '</p><p><a href="' . esc_url( wp_logout_url( home_url() ) ) . '">Keluar (Logout)</a></p></div>';
+		return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">' . esc_html( $message ) . '</p><p><a href="' . esc_url( wp_logout_url( home_url() ) ) . '">Keluar (Logout)</a></p></div>';
 	}
 
 	private static function render_login_view(): string {
@@ -273,7 +274,7 @@ class HrFrontend {
 		$login_url = wp_login_url( self::page_url() );
 		ob_start();
 		?>
-		<div style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
+		<div class="sb-app sb-auth-card" style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
 			<div style="font-size:40px;margin-bottom:12px;">👥</div>
 			<h2 style="margin:0 0 8px;font-size:22px;">Karyawan &amp; Absensi — <?php echo esc_html( $settings['store_name'] ); ?></h2>
 			<p style="margin:0 0 22px;color:#64748b;font-size:14px;">Silakan masuk dengan akun staf Anda untuk melihat data karyawan, rekap absensi, dan pengajuan izin/cuti.</p>
