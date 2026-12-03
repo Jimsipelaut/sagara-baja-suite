@@ -111,7 +111,15 @@ class InventoryAdmin {
                 $repo->create( $data );
             }
         } catch ( \InvalidArgumentException | \RuntimeException $e ) {
-            wp_safe_redirect( add_query_arg( [ 'error' => rawurlencode( $e->getMessage() ) ], $back ) );
+            // Nilai yang sudah diketik ikut dibawa lewat parameter f_*
+            // supaya form kembali terisi (bukan kosong) beserta pesan
+            // errornya. add_query_arg sudah meng-encode nilai sekali —
+            // jangan rawurlencode lagi (akan tampil sebagai %20/%27).
+            $args = [ 'error' => $e->getMessage() ];
+            foreach ( array_keys( $data ) as $key ) {
+                $args[ 'f_' . $key ] = (string) $data[ $key ];
+            }
+            wp_safe_redirect( add_query_arg( $args, $back ) );
             exit;
         }
 
@@ -136,7 +144,7 @@ class InventoryAdmin {
         try {
             $repo->set_active( $product_id, $active );
         } catch ( \InvalidArgumentException | \RuntimeException $e ) {
-            wp_safe_redirect( add_query_arg( [ 'page' => 'sb-products', 'error' => rawurlencode( $e->getMessage() ) ], admin_url( 'admin.php' ) ) );
+            wp_safe_redirect( add_query_arg( [ 'page' => 'sb-products', 'error' => $e->getMessage() ], admin_url( 'admin.php' ) ) );
             exit;
         }
 
@@ -207,22 +215,23 @@ class InventoryAdmin {
                 <button type="submit" class="button"><?php esc_html_e( 'Cari', 'sagara-baja-suite' ); ?></button>
             </form>
 
+            <div style="overflow-x:auto;">
             <table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
                 <thead>
                     <tr>
-                        <th style="width: 120px;"><?php esc_html_e( 'SKU', 'sagara-baja-suite' ); ?></th>
-                        <th><?php esc_html_e( 'Nama Barang Material', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 130px;"><?php esc_html_e( 'Kategori', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 80px;"><?php esc_html_e( 'Satuan', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 140px;"><?php esc_html_e( 'Ketebalan', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 110px;"><?php esc_html_e( 'Harga Pokok', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 110px;"><?php esc_html_e( 'Eceran', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 110px;"><?php esc_html_e( 'Grosir', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 110px;"><?php esc_html_e( 'Proyek', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 100px;"><?php esc_html_e( 'Total Stok', 'sagara-baja-suite' ); ?></th>
-                        <th style="width: 90px;"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 100px; white-space:nowrap;"><?php esc_html_e( 'SKU', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 200px;"><?php esc_html_e( 'Nama Barang Material', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 110px;"><?php esc_html_e( 'Kategori', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 60px; white-space:nowrap;"><?php esc_html_e( 'Satuan', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 100px;"><?php esc_html_e( 'Ketebalan', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 90px;"><?php esc_html_e( 'Harga Pokok', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 90px;"><?php esc_html_e( 'Eceran', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 90px;"><?php esc_html_e( 'Grosir', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 90px;"><?php esc_html_e( 'Proyek', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 90px;"><?php esc_html_e( 'Total Stok', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 70px; white-space:nowrap;"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th>
                         <?php if ( $can_manage ) : ?>
-                            <th style="width: 150px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
+                            <th style="width: 110px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
                         <?php endif; ?>
                     </tr>
                 </thead>
@@ -281,6 +290,7 @@ class InventoryAdmin {
                     <?php endif; ?>
                 </tbody>
             </table>
+            </div>
         </div>
         <?php
     }
@@ -305,7 +315,13 @@ class InventoryAdmin {
         $units = $wpdb->get_results( "SELECT id, code, name FROM `{$prefix}units` ORDER BY name ASC", \ARRAY_A );
 
         $is_edit = $product !== null;
+        // Nilai kiriman yang gagal validasi (parameter f_*) didahulukan
+        // supaya form kembali terisi; bila tidak ada, pakai data produk
+        // dari database (form ubah) atau nilai default (form tambah).
         $v = static function ( string $key, $default = '' ) use ( $product ) {
+            if ( isset( $_GET[ 'f_' . $key ] ) ) {
+                return sanitize_text_field( wp_unslash( $_GET[ 'f_' . $key ] ) );
+            }
             if ( $product === null ) {
                 return $default;
             }
@@ -333,7 +349,7 @@ class InventoryAdmin {
                                 <input type="text" id="sb-sku" value="<?php echo esc_attr( (string) $v( 'sku' ) ); ?>" readonly class="regular-text">
                                 <p class="description"><?php esc_html_e( 'SKU tidak bisa diubah karena dipakai penomoran dan riwayat stok.', 'sagara-baja-suite' ); ?></p>
                             <?php else : ?>
-                                <input type="text" id="sb-sku" name="sku" value="" required class="regular-text" placeholder="contoh: SB-BESI-10">
+                                <input type="text" id="sb-sku" name="sku" value="<?php echo esc_attr( (string) $v( 'sku' ) ); ?>" required class="regular-text" placeholder="contoh: SB-BESI-10">
                             <?php endif; ?>
                         </td>
                     </tr>
@@ -432,6 +448,7 @@ class InventoryAdmin {
             <h1><?php esc_html_e( 'Kartu Stok Material (Riwayat Mutasi)', 'sagara-baja-suite' ); ?></h1>
             <p><?php esc_html_e( 'Setiap perubahan kuantitas fisik (masuk, keluar, transfer, opname) dicatat secara kekal untuk rekonsiliasi.', 'sagara-baja-suite' ); ?></p>
 
+            <div style="overflow-x:auto;">
             <table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
                 <thead>
                     <tr>
@@ -467,6 +484,7 @@ class InventoryAdmin {
                     <?php endif; ?>
                 </tbody>
             </table>
+            </div>
         </div>
         <?php
     }

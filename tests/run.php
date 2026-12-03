@@ -24,6 +24,7 @@ require_once __DIR__ . '/Core/AccessControlTest.php';
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
 require_once __DIR__ . '/Inventory/StockServiceTest.php';
 require_once __DIR__ . '/Inventory/ProductRepositoryTest.php';
+require_once __DIR__ . '/Inventory/InventoryAdminTest.php';
 require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
 require_once __DIR__ . '/Inventory/StockOpnameTest.php';
 require_once __DIR__ . '/Inventory/DummyDataSeederTest.php';
@@ -90,6 +91,7 @@ $tests = [
     'UnitConversion'       => new \SagaraBaja\Tests\Inventory\UnitConversionTest(),
     'StockService'         => new \SagaraBaja\Tests\Inventory\StockServiceTest(),
     'ProductRepository'    => new \SagaraBaja\Tests\Inventory\ProductRepositoryTest(),
+    'InventoryAdmin'       => new \SagaraBaja\Tests\Inventory\InventoryAdminTest(),
     'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),
     'StockOpname'          => new \SagaraBaja\Tests\Inventory\StockOpnameTest(),
     'DummyDataSeeder'      => new \SagaraBaja\Tests\Inventory\DummyDataSeederTest(),

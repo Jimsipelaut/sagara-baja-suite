@@ -127,6 +127,7 @@ $GLOBALS['_mock_caps']    = [];
 $GLOBALS['_mock_filters'] = [];
 $GLOBALS['_mock_posts']   = [];
 $GLOBALS['_mock_post_seq'] = 100;
+$GLOBALS['_mock_redirect_url'] = null;
 
 if ( ! function_exists( 'add_action' ) ) {
     function add_action( $tag, $callback = null, $priority = 10, $args = 1 ) {
@@ -224,6 +225,88 @@ if ( ! function_exists( 'wp_verify_nonce' ) ) {
     }
 }
 
+// ── Pengecualian alur kontrol untuk tes handler admin-post ──
+// Di WordPress nyata, check_admin_referer/wp_die menghentikan request
+// dan wp_safe_redirect + exit mengakhiri handler. Di harness, ketiganya
+// melempar agar tes bisa mengasersi penolakan/redirect tanpa mematikan
+// runner (exit di dalam tes akan membunuh seluruh suite).
+if ( ! class_exists( 'SB_Test_Redirect_Exception' ) ) {
+    class SB_Test_Redirect_Exception extends \Exception {
+        public string $url = '';
+        public function __construct( string $url ) {
+            $this->url = $url;
+            parent::__construct( 'redirect: ' . $url );
+        }
+    }
+}
+if ( ! class_exists( 'SB_Test_Wp_Die_Exception' ) ) {
+    class SB_Test_Wp_Die_Exception extends \Exception {
+    }
+}
+
+if ( ! function_exists( 'check_admin_referer' ) ) {
+    function check_admin_referer( $action, $query_arg = '_wpnonce' ) {
+        $nonce = $_REQUEST[ $query_arg ] ?? '';
+        if ( ! wp_verify_nonce( $nonce, $action ) ) {
+            throw new SB_Test_Wp_Die_Exception( 'Nonce tidak valid.' );
+        }
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_die' ) ) {
+    function wp_die( $message = '', $title = '', $args = [] ) {
+        throw new SB_Test_Wp_Die_Exception( (string) $message );
+    }
+}
+
+if ( ! function_exists( 'wp_safe_redirect' ) ) {
+    function wp_safe_redirect( $url, $status = 302, $x_redirect_by = 'WordPress' ) {
+        $GLOBALS['_mock_redirect_url'] = (string) $url;
+        throw new SB_Test_Redirect_Exception( (string) $url );
+    }
+}
+
+if ( ! function_exists( 'wp_nonce_field' ) ) {
+    function wp_nonce_field( $action, $name = '_wpnonce', $referer = true, $display = true ) {
+        $field = '<input type="hidden" name="' . esc_attr( $name ) . '" value="' . esc_attr( wp_create_nonce( $action ) ) . '" />';
+        if ( $display ) {
+            echo $field;
+        }
+        return $field;
+    }
+}
+
+if ( ! function_exists( 'esc_html__' ) ) {
+    function esc_html__( $text, $domain = 'default' ) {
+        return esc_html( $text );
+    }
+}
+
+if ( ! function_exists( 'esc_attr__' ) ) {
+    function esc_attr__( $text, $domain = 'default' ) {
+        return esc_attr( $text );
+    }
+}
+
+if ( ! function_exists( 'esc_html_e' ) ) {
+    function esc_html_e( $text, $domain = 'default' ) {
+        echo esc_html( $text );
+    }
+}
+
+if ( ! function_exists( 'esc_attr_e' ) ) {
+    function esc_attr_e( $text, $domain = 'default' ) {
+        echo esc_attr( $text );
+    }
+}
+
+if ( ! function_exists( 'esc_js' ) ) {
+    function esc_js( $text ) {
+        return addslashes( (string) $text );
+    }
+}
+
 if ( ! function_exists( 'wp_generate_uuid4' ) ) {
     function wp_generate_uuid4() {
         return sprintf(
@@ -238,8 +321,21 @@ if ( ! function_exists( 'wp_generate_uuid4' ) ) {
 }
 
 if ( ! function_exists( 'add_query_arg' ) ) {
-    function add_query_arg( $key, $value, $url ) {
-        return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . urlencode( (string) $key ) . '=' . urlencode( (string) $value );
+    // Bentuk array: add_query_arg( [ 'k' => 'v', ... ], $url ) — sama
+    // seperti WordPress nyata. Bentuk lama (kunci, nilai, url) tetap sama.
+    function add_query_arg( $key, $value = '', $url = '' ) {
+        if ( is_array( $key ) ) {
+            $args = $key;
+            $url  = (string) $value;
+        } else {
+            $args = [ (string) $key => $value ];
+            $url  = (string) $url;
+        }
+        $parts = [];
+        foreach ( $args as $k => $v ) {
+            $parts[] = urlencode( (string) $k ) . '=' . urlencode( (string) $v );
+        }
+        return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . implode( '&', $parts );
     }
 }
 
