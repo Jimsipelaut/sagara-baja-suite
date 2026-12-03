@@ -344,6 +344,7 @@ class SalesAdmin {
 					echo '<button type="submit" class="button">Void Surat Jalan</button>';
 					echo '</form>';
 				} elseif ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
+					$dn_customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
 					echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:520px">';
 					echo '<h3 style="margin-top:0">Buat Surat Jalan</h3>';
 					echo '<input type="hidden" name="action" value="sb_delivery_note_create">';
@@ -351,6 +352,9 @@ class SalesAdmin {
 					echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
 					echo '<p><label>No. Kendaraan:</label><br><input type="text" name="vehicle_no" style="width:100%"></p>';
 					echo '<p><label>Nama Supir:</label><br><input type="text" name="driver_name" style="width:100%"></p>';
+					echo '<p><label>Nama Penerima:</label><br><input type="text" name="recipient_name" value="' . esc_attr( $dn_customer['name'] ?? '' ) . '" style="width:100%"></p>';
+					echo '<p><label>Alamat Pengiriman:</label><br><textarea name="recipient_address" rows="2" style="width:100%">' . esc_textarea( $dn_customer['address'] ?? '' ) . '</textarea></p>';
+					echo '<p><label>Telepon Penerima:</label><br><input type="text" name="recipient_phone" value="' . esc_attr( $dn_customer['phone'] ?? '' ) . '" style="width:100%"></p>';
 					echo '<p><label>Keterangan:</label><br><textarea name="notes" rows="2" style="width:100%"></textarea></p>';
 					echo '<button type="submit" class="button button-primary">Terbitkan Surat Jalan</button>';
 					echo '</form>';
@@ -594,9 +598,12 @@ class SalesAdmin {
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
 			$note = $this->delivery_notes->create( $sale_id, [
-				'vehicle_no'  => sanitize_text_field( $_POST['vehicle_no'] ?? '' ),
-				'driver_name' => sanitize_text_field( $_POST['driver_name'] ?? '' ),
-				'notes'       => sanitize_textarea_field( $_POST['notes'] ?? '' ),
+				'vehicle_no'       => sanitize_text_field( $_POST['vehicle_no'] ?? '' ),
+				'driver_name'      => sanitize_text_field( $_POST['driver_name'] ?? '' ),
+				'recipient_name'   => sanitize_text_field( $_POST['recipient_name'] ?? '' ),
+				'recipient_address' => sanitize_textarea_field( $_POST['recipient_address'] ?? '' ),
+				'recipient_phone'  => sanitize_text_field( $_POST['recipient_phone'] ?? '' ),
+				'notes'            => sanitize_textarea_field( $_POST['notes'] ?? '' ),
 			], get_current_user_id() );
 			wp_redirect( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $sale_id . '&sj_created=' . $note['id'] ) );
 		} catch ( \Throwable $e ) {

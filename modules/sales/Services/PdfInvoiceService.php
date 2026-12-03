@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Helpers\MoneyFormat;
+
 /**
  * PdfInvoiceService
  *
@@ -116,7 +118,7 @@ class PdfInvoiceService {
 			}
 
 			$unit_name = esc_html( $item['unit_name'] ?? "Sat.#{$item['unit_id']}" );
-			$qty       = number_format( (float) $item['qty'], 2 );
+			$qty       = MoneyFormat::qty( (float) $item['qty'] );
 			$price     = 'Rp ' . number_format( (int) $item['unit_price'], 0, ',', '.' );
 			$total     = 'Rp ' . number_format( (int) $item['line_total'], 0, ',', '.' );
 
@@ -288,7 +290,7 @@ class PdfInvoiceService {
 		foreach ( $items as $item ) {
 			$product_name = esc_html( $item['product_name'] ?? "Produk #{$item['product_id']}" );
 			$unit_name    = esc_html( $item['unit_name']    ?? "Sat.#{$item['unit_id']}" );
-			$qty          = number_format( (float) $item['qty'], 2 );
+			$qty          = MoneyFormat::qty( (float) $item['qty'] );
 			$price        = 'Rp ' . number_format( (int) $item['unit_price'], 0, ',', '.' );
 			$disc         = (int) $item['discount_amount'];
 			$total        = 'Rp ' . number_format( (int) $item['line_total'], 0, ',', '.' );

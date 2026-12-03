@@ -242,7 +242,7 @@ class DeliveryNotePrintServiceTest {
 		assert( str_contains( $html, 'B 9413 FUD' ) && str_contains( $html, 'Aziz' ), 'Kotak kendaraan + supir harus tampil.' );
 		assert( str_contains( $html, 'Hollow Galvanis 40x40' ), 'Nama barang harus tampil.' );
 		assert( str_contains( $html, 'Tebal 1,2 mm' ) && str_contains( $html, '(Biru)' ), 'Ketebalan + warna kategori harus tampil seperti FKP.' );
-		assert( str_contains( $html, '4,00 Batang' ), 'Jumlah + satuan harus tampil.' );
+		assert( str_contains( $html, '4 Batang' ), 'Jumlah + satuan harus tampil sebagai nilai aktual (0.16.1: bukan "4,00").' );
 		assert( str_contains( $html, 'PENGAMBILAN BARANG' ), 'Keterangan harus tampil.' );
 		assert( str_contains( $html, 'Penerima' ) && str_contains( $html, 'Gudang' ) && str_contains( $html, 'Hormat Kami' ), 'Tanda tangan harus 3 pihak: Penerima, Gudang, Hormat Kami.' );
 		assert( str_contains( $html, '( Dita )' ), 'Nama terang penerbit harus tercetak di Hormat Kami.' );

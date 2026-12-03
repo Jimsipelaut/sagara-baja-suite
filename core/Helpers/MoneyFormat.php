@@ -39,6 +39,27 @@ class MoneyFormat {
     }
 
     /**
+     * Format kuantitas NILAI AKTUAL untuk dokumen cetak (0.16.1):
+     * bilangan bulat tampil tanpa desimal (5 -> "5"), pecahan tampil
+     * dengan koma desimal Indonesia TANPA nol ekor (2.5 -> "2,5";
+     * 2.75 -> "2,75"), ribuan memakai pemisah titik (1000 -> "1.000").
+     * Berbeda dari decimal() yang memaksa 2 angka desimal — dokumen
+     * cetak (invoice, surat jalan, struk) harus menunjukkan jumlah
+     * persis seperti yang terjual, bukan "5.00"/"5,00".
+     * Presisi dibatasi 4 angka desimal (presisi kolom qty), nol ekor
+     * dibuang.
+     */
+    public static function qty( float $value ): string {
+        $rounded = round( $value, 4 );
+        if ( abs( $rounded - round( $rounded ) ) < 0.00001 ) {
+            return number_format( (float) round( $rounded ), 0, ',', '.' );
+        }
+        $s = number_format( $rounded, 4, ',', '.' );
+        $s = rtrim( rtrim( $s, '0' ), ',' );
+        return $s;
+    }
+
+    /**
      * Parse nilai POST menjadi integer Rupiah.
      * Menerima angka polos, "Rp 13.000.000", "13.000.000", "" (0), null (0).
      * WAJIB dipakai semua handler yang menerima input uang, supaya nilai

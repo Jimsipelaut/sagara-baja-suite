@@ -375,6 +375,9 @@ class SalesFrontend {
 						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
 						<label style="font-size:13px;">No. Kendaraan<br><input type="text" name="vehicle_no" style="width:100%;"></label>
 						<label style="font-size:13px;">Nama Supir<br><input type="text" name="driver_name" style="width:100%;"></label>
+						<label style="font-size:13px;">Nama Penerima<br><input type="text" name="recipient_name" value="<?php echo esc_attr( $customer['name'] ?? '' ); ?>" style="width:100%;"></label>
+						<label style="font-size:13px;">Alamat Pengiriman<br><textarea name="recipient_address" rows="2" style="width:100%;"><?php echo esc_textarea( $customer['address'] ?? '' ); ?></textarea></label>
+						<label style="font-size:13px;">Telepon Penerima<br><input type="text" name="recipient_phone" value="<?php echo esc_attr( $customer['phone'] ?? '' ); ?>" style="width:100%;"></label>
 						<label style="font-size:13px;">Keterangan<br><textarea name="notes" rows="2" style="width:100%;"></textarea></label>
 						<button type="submit" class="sb-btn">Terbitkan Surat Jalan</button>
 					</form>
@@ -531,9 +534,12 @@ class SalesFrontend {
 	 */
 	public static function processDeliveryNoteCreate( array $post ): array {
 		self::notes()->create( (int) ( $post['sale_id'] ?? 0 ), [
-			'vehicle_no'  => sanitize_text_field( $post['vehicle_no'] ?? '' ),
-			'driver_name' => sanitize_text_field( $post['driver_name'] ?? '' ),
-			'notes'       => sanitize_textarea_field( $post['notes'] ?? '' ),
+			'vehicle_no'       => sanitize_text_field( $post['vehicle_no'] ?? '' ),
+			'driver_name'      => sanitize_text_field( $post['driver_name'] ?? '' ),
+			'recipient_name'   => sanitize_text_field( $post['recipient_name'] ?? '' ),
+			'recipient_address' => sanitize_textarea_field( $post['recipient_address'] ?? '' ),
+			'recipient_phone'  => sanitize_text_field( $post['recipient_phone'] ?? '' ),
+			'notes'            => sanitize_textarea_field( $post['notes'] ?? '' ),
 		], get_current_user_id() );
 		return [ 'message' => 'Surat jalan berhasil diterbitkan.' ];
 	}
