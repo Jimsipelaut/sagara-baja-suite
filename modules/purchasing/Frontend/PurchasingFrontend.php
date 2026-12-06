@@ -12,6 +12,7 @@ use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Purchasing\Services\GoodsReceiptService;
+use SagaraBaja\Modules\Purchasing\Services\PoPrintService;
 use SagaraBaja\Modules\Purchasing\Services\PurchaseOrderService;
 use SagaraBaja\Modules\Purchasing\Services\SupplierPaymentService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
@@ -68,6 +69,8 @@ class PurchasingFrontend {
 		add_action( 'wp_ajax_sb_fe_supplier_save',     [ self::class, 'ajaxSupplierSave' ] );
 		add_action( 'admin_post_sb_fe_supplier_deactivate', [ self::class, 'handleSupplierDeactivate' ] );
 		add_action( 'wp_ajax_sb_fe_supplier_deactivate',    [ self::class, 'ajaxSupplierDeactivate' ] );
+		// 0.17.2: cetak PO (admin-post saja — membuka tab baru).
+		add_action( 'admin_post_sb_fe_print_po', [ self::class, 'handlePrintPo' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -365,6 +368,7 @@ class PurchasingFrontend {
 		<p class="sb-card-sub" style="margin-bottom:16px;">
 			Supplier: <strong><?php echo esc_html( $supplier['name'] ?? ( 'ID#' . (int) $po['supplier_id'] ) ); ?></strong> ·
 			Tanggal: <?php echo esc_html( $po['po_date'] ); ?> · Status: <strong><?php echo esc_html( self::status_label( (string) $po['status'] ) ); ?></strong>
+			· <a href="<?php echo esc_url( admin_url( 'admin-post.php?action=sb_fe_print_po&id=' . $po_id . '&_wpnonce=' . wp_create_nonce( 'sb_print_po_' . $po_id ) ) ); ?>" target="_blank">Cetak PO</a>
 		</p>
 		<?php if ( isset( $_GET['paid'] ) ) : ?><div class="sb-notice sb-notice-success">Pembayaran hutang berhasil dicatat.</div><?php endif; ?>
 		<?php if ( isset( $_GET['received'] ) ) : ?><div class="sb-notice sb-notice-success">Penerimaan barang berhasil dicatat.</div><?php endif; ?>
@@ -943,6 +947,26 @@ class PurchasingFrontend {
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
+		exit;
+	}
+
+	/**
+	 * Cetak PO (0.17.2) — membuka tab baru dengan HTML siap cetak.
+	 * Pola yang sama dengan handlePrintInvoice di SalesFrontend.
+	 */
+	public static function handlePrintPo(): void {
+		if ( ! current_user_can( 'sb_view_purchasing' ) ) wp_die( 'Akses ditolak.' );
+		$po_id = (int) ( $_GET['id'] ?? 0 );
+		check_admin_referer( 'sb_print_po_' . $po_id );
+
+		$po = self::po_service()->find( $po_id );
+		if ( ! $po ) wp_die( 'PO tidak ditemukan.' );
+
+		$items    = self::po_service()->getItems( $po_id );
+		$supplier = self::suppliers()->find( (int) $po['supplier_id'] );
+		$store    = ( new SettingsRepository( $GLOBALS['wpdb'] ) )->all();
+
+		echo ( new PoPrintService() )->render( $po, $items, $supplier, $store );
 		exit;
 	}
 

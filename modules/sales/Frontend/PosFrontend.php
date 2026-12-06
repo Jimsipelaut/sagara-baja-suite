@@ -309,8 +309,10 @@ class PosFrontend {
 			ARRAY_A
 		);
 
-		// Ambil Pelanggan
-		$customers = $wpdb->get_results( "SELECT id, code, name, credit_limit FROM {$wpdb->prefix}sb_customers WHERE is_active = 1 ORDER BY name ASC", ARRAY_A );
+		// Ambil Pelanggan (0.17.2: is_special + discount_pct untuk
+		// pemilih pelanggan khusus — opsi khusus dikelompokkan terpisah
+		// dan diskonnya diterapkan otomatis di JS + server).
+		$customers = $wpdb->get_results( "SELECT id, code, name, credit_limit, is_special, discount_pct FROM {$wpdb->prefix}sb_customers WHERE is_active = 1 ORDER BY name ASC", ARRAY_A );
 
 		// Kategori
 		$categories = $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}sb_categories ORDER BY name ASC", ARRAY_A );
@@ -431,16 +433,33 @@ class PosFrontend {
 							<div style="flex:1;">
 								<label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:4px;">Pelanggan (wajib)</label>
 								<div style="display:flex;gap:6px;">
-									<select id="pos-customer" style="flex:1;min-width:0;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
+									<select id="pos-customer" onchange="onCustomerChange()" style="flex:1;min-width:0;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
 										<option value="">— Pilih Pelanggan —</option>
-										<?php foreach ( $customers as $c ): ?>
-											<option value="<?php echo esc_attr( $c['id'] ); ?>" data-limit="<?php echo esc_attr( $c['credit_limit'] ); ?>">
+										<?php
+										$special_customers = array_values( array_filter( $customers, static fn( $c ) => ! empty( $c['is_special'] ) ) );
+										$regular_customers = array_values( array_filter( $customers, static fn( $c ) => empty( $c['is_special'] ) ) );
+										?>
+										<?php if ( $special_customers ) : ?>
+										<optgroup label="Pelanggan Khusus — diskon otomatis" id="pos-group-special">
+											<?php foreach ( $special_customers as $c ) : ?>
+											<?php $pct_label = rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ); ?>
+											<option value="<?php echo esc_attr( $c['id'] ); ?>" data-limit="<?php echo esc_attr( $c['credit_limit'] ); ?>" data-special="1" data-discount-pct="<?php echo esc_attr( (string) ( $c['discount_pct'] ?? 0 ) ); ?>">
+												<?php echo esc_html( $c['name'] ); ?> (<?php echo esc_html( $c['code'] ); ?>) — Khusus, diskon <?php echo esc_html( $pct_label ); ?>%
+											</option>
+											<?php endforeach; ?>
+										</optgroup>
+										<?php endif; ?>
+										<optgroup label="Pelanggan Biasa" id="pos-group-regular">
+											<?php foreach ( $regular_customers as $c ) : ?>
+											<option value="<?php echo esc_attr( $c['id'] ); ?>" data-limit="<?php echo esc_attr( $c['credit_limit'] ); ?>" data-special="0" data-discount-pct="0">
 												<?php echo esc_html( $c['name'] ); ?> (<?php echo esc_html( $c['code'] ); ?>)
 											</option>
-										<?php endforeach; ?>
+											<?php endforeach; ?>
+										</optgroup>
 									</select>
 									<button type="button" onclick="openCustomerModal()" title="Daftarkan pelanggan baru (nama + alamat + telepon)" style="padding:8px 10px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">+ Pelanggan Baru</button>
 								</div>
+								<p id="pos-special-note" style="display:none;margin:6px 0 0;font-size:12px;color:#f59e0b;"></p>
 							</div>
 						</div>
 					</div>
@@ -464,6 +483,10 @@ class PosFrontend {
 						</div>
 						<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#94a3b8;margin-bottom:10px;">
 							<span>Diskon Nota (Rp)</span>
+						<div id="row-special-discount" style="display:none;justify-content:space-between;font-size:13px;color:#f59e0b;margin-bottom:10px;">
+							<span>Diskon Pelanggan Khusus</span>
+							<span id="txt-special-discount">- Rp 0</span>
+						</div>
 							<input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="inp-discount" value="Rp 0" oninput="formatMoneyInput(this); recalcTotals()" style="width:140px;padding:4px 8px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;text-align:right;font-size:13px;">
 						</div>
 						<div style="display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:#f8fafc;padding-top:10px;border-top:1px dashed #334155;margin-bottom:16px;">
@@ -563,6 +586,9 @@ class PosFrontend {
 
 		<!-- Struk Iframe untuk Silent Print -->
 		<iframe id="receipt-frame" style="display:none;width:0;height:0;"></iframe>
+
+		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-confirm.css' ); ?>">
+		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-confirm.js' ); ?>"></script>
 
 		<?php echo MoneyFormat::script(); ?>
 
@@ -755,6 +781,37 @@ class PosFrontend {
 			renderCart();
 		}
 
+		// ── Pelanggan Khusus (0.17.2) ──────────────────────────────────────
+		// Persentase diskon pelanggan khusus yang sedang terpilih (0 bila
+		// pelanggan biasa / belum pilih). Server menghitung ulang nilai
+		// yang sama — tampilan di sini hanya cermin agar total di layar
+		// sama dengan total yang disimpan.
+		function selectedSpecialPct() {
+			const sel = document.getElementById('pos-customer');
+			if (!sel || sel.selectedIndex < 0) { return 0; }
+			const opt = sel.options[sel.selectedIndex];
+			if (!opt || opt.getAttribute('data-special') !== '1') { return 0; }
+			return parseFloat(opt.getAttribute('data-discount-pct')) || 0;
+		}
+
+		function specialDiscountFor(subtotal) {
+			const pct = selectedSpecialPct();
+			if (pct <= 0 || subtotal <= 0) { return 0; }
+			return Math.round(subtotal * pct / 100);
+		}
+
+		function onCustomerChange() {
+			const pct = selectedSpecialPct();
+			const note = document.getElementById('pos-special-note');
+			if (pct > 0) {
+				note.textContent = 'Pelanggan khusus — diskon otomatis ' + pct.toLocaleString('id-ID') + '% dari subtotal.';
+				note.style.display = 'block';
+			} else {
+				note.style.display = 'none';
+			}
+			recalcTotals();
+		}
+
 		function recalcTotals() {
 			let subtotal = 0;
 			cart.forEach(i => {
@@ -762,10 +819,20 @@ class PosFrontend {
 			});
 
 			const discInp = parseRupiah(document.getElementById('inp-discount').value) || 0;
-			const grandTotal = Math.max(0, subtotal - discInp);
+			// 0.17.2: diskon pelanggan khusus di atas diskon kasir.
+			const specialDisc = specialDiscountFor(subtotal);
+			const grandTotal = Math.max(0, subtotal - discInp - specialDisc);
 
 			document.getElementById('txt-subtotal').textContent = 'Rp ' + subtotal.toLocaleString('id-ID');
 			document.getElementById('txt-grandtotal').textContent = 'Rp ' + grandTotal.toLocaleString('id-ID');
+
+			const specialRow = document.getElementById('row-special-discount');
+			if (specialDisc > 0) {
+				specialRow.style.display = 'flex';
+				document.getElementById('txt-special-discount').textContent = '- Rp ' + specialDisc.toLocaleString('id-ID');
+			} else {
+				specialRow.style.display = 'none';
+			}
 
 			const method = document.getElementById('pos-payment-method').value;
 			const cashPaid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
@@ -810,7 +877,7 @@ class PosFrontend {
 			let subtotal = 0;
 			cart.forEach(i => subtotal += (i.qty * i.unit_price) - i.discount);
 			const disc = parseRupiah(document.getElementById('inp-discount').value) || 0;
-			const grand = Math.max(0, subtotal - disc);
+			const grand = Math.max(0, subtotal - disc - specialDiscountFor(subtotal));
 
 			if (val === 'pas') {
 				setMoneyInput(document.getElementById('inp-cash-paid'), grand);
@@ -853,8 +920,14 @@ class PosFrontend {
 					opt.value = res.data.id;
 					opt.textContent = res.data.name + ' (' + res.data.code + ')';
 					opt.setAttribute('data-limit', '0');
-					sel.appendChild(opt);
+					// 0.17.2: daftar cepat SELALU pelanggan biasa — opsi baru
+					// masuk grup Biasa, tidak pernah ke suggestion khusus.
+					opt.setAttribute('data-special', '0');
+					opt.setAttribute('data-discount-pct', '0');
+					const regularGroup = document.getElementById('pos-group-regular');
+					if (regularGroup) { regularGroup.appendChild(opt); } else { sel.appendChild(opt); }
 					sel.value = String(res.data.id);
+					onCustomerChange();
 					closeCustomerModal();
 					document.getElementById('form-quick-customer').reset();
 					alert('✅ Pelanggan "' + res.data.name + '" (' + res.data.code + ') terdaftar dan sudah terpilih.');
@@ -885,7 +958,8 @@ class PosFrontend {
 			let subtotal = 0;
 			cart.forEach(i => subtotal += (i.qty * i.unit_price) - i.discount);
 			const disc = parseRupiah(document.getElementById('inp-discount').value) || 0;
-			const grand = Math.max(0, subtotal - disc);
+			// 0.17.2: grand total layar sudah termasuk diskon pelanggan khusus.
+			const grand = Math.max(0, subtotal - disc - specialDiscountFor(subtotal));
 
 			const method = document.getElementById('pos-payment-method').value;
 			let paid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
@@ -895,11 +969,21 @@ class PosFrontend {
 			}
 
 			if (method === 'tunai' && paid < grand) {
-				if (!confirm('Uang yang diterima kurang dari total belanja. Lanjutkan sebagai piutang/sebagian?')) {
-					return;
+				// 0.17.2: konfirmasi lewat modal terpusat SbConfirm (tengah
+				// layar, gaya aplikasi) — bukan dialog bawaan browser.
+				if (window.SbConfirm && window.SbConfirm.show) {
+					window.SbConfirm.show('Uang yang diterima kurang dari total belanja. Lanjutkan sebagai piutang/sebagian?').then(function (ok) {
+						if (ok) { proceedSale(disc, method, paid); }
+					});
+				} else {
+					proceedSale(disc, method, paid);
 				}
+				return;
 			}
+			proceedSale(disc, method, paid);
+		}
 
+		function proceedSale(disc, method, paid) {
 			const btn = document.getElementById('btn-submit-sale');
 			const txt = document.getElementById('btn-submit-text');
 			btn.disabled = true;
@@ -1339,8 +1423,7 @@ class PosFrontend {
 		$store    = $settings->all();
 		$customer = $sale['customer_id'] ? $customers->find( (int) $sale['customer_id'] ) : null;
 
-		$cashier      = ! empty( $sale['cashier_user_id'] ) ? get_userdata( (int) $sale['cashier_user_id'] ) : false;
-		$cashier_name = $cashier ? $cashier->display_name : null;
+		$cashier_name = PdfInvoiceService::cashierNameForSale( $sale, $wpdb );
 
 		echo $pdf->render( $sale, $items, $payments, $store, $customer, $cashier_name );
 		exit;

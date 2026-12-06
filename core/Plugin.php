@@ -42,6 +42,12 @@ class Plugin {
         // Registrasi menu dan antarmuka admin
         if ( is_admin() ) {
             AdminMenu::register();
+            // Modal konfirmasi terpusat (0.17.2): ganti confirm() bawaan
+            // browser di semua halaman wp-admin (form data-sb-confirm).
+            add_action( 'admin_enqueue_scripts', function() {
+                wp_enqueue_script( 'sb-confirm', SB_PLUGIN_URL . 'assets/js/sb-confirm.js', [], SB_VERSION, true );
+                wp_enqueue_style( 'sb-confirm', SB_PLUGIN_URL . 'assets/css/sb-confirm.css', [], SB_VERSION );
+            } );
             InventoryAdmin::register();
             SalesAdmin::register();
             PurchasingAdmin::register();

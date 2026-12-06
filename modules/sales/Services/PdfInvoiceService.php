@@ -36,7 +36,7 @@ class PdfInvoiceService {
 		if ( ( $sale['invoice_type'] ?? '' ) === 'resmi' ) {
 			return $this->renderFakturPenjualan( $sale, $items, $payments, $store, $customer, $cashier_name );
 		}
-		return $this->renderNota( $sale, $items, $payments, $store, $customer );
+		return $this->renderNota( $sale, $items, $payments, $store, $customer, $cashier_name );
 	}
 
 	/**
@@ -74,11 +74,48 @@ class PdfInvoiceService {
 	}
 
 	/**
-	 * Render Faktur Penjualan (invoice resmi) mengikuti struktur FKP standar:
-	 * kop penjual → judul → nomor/tanggal/jatuh tempo → blok pembeli → tabel
-	 * barang → ringkasan (subtotal, diskon bila > 0, TOTAL; tanpa baris PPN —
-	 * Sagara Baja non-PKP, tax_amount selalu 0) → status pembayaran → syarat
-	 * pembayaran → tanda tangan.
+	 * Nama kasir untuk tanda tangan cetakan (0.17.2): kasir dari SHIFT
+	 * yang aktif saat penjualan itu terjadi — bukan sembarang kasir.
+	 * Sumber: sale.shift_id → ShiftService::find() → cashier_user_id →
+	 * display_name. Bila penjualan tidak punya shift (mis. dibuat manual
+	 * dari wp-admin), jatuh ke sale.cashier_user_id; bila keduanya kosong,
+	 * null (cetakan memakai garis kosong).
+	 */
+	public static function cashierNameForSale( array $sale, \wpdb $wpdb ): ?string {
+		$shift_id = (int) ( $sale['shift_id'] ?? 0 );
+		if ( $shift_id > 0 ) {
+			$shift = ( new ShiftService( $wpdb ) )->find( $shift_id );
+			$cashier_id = (int) ( $shift['cashier_user_id'] ?? 0 );
+			if ( $cashier_id > 0 ) {
+				$user = function_exists( 'get_userdata' ) ? get_userdata( $cashier_id ) : false;
+				if ( $user && ! empty( $user->display_name ) ) {
+					return (string) $user->display_name;
+				}
+			}
+		}
+		$cashier_id = (int) ( $sale['cashier_user_id'] ?? 0 );
+		if ( $cashier_id > 0 ) {
+			$user = function_exists( 'get_userdata' ) ? get_userdata( $cashier_id ) : false;
+			if ( $user && ! empty( $user->display_name ) ) {
+				return (string) $user->display_name;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Render Faktur Penjualan (invoice resmi) — REDESAIN 0.17.2
+	 * (disetujui user 6 Des 2026): 5 blok tegas berurutan —
+	 *   (1) kop toko + nomor FAKTUR PENJUALAN,
+	 *   (2) "Ditagihkan Kepada" (nama + alamat pelanggan),
+	 *   (3) tabel barang,
+	 *   (4) ringkasan uang (subtotal, diskon, sudah dibayar, sisa)
+	 *       + cap status LUNAS/BELUM LUNAS yang besar,
+	 *   (5) tanda tangan kasir sesuai shift.
+	 * Tanpa baris PPN (non-PKP, tax_amount selalu 0). Riwayat pembayaran
+	 * per baris tidak lagi dicetak di faktur — angkanya sudah diringkas
+	 * di blok (4) (Sudah Dibayar + Sisa); detail per pembayaran tetap
+	 * terlihat di aplikasi.
 	 */
 	private function renderFakturPenjualan( array $sale, array $items, array $payments, array $store, ?array $customer, ?string $cashier_name ): string {
 		$doc_no = esc_html( $sale['doc_number'] );
@@ -133,16 +170,8 @@ class PdfInvoiceService {
 			$no++;
 		}
 
-		// ── Pembayaran ─────────────────────────────────────────────────────
-		$payments_html = '';
-		foreach ( $payments as $p ) {
-			$pdate  = esc_html( date( 'd/m/Y H:i', strtotime( $p['payment_date'] ) ) );
-			$method = esc_html( strtoupper( $p['method'] ) );
-			$amt    = 'Rp ' . number_format( (int) $p['amount'], 0, ',', '.' );
-			$payments_html .= "<tr><td>{$pdate}</td><td>{$method}</td><td style='text-align:right'>{$amt}</td></tr>";
-		}
-
-		// ── Angka Ringkasan + Status Pembayaran ────────────────────────────
+		// ── Pembayaran (dipakai ringkasan blok 4; riwayat per baris tidak dicetak) ──
+		// ── Angka Ringkasan + Cap Status (Blok 4) ────────────────────────
 		$pay_status  = self::paymentStatus( $sale );
 		$status_lbl  = esc_html( $pay_status['label'] );
 		$subtotal    = 'Rp ' . number_format( (int) $sale['subtotal'], 0, ',', '.' );
@@ -153,13 +182,16 @@ class PdfInvoiceService {
 		$discount_row = '';
 		if ( (int) ( $sale['discount_amount'] ?? 0 ) > 0 ) {
 			$discount     = 'Rp ' . number_format( (int) $sale['discount_amount'], 0, ',', '.' );
-			$discount_row = "<tr><td class='label'>Diskon</td><td style='text-align:right'>- {$discount}</td></tr>";
+			$special_note = '';
+			if ( (int) ( $sale['special_discount_amount'] ?? 0 ) > 0 ) {
+				$special_note = ' <span style="font-weight:normal;color:#475569">(termasuk diskon pelanggan khusus ' . 'Rp ' . number_format( (int) $sale['special_discount_amount'], 0, ',', '.' ) . ')</span>';
+			}
+			$discount_row = "<tr><td class='label'>Diskon{$special_note}</td><td style='text-align:right'>- {$discount}</td></tr>";
 		}
 
-		$sisa_row = '';
-		if ( $pay_status['outstanding'] > 0 ) {
-			$sisa_row = "<tr><td class='label'>Sisa Tagihan</td><td style='text-align:right'><strong>{$sisa}</strong></td></tr>";
-		}
+		// Cap status besar: hijau bila LUNAS, merah bila masih ada sisa.
+		$stamp_color = $pay_status['outstanding'] <= 0 && (int) ( $sale['grand_total'] ?? 0 ) > 0 ? '#166534' : '#b91c1c';
+		$stamp_html  = "<div class='stamp' style='border-color:{$stamp_color};color:{$stamp_color}'>{$status_lbl}</div>";
 
 		// ── Tanda Tangan ───────────────────────────────────────────────────
 		$signer = $cashier_name !== null && trim( $cashier_name ) !== ''
@@ -196,14 +228,16 @@ class PdfInvoiceService {
   th { background: #f4f4f4; }
   .summary td { border: none; }
   .label { font-weight: bold; }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 4px;
-           background: #e0f0e0; color: #165016; font-size: 11px; }
+  .stamp { display: inline-block; padding: 6px 22px; border: 3px double currentColor;
+           border-radius: 6px; font-size: 26px; font-weight: bold; letter-spacing: 4px;
+           margin: 14px 0 4px; }
   @media print { body { margin: 10px; } button { display: none; } }
 </style>
 </head>
 <body>
 <button onclick='window.print()' style='margin-bottom:12px;padding:6px 16px;cursor:pointer'>🖨 Cetak</button>
 
+<!-- Blok 1: kop toko + nomor FAKTUR PENJUALAN -->
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
   <div>
 " . ( $store_logo ? "    <img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:60px;max-width:180px;object-fit:contain;margin-bottom:8px'><br>\n" : '' ) .
@@ -219,16 +253,17 @@ class PdfInvoiceService {
     <p style='margin:2px 0'><strong>{$doc_no}</strong></p>
     <p style='margin:2px 0'>Tanggal: {$date}</p>
     <p style='margin:2px 0'>Jatuh Tempo: {$due}</p>
-    <span class='badge'>{$status_lbl}</span>
   </div>
 </div>
 
 <hr>
-<p style='margin-bottom:2px'><strong>Dibuat untuk:</strong></p>
+<!-- Blok 2: Ditagihkan Kepada -->
+<p style='margin-bottom:2px'><strong>Ditagihkan Kepada:</strong></p>
 <p style='margin:2px 0'><strong>{$cust_name}</strong></p>
 " . ( $cust_addr ? "<p style='margin:2px 0'>{$cust_addr}</p>" : '' ) .
 ( $cust_phone ? "<p style='margin:2px 0'>Telp: {$cust_phone}</p>" : '' ) . "
 
+<!-- Blok 3: tabel barang -->
 <table>
   <thead>
     <tr>
@@ -244,33 +279,34 @@ class PdfInvoiceService {
   </tbody>
 </table>
 
-<table class='summary' style='width:300px;margin-left:auto;margin-top:8px'>
-  <tr><td class='label'>Subtotal</td><td style='text-align:right'>{$subtotal}</td></tr>
-  {$discount_row}
-  <tr><td class='label' style='font-size:14px'>TOTAL</td><td style='text-align:right;font-size:14px'><strong>{$grand_total}</strong></td></tr>
-  <tr><td class='label'>Dibayar</td><td style='text-align:right'>{$paid}</td></tr>
-  {$sisa_row}
-</table>
-
-" . ( $payments_html ? "
-<h3 style='margin-top:20px'>Riwayat Pembayaran</h3>
-<table>
-  <thead><tr><th>Tanggal</th><th>Metode</th><th>Jumlah</th></tr></thead>
-  <tbody>{$payments_html}</tbody>
-</table>" : '' ) . "
+<!-- Blok 4: ringkasan uang + cap status -->
+<div style='display:flex;justify-content:space-between;align-items:flex-start;margin-top:8px'>
+  <div>{$stamp_html}</div>
+  <table class='summary' style='width:300px;margin-left:auto'>
+    <tr><td class='label'>Subtotal</td><td style='text-align:right'>{$subtotal}</td></tr>
+    {$discount_row}
+    <tr><td class='label' style='font-size:14px'>TOTAL</td><td style='text-align:right;font-size:14px'><strong>{$grand_total}</strong></td></tr>
+    <tr><td class='label'>Sudah Dibayar</td><td style='text-align:right'>{$paid}</td></tr>
+    <tr><td class='label'>Sisa Tagihan</td><td style='text-align:right'><strong>{$sisa}</strong></td></tr>
+  </table>
+</div>
 
 <p style='margin-top:20px'><strong>Syarat Pembayaran:</strong> Pembayaran paling lambat {$tempo_days} hari sejak tanggal faktur (jatuh tempo {$due}), tunai atau transfer sesuai kesepakatan.</p>
 
+<!-- Blok 5: tanda tangan kasir sesuai shift -->
 {$ttd_block}
 </body>
 </html>";
 	}
 
 	/**
-	 * Render nota non-resmi (struk ringkas). Jalur ini tidak berubah oleh
-	 * penyelarasan FKP — hanya invoice resmi yang mengikuti format faktur.
+	 * Render nota non-resmi (struk ringkas). Jalur ini tidak mengikuti
+	 * 5 blok faktur resmi — hanya invoice resmi yang mengikuti format
+	 * faktur. 0.17.2: nota ikut menampilkan nama kasir sesuai shift di
+	 * blok tanda tangan (sebelumnya bloknya mati — hanya dirender bila
+	 * resmi, yang tidak pernah terjadi di jalur nota).
 	 */
-	private function renderNota( array $sale, array $items, array $payments, array $store, ?array $customer = null ): string {
+	private function renderNota( array $sale, array $items, array $payments, array $store, ?array $customer = null, ?string $cashier_name = null ): string {
 		$is_resmi = $sale['invoice_type'] === 'resmi';
 		$title    = $is_resmi ? 'INVOICE' : 'NOTA';
 		$doc_no   = esc_html( $sale['doc_number'] );
@@ -328,10 +364,11 @@ class PdfInvoiceService {
 		$sisa        = 'Rp ' . number_format( max( 0, (int) $sale['grand_total'] - (int) $sale['paid_amount'] ), 0, ',', '.' );
 		$status_lbl  = esc_html( strtoupper( $sale['status'] ) );
 
-		// ── Blok Tanda Tangan (hanya invoice resmi) ─────────────────────────
-		$ttd_block = '';
-		if ( $is_resmi ) {
-			$ttd_block = "
+		// ── Blok Tanda Tangan (kasir sesuai shift; 0.17.2) ─────────────────
+		$signer = $cashier_name !== null && trim( $cashier_name ) !== ''
+			? esc_html( $cashier_name )
+			: '____________________';
+		$ttd_block = "
 			<div style='display:flex;justify-content:space-between;margin-top:40px'>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Penerima,</p>
@@ -339,12 +376,12 @@ class PdfInvoiceService {
 					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
 				</div>
 				<div style='text-align:center;width:200px'>
-					<p style='margin:0'>{$store_name},</p>
+					<p style='margin:0'>Hormat Kami,</p>
+					<p style='margin:0'>{$store_name}</p>
 					<div style='height:60px'></div>
-					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
+					<p style='margin:0;border-top:1px solid #000'>( {$signer} )</p>
 				</div>
 			</div>";
-		}
 
 		// ── Render HTML ─────────────────────────────────────────────────────
 		return "<!DOCTYPE html>

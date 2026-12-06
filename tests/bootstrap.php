@@ -86,6 +86,23 @@ if ( ! function_exists( 'wp_get_current_user' ) ) {
     }
 }
 
+// Mock get_userdata (0.17.2 — resolver kasir per shift di cetakan):
+// ID 1 = Owner Sagara (konsisten dengan wp_get_current_user), ID lain
+// = "Kasir #N" agar tes bisa membedakan kasir shift vs kasir dokumen.
+if ( ! function_exists( 'get_userdata' ) ) {
+    function get_userdata( $user_id ) {
+        $id = (int) $user_id;
+        if ( $id <= 0 ) {
+            return false;
+        }
+        return (object) [
+            'ID' => $id,
+            'display_name' => $id === 1 ? 'Owner Sagara' : 'Kasir #' . $id,
+            'user_login' => 'user' . $id,
+        ];
+    }
+}
+
 $GLOBALS['_mock_options'] = [];
 if ( ! function_exists( 'get_option' ) ) {
     function get_option( $name, $default = false ) {
@@ -2099,13 +2116,20 @@ class MockWPDB extends wpdb {
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
-        // Daftar pelanggan aktif urut nama (CustomerRepository::list)
-        if ( preg_match( "/FROM [`]?wp_sb_customers[`]? WHERE is_active = 1 ORDER BY name ASC/i", $query, $m ) ) {
+        // Daftar pelanggan aktif urut nama (CustomerRepository::list).
+        // 0.17.2: filter jenis opsional "AND is_special = N" (tabel
+        // Pelanggan Khusus / pemilih khusus).
+        if ( preg_match( "/FROM [`]?wp_sb_customers[`]? WHERE is_active = 1(?: AND is_special = (\\d+))? ORDER BY name ASC/i", $query, $m ) ) {
+            $special = isset( $m[1] ) && $m[1] !== '' ? (int) $m[1] : null;
             $rows = [];
             foreach ( $this->tables['wp_sb_customers'] as $row ) {
-                if ( (int) ( $row['is_active'] ?? 1 ) === 1 ) {
-                    $rows[] = $row;
+                if ( (int) ( $row['is_active'] ?? 1 ) !== 1 ) {
+                    continue;
                 }
+                if ( $special !== null && (int) ( $row['is_special'] ?? 0 ) !== $special ) {
+                    continue;
+                }
+                $rows[] = $row;
             }
             usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
             if ( preg_match( "/LIMIT (\d+) OFFSET (\d+)/i", $query, $lm ) ) {

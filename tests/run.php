@@ -37,6 +37,7 @@ require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
 require_once __DIR__ . '/Sales/PosPriceOverrideTest.php';
 require_once __DIR__ . '/Sales/CustomerRequiredTest.php';
+require_once __DIR__ . '/Sales/FaseBTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -114,6 +115,7 @@ $tests = [
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),
     'CustomerRequired'     => new \SagaraBaja\Tests\Sales\CustomerRequiredTest(),
+    'FaseB'                => new \SagaraBaja\Tests\Sales\FaseBTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),

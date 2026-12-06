@@ -481,7 +481,7 @@ class HrAdmin {
 										<input type="hidden" name="document_id" value="<?php echo esc_attr( (int) $doc['id'] ); ?>">
 										<input type="hidden" name="employee_id" value="<?php echo esc_attr( $employee_id ); ?>">
 										<?php wp_nonce_field( 'sb_delete_employee_document_action', 'sb_delete_employee_document_nonce' ); ?>
-										<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Hapus dokumen ini beserta berkasnya?', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
+										<button type="submit" class="button-link" data-sb-confirm="<?php echo esc_attr( __( 'Hapus dokumen ini beserta berkasnya?', 'sagara-baja-suite' ) ); ?>"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
 									</form>
 								<?php endif; ?>
 							</td>
@@ -648,7 +648,7 @@ class HrAdmin {
 											<input type="hidden" name="action" value="sb_deactivate_employee">
 											<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
 											<?php wp_nonce_field( 'sb_deactivate_employee_action', 'sb_deactivate_employee_nonce' ); ?>
-											<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Nonaktifkan karyawan ini?', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Nonaktifkan', 'sagara-baja-suite' ); ?></button>
+											<button type="submit" class="button-link" data-sb-confirm="<?php echo esc_attr( __( 'Nonaktifkan karyawan ini?', 'sagara-baja-suite' ) ); ?>"><?php esc_html_e( 'Nonaktifkan', 'sagara-baja-suite' ); ?></button>
 										</form>
 										<?php if ( ( new ScanService() )->hasDevice( (int) $emp['id'] ) ) : ?>
 											|
@@ -656,7 +656,7 @@ class HrAdmin {
 												<input type="hidden" name="action" value="sb_reset_employee_device">
 												<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
 												<?php wp_nonce_field( 'sb_reset_employee_device_action', 'sb_reset_employee_device_nonce' ); ?>
-												<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Lepas ikatan perangkat karyawan ini? Scan berikutnya dari HP baru akan mengikat perangkat baru.', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Reset Perangkat', 'sagara-baja-suite' ); ?></button>
+												<button type="submit" class="button-link" data-sb-confirm="<?php echo esc_attr( __( 'Lepas ikatan perangkat karyawan ini? Scan berikutnya dari HP baru akan mengikat perangkat baru.', 'sagara-baja-suite' ) ); ?>"><?php esc_html_e( 'Reset Perangkat', 'sagara-baja-suite' ); ?></button>
 											</form>
 										<?php endif; ?>
 									<?php endif; ?>

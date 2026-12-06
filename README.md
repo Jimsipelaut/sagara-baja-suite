@@ -162,6 +162,16 @@ Tiga perbaikan atas laporan pengujian user:
 - **Warna tombol tautan.** Aturan tautan umum di stylesheet kini mengecualikan tombol (`.sb-app a:not(.sb-btn)`), sehingga teks tombol tautan — mis. "+ Buat PO Baru" — terbaca putih di atas latar biru dalam keadaan normal, bukan baru saat hover.
 - **Penautan akun untuk scan absensi.** Daftar karyawan (wp-admin dan /karyawan/) kini menandai karyawan yang akun loginnya belum ditautkan ("Belum ditautkan — tidak bisa scan absensi"); halaman scan memberi tombol pintas ke daftar karyawan bagi pengelola. Aturan penautannya sendiri tidak berubah: akun login tetap ditautkan admin lewat kolom Akun Login di form karyawan.
 
+### Pelanggan khusus berdiskon + dokumen (sejak 0.17.2)
+
+Fase B atas permintaan user:
+
+- **Pelanggan khusus berdiskon.** Master pelanggan punya jenis **Biasa** vs **Khusus** + persentase diskon per pelanggan khusus (`is_special` + `discount_pct`, Migration_020). Diskon diterapkan **otomatis** saat pelanggan khusus dipilih di POS/penjualan, di atas diskon kasir yang diketik, dan total tidak pernah minus (clamp C-14 tetap berlaku); komponennya tersimpan di `special_discount_amount` dan dirinci di invoice. Pemilih pelanggan di POS memisahkan grup **Pelanggan Khusus — diskon otomatis** dari **Pelanggan Biasa**; pelanggan baru dari daftar cepat selalu Biasa dan tidak pernah masuk suggestion khusus.
+- **Dua tabel master pelanggan.** Halaman Master Pelanggan (front-end /penjualan/ dan wp-admin) kini menampilkan tabel **Pelanggan Biasa** dan **Pelanggan Khusus** terpisah; masing-masing baris punya tombol **Ubah**, **Hapus** (nonaktifkan), dan **Pindah** (Biasa ↔ Khusus; pindah ke Biasa menghapus diskonnya).
+- **Modal konfirmasi terpusat.** Semua `confirm()` bawaan browser diganti `SbConfirm` (`assets/js/sb-confirm.js` + `assets/css/sb-confirm.css`): modal di tengah layar bergaya aplikasi dengan tombol Batal / Ya, Lanjutkan. Berlaku untuk semua konfirmasi — form front-end (`data-sb-confirm`, 12 tempat), POS (bayar sebagian), dan wp-admin (hapus barcode/dokumen/barang/komponen, nonaktifkan, reset perangkat, kunci periode).
+- **Tanda tangan mengikuti konteks.** Cetakan invoice/nota menampilkan nama kasir dari **shift yang aktif saat penjualan terjadi** (`shift_id` → kasir shift; tanpa shift jatuh ke kasir dokumen). PO kini bisa dicetak (`Cetak PO` di detail, `PoPrintService`) dengan blok tanda tangan **Dibuat Oleh / Marketing / Supplier** — nama Marketing dikosongkan karena belum ada penanda siapa Marketing di data. Surat jalan sudah menampilkan nama supir dari data surat jalan.
+- **Redesain invoice (disetujui user).** Faktur Penjualan resmi disusun ulang jadi 5 blok tegas berurutan: (1) kop toko + nomor FAKTUR PENJUALAN, (2) "Ditagihkan Kepada" (nama + alamat pelanggan), (3) tabel barang, (4) ringkasan uang (subtotal, diskon, sudah dibayar, sisa) + cap status **LUNAS / BAYAR SEBAGIAN / BELUM BAYAR** yang besar, (5) tanda tangan kasir sesuai shift. Berlaku untuk semua jalur cetak invoice (front-end, POS, wp-admin); riwayat pembayaran per baris tidak lagi dicetak di faktur — angkanya sudah diringkas di blok 4.
+
 ### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
 
 Atas instruksi pemilik toko, **setiap penjualan baru wajib terikat ke pelanggan terdaftar** — tidak ada lagi konsep "pelanggan umum":

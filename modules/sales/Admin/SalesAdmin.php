@@ -74,6 +74,8 @@ class SalesAdmin {
 		add_action( 'admin_post_sb_shift_open',    [ $instance, 'handleShiftOpen' ] );
 		add_action( 'admin_post_sb_shift_close',   [ $instance, 'handleShiftClose' ] );
 		add_action( 'admin_post_sb_save_customer', [ $instance, 'handleSaveCustomer' ] );
+		add_action( 'admin_post_sb_deactivate_customer', [ $instance, 'handleDeactivateCustomer' ] );
+		add_action( 'admin_post_sb_move_customer', [ $instance, 'handleMoveCustomer' ] );
 		add_action( 'admin_post_sb_save_supplier', [ $instance, 'handleSaveSupplier' ] );
 		// Cetak invoice: GET param action=sb_print_invoice
 		add_action( 'admin_post_sb_print_invoice', [ $instance, 'handlePrintInvoice' ] );
@@ -180,9 +182,14 @@ class SalesAdmin {
 		echo '</select></p>';
 
 		// Pelanggan (wajib sejak 0.17.0 — tidak ada penjualan umum)
+		// 0.17.2: pelanggan khusus ditandai + persentase diskonnya
+		// (diskon diterapkan otomatis oleh server di atas diskon dokumen).
 		echo '<p><label>Pelanggan (wajib):</label><br><select name="customer_id" required><option value="">— Pilih Pelanggan —</option>';
 		foreach ( $customers as $c ) {
-			echo '<option value="' . esc_attr( $c['id'] ) . '">' . esc_html( $c['name'] ) . '</option>';
+			$suffix = ! empty( $c['is_special'] )
+				? ' — Khusus, diskon ' . rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ) . '%'
+				: '';
+			echo '<option value="' . esc_attr( $c['id'] ) . '">' . esc_html( $c['name'] . $suffix ) . '</option>';
 		}
 		echo '</select></p>';
 		echo '<p style="margin-top:-8px;color:#666;font-size:12px;">Pembeli belum terdaftar? Daftarkan dulu di menu <strong>Pelanggan</strong> (nama + alamat + telepon) — penjualan umum tidak tersedia.</p>';
@@ -218,28 +225,82 @@ class SalesAdmin {
 		if ( ! current_user_can( 'sb_view_sales' ) ) {
 			wp_die( 'Akses ditolak.' );
 		}
-		$list  = $this->customers->list( sanitize_text_field( $_GET['s'] ?? '' ) );
-		$nonce = wp_create_nonce( 'sb_save_customer' );
+		$search = sanitize_text_field( $_GET['s'] ?? '' );
+		// 0.17.2: dua tabel terpisah — Biasa dan Khusus (diskon otomatis).
+		$regular = $this->customers->list( $search, 200, 0, 'regular' );
+		$special = $this->customers->list( $search, 200, 0, 'special' );
+		$nonce   = wp_create_nonce( 'sb_save_customer' );
+		$editing = (int) ( $_GET['customer_edit'] ?? 0 ) > 0
+			? $this->customers->find( (int) $_GET['customer_edit'] )
+			: null;
+		$editing_special = $editing && ! empty( $editing['is_special'] );
 
 		echo '<div class="wrap"><h1>Master Pelanggan</h1>';
 		echo MoneyFormat::script();
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;margin-bottom:20px;border:1px solid #ccd0d4">';
-		echo '<h3 style="margin-top:0">Tambah Pelanggan</h3>';
+		echo '<h3 style="margin-top:0">' . ( $editing ? 'Ubah Pelanggan' : 'Tambah Pelanggan' ) . '</h3>';
 		echo '<input type="hidden" name="action" value="sb_save_customer">';
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
-		echo '<p><label>Kode:</label><br><input type="text" name="code" required></p>';
-		echo '<p><label>Nama:</label><br><input type="text" name="name" required style="width:400px"></p>';
-		echo '<p><label>Telepon:</label><br><input type="text" name="phone"></p>';
-		echo '<p><label>Alamat:</label><br><textarea name="address" rows="2" style="width:400px"></textarea></p>';
-		echo '<p><label>Limit Kredit (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="Rp 0"></p>';
+		echo '<input type="hidden" name="customer_id" value="' . esc_attr( $editing ? (int) $editing['id'] : 0 ) . '">';
+		echo '<p><label>Kode:</label><br><input type="text" name="code" required value="' . esc_attr( (string) ( $editing['code'] ?? '' ) ) . '"></p>';
+		echo '<p><label>Nama:</label><br><input type="text" name="name" required style="width:400px" value="' . esc_attr( (string) ( $editing['name'] ?? '' ) ) . '"></p>';
+		echo '<p><label>Telepon:</label><br><input type="text" name="phone" value="' . esc_attr( (string) ( $editing['phone'] ?? '' ) ) . '"></p>';
+		echo '<p><label>Alamat:</label><br><textarea name="address" rows="2" style="width:400px">' . esc_textarea( (string) ( $editing['address'] ?? '' ) ) . '</textarea></p>';
+		echo '<p><label>Limit Kredit (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="' . esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : 'Rp 0' ) . '"></p>';
+		echo '<p><label>Jenis Pelanggan:</label><br><select name="is_special"><option value="0"' . ( $editing_special ? '' : ' selected' ) . '>Biasa</option><option value="1"' . ( $editing_special ? ' selected' : '' ) . '>Khusus (diskon otomatis)</option></select></p>';
+		echo '<p><label>Diskon Khusus (%) — hanya berlaku bila jenis Khusus:</label><br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="' . esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ) . '"></p>';
 		echo '<button type="submit" class="button button-primary">Simpan</button>';
+		if ( $editing ) {
+			echo ' <a href="' . esc_url( admin_url( 'admin.php?page=sb-customers' ) ) . '" class="button">Batal ubah</a>';
+		}
 		echo '</form>';
 
-		echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>Kode</th><th>Nama</th><th>Telepon</th><th>Limit Kredit</th></tr></thead><tbody>';
-		foreach ( $list as $c ) {
-			echo '<tr><td>' . esc_html( $c['code'] ) . '</td><td>' . esc_html( $c['name'] ) . '</td><td>' . esc_html( $c['phone'] ?? '-' ) . '</td><td>Rp ' . esc_html( number_format( (int) $c['credit_limit'], 0, ',', '.' ) ) . '</td></tr>';
-		}
-		echo '</tbody></table></div>';
+		// Satu tabel pelanggan (dipakai dua kali: Biasa + Khusus).
+		$render_table = function ( array $rows, string $type ) use ( $search ): void {
+			$is_special = $type === 'special';
+			$title = $is_special ? 'Pelanggan Khusus — diskon otomatis saat dipilih di POS/penjualan' : 'Pelanggan Biasa';
+			echo '<h2>' . esc_html( $title ) . '</h2>';
+			echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>Kode</th><th>Nama</th><th>Telepon</th><th>Limit Kredit</th>';
+			if ( $is_special ) {
+				echo '<th>Diskon Khusus</th>';
+			}
+			echo '<th>Status</th><th>Aksi</th></tr></thead><tbody>';
+			foreach ( $rows as $c ) {
+				$target      = $is_special ? 'regular' : 'special';
+				$move_label  = $is_special ? 'Pindah ke Biasa' : 'Pindah ke Khusus';
+				$move_confirm = $is_special
+					? 'Pindahkan pelanggan ini ke Pelanggan Biasa? Diskon khususnya dihapus.'
+					: 'Pindahkan pelanggan ini ke Pelanggan Khusus?';
+				echo '<tr><td>' . esc_html( $c['code'] ) . '</td><td>' . esc_html( $c['name'] ) . '</td><td>' . esc_html( $c['phone'] ?? '-' ) . '</td><td>Rp ' . esc_html( number_format( (int) $c['credit_limit'], 0, ',', '.' ) ) . '</td>';
+				if ( $is_special ) {
+					echo '<td>' . esc_html( rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ) ) . '%</td>';
+				}
+				echo '<td>' . ( (int) ( $c['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif' ) . '</td>';
+				echo '<td style="white-space:nowrap">';
+				echo '<a href="' . esc_url( add_query_arg( 'customer_edit', (int) $c['id'], admin_url( 'admin.php?page=sb-customers' ) ) ) . '">Ubah</a>';
+				echo ' | <form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline" data-sb-confirm="' . esc_attr( $move_confirm ) . '">';
+				echo '<input type="hidden" name="action" value="sb_move_customer">';
+				echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_move_customer' ) ) . '">';
+				echo '<input type="hidden" name="customer_id" value="' . esc_attr( (int) $c['id'] ) . '">';
+				echo '<input type="hidden" name="target" value="' . esc_attr( $target ) . '">';
+				echo '<button type="submit" class="button-link">' . esc_html( $move_label ) . '</button></form>';
+				if ( (int) ( $c['is_active'] ?? 1 ) === 1 ) {
+					echo ' | <form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline" data-sb-confirm="Nonaktifkan pelanggan ini?">';
+					echo '<input type="hidden" name="action" value="sb_deactivate_customer">';
+					echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_deactivate_customer' ) ) . '">';
+					echo '<input type="hidden" name="customer_id" value="' . esc_attr( (int) $c['id'] ) . '">';
+					echo '<button type="submit" class="button-link" style="color:#b91c1c">' . esc_html__( 'Hapus', 'sagara-baja-suite' ) . '</button></form>';
+				}
+				echo '</td></tr>';
+			}
+			if ( ! $rows ) {
+				echo '<tr><td colspan="7" style="text-align:center;color:#64748b">Belum ada pelanggan' . ( $is_special ? ' khusus' : '' ) . '.</td></tr>';
+			}
+			echo '</tbody></table>';
+		};
+		$render_table( $regular, 'regular' );
+		$render_table( $special, 'special' );
+		echo '</div>';
 	}
 
 	// ── Halaman: Supplier ─────────────────────────────────────────────────────
@@ -540,14 +601,62 @@ class SalesAdmin {
 		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_save_customer' );
 		try {
-			$id = $this->customers->create( [
+			$customer_id = (int) ( $_POST['customer_id'] ?? 0 );
+			$data = [
 				'code'         => sanitize_text_field( $_POST['code'] ?? '' ),
 				'name'         => sanitize_text_field( $_POST['name'] ?? '' ),
 				'phone'        => sanitize_text_field( $_POST['phone'] ?? '' ),
 				'address'      => sanitize_textarea_field( $_POST['address'] ?? '' ),
 				'credit_limit' => MoneyFormat::parse_post_money( $_POST['credit_limit'] ?? 0 ),
+				// 0.17.2: jenis + diskon khusus (repository menormalisasi).
+				'is_special'   => ( ( $_POST['is_special'] ?? '' ) === '1' ) ? 1 : 0,
+				'discount_pct' => (float) str_replace( ',', '.', (string) ( $_POST['discount_pct'] ?? 0 ) ),
+			];
+			if ( $customer_id > 0 ) {
+				$this->customers->update( $customer_id, $data );
+				$this->audit->log( 'customer_updated', 'sb_customers', $customer_id, null, [] );
+			} else {
+				$id = $this->customers->create( $data );
+				$this->audit->log( 'customer_created', 'sb_customers', $id, null, [] );
+			}
+			wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	/**
+	 * Hapus (nonaktifkan) pelanggan dari wp-admin (0.17.2).
+	 */
+	public function handleDeactivateCustomer(): void {
+		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_deactivate_customer' );
+		$this->customers->deactivate( (int) ( $_POST['customer_id'] ?? 0 ) );
+		wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
+		exit;
+	}
+
+	/**
+	 * Pindah jenis pelanggan Biasa ↔ Khusus dari wp-admin (0.17.2).
+	 * Pindah ke Khusus memakai persentase yang sudah tersimpan; pindah
+	 * ke Biasa menghapus diskonnya.
+	 */
+	public function handleMoveCustomer(): void {
+		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_move_customer' );
+		try {
+			$customer_id = (int) ( $_POST['customer_id'] ?? 0 );
+			$to_special  = ( $_POST['target'] ?? '' ) === 'special';
+			$current     = $this->customers->find( $customer_id );
+			if ( ! $current ) {
+				throw new \InvalidArgumentException( 'Pelanggan tidak ditemukan.' );
+			}
+			$this->customers->update( $customer_id, [
+				'name'         => (string) $current['name'],
+				'is_special'   => $to_special ? 1 : 0,
+				'discount_pct' => $to_special ? (float) ( $current['discount_pct'] ?? 0 ) : 0,
 			] );
-			$this->audit->log( 'customer_created', 'sb_customers', $id, null, [] );
 			wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
@@ -586,8 +695,7 @@ class SalesAdmin {
 		$store    = $this->settings->all();
 		$customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
 
-		$cashier      = ! empty( $sale['cashier_user_id'] ) ? get_userdata( (int) $sale['cashier_user_id'] ) : false;
-		$cashier_name = $cashier ? $cashier->display_name : null;
+		$cashier_name = PdfInvoiceService::cashierNameForSale( $sale, $GLOBALS['wpdb'] );
 
 		echo $this->pdf_service->render( $sale, $items, $payments, $store, $customer, $cashier_name );
 		exit;
