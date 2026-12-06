@@ -172,6 +172,21 @@ Fase B atas permintaan user:
 - **Tanda tangan mengikuti konteks.** Cetakan invoice/nota menampilkan nama kasir dari **shift yang aktif saat penjualan terjadi** (`shift_id` → kasir shift; tanpa shift jatuh ke kasir dokumen). PO kini bisa dicetak (`Cetak PO` di detail, `PoPrintService`) dengan blok tanda tangan **Dibuat Oleh / Marketing / Supplier** — blok Marketing terisi dari data sejak 0.17.3: penyetuju Marketing → pembuat Marketing → user `sb_marketing` yang ditunjuk (ID terkecil) → garis kosong bila belum ada user Marketing sama sekali. Surat jalan sudah menampilkan nama supir dari data surat jalan.
 - **Redesain invoice (disetujui user).** Faktur Penjualan resmi disusun ulang jadi 5 blok tegas berurutan: (1) kop toko + nomor FAKTUR PENJUALAN, (2) "Ditagihkan Kepada" (nama + alamat pelanggan), (3) tabel barang, (4) ringkasan uang (subtotal, diskon, sudah dibayar, sisa) + cap status **LUNAS / BAYAR SEBAGIAN / BELUM BAYAR** yang besar, (5) tanda tangan kasir sesuai shift. Berlaku untuk semua jalur cetak invoice (front-end, POS, wp-admin); riwayat pembayaran per baris tidak lagi dicetak di faktur — angkanya sudah diringkas di blok 4.
 
+### Kendaraan & supir surat jalan (sejak 0.17.3)
+
+Fase C atas laporan pengujian user:
+
+- **Master kendaraan.** Tabel `sb_vehicles` (Migration_021): Nama, Jenis, **Nomor Plat (wajib, unik)**, Status aktif. Dikelola di tab **Master Data** halaman Stok & Gudang (/stok/), kemampuan `sb_manage_inventory` seperti master lainnya. Plat dinormalisasi (huruf besar, satu spasi); plat yang sudah dipakai tidak bisa diduplikasi; kendaraan yang sudah dipakai surat jalan tidak bisa dihapus (nonaktifkan saja).
+- **Pemilih supir hanya karyawan berjabatan "Supir".** Jabatan di data karyawan adalah teks bebas — pemilih supir di form surat jalan hanya menampilkan karyawan **aktif** yang jabatannya persis "Supir" (bukan "Supir Truk" atau jabatan lain). Bila belum ada karyawan Supir, pemilih kosong dan form memakai isian teks bebas lama dengan petunjuk membuat data karyawan Supir dulu.
+- **Surat jalan menyimpan referensi.** Form buat surat jalan memilih kendaraan ("Nama — PLAT") dan supir dari master; surat jalan menyimpan `vehicle_id` + `driver_employee_id`, dan cetakan menampilkan nama supir dari data karyawan + plat kendaraan. Bila master kosong, isian teks bebas lama tetap dipakai (kompatibel mundur).
+
+### Struktur organisasi (sejak 0.17.4)
+
+Fase D atas laporan pengujian user:
+
+- **Bagan struktur organisasi.** Tab **"Struktur Organisasi"** di halaman Karyawan & Absensi (/karyawan/) dan halaman yang sama di wp-admin (Karyawan → Struktur Organisasi). **Ramdan di puncak sebagai Owner sekaligus Admin** (dibaca dari akun berperang `sb_owner`); di bawahnya karyawan aktif dikelompokkan per jabatan. Tampil bersih bergaya aplikasi, tanpa foto.
+- **Batas yang dicatat:** data karyawan belum menyimpan atasan langsung, jadi susunan di bawah Owner adalah pengelompokan per jabatan, bukan garis atasan–bawahan — tertulis di catatan kaki bagan.
+
 ### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
 
 Atas instruksi pemilik toko, **setiap penjualan baru wajib terikat ke pelanggan terdaftar** — tidak ada lagi konsep "pelanggan umum":

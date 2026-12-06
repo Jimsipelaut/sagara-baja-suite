@@ -946,3 +946,102 @@ a.sb-tile:hover {
 		justify-content: flex-start;
 	}
 }
+
+/* ── Bagan struktur organisasi (0.17.4, Fase D) ──────────────────────────
+   Pola bagan HR Employees: kartu tanpa foto, jabatan di atas, nama di
+   bawah, alur ke bawah. Pemilik di puncak, kelompok jabatan di bawah. */
+.sb-orgchart {
+	text-align: center;
+}
+
+.sb-orgchart-level {
+	display: flex;
+	justify-content: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.sb-orgchart-card {
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 12px 22px;
+	min-width: 180px;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-orgchart-card--owner {
+	border-color: var(--sb-blue);
+	border-width: 2px;
+	background: var(--sb-sky);
+}
+
+.sb-orgchart-role {
+	display: block;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: .08em;
+	text-transform: uppercase;
+	color: var(--sb-muted);
+}
+
+.sb-orgchart-name {
+	display: block;
+	font-size: 17px;
+	color: var(--sb-ink);
+	margin-top: 2px;
+}
+
+.sb-orgchart-connector {
+	width: 2px;
+	height: 28px;
+	background: var(--sb-border);
+	margin: 0 auto;
+}
+
+.sb-orgchart-groups {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	justify-content: center;
+}
+
+.sb-orgchart-group {
+	background: var(--sb-white);
+	border: 1px solid var(--sb-border);
+	border-radius: var(--sb-radius);
+	padding: 12px 16px;
+	min-width: 180px;
+	max-width: 260px;
+	text-align: left;
+	box-shadow: var(--sb-shadow);
+}
+
+.sb-orgchart-group-title {
+	font-weight: 700;
+	color: var(--sb-blue-dark);
+	border-bottom: 1px solid var(--sb-border);
+	padding-bottom: 6px;
+}
+
+.sb-orgchart-members {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+}
+
+.sb-orgchart-members li {
+	padding: 3px 0;
+	color: var(--sb-ink);
+}
+
+.sb-orgchart-empty {
+	color: var(--sb-muted);
+	margin-top: 16px;
+}
+
+.sb-orgchart-note {
+	color: var(--sb-muted);
+	font-size: 12px;
+	margin-top: 18px;
+}

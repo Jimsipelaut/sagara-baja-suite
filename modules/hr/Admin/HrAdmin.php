@@ -7,6 +7,7 @@ use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeHistoryRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Hr\Services\OrgChart;
 use SagaraBaja\Modules\Hr\Seeders\EmployeeSeeder;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -539,12 +540,33 @@ class HrAdmin {
 		<?php
 	}
 
+	/**
+	 * Halaman bagan struktur organisasi di wp-admin (0.17.4, Fase D) —
+	 * bagian yang sama dengan tab "Struktur Organisasi" di /karyawan/.
+	 */
+	public static function render_orgchart_page(): void {
+		?>
+		<div class="wrap">
+			<h1 class="wp-heading-inline"><?php esc_html_e( 'Struktur Organisasi', 'sagara-baja-suite' ); ?></h1>
+			<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Kembali ke Daftar Karyawan', 'sagara-baja-suite' ); ?></a>
+			<div class="sb-app" style="margin-top:16px;">
+				<p style="color:#64748b;margin:0 0 16px;">Ramdan sebagai Owner sekaligus Admin Sagara Baja di puncak bagan; karyawan di bawahnya dikelompokkan per jabatan.</p>
+				<?php echo OrgChart::render( OrgChart::load() ); ?>
+			</div>
+		</div>
+		<?php
+	}
+
 	public static function render_employees_page(): void {
 		if ( ! current_user_can( Capabilities::VIEW_EMPLOYEES ) ) {
 			wp_die( esc_html__( 'Akses ditolak.', 'sagara-baja-suite' ) );
 		}
 
 		$action = isset( $_GET['action'] ) ? sanitize_text_field( wp_unslash( $_GET['action'] ) ) : '';
+		if ( $action === 'orgchart' ) {
+			self::render_orgchart_page();
+			return;
+		}
 		if ( $action === 'view' ) {
 			$repo     = new EmployeeRepository();
 			$employee = $repo->find( isset( $_GET['id'] ) ? (int) $_GET['id'] : 0 );
@@ -573,6 +595,7 @@ class HrAdmin {
 		?>
 		<div class="wrap">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></h1>
+			<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'orgchart' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Struktur Organisasi', 'sagara-baja-suite' ); ?></a>
 
 			<?php if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) : ?>
 				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'new' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Tambah Karyawan', 'sagara-baja-suite' ); ?></a>

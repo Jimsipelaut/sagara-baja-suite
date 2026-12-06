@@ -29,6 +29,7 @@ require_once __DIR__ . '/Inventory/InventoryAdminTest.php';
 require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
 require_once __DIR__ . '/Inventory/StockOpnameTest.php';
 require_once __DIR__ . '/Inventory/DummyDataSeederTest.php';
+require_once __DIR__ . '/Inventory/VehicleDriverTest.php';
 
 // Sprint 2 Sales Test Suites
 require_once __DIR__ . '/Sales/SalesTest.php';
@@ -63,6 +64,7 @@ require_once __DIR__ . '/Accounting/ReportServiceTest.php';
 require_once __DIR__ . '/HR/EmployeeRepositoryTest.php';
 require_once __DIR__ . '/HR/EmployeeSeederTest.php';
 require_once __DIR__ . '/HR/EmployeeDocumentRepositoryTest.php';
+require_once __DIR__ . '/HR/OrgChartTest.php';
 require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
 
 // Sprint 5 Attendance Test Suites
@@ -108,6 +110,7 @@ $tests = [
     'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),
     'StockOpname'          => new \SagaraBaja\Tests\Inventory\StockOpnameTest(),
     'DummyDataSeeder'      => new \SagaraBaja\Tests\Inventory\DummyDataSeederTest(),
+    'VehicleDriver'        => new \SagaraBaja\Tests\Inventory\VehicleDriverTest(),
     'CustomerRepository'   => new \SagaraBaja\Tests\Sales\CustomerRepositoryTest(),
     'SupplierRepository'   => new \SagaraBaja\Tests\Sales\SupplierRepositoryTest(),
     'ShiftService'         => new \SagaraBaja\Tests\Sales\ShiftServiceTest(),
@@ -132,6 +135,7 @@ $tests = [
     'EmployeeSeeder'             => new \SagaraBaja\Tests\Hr\EmployeeSeederTest(),
     'EmployeeDocumentRepository' => new \SagaraBaja\Tests\Hr\EmployeeDocumentRepositoryTest(),
     'EmployeeHistory'            => new \SagaraBaja\Tests\Hr\EmployeeHistoryTest(),
+    'OrgChart'                   => new \SagaraBaja\Tests\Hr\OrgChartTest(),
     'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
     'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),
     'PayrollService'       => new \SagaraBaja\Tests\Payroll\PayrollServiceTest(),

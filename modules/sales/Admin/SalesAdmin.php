@@ -11,6 +11,8 @@ use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
@@ -407,13 +409,33 @@ class SalesAdmin {
 					echo '</form>';
 				} elseif ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
 					$dn_customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
+					$dn_vehicles = ( new VehicleRepository() )->listActive();
+					$dn_drivers  = ( new EmployeeRepository() )->listDrivers();
 					echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:520px">';
 					echo '<h3 style="margin-top:0">Buat Surat Jalan</h3>';
 					echo '<input type="hidden" name="action" value="sb_delivery_note_create">';
 					echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_delivery_note_create' ) ) . '">';
 					echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
-					echo '<p><label>No. Kendaraan:</label><br><input type="text" name="vehicle_no" style="width:100%"></p>';
-					echo '<p><label>Nama Supir:</label><br><input type="text" name="driver_name" style="width:100%"></p>';
+					if ( $dn_vehicles ) {
+						echo '<p><label>Kendaraan:</label><br><select name="vehicle_id" style="width:100%"><option value="0">— Pilih Kendaraan —</option>';
+						foreach ( $dn_vehicles as $v ) {
+							echo '<option value="' . esc_attr( (int) $v['id'] ) . '">' . esc_html( $v['name'] . ' — ' . $v['plate_no'] ) . '</option>';
+						}
+						echo '</select></p>';
+					} else {
+						echo '<p><label>No. Kendaraan:</label><br><input type="text" name="vehicle_no" style="width:100%"></p>';
+						echo '<p style="color:#646970;font-size:13px;">Belum ada kendaraan terdaftar — daftarkan di /stok/ → Master Data → Kendaraan.</p>';
+					}
+					if ( $dn_drivers ) {
+						echo '<p><label>Supir:</label><br><select name="driver_employee_id" style="width:100%"><option value="0">— Pilih Supir —</option>';
+						foreach ( $dn_drivers as $d ) {
+							echo '<option value="' . esc_attr( (int) $d['id'] ) . '">' . esc_html( $d['name'] ) . '</option>';
+						}
+						echo '</select></p>';
+					} else {
+						echo '<p><label>Nama Supir:</label><br><input type="text" name="driver_name" style="width:100%"></p>';
+						echo '<p style="color:#646970;font-size:13px;">Belum ada karyawan berjabatan Supir — tambahkan karyawan dengan jabatan "Supir" di Karyawan.</p>';
+					}
 					echo '<p><label>Nama Penerima:</label><br><input type="text" name="recipient_name" value="' . esc_attr( $dn_customer['name'] ?? '' ) . '" style="width:100%"></p>';
 					echo '<p><label>Alamat Pengiriman:</label><br><textarea name="recipient_address" rows="2" style="width:100%">' . esc_textarea( $dn_customer['address'] ?? '' ) . '</textarea></p>';
 					echo '<p><label>Telepon Penerima:</label><br><input type="text" name="recipient_phone" value="' . esc_attr( $dn_customer['phone'] ?? '' ) . '" style="width:100%"></p>';
@@ -706,14 +728,17 @@ class SalesAdmin {
 		check_admin_referer( 'sb_delivery_note_create' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
-			$note = $this->delivery_notes->create( $sale_id, [
-				'vehicle_no'       => sanitize_text_field( $_POST['vehicle_no'] ?? '' ),
-				'driver_name'      => sanitize_text_field( $_POST['driver_name'] ?? '' ),
-				'recipient_name'   => sanitize_text_field( $_POST['recipient_name'] ?? '' ),
-				'recipient_address' => sanitize_textarea_field( $_POST['recipient_address'] ?? '' ),
-				'recipient_phone'  => sanitize_text_field( $_POST['recipient_phone'] ?? '' ),
-				'notes'            => sanitize_textarea_field( $_POST['notes'] ?? '' ),
-			], get_current_user_id() );
+			$data = DeliveryNoteService::resolveTransport( [
+				'vehicle_id'         => (int) ( $_POST['vehicle_id'] ?? 0 ),
+				'driver_employee_id' => (int) ( $_POST['driver_employee_id'] ?? 0 ),
+				'vehicle_no'         => sanitize_text_field( $_POST['vehicle_no'] ?? '' ),
+				'driver_name'        => sanitize_text_field( $_POST['driver_name'] ?? '' ),
+				'recipient_name'     => sanitize_text_field( $_POST['recipient_name'] ?? '' ),
+				'recipient_address'  => sanitize_textarea_field( $_POST['recipient_address'] ?? '' ),
+				'recipient_phone'    => sanitize_text_field( $_POST['recipient_phone'] ?? '' ),
+				'notes'              => sanitize_textarea_field( $_POST['notes'] ?? '' ),
+			], new VehicleRepository(), new EmployeeRepository() );
+			$note = $this->delivery_notes->create( $sale_id, $data, get_current_user_id() );
 			wp_redirect( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $sale_id . '&sj_created=' . $note['id'] ) );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( 'Gagal membuat surat jalan: ' . $e->getMessage() ) );

@@ -14,6 +14,8 @@ use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -374,12 +376,23 @@ class SalesFrontend {
 				<?php endif; ?>
 			<?php elseif ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) : ?>
 				<?php if ( $can_process ) : ?>
+					<?php $dn_vehicles = ( new VehicleRepository() )->listActive(); $dn_drivers = ( new EmployeeRepository() )->listDrivers(); ?>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;max-width:520px;">
 						<input type="hidden" name="action" value="sb_fe_delivery_note_create">
 						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_delivery_note_create' ) ); ?>">
 						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
-						<label style="font-size:13px;">No. Kendaraan<br><input type="text" name="vehicle_no" style="width:100%;"></label>
-						<label style="font-size:13px;">Nama Supir<br><input type="text" name="driver_name" style="width:100%;"></label>
+						<?php if ( $dn_vehicles ) : ?>
+							<label style="font-size:13px;">Kendaraan<br><select name="vehicle_id" style="width:100%;"><option value="0">— Pilih Kendaraan —</option><?php foreach ( $dn_vehicles as $v ) : ?><option value="<?php echo esc_attr( (int) $v['id'] ); ?>"><?php echo esc_html( $v['name'] . ' — ' . $v['plate_no'] ); ?></option><?php endforeach; ?></select></label>
+						<?php else : ?>
+							<label style="font-size:13px;">No. Kendaraan<br><input type="text" name="vehicle_no" style="width:100%;"></label>
+							<p style="margin:0;font-size:12px;color:#64748b;">Belum ada kendaraan terdaftar — daftarkan di /stok/ → Master Data → Kendaraan.</p>
+						<?php endif; ?>
+						<?php if ( $dn_drivers ) : ?>
+							<label style="font-size:13px;">Supir<br><select name="driver_employee_id" style="width:100%;"><option value="0">— Pilih Supir —</option><?php foreach ( $dn_drivers as $d ) : ?><option value="<?php echo esc_attr( (int) $d['id'] ); ?>"><?php echo esc_html( $d['name'] ); ?></option><?php endforeach; ?></select></label>
+						<?php else : ?>
+							<label style="font-size:13px;">Nama Supir<br><input type="text" name="driver_name" style="width:100%;"></label>
+							<p style="margin:0;font-size:12px;color:#64748b;">Belum ada karyawan berjabatan Supir — tambahkan karyawan dengan jabatan "Supir" di /karyawan/.</p>
+						<?php endif; ?>
 						<label style="font-size:13px;">Nama Penerima<br><input type="text" name="recipient_name" value="<?php echo esc_attr( $customer['name'] ?? '' ); ?>" style="width:100%;"></label>
 						<label style="font-size:13px;">Alamat Pengiriman<br><textarea name="recipient_address" rows="2" style="width:100%;"><?php echo esc_textarea( $customer['address'] ?? '' ); ?></textarea></label>
 						<label style="font-size:13px;">Telepon Penerima<br><input type="text" name="recipient_phone" value="<?php echo esc_attr( $customer['phone'] ?? '' ); ?>" style="width:100%;"></label>
@@ -573,14 +586,17 @@ class SalesFrontend {
 	 * @return array{message:string}
 	 */
 	public static function processDeliveryNoteCreate( array $post ): array {
-		self::notes()->create( (int) ( $post['sale_id'] ?? 0 ), [
-			'vehicle_no'       => sanitize_text_field( $post['vehicle_no'] ?? '' ),
-			'driver_name'      => sanitize_text_field( $post['driver_name'] ?? '' ),
-			'recipient_name'   => sanitize_text_field( $post['recipient_name'] ?? '' ),
-			'recipient_address' => sanitize_textarea_field( $post['recipient_address'] ?? '' ),
-			'recipient_phone'  => sanitize_text_field( $post['recipient_phone'] ?? '' ),
-			'notes'            => sanitize_textarea_field( $post['notes'] ?? '' ),
-		], get_current_user_id() );
+		$data = DeliveryNoteService::resolveTransport( [
+			'vehicle_id'         => (int) ( $post['vehicle_id'] ?? 0 ),
+			'driver_employee_id' => (int) ( $post['driver_employee_id'] ?? 0 ),
+			'vehicle_no'         => sanitize_text_field( $post['vehicle_no'] ?? '' ),
+			'driver_name'        => sanitize_text_field( $post['driver_name'] ?? '' ),
+			'recipient_name'     => sanitize_text_field( $post['recipient_name'] ?? '' ),
+			'recipient_address'  => sanitize_textarea_field( $post['recipient_address'] ?? '' ),
+			'recipient_phone'    => sanitize_text_field( $post['recipient_phone'] ?? '' ),
+			'notes'              => sanitize_textarea_field( $post['notes'] ?? '' ),
+		], new VehicleRepository(), new EmployeeRepository() );
+		self::notes()->create( (int) ( $post['sale_id'] ?? 0 ), $data, get_current_user_id() );
 		return [ 'message' => 'Surat jalan berhasil diterbitkan.' ];
 	}
 
