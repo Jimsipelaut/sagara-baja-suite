@@ -65,7 +65,7 @@ class PayrollComponentTest {
 		$this->employees  = new EmployeeRepository( $wpdb );
 
 		$this->a = $this->employees->create( [ 'name' => 'Karyawan A', 'position' => 'Kenek', 'base_salary' => 3000000 ] );
-		$this->b = $this->employees->create( [ 'name' => 'Karyawan B', 'position' => 'Sopir', 'base_salary' => 2000000 ] );
+		$this->b = $this->employees->create( [ 'name' => 'Karyawan B', 'position' => 'Driver', 'base_salary' => 2000000 ] );
 		$this->c = $this->employees->create( [ 'name' => 'Karyawan C', 'position' => 'Kenek' ] );
 
 		$this->test_seed_defaults();

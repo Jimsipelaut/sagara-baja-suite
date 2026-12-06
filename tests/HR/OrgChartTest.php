@@ -88,7 +88,7 @@ namespace SagaraBaja\Tests\Hr {
 
 			$repo = new EmployeeRepository();
 			$repo->create( [ 'name' => 'Budi Santoso', 'position' => 'Kasir', 'base_salary' => 3000000 ] );
-			$repo->create( [ 'name' => 'Dedi Supir', 'position' => 'Supir', 'base_salary' => 3000000 ] );
+			$repo->create( [ 'name' => 'Dedi Driver', 'position' => 'Driver', 'base_salary' => 3000000 ] );
 			$gone = $repo->create( [ 'name' => 'Siti Keluar', 'position' => 'Kasir', 'base_salary' => 3000000 ] );
 			$repo->deactivate( $gone );
 
@@ -98,7 +98,7 @@ namespace SagaraBaja\Tests\Hr {
 			foreach ( $chart['groups'] as $group ) {
 				$names = array_merge( $names, $group['members'] );
 			}
-			assert( in_array( 'Budi Santoso', $names, true ) && in_array( 'Dedi Supir', $names, true ), 'load() harus memuat karyawan aktif.' );
+			assert( in_array( 'Budi Santoso', $names, true ) && in_array( 'Dedi Driver', $names, true ), 'load() harus memuat karyawan aktif.' );
 			assert( ! in_array( 'Siti Keluar', $names, true ), 'Karyawan nonaktif TIDAK boleh masuk bagan.' );
 			echo "  [PASS] test_load_from_wp\n";
 		}
@@ -107,15 +107,15 @@ namespace SagaraBaja\Tests\Hr {
 			$html = OrgChart::render( OrgChart::build(
 				[
 					[ 'name' => 'Budi Santoso', 'position' => 'Kasir' ],
-					[ 'name' => 'Dedi Supir', 'position' => 'Supir' ],
+					[ 'name' => 'Dedi Driver', 'position' => 'Driver' ],
 				],
 				[ 'Ramdan' ]
 			) );
 
 			assert( str_contains( $html, 'Ramdan' ), 'Render harus menampilkan nama pemilik.' );
 			assert( str_contains( $html, 'Owner &amp; Admin' ), 'Kartu puncak harus berlabel Owner & Admin.' );
-			assert( str_contains( $html, 'Kasir' ) && str_contains( $html, 'Supir' ), 'Render harus menampilkan kelompok jabatan.' );
-			assert( str_contains( $html, 'Budi Santoso' ) && str_contains( $html, 'Dedi Supir' ), 'Render harus menampilkan nama karyawan.' );
+			assert( str_contains( $html, 'Kasir' ) && str_contains( $html, 'Driver' ), 'Render harus menampilkan kelompok jabatan.' );
+			assert( str_contains( $html, 'Budi Santoso' ) && str_contains( $html, 'Dedi Driver' ), 'Render harus menampilkan nama karyawan.' );
 			assert( ! str_contains( $html, '<img' ), 'Bagan TIDAK boleh memakai foto (data foto tidak konsisten).' );
 			assert( str_contains( $html, 'atasan' ), 'Render harus jujur mencatat batas: belum ada data atasan.' );
 			// Pola bagan HR Employees: jabatan di atas, nama di bawah.

@@ -372,7 +372,7 @@ class FaseBTest {
 		]];
 		$store = [ 'store_name' => 'Sagara Baja', 'store_address' => 'Bekasi', 'store_phone' => '021-123' ];
 		$html = ( new DeliveryNotePrintService() )->render( $note, $sale, $items, $store, null, 'Owner Sagara' );
-		assert( str_contains( $html, 'Supir: Budi Supir' ), 'Surat jalan harus menampilkan nama supir dari data surat jalan.' );
+		assert( str_contains( $html, 'Driver: Budi Supir' ), 'Surat jalan harus menampilkan nama driver dari data surat jalan.' );
 		assert( str_contains( $html, 'B 1234 XYZ' ), 'Surat jalan harus menampilkan nomor kendaraan dari data surat jalan.' );
 		echo "  [PASS] test_delivery_note_driver_from_note\n";
 	}

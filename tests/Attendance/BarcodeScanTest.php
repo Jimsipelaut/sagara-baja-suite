@@ -28,7 +28,7 @@ class BarcodeScanTest {
 		$this->employees = new EmployeeRepository();
 
 		$this->a = $this->employees->create( [ 'name' => 'Karyawan A', 'position' => 'Kenek' ] );
-		$this->b = $this->employees->create( [ 'name' => 'Karyawan B', 'position' => 'Sopir' ] );
+		$this->b = $this->employees->create( [ 'name' => 'Karyawan B', 'position' => 'Driver' ] );
 		$this->c = $this->employees->create( [ 'name' => 'Karyawan C', 'position' => 'Kenek' ] );
 
 		$this->test_barcode_crud();
