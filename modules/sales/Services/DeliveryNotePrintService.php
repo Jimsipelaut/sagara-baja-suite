@@ -15,7 +15,7 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
  *   kop toko → judul SURAT JALAN + nomor + tanggal/jam → blok
  *   DIANTAR KEPADA (penerima + alamat antar + telepon; fallback data
  *   pelanggan, sejak 0.16.1) → pelanggan (kode — nama, telepon,
- *   alamat) → kotak No. Kendaraan + supir →
+ *   alamat) → kotak No. Kendaraan + driver →
  *   tabel barang (Nama & Ukuran | Jumlah + satuan) + total item →
  *   keterangan → tanda tangan Penerima / Gudang / Hormat Kami
  *   (nama terang kasir penerbit).
@@ -98,15 +98,15 @@ class DeliveryNotePrintService {
   {$rcp_phone_html}
 </div>";
 
-		// ── Kendaraan / Supir ──────────────────────────────────────────────
+		// ── Kendaraan / Driver ─────────────────────────────────────────────
 		$vehicle = esc_html( $note['vehicle_no'] ?? '' );
 		$driver  = esc_html( $note['driver_name'] ?? '' );
 		$vehicle_line = trim( implode( ' — ', array_filter( [
 			$vehicle !== '' ? 'No. Kendaraan: ' . $vehicle : '',
-			$driver !== '' ? 'Supir: ' . $driver : '',
+			$driver !== '' ? 'Driver: ' . $driver : '',
 		] ) ) );
 		if ( $vehicle_line === '' ) {
-			$vehicle_line = 'No. Kendaraan: — &nbsp;&nbsp; Supir: —';
+			$vehicle_line = 'No. Kendaraan: — &nbsp;&nbsp; Driver: —';
 		}
 
 		// ── Baris Barang ───────────────────────────────────────────────────

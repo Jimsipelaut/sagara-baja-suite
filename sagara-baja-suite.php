@@ -3,7 +3,7 @@
  * Plugin Name:       Sagara Baja Suite
  * Plugin URI:        https://github.com/Jimsipelaut/sagara-baja-suite
  * Description:       Sistem terpadu Inventory, POS, Invoice Resmi/Non-Resmi, Akuntansi, dan HR/Payroll untuk Sagara Baja.
- * Version:           0.17.4
+ * Version:           0.17.5
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Sagara Baja Team
@@ -25,7 +25,7 @@ if ( version_compare( PHP_VERSION, '8.1.0', '<' ) ) {
 }
 
 // Definisi Konstanta Plugin
-define( 'SB_VERSION', '0.17.4' );
+define( 'SB_VERSION', '0.17.5' );
 define( 'SB_PLUGIN_FILE', __FILE__ );
 define( 'SB_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SB_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

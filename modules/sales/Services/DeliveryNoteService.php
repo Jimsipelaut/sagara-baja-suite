@@ -64,7 +64,7 @@ class DeliveryNoteService {
 	 *        diisi awal dari data pelanggan oleh form, dapat diubah;
 	 *        kosong berarti renderer cetak memakai fallback pelanggan.
 	 *        vehicle_id / driver_employee_id (0.17.3) adalah referensi
-	 *        ke master kendaraan / karyawan supir; teks vehicle_no /
+	 *        ke master kendaraan / karyawan driver; teks vehicle_no /
 	 *        driver_name disimpan sebagai snapshot agar cetakan dan
 	 *        riwayat tetap terbaca — isi keduanya lewat
 	 *        resolveTransport() sebelum memanggil create().
@@ -90,6 +90,12 @@ class DeliveryNoteService {
 			if ( $existing !== null ) {
 				throw new \RuntimeException( "Penjualan {$sale['doc_number']} sudah punya surat jalan aktif {$existing['doc_number']}. Void surat jalan itu dulu bila ingin menerbitkan pengganti." );
 			}
+
+			// 0.17.5: validasi ulang referensi (port dari implementasi
+			// alternatif Fase C) — tolak karyawan bukan Driver /
+			// nonaktif dan kendaraan nonaktif / tidak ada, walau
+			// pemanggil tidak lewat resolveTransport().
+			self::validateTransportRefs( $data, new VehicleRepository( $this->wpdb ), new EmployeeRepository( $this->wpdb ) );
 
 			$doc_no    = $this->numbering->generate( 'delivery_note' );
 			$issued_at = current_time( 'mysql' );
@@ -245,8 +251,8 @@ class DeliveryNoteService {
 	// ── Helper Privat ─────────────────────────────────────────────────────────
 
 	/**
-	 * Selesaikan pilihan supir + kendaraan dari form menjadi data siap
-	 * simpan (0.17.3, Fase C).
+	 * Selesaikan pilihan driver + kendaraan dari form menjadi data siap
+	 * simpan (0.17.3, Fase C; 0.17.5: jabatan supir bernama "Driver").
 	 *
 	 * Form mengirim ID master (vehicle_id / driver_employee_id) bila
 	 * pemilih tersedia; bila ID diisi, nama/plat diambil dari master
@@ -257,15 +263,19 @@ class DeliveryNoteService {
 	 * @param array $data Data mentah form (vehicle_id, driver_employee_id, vehicle_no, driver_name, ...).
 	 * @return array Data yang sama dengan vehicle_id / driver_employee_id
 	 *               ternormalisasi (int atau null) dan snapshot teks terisi.
-	 * @throws \InvalidArgumentException bila ID kendaraan/supir tidak
-	 *         ditemukan, atau karyawan yang dipilih jabatannya bukan Supir.
+	 * @throws \InvalidArgumentException bila ID kendaraan/driver tidak
+	 *         ditemukan, karyawan yang dipilih bukan Driver atau sudah
+	 *         nonaktif, atau kendaraan yang dipilih sudah nonaktif.
 	 */
 	public static function resolveTransport( array $data, VehicleRepository $vehicles, EmployeeRepository $employees ): array {
 		$vehicle_id = (int) ( $data['vehicle_id'] ?? 0 );
 		if ( $vehicle_id > 0 ) {
 			$vehicle = $vehicles->find( $vehicle_id );
 			if ( ! $vehicle ) {
-				throw new \InvalidArgumentException( 'Kendaraan yang dipilih tidak ditemukan.' );
+				throw new \InvalidArgumentException( "Kendaraan ID {$vehicle_id} tidak ditemukan." );
+			}
+			if ( (int) ( $vehicle['is_active'] ?? 1 ) !== 1 ) {
+				throw new \InvalidArgumentException( "Kendaraan '{$vehicle['name']}' ({$vehicle['plate_no']}) sudah nonaktif — tidak bisa dipilih." );
 			}
 			$data['vehicle_id'] = $vehicle_id;
 			$data['vehicle_no'] = (string) ( $vehicle['plate_no'] ?? '' );
@@ -277,10 +287,13 @@ class DeliveryNoteService {
 		if ( $driver_id > 0 ) {
 			$driver = $employees->find( $driver_id );
 			if ( ! $driver ) {
-				throw new \InvalidArgumentException( 'Supir yang dipilih tidak ditemukan.' );
+				throw new \InvalidArgumentException( "Driver ID {$driver_id} tidak ditemukan." );
 			}
-			if ( strtolower( trim( (string) ( $driver['position'] ?? '' ) ) ) !== 'supir' ) {
-				throw new \InvalidArgumentException( 'Karyawan yang dipilih jabatannya bukan Supir.' );
+			if ( (int) ( $driver['is_active'] ?? 1 ) !== 1 ) {
+				throw new \InvalidArgumentException( "Karyawan '{$driver['name']}' sudah nonaktif — tidak bisa dipilih sebagai driver." );
+			}
+			if ( strtolower( trim( (string) ( $driver['position'] ?? '' ) ) ) !== 'driver' ) {
+				throw new \InvalidArgumentException( "Karyawan '{$driver['name']}' bukan driver (jabatan: {$driver['position']}) — pemilih driver hanya untuk jabatan Driver." );
 			}
 			$data['driver_employee_id'] = $driver_id;
 			$data['driver_name']        = (string) ( $driver['name'] ?? '' );
@@ -289,6 +302,47 @@ class DeliveryNoteService {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Validasi ulang referensi kendaraan/driver di create() (0.17.5,
+	 * port validasi service dari implementasi alternatif Fase C).
+	 *
+	 * resolveTransport() sudah memvalidasi jalur form, tetapi create()
+	 * adalah titik simpan — pemanggil langsung yang melewatkan ID tanpa
+	 * lewat resolveTransport() tetap harus ditolak bila ID menunjuk ke
+	 * karyawan bukan Driver / nonaktif atau kendaraan nonaktif / tidak
+	 * ada. Hanya menolak; snapshot teks tetap urusan pemanggil
+	 * (resolveTransport) — tanda tangan surat jalan tetap nama
+	 * penerbit, bukan ikut driver.
+	 *
+	 * @throws \InvalidArgumentException bila referensi tidak valid.
+	 */
+	private static function validateTransportRefs( array $data, VehicleRepository $vehicles, EmployeeRepository $employees ): void {
+		$vehicle_id = (int) ( $data['vehicle_id'] ?? 0 );
+		if ( $vehicle_id > 0 ) {
+			$vehicle = $vehicles->find( $vehicle_id );
+			if ( ! $vehicle ) {
+				throw new \InvalidArgumentException( "Kendaraan ID {$vehicle_id} tidak ditemukan." );
+			}
+			if ( (int) ( $vehicle['is_active'] ?? 1 ) !== 1 ) {
+				throw new \InvalidArgumentException( "Kendaraan '{$vehicle['name']}' ({$vehicle['plate_no']}) sudah nonaktif — tidak bisa dipilih." );
+			}
+		}
+
+		$driver_id = (int) ( $data['driver_employee_id'] ?? 0 );
+		if ( $driver_id > 0 ) {
+			$driver = $employees->find( $driver_id );
+			if ( ! $driver ) {
+				throw new \InvalidArgumentException( "Driver ID {$driver_id} tidak ditemukan." );
+			}
+			if ( (int) ( $driver['is_active'] ?? 1 ) !== 1 ) {
+				throw new \InvalidArgumentException( "Karyawan '{$driver['name']}' sudah nonaktif — tidak bisa dipilih sebagai driver." );
+			}
+			if ( strtolower( trim( (string) ( $driver['position'] ?? '' ) ) ) !== 'driver' ) {
+				throw new \InvalidArgumentException( "Karyawan '{$driver['name']}' bukan driver (jabatan: {$driver['position']}) — pemilih driver hanya untuk jabatan Driver." );
+			}
+		}
 	}
 
 	private static function cleanText( $value ): ?string {

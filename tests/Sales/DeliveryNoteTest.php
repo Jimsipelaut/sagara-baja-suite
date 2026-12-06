@@ -99,7 +99,7 @@ class DeliveryNoteServiceTest {
 		assert( preg_match( '/^SJ-SB\/\d{4}\/00001$/', (string) $note['doc_number'] ) === 1, "Nomor harus SJ-SB/<tahun>/00001. Dapat: {$note['doc_number']}." );
 		assert( $note['status'] === 'issued', "Status awal harus 'issued'." );
 		assert( (int) $note['sale_id'] === $this->published_sale, 'sale_id harus menunjuk penjualan asal.' );
-		assert( $note['vehicle_no'] === 'B 9413 FUD' && $note['driver_name'] === 'Aziz', 'Kendaraan + supir harus tersimpan.' );
+		assert( $note['vehicle_no'] === 'B 9413 FUD' && $note['driver_name'] === 'Aziz', 'Kendaraan + driver harus tersimpan.' );
 		$active = $this->notes->findActiveBySale( $this->published_sale );
 		assert( $active !== null && (int) $active['id'] === (int) $note['id'], 'findActiveBySale harus menemukan surat jalan ini.' );
 		echo "  [PASS] test_create_from_published_sale\n";
@@ -249,7 +249,7 @@ class DeliveryNotePrintServiceTest {
 		assert( str_contains( $html, '02/12/2026' ) && str_contains( $html, '11:08:00' ), 'Tanggal + jam terbit harus tampil.' );
 		assert( str_contains( $html, 'CS26000359 - Toko Berkah' ), 'Pelanggan harus tampil sebagai kode - nama.' );
 		assert( str_contains( $html, '08123456789' ), 'Telepon pelanggan harus tampil.' );
-		assert( str_contains( $html, 'B 9413 FUD' ) && str_contains( $html, 'Aziz' ), 'Kotak kendaraan + supir harus tampil.' );
+		assert( str_contains( $html, 'B 9413 FUD' ) && str_contains( $html, 'Aziz' ), 'Kotak kendaraan + driver harus tampil.' );
 		assert( str_contains( $html, 'Hollow Galvanis 40x40' ), 'Nama barang harus tampil.' );
 		assert( str_contains( $html, 'Tebal 1,2 mm' ) && str_contains( $html, '(Biru)' ), 'Ketebalan + warna kategori harus tampil seperti FKP.' );
 		assert( str_contains( $html, '4 Batang' ), 'Jumlah + satuan harus tampil sebagai nilai aktual (0.16.1: bukan "4,00").' );
