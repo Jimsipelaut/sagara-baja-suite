@@ -67,6 +67,7 @@ class PurchaseOrderService {
 	 *   expected_date?: string,
 	 *   discount_amount?: int,
 	 *   notes?: string,
+	 *   created_by?: int,
 	 *   items: array<array{product_id:int, unit_id:int, qty_ordered:float, unit_cost:int, discount_amount?:int}>
 	 * } $data
 	 * @return int ID PO baru
@@ -103,6 +104,9 @@ class PurchaseOrderService {
 				'paid_amount'     => 0,
 				'status'          => 'draft',
 				'notes'           => $data['notes'] ?? null,
+				// 0.17.3: pembuat dicatat (kolom created_by, Migration_021)
+				// agar cetakan PO bisa mengisi blok Marketing dari data.
+				'created_by'      => (int) ( $data['created_by'] ?? 0 ),
 			] );
 
 			if ( $ok === false ) {
@@ -197,9 +201,17 @@ class PurchaseOrderService {
 	/**
 	 * Setujui draft PO: status draft → 'disetujui'. Stok tetap tidak berubah.
 	 *
+	 * @param int $approved_by ID user WP penyetuju (0 = ambil user login
+	 *                         saat ini; dicatat di kolom approved_by,
+	 *                         Migration_021, untuk blok Marketing di
+	 *                         cetakan PO).
 	 * @throws \RuntimeException jika PO tidak ditemukan atau status bukan 'draft'.
 	 */
-	public function approve( int $po_id ): void {
+	public function approve( int $po_id, int $approved_by = 0 ): void {
+		if ( $approved_by <= 0 && function_exists( 'get_current_user_id' ) ) {
+			$approved_by = (int) get_current_user_id();
+		}
+
 		Transaction::begin( $this->wpdb );
 		try {
 			$po = $this->lockPo( $po_id );
@@ -207,7 +219,7 @@ class PurchaseOrderService {
 				throw new \RuntimeException( "Hanya draft yang bisa disetujui. Status saat ini: {$po['status']}." );
 			}
 
-			$this->wpdb->update( $this->t_pos, [ 'status' => 'disetujui' ], [ 'id' => $po_id ] );
+			$this->wpdb->update( $this->t_pos, [ 'status' => 'disetujui', 'approved_by' => $approved_by ], [ 'id' => $po_id ] );
 
 			// C-05: jejak persetujuan PO di audit log (sebelumnya tidak ada
 			// entri khusus po_approve; persetujuan hanya terlihat dari

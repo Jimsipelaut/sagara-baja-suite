@@ -14,6 +14,8 @@ use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -63,6 +65,9 @@ class SalesFrontend {
 		add_action( 'wp_ajax_sb_fe_customer_save',      [ self::class, 'ajaxCustomerSave' ] );
 		add_action( 'admin_post_sb_fe_customer_deactivate', [ self::class, 'handleCustomerDeactivate' ] );
 		add_action( 'wp_ajax_sb_fe_customer_deactivate',    [ self::class, 'ajaxCustomerDeactivate' ] );
+		// 0.17.2: pindah jenis pelanggan (Biasa ↔ Khusus).
+		add_action( 'admin_post_sb_fe_customer_move', [ self::class, 'handleCustomerMove' ] );
+		add_action( 'wp_ajax_sb_fe_customer_move',    [ self::class, 'ajaxCustomerMove' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -132,16 +137,18 @@ class SalesFrontend {
 	}
 
 	/**
-	 * Indeks tahap stepper penjualan (Fase 3.1): Terbit(0) → Surat
-	 * Jalan(1) → Pembayaran(2) → Lunas(3). Tahap semasa adalah pekerjaan
-	 * berikutnya: terbit tanpa surat jalan menunggu surat jalan (1),
-	 * dengan surat jalan + sisa tagihan menunggu pembayaran (2).
+	 * Indeks tahap stepper penjualan (Fase 3.1, dikoreksi 0.17.1):
+	 * Terbit(0) → Surat Jalan(1) → Pembayaran(2) → Lunas(3). Tahap
+	 * semasa adalah pekerjaan berikutnya: terbit tanpa surat jalan
+	 * menunggu surat jalan (1), dengan surat jalan + sisa tagihan
+	 * menunggu pembayaran (2). Bila penjualan LUNAS, kembalikan 4
+	 * (= jumlah tahap): semua tahap tercentang, sama seperti pola PO.
 	 *
 	 * @param array $sale
 	 */
 	public static function sale_stage( array $sale, bool $has_active_note, int $outstanding ): int {
 		if ( ( $sale['status'] ?? '' ) === 'lunas' ) {
-			return 3;
+			return 4;
 		}
 		if ( ( $sale['status'] ?? '' ) !== 'terbit' ) {
 			return 0;
@@ -149,7 +156,7 @@ class SalesFrontend {
 		if ( ! $has_active_note ) {
 			return 1;
 		}
-		return $outstanding > 0 ? 2 : 3;
+		return $outstanding > 0 ? 2 : 4;
 	}
 
 	/**
@@ -369,12 +376,23 @@ class SalesFrontend {
 				<?php endif; ?>
 			<?php elseif ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) : ?>
 				<?php if ( $can_process ) : ?>
+					<?php $dn_vehicles = ( new VehicleRepository() )->listActive(); $dn_drivers = ( new EmployeeRepository() )->listDrivers(); ?>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;max-width:520px;">
 						<input type="hidden" name="action" value="sb_fe_delivery_note_create">
 						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_delivery_note_create' ) ); ?>">
 						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
-						<label style="font-size:13px;">No. Kendaraan<br><input type="text" name="vehicle_no" style="width:100%;"></label>
-						<label style="font-size:13px;">Nama Supir<br><input type="text" name="driver_name" style="width:100%;"></label>
+						<?php if ( $dn_vehicles ) : ?>
+							<label style="font-size:13px;">Kendaraan<br><select name="vehicle_id" style="width:100%;"><option value="0">— Pilih Kendaraan —</option><?php foreach ( $dn_vehicles as $v ) : ?><option value="<?php echo esc_attr( (int) $v['id'] ); ?>"><?php echo esc_html( $v['name'] . ' — ' . $v['plate_no'] ); ?></option><?php endforeach; ?></select></label>
+						<?php else : ?>
+							<label style="font-size:13px;">No. Kendaraan<br><input type="text" name="vehicle_no" style="width:100%;"></label>
+							<p style="margin:0;font-size:12px;color:#64748b;">Belum ada kendaraan terdaftar — daftarkan di /stok/ → Master Data → Kendaraan.</p>
+						<?php endif; ?>
+						<?php if ( $dn_drivers ) : ?>
+							<label style="font-size:13px;">Supir<br><select name="driver_employee_id" style="width:100%;"><option value="0">— Pilih Supir —</option><?php foreach ( $dn_drivers as $d ) : ?><option value="<?php echo esc_attr( (int) $d['id'] ); ?>"><?php echo esc_html( $d['name'] ); ?></option><?php endforeach; ?></select></label>
+						<?php else : ?>
+							<label style="font-size:13px;">Nama Supir<br><input type="text" name="driver_name" style="width:100%;"></label>
+							<p style="margin:0;font-size:12px;color:#64748b;">Belum ada karyawan berjabatan Supir — tambahkan karyawan dengan jabatan "Supir" di /karyawan/.</p>
+						<?php endif; ?>
 						<label style="font-size:13px;">Nama Penerima<br><input type="text" name="recipient_name" value="<?php echo esc_attr( $customer['name'] ?? '' ); ?>" style="width:100%;"></label>
 						<label style="font-size:13px;">Alamat Pengiriman<br><textarea name="recipient_address" rows="2" style="width:100%;"><?php echo esc_textarea( $customer['address'] ?? '' ); ?></textarea></label>
 						<label style="font-size:13px;">Telepon Penerima<br><input type="text" name="recipient_phone" value="<?php echo esc_attr( $customer['phone'] ?? '' ); ?>" style="width:100%;"></label>
@@ -405,8 +423,64 @@ class SalesFrontend {
 	private static function render_customers_inner( int $edit_id ): string {
 		$can_manage = current_user_can( 'sb_process_sale' );
 		$repo       = self::customers();
-		$rows       = $repo->list( '', 200 );
-		$editing    = $edit_id > 0 ? $repo->find( $edit_id ) : null;
+		// 0.17.2: dua tabel terpisah — Biasa dan Khusus (diskon otomatis).
+		$rows_regular = $repo->list( '', 200, 0, 'regular' );
+		$rows_special = $repo->list( '', 200, 0, 'special' );
+		$editing      = $edit_id > 0 ? $repo->find( $edit_id ) : null;
+		$editing_special = $editing && ! empty( $editing['is_special'] );
+
+		// Satu tabel pelanggan (dipakai dua kali: Biasa + Khusus).
+		$table = static function ( array $rows, string $type ) use ( $can_manage ): string {
+			$is_special_table = $type === 'special';
+			$target      = $is_special_table ? 'regular' : 'special';
+			$move_label  = $is_special_table ? 'Pindah ke Biasa' : 'Pindah ke Khusus';
+			$move_confirm = $is_special_table
+				? 'Pindahkan pelanggan ini ke Pelanggan Biasa? Diskon khususnya dihapus.'
+				: 'Pindahkan pelanggan ini ke Pelanggan Khusus?';
+			$colspan = $is_special_table ? 7 : 6;
+			ob_start();
+			?>
+			<div class="sb-table-wrap">
+			<table>
+				<thead><tr><th>Kode</th><th>Nama</th><th>Telepon</th><th>Batas Kredit</th><?php if ( $is_special_table ) : ?><th>Diskon Khusus</th><?php endif; ?><th>Status</th><?php if ( $can_manage ) : ?><th>Aksi</th><?php endif; ?></tr></thead>
+				<tbody>
+				<?php foreach ( $rows as $c ) : ?>
+					<tr>
+						<td><?php echo esc_html( $c['code'] ); ?></td>
+						<td><?php echo esc_html( $c['name'] ); ?></td>
+						<td><?php echo esc_html( (string) ( $c['phone'] ?? '' ) ); ?></td>
+						<td class="sb-num"><?php echo esc_html( MoneyFormat::rupiah( (int) ( $c['credit_limit'] ?? 0 ) ) ); ?></td>
+						<?php if ( $is_special_table ) : ?><td class="sb-num"><?php echo esc_html( rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ) ); ?>%</td><?php endif; ?>
+						<td><?php echo (int) ( $c['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></td>
+						<?php if ( $can_manage ) : ?>
+							<td style="white-space:nowrap;">
+								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'customers', 'customer_edit' => (int) $c['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => (int) $c['id'] ] ); ?>>Ubah</a>
+								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="<?php echo esc_attr( $move_confirm ); ?>" style="display:inline;margin-left:8px;">
+									<input type="hidden" name="action" value="sb_fe_customer_move">
+									<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_customer_move' ) ); ?>">
+									<input type="hidden" name="customer_id" value="<?php echo esc_attr( (int) $c['id'] ); ?>">
+									<input type="hidden" name="target" value="<?php echo esc_attr( $target ); ?>">
+									<button type="submit" style="background:none;border:none;color:#0050f0;cursor:pointer;padding:0;font-size:14px;"><?php echo esc_html( $move_label ); ?></button>
+								</form>
+								<?php if ( (int) ( $c['is_active'] ?? 1 ) === 1 ) : ?>
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Nonaktifkan pelanggan ini?" style="display:inline;margin-left:8px;">
+										<input type="hidden" name="action" value="sb_fe_customer_deactivate">
+										<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_customer_deactivate' ) ); ?>">
+										<input type="hidden" name="customer_id" value="<?php echo esc_attr( (int) $c['id'] ); ?>">
+										<button type="submit" style="background:none;border:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;">Nonaktifkan</button>
+									</form>
+								<?php endif; ?>
+							</td>
+						<?php endif; ?>
+					</tr>
+				<?php endforeach; ?>
+				<?php if ( ! $rows ) : ?><tr><td colspan="<?php echo (int) $colspan; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum ada pelanggan<?php echo $is_special_table ? ' khusus' : ''; ?>.</td></tr><?php endif; ?>
+				</tbody>
+			</table>
+			</div>
+			<?php
+			return (string) ob_get_clean();
+		};
 
 		ob_start();
 		echo MoneyFormat::script();
@@ -424,45 +498,25 @@ class SalesFrontend {
 					<label style="font-size:13px;">Telepon<br><input type="text" name="phone" value="<?php echo esc_attr( (string) ( $editing['phone'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Alamat<br><textarea name="address" rows="2" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $editing['address'] ?? '' ) ); ?></textarea></label>
 					<label style="font-size:13px;">Batas Kredit (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Jenis Pelanggan<br><select name="is_special" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+						<option value="0"<?php echo $editing_special ? '' : ' selected'; ?>>Biasa</option>
+						<option value="1"<?php echo $editing_special ? ' selected' : ''; ?>>Khusus (diskon otomatis)</option>
+					</select></label>
+					<label style="font-size:13px;">Diskon Khusus (%) — hanya berlaku bila jenis Khusus<br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="<?php echo esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Catatan<br><input type="text" name="notes" value="<?php echo esc_attr( (string) ( $editing['notes'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				</div>
 				<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Simpan Pelanggan</button>
 				<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( 'view', 'customers', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
 			</form>
 		<?php endif; ?>
-		<div class="sb-table-wrap">
-			<table>
-				<thead><tr><th>Kode</th><th>Nama</th><th>Telepon</th><th>Batas Kredit</th><th>Status</th><?php if ( $can_manage ) : ?><th>Aksi</th><?php endif; ?></tr></thead>
-				<tbody>
-				<?php foreach ( $rows as $c ) : ?>
-					<tr>
-						<td><?php echo esc_html( $c['code'] ); ?></td>
-						<td><?php echo esc_html( $c['name'] ); ?></td>
-						<td><?php echo esc_html( (string) ( $c['phone'] ?? '' ) ); ?></td>
-						<td class="sb-num"><?php echo esc_html( MoneyFormat::rupiah( (int) ( $c['credit_limit'] ?? 0 ) ) ); ?></td>
-						<td><?php echo (int) ( $c['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></td>
-						<?php if ( $can_manage ) : ?>
-							<td style="white-space:nowrap;">
-								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'customers', 'customer_edit' => (int) $c['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => (int) $c['id'] ] ); ?>>Ubah</a>
-								<?php if ( (int) ( $c['is_active'] ?? 1 ) === 1 ) : ?>
-									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Nonaktifkan pelanggan ini?" style="display:inline;margin-left:8px;">
-										<input type="hidden" name="action" value="sb_fe_customer_deactivate">
-										<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_customer_deactivate' ) ); ?>">
-										<input type="hidden" name="customer_id" value="<?php echo esc_attr( (int) $c['id'] ); ?>">
-										<button type="submit" style="background:none;border:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;">Nonaktifkan</button>
-									</form>
-								<?php endif; ?>
-							</td>
-						<?php endif; ?>
-					</tr>
-				<?php endforeach; ?>
-				<?php if ( ! $rows ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada pelanggan.</td></tr><?php endif; ?>
-				</tbody>
-			</table>
-		</div>
+		<h3 style="margin:22px 0 10px;font-size:15px;">Pelanggan Biasa</h3>
+		<?php echo $table( $rows_regular, 'regular' ); ?>
+		<h3 style="margin:22px 0 10px;font-size:15px;">Pelanggan Khusus <span style="font-weight:400;color:#64748b;font-size:13px;">— diskon otomatis saat dipilih di POS/penjualan</span></h3>
+		<?php echo $table( $rows_special, 'special' ); ?>
 		<?php
 		return (string) ob_get_clean();
 	}
+
 
 	private static function render_login_view(): string {
 		$settings  = SettingsRepository::get_all();
@@ -495,8 +549,7 @@ class SalesFrontend {
 		$store    = ( new SettingsRepository( $GLOBALS['wpdb'] ) )->all();
 		$customer = $sale['customer_id'] ? self::customers()->find( (int) $sale['customer_id'] ) : null;
 
-		$cashier      = ! empty( $sale['cashier_user_id'] ) ? get_userdata( (int) $sale['cashier_user_id'] ) : false;
-		$cashier_name = $cashier ? $cashier->display_name : null;
+		$cashier_name = PdfInvoiceService::cashierNameForSale( $sale, $GLOBALS['wpdb'] );
 
 		echo ( new PdfInvoiceService() )->render( $sale, $items, $payments, $store, $customer, $cashier_name );
 		exit;
@@ -533,14 +586,17 @@ class SalesFrontend {
 	 * @return array{message:string}
 	 */
 	public static function processDeliveryNoteCreate( array $post ): array {
-		self::notes()->create( (int) ( $post['sale_id'] ?? 0 ), [
-			'vehicle_no'       => sanitize_text_field( $post['vehicle_no'] ?? '' ),
-			'driver_name'      => sanitize_text_field( $post['driver_name'] ?? '' ),
-			'recipient_name'   => sanitize_text_field( $post['recipient_name'] ?? '' ),
-			'recipient_address' => sanitize_textarea_field( $post['recipient_address'] ?? '' ),
-			'recipient_phone'  => sanitize_text_field( $post['recipient_phone'] ?? '' ),
-			'notes'            => sanitize_textarea_field( $post['notes'] ?? '' ),
-		], get_current_user_id() );
+		$data = DeliveryNoteService::resolveTransport( [
+			'vehicle_id'         => (int) ( $post['vehicle_id'] ?? 0 ),
+			'driver_employee_id' => (int) ( $post['driver_employee_id'] ?? 0 ),
+			'vehicle_no'         => sanitize_text_field( $post['vehicle_no'] ?? '' ),
+			'driver_name'        => sanitize_text_field( $post['driver_name'] ?? '' ),
+			'recipient_name'     => sanitize_text_field( $post['recipient_name'] ?? '' ),
+			'recipient_address'  => sanitize_textarea_field( $post['recipient_address'] ?? '' ),
+			'recipient_phone'    => sanitize_text_field( $post['recipient_phone'] ?? '' ),
+			'notes'              => sanitize_textarea_field( $post['notes'] ?? '' ),
+		], new VehicleRepository(), new EmployeeRepository() );
+		self::notes()->create( (int) ( $post['sale_id'] ?? 0 ), $data, get_current_user_id() );
 		return [ 'message' => 'Surat jalan berhasil diterbitkan.' ];
 	}
 
@@ -599,6 +655,10 @@ class SalesFrontend {
 			'address'      => sanitize_textarea_field( $post['address'] ?? '' ),
 			'credit_limit' => MoneyFormat::parse_post_money( $post['credit_limit'] ?? 0 ),
 			'notes'        => sanitize_textarea_field( $post['notes'] ?? '' ),
+			// 0.17.2: jenis + diskon khusus (repository menormalisasi:
+			// pelanggan biasa selalu 0%; di luar 0–100 ditolak).
+			'is_special'   => ( ( $post['is_special'] ?? '' ) === '1' ) ? 1 : 0,
+			'discount_pct' => (float) str_replace( ',', '.', (string) ( $post['discount_pct'] ?? 0 ) ),
 		];
 		$repo = self::customers();
 		if ( $customer_id > 0 ) {
@@ -609,6 +669,33 @@ class SalesFrontend {
 			$message = 'Pelanggan baru berhasil ditambahkan.';
 		}
 		return [ 'message' => $message, 'frag_params' => [ 'view' => 'customers', 'customer_edit' => 0 ] ];
+	}
+
+	/**
+	 * Pindah jenis pelanggan (0.17.2): Biasa ↔ Khusus. Pindah ke Khusus
+	 * memakai persentase diskon yang sudah tersimpan (0 bila belum pernah
+	 * diisi — ubah lewat form); pindah ke Biasa menghapus diskonnya.
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processCustomerMove( array $post ): array {
+		$customer_id = (int) ( $post['customer_id'] ?? 0 );
+		$to_special  = ( $post['target'] ?? '' ) === 'special';
+		$repo        = self::customers();
+		$current     = $repo->find( $customer_id );
+		if ( ! $current ) {
+			throw new \InvalidArgumentException( 'Pelanggan tidak ditemukan.' );
+		}
+		$repo->update( $customer_id, [
+			'name'         => (string) $current['name'],
+			'is_special'   => $to_special ? 1 : 0,
+			'discount_pct' => $to_special ? (float) ( $current['discount_pct'] ?? 0 ) : 0,
+		] );
+		return [
+			'message'     => $to_special ? 'Pelanggan dipindah ke Pelanggan Khusus.' : 'Pelanggan dipindah ke Pelanggan Biasa.',
+			'frag_params' => [ 'view' => 'customers', 'customer_edit' => 0 ],
+		];
 	}
 
 	/**
@@ -700,6 +787,18 @@ class SalesFrontend {
 		exit;
 	}
 
+	public static function handleCustomerMove(): void {
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_customer_move' );
+		try {
+			self::processCustomerMove( $_POST );
+			wp_safe_redirect( add_query_arg( 'view', 'customers', self::page_url() ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
 	// ── Handler AJAX (tanpa reload, Fase 3) ──────────────────────────────────
 
 	public static function ajaxDeliveryNoteCreate(): void {
@@ -724,5 +823,9 @@ class SalesFrontend {
 
 	public static function ajaxCustomerDeactivate(): void {
 		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_customer_deactivate', static fn (): array => self::processCustomerDeactivate( $_POST ), 'sales' );
+	}
+
+	public static function ajaxCustomerMove(): void {
+		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_customer_move', static fn (): array => self::processCustomerMove( $_POST ), 'sales' );
 	}
 }

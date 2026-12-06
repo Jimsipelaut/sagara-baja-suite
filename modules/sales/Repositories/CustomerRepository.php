@@ -23,8 +23,9 @@ class CustomerRepository {
 	/**
 	 * Buat pelanggan baru. Kembalikan ID baris baru.
 	 *
-	 * @param array{code:string, name:string, phone?:string, address?:string, credit_limit?:int, notes?:string} $data
-	 * @throws \InvalidArgumentException jika code atau name kosong, atau code sudah ada.
+	 * @param array{code:string, name:string, phone?:string, address?:string, credit_limit?:int, notes?:string, is_special?:bool|int, discount_pct?:float} $data
+	 * @throws \InvalidArgumentException jika code atau name kosong, atau code sudah ada,
+	 *                                   atau persentase diskon di luar 0–100.
 	 * @throws \RuntimeException jika INSERT gagal.
 	 */
 	public function create( array $data ): int {
@@ -37,6 +38,8 @@ class CustomerRepository {
 		if ( $name === '' ) {
 			throw new \InvalidArgumentException( 'Nama pelanggan wajib diisi.' );
 		}
+
+		[ $is_special, $discount_pct ] = self::normalizeSpecial( $data );
 
 		$existing = $this->wpdb->get_var(
 			$this->wpdb->prepare( "SELECT id FROM {$this->table} WHERE code = %s LIMIT 1", $code )
@@ -52,6 +55,8 @@ class CustomerRepository {
 			'address'      => $data['address']      ?? null,
 			'credit_limit' => (int) ( $data['credit_limit'] ?? 0 ),
 			'notes'        => $data['notes']        ?? null,
+			'is_special'   => $is_special,
+			'discount_pct' => $discount_pct,
 		] );
 
 		if ( $result === false ) {
@@ -92,6 +97,10 @@ class CustomerRepository {
 	 * form penjualan: nama, alamat, dan telepon WAJIB lengkap; kode
 	 * dibuat otomatis. Mengembalikan ID pelanggan baru agar langsung
 	 * terpilih untuk penjualan semasa.
+	 *
+	 * Daftar cepat SELALU membuat pelanggan BIASA (0.17.2): pelanggan
+	 * baru tidak pernah masuk suggestion/pemilih pelanggan khusus —
+	 * jenis khusus hanya ditetapkan lewat master pelanggan.
 	 *
 	 * @param array{name:string, address:string, phone:string} $data
 	 * @throws \InvalidArgumentException jika nama/alamat/telepon kosong.
@@ -155,17 +164,28 @@ class CustomerRepository {
 	}
 
 	/**
-	 * Daftar pelanggan aktif, bisa disaring nama/kode.
+	 * Daftar pelanggan aktif, bisa disaring nama/kode dan jenis.
 	 *
+	 * @param string $type 'all' | 'regular' | 'special' — 'special' hanya
+	 *                     mengembalikan pelanggan khusus (dipakai tabel
+	 *                     Pelanggan Khusus + pemilih khusus; pelanggan
+	 *                     baru dari daftar cepat tidak pernah muncul di sini).
 	 * @return array[]
 	 */
-	public function list( string $search = '', int $limit = 50, int $offset = 0 ): array {
+	public function list( string $search = '', int $limit = 50, int $offset = 0, string $type = 'all' ): array {
+		$type_filter = '';
+		if ( $type === 'special' ) {
+			$type_filter = ' AND is_special = 1';
+		} elseif ( $type === 'regular' ) {
+			$type_filter = ' AND is_special = 0';
+		}
+
 		if ( $search !== '' ) {
 			$like = '%' . $this->wpdb->esc_like( $search ) . '%';
 			return (array) $this->wpdb->get_results(
 				$this->wpdb->prepare(
 					"SELECT * FROM {$this->table}
-					 WHERE is_active = 1 AND (name LIKE %s OR code LIKE %s)
+					 WHERE is_active = 1{$type_filter} AND (name LIKE %s OR code LIKE %s)
 					 ORDER BY name ASC LIMIT %d OFFSET %d",
 					$like, $like, $limit, $offset
 				),
@@ -175,7 +195,7 @@ class CustomerRepository {
 
 		return (array) $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT * FROM {$this->table} WHERE is_active = 1 ORDER BY name ASC LIMIT %d OFFSET %d",
+				"SELECT * FROM {$this->table} WHERE is_active = 1{$type_filter} ORDER BY name ASC LIMIT %d OFFSET %d",
 				$limit, $offset
 			),
 			ARRAY_A
@@ -185,7 +205,9 @@ class CustomerRepository {
 	/**
 	 * Perbarui data pelanggan. Kembalikan jumlah baris yang berubah.
 	 *
-	 * @throws \InvalidArgumentException jika name kosong.
+	 * @param array{name?:string, phone?:string, address?:string, credit_limit?:int, notes?:string, is_active?:int, is_special?:bool|int, discount_pct?:float} $data
+	 * @throws \InvalidArgumentException jika name kosong atau persentase
+	 *                                   diskon di luar 0–100.
 	 */
 	public function update( int $id, array $data ): int {
 		$name = trim( $data['name'] ?? '' );
@@ -199,10 +221,42 @@ class CustomerRepository {
 		if ( isset( $data['credit_limit'] ) ) $payload['credit_limit'] = (int) $data['credit_limit'];
 		if ( isset( $data['notes'] ) )        $payload['notes']        = $data['notes'];
 		if ( isset( $data['is_active'] ) )    $payload['is_active']    = (int) $data['is_active'];
+		if ( isset( $data['is_special'] ) || isset( $data['discount_pct'] ) ) {
+			$current = $this->find( $id );
+			[ $is_special, $discount_pct ] = self::normalizeSpecial( array_merge(
+				[
+					'is_special'   => (int) ( $current['is_special'] ?? 0 ),
+					'discount_pct' => (float) ( $current['discount_pct'] ?? 0 ),
+				],
+				$data
+			) );
+			$payload['is_special']   = $is_special;
+			$payload['discount_pct'] = $discount_pct;
+		}
 
 		ChangeLog::note( 'sales', "Data pelanggan {$name} diubah." );
 		DataVersion::bump( 'sales' );
 		return (int) $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
+	}
+
+	/**
+	 * Normalisasi jenis + persentase diskon pelanggan khusus.
+	 *
+	 * Aturan: persentase hanya bermakna bila is_special = 1; pelanggan
+	 * biasa selalu 0%. Persentase di luar 0–100 ditolak.
+	 *
+	 * @return array{0:int, 1:float} [is_special, discount_pct]
+	 * @throws \InvalidArgumentException jika persentase di luar 0–100.
+	 */
+	public static function normalizeSpecial( array $data ): array {
+		$is_special   = ! empty( $data['is_special'] ) ? 1 : 0;
+		$discount_pct = (float) ( $data['discount_pct'] ?? 0 );
+		if ( $is_special === 0 ) {
+			$discount_pct = 0.0;
+		} elseif ( $discount_pct < 0 || $discount_pct > 100 ) {
+			throw new \InvalidArgumentException( 'Persentase diskon pelanggan khusus harus 0–100%.' );
+		}
+		return [ $is_special, $discount_pct ];
 	}
 
 	/**

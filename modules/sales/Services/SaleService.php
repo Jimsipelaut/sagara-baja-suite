@@ -30,6 +30,13 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  *    tidak ada lagi "pelanggan umum". Pembeli walk-in didaftarkan dulu
  *    lewat daftar cepat (nama + alamat + telepon). Dokumen historis tanpa
  *    pelanggan tetap sah dan tidak diubah.
+ * 8. (0.17.2) Pelanggan khusus mendapat diskon OTOMATIS sebesar
+ *    discount_pct% dari subtotal, DI ATAS diskon kasir yang diketik.
+ *    Komponennya disimpan di special_discount_amount (bagian dari
+ *    discount_amount). Clamp C-14 tetap berlaku: total diskon tidak
+ *    pernah melebihi subtotal + pajak, jadi grand_total tidak pernah
+ *    negatif — bila diskon kasir sudah memenuhi subtotal, komponen
+ *    khusus yang tersimpan adalah sisanya (bisa 0).
  */
 class SaleService {
 
@@ -89,9 +96,14 @@ class SaleService {
 		// diketik kasir melewati subtotal TIDAK ditolak dan TIDAK membuat
 		// total negatif — total mentok di 0 dan diskon yang tersimpan
 		// adalah diskon efektif (selaras tampilan POS yang sudah clamp).
-		$discount_amount = max( 0, (int) ( $data['discount_amount'] ?? 0 ) );
-		$discount_amount = min( $discount_amount, $subtotal + $tax_amount );
-		$grand_total     = $subtotal - $discount_amount + $tax_amount;
+		// 0.17.2: diskon pelanggan khusus (persen dari subtotal) ditambah
+		// di atas diskon kasir, lalu jumlahnya di-clamp yang sama.
+		$cashier_discount = max( 0, (int) ( $data['discount_amount'] ?? 0 ) );
+		$cashier_discount = min( $cashier_discount, $subtotal + $tax_amount );
+		$special_discount = $this->specialDiscountFor( (int) $data['customer_id'], $subtotal );
+		$special_discount = min( $special_discount, $subtotal + $tax_amount - $cashier_discount );
+		$discount_amount  = $cashier_discount + $special_discount;
+		$grand_total      = $subtotal - $discount_amount + $tax_amount;
 
 		Transaction::begin( $this->wpdb );
 		try {
@@ -108,6 +120,7 @@ class SaleService {
 				'cashier_user_id' => (int) $data['cashier_user_id'],
 				'subtotal'        => $subtotal,
 				'discount_amount' => $discount_amount,
+				'special_discount_amount' => $special_discount,
 				'tax_amount'      => $tax_amount,
 				'grand_total'     => $grand_total,
 				'paid_amount'     => 0,
@@ -122,7 +135,11 @@ class SaleService {
 			$sale_id = (int) $this->wpdb->insert_id;
 			$this->insertItems( $sale_id, $items );
 
-			ChangeLog::note( 'sales', "Draft penjualan {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
+			$note = "Draft penjualan {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.';
+			if ( $special_discount > 0 ) {
+				$note .= ' Termasuk diskon pelanggan khusus ' . MoneyFormat::rupiah( $special_discount ) . '.';
+			}
+			ChangeLog::note( 'sales', $note );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 			return $sale_id;
@@ -550,6 +567,34 @@ class SaleService {
 
 	private function calcSubtotal( array $items ): int {
 		return array_sum( array_column( $items, 'line_total' ) );
+	}
+
+	/**
+	 * Diskon pelanggan khusus (0.17.2): persentase dari subtotal bila
+	 * pelanggan aktif berjenis khusus dengan discount_pct > 0; selain
+	 * itu 0. Pelanggan nonaktif/tidak ditemukan → 0 (validasi header
+	 * sudah menolak pelanggan nonaktif untuk penjualan baru; ini hanya
+	 * pengaman agar tidak ada diskon dari data yang tidak sah).
+	 */
+	private function specialDiscountFor( int $customer_id, int $subtotal ): int {
+		if ( $customer_id <= 0 || $subtotal <= 0 ) {
+			return 0;
+		}
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare(
+				"SELECT is_special, discount_pct FROM {$this->t_customers} WHERE id = %d",
+				$customer_id
+			),
+			ARRAY_A
+		);
+		if ( ! $row || (int) ( $row['is_special'] ?? 0 ) !== 1 ) {
+			return 0;
+		}
+		$pct = (float) ( $row['discount_pct'] ?? 0 );
+		if ( $pct <= 0 ) {
+			return 0;
+		}
+		return (int) round( $subtotal * $pct / 100 );
 	}
 
 	private function insertItems( int $sale_id, array $items ): void {

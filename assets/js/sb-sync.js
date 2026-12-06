@@ -294,13 +294,30 @@
         if (!form || !form.hasAttribute || !form.hasAttribute('data-sb-form')) { return; }
         e.preventDefault();
 
+        // 0.17.2: konfirmasi lewat modal terpusat SbConfirm (tengah layar,
+        // gaya aplikasi) — bukan dialog bawaan browser.
         var confirmMsg = form.getAttribute('data-sb-confirm');
-        if (confirmMsg && !window.confirm(confirmMsg)) { return; }
+        if (confirmMsg) {
+            if (window.SbConfirm && window.SbConfirm.show) {
+                window.SbConfirm.show(confirmMsg).then(function (ok) {
+                    if (ok) { submitSbForm(form, e.submitter); }
+                });
+            } else {
+                // SbConfirm tidak termuat (seharusnya tidak terjadi —
+                // dimuat bersama sb-sync.js): tahan submit daripada
+                // mengirim tanpa konfirmasi.
+                toast('Konfirmasi tidak tersedia. Muat ulang halaman lalu coba lagi.', false);
+            }
+            return;
+        }
+        submitSbForm(form, e.submitter);
+    });
 
+    function submitSbForm(form, submitter) {
         var fragWrap = form.closest ? form.closest('[data-sb-fragment]') : null;
         var fd;
         try {
-            fd = e.submitter ? new FormData(form, e.submitter) : new FormData(form);
+            fd = submitter ? new FormData(form, submitter) : new FormData(form);
         } catch (err) {
             fd = new FormData(form);
         }
@@ -349,7 +366,7 @@
                 buttons.forEach(function (b) { b.disabled = false; });
                 toast('Koneksi gagal. Periksa jaringan lalu coba lagi.', false);
             });
-    });
+    }
 
     /* ---------- navigasi antar-view tanpa reload (Fase 3.1) ---------- */
     function setFragmentParams(el, params) {

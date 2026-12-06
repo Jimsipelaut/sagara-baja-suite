@@ -477,10 +477,12 @@ class PdfInvoiceServiceTest {
 	private function test_fkp_payment_statuses( PdfInvoiceService $svc, array $sale, array $items, array $store ): void {
 		$base = array_merge( $sale, [ 'doc_number' => 'INV-0003', 'invoice_type' => 'resmi' ] );
 
-		// Lunas: label LUNAS, tanpa baris Sisa Tagihan.
+		// Lunas: label LUNAS + cap besar; blok 4 (0.17.2) selalu menampilkan
+		// Sisa Tagihan (Rp 0 bila lunas).
 		$lunas = $svc->render( $base, $items, [], $store );
 		assert( str_contains( $lunas, 'LUNAS' ), "Lunas penuh harus berlabel LUNAS." );
-		assert( ! str_contains( $lunas, 'Sisa Tagihan' ), "Lunas tidak menampilkan Sisa Tagihan." );
+		assert( str_contains( $lunas, "class='stamp'" ), "Cap status besar harus ada di blok ringkasan." );
+		assert( str_contains( $lunas, 'Sisa Tagihan' ), "Blok 4 selalu menampilkan Sisa Tagihan (Rp 0 bila lunas)." );
 		assert( PdfInvoiceService::paymentStatus( $base )['label'] === 'LUNAS', "paymentStatus lunas." );
 
 		// Sebagian: label BAYAR SEBAGIAN + sisa tampil.
@@ -539,7 +541,8 @@ class PdfInvoiceServiceTest {
 			'subtotal' => 340000, 'grand_total' => 340000, 'paid_amount' => 340000,
 		] );
 		$html = $svc->render( $resmi, $items, [], $store, $customer );
-		assert( str_contains( $html, 'Dibuat untuk' ), "Blok pembeli harus berlabel 'Dibuat untuk'." );
+		assert( str_contains( $html, 'Ditagihkan Kepada' ), "Blok pembeli harus berlabel 'Ditagihkan Kepada' (redesain 0.17.2)." );
+		assert( ! str_contains( $html, 'Dibuat untuk' ), "Label lama 'Dibuat untuk' tidak boleh muncul lagi." );
 		assert( str_contains( $html, 'CV Maju Bersama' ), "Nama pembeli harus tampil." );
 		assert( str_contains( $html, 'Jl. Industri No. 9' ), "Alamat pembeli harus tampil." );
 		assert( str_contains( $html, '0812-3456' ), "Telepon pembeli harus tampil." );

@@ -429,7 +429,7 @@ class PayrollAdmin {
 			</form>
 		<?php endif; ?>
 		<?php if ( $can_lock ) : ?>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;" onsubmit="return confirm('<?php echo esc_js( __( 'Kunci periode ini? Gaji yang sudah dikunci tidak dapat diubah dan jurnal gaji akan diposting.', 'sagara-baja-suite' ) ); ?>');">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;" data-sb-confirm="<?php echo esc_attr( __( 'Kunci periode ini? Gaji yang sudah dikunci tidak dapat diubah dan jurnal gaji akan diposting.', 'sagara-baja-suite' ) ); ?>">
 				<input type="hidden" name="action" value="sb_payroll_lock">
 				<?php wp_nonce_field( 'sb_payroll_lock_action', 'sb_payroll_lock_nonce' ); ?>
 				<input type="hidden" name="period" value="<?php echo esc_attr( $period ); ?>">

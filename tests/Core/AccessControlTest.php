@@ -18,6 +18,7 @@ class AccessControlTest {
 		$GLOBALS['_mock_filters'] = [];
 		$this->test_default_locked_roles();
 		$this->test_operational_roles_locked();
+		$this->test_marketing_locked_and_redirected();
 		$this->test_privileged_roles_never_locked();
 		$this->test_privileged_wins_over_operational();
 		$this->test_guest_not_locked();
@@ -37,18 +38,34 @@ class AccessControlTest {
 
 	private function test_default_locked_roles(): void {
 		$locked = AccessControl::locked_roles();
-		assert( $locked === [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE ], 'Daftar kunci bawaan harus 5 peran operasional. Dapat: ' . implode( ',', $locked ) );
+		assert( $locked === [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ], 'Daftar kunci bawaan harus 6 peran operasional (0.17.3: + sb_marketing). Dapat: ' . implode( ',', $locked ) );
 		assert( ! in_array( Roles::ROLE_OWNER, $locked, true ), 'sb_owner TIDAK boleh ada di daftar kunci.' );
 		assert( ! in_array( 'administrator', $locked, true ), 'administrator TIDAK boleh ada di daftar kunci.' );
-		assert( ! in_array( 'sb_marketing', $locked, true ), 'sb_marketing belum ada — tidak boleh muncul.' );
+		assert( in_array( Roles::ROLE_MARKETING, $locked, true ), 'sb_marketing HARUS ada di daftar kunci (peran operasional).' );
 		echo "  [PASS] test_default_locked_roles\n";
 	}
 
 	private function test_operational_roles_locked(): void {
-		foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE ] as $role ) {
+		foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
 			assert( AccessControl::user_is_locked( [ $role ] ), "Peran {$role} harus terkunci dari wp-admin." );
 		}
 		echo "  [PASS] test_operational_roles_locked\n";
+	}
+
+	/**
+	 * 0.17.3 — Marketing dikunci dari wp-admin seperti peran operasional
+	 * lain (login diarahkan ke Dashboard Depan, admin bar hilang), tapi
+	 * admin-post tetap lolos agar Cetak PO dari front-end bisa dibuka.
+	 */
+	private function test_marketing_locked_and_redirected(): void {
+		assert( AccessControl::user_is_locked( [ Roles::ROLE_MARKETING ] ), 'Marketing harus terkunci dari wp-admin.' );
+		assert( AccessControl::should_block_access( [ Roles::ROLE_MARKETING ], $this->ctx( 'admin.php' ) ), 'Marketing membuka admin.php harus diblokir.' );
+		assert( ! AccessControl::should_block_access( [ Roles::ROLE_MARKETING ], $this->ctx( 'admin-post.php' ) ), 'admin-post.php TIDAK boleh diblokir untuk Marketing (cetak PO front-end).' );
+		assert( ! AccessControl::user_is_locked( [ Roles::ROLE_MARKETING, Roles::ROLE_OWNER ] ), 'Marketing + owner sekaligus harus LOLOS (peran istimewa menang).' );
+		assert( AccessControl::admin_bar_visible( [ Roles::ROLE_MARKETING ], true ) === false, 'Admin bar harus hilang untuk Marketing.' );
+		$redirect = AccessControl::redirect_after_login( [ Roles::ROLE_MARKETING ], 'http://example.test/wp-admin/' );
+		assert( str_contains( $redirect, '/dashboard/' ), "Marketing setelah login harus ke Dashboard Depan. Dapat: {$redirect}" );
+		echo "  [PASS] test_marketing_locked_and_redirected\n";
 	}
 
 	private function test_privileged_roles_never_locked(): void {

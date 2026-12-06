@@ -274,11 +274,11 @@ class InventoryAdmin {
                                     <td>
                                         <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-products', 'action' => 'edit', 'id' => (int) $p['id'] ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Ubah', 'sagara-baja-suite' ); ?></a>
                                         |
-                                        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
+                                        <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;" data-sb-confirm="<?php echo esc_attr( __( 'Hapus barang ini secara permanen? Tindakan ini tidak bisa dibatalkan.', 'sagara-baja-suite' ) ); ?>">
                                             <input type="hidden" name="action" value="sb_delete_product">
                                             <input type="hidden" name="product_id" value="<?php echo esc_attr( (string) (int) $p['id'] ); ?>">
                                             <?php wp_nonce_field( 'sb_delete_product_action', 'sb_delete_product_nonce' ); ?>
-                                            <button type="submit" class="button-link" style="color:#b91c1c; cursor:pointer;" onclick="return confirm('<?php echo esc_js( __( 'Hapus barang ini secara permanen? Tindakan ini tidak bisa dibatalkan.', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
+                                            <button type="submit" class="button-link" style="color:#b91c1c; cursor:pointer;"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
                                         </form>
                                     </td>
                                 <?php endif; ?>

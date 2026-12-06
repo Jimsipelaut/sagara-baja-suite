@@ -7,6 +7,7 @@ use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeHistoryRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Hr\Services\OrgChart;
 use SagaraBaja\Modules\Hr\Seeders\EmployeeSeeder;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -398,6 +399,9 @@ class HrAdmin {
 			<tr><th scope="row"><?php esc_html_e( 'Gaji Pokok', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( 'Rp' . number_format( (int) ( $employee['base_salary'] ?? 0 ), 0, ',', '.' ) ); ?></td></tr>
 			<tr><th scope="row"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th><td><?php echo (int) ( $employee['is_active'] ?? 1 ) === 1 ? esc_html__( 'Aktif', 'sagara-baja-suite' ) : esc_html__( 'Nonaktif', 'sagara-baja-suite' ); ?></td></tr>
 		</table>
+		<?php if ( $can_manage && (int) ( $employee['user_id'] ?? 0 ) <= 0 ) : ?>
+			<div class="notice notice-warning inline" style="margin:12px 0;"><p><strong><?php esc_html_e( 'Akun login belum ditautkan.', 'sagara-baja-suite' ); ?></strong> <?php esc_html_e( 'Karyawan ini belum bisa scan absensi. Tautkan akunnya lewat tombol "Ubah Data" di bawah (kolom Akun Login).', 'sagara-baja-suite' ); ?></p></div>
+		<?php endif; ?>
 		<?php if ( $can_manage ) : ?>
 			<p><a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'edit', 'id' => (int) $employee['id'] ], admin_url( 'admin.php' ) ) ); ?>" class="button"><?php esc_html_e( 'Ubah Data', 'sagara-baja-suite' ); ?></a></p>
 		<?php endif; ?>
@@ -478,7 +482,7 @@ class HrAdmin {
 										<input type="hidden" name="document_id" value="<?php echo esc_attr( (int) $doc['id'] ); ?>">
 										<input type="hidden" name="employee_id" value="<?php echo esc_attr( $employee_id ); ?>">
 										<?php wp_nonce_field( 'sb_delete_employee_document_action', 'sb_delete_employee_document_nonce' ); ?>
-										<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Hapus dokumen ini beserta berkasnya?', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
+										<button type="submit" class="button-link" data-sb-confirm="<?php echo esc_attr( __( 'Hapus dokumen ini beserta berkasnya?', 'sagara-baja-suite' ) ); ?>"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
 									</form>
 								<?php endif; ?>
 							</td>
@@ -536,12 +540,33 @@ class HrAdmin {
 		<?php
 	}
 
+	/**
+	 * Halaman bagan struktur organisasi di wp-admin (0.17.4, Fase D) —
+	 * bagian yang sama dengan tab "Struktur Organisasi" di /karyawan/.
+	 */
+	public static function render_orgchart_page(): void {
+		?>
+		<div class="wrap">
+			<h1 class="wp-heading-inline"><?php esc_html_e( 'Struktur Organisasi', 'sagara-baja-suite' ); ?></h1>
+			<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Kembali ke Daftar Karyawan', 'sagara-baja-suite' ); ?></a>
+			<div class="sb-app" style="margin-top:16px;">
+				<p style="color:#64748b;margin:0 0 16px;">Ramdan sebagai Owner sekaligus Admin Sagara Baja di puncak bagan; karyawan di bawahnya dikelompokkan per jabatan.</p>
+				<?php echo OrgChart::render( OrgChart::load() ); ?>
+			</div>
+		</div>
+		<?php
+	}
+
 	public static function render_employees_page(): void {
 		if ( ! current_user_can( Capabilities::VIEW_EMPLOYEES ) ) {
 			wp_die( esc_html__( 'Akses ditolak.', 'sagara-baja-suite' ) );
 		}
 
 		$action = isset( $_GET['action'] ) ? sanitize_text_field( wp_unslash( $_GET['action'] ) ) : '';
+		if ( $action === 'orgchart' ) {
+			self::render_orgchart_page();
+			return;
+		}
 		if ( $action === 'view' ) {
 			$repo     = new EmployeeRepository();
 			$employee = $repo->find( isset( $_GET['id'] ) ? (int) $_GET['id'] : 0 );
@@ -570,6 +595,7 @@ class HrAdmin {
 		?>
 		<div class="wrap">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></h1>
+			<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'orgchart' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Struktur Organisasi', 'sagara-baja-suite' ); ?></a>
 
 			<?php if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) : ?>
 				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'new' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Tambah Karyawan', 'sagara-baja-suite' ); ?></a>
@@ -611,13 +637,14 @@ class HrAdmin {
 						<th><?php esc_html_e( 'Nama', 'sagara-baja-suite' ); ?></th>
 						<th style="width: 160px;"><?php esc_html_e( 'Jabatan', 'sagara-baja-suite' ); ?></th>
 						<th style="width: 150px;"><?php esc_html_e( 'Telepon', 'sagara-baja-suite' ); ?></th>
+						<th style="width: 170px;"><?php esc_html_e( 'Akun Login', 'sagara-baja-suite' ); ?></th>
 						<th style="width: 80px;"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th>
 						<th style="width: 170px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
 					</tr>
 				</thead>
 				<tbody>
 					<?php if ( empty( $employees ) ) : ?>
-						<tr><td colspan="6"><?php esc_html_e( 'Belum ada karyawan terdaftar. Silakan klik tombol "Muat Data Contoh" di atas.', 'sagara-baja-suite' ); ?></td></tr>
+						<tr><td colspan="7"><?php esc_html_e( 'Belum ada karyawan terdaftar. Silakan klik tombol "Muat Data Contoh" di atas.', 'sagara-baja-suite' ); ?></td></tr>
 					<?php else : ?>
 						<?php foreach ( $employees as $emp ) : ?>
 							<tr>
@@ -625,6 +652,14 @@ class HrAdmin {
 								<td><?php echo esc_html( $emp['name'] ); ?></td>
 								<td><?php echo esc_html( $emp['position'] ); ?></td>
 								<td><?php echo esc_html( $emp['phone'] ?? '-' ); ?></td>
+								<td>
+									<?php if ( (int) ( $emp['user_id'] ?? 0 ) > 0 ) : ?>
+										<?php echo esc_html( self::linked_account_label( $emp ) ); ?>
+									<?php else : ?>
+										<span style="color:#b91c1c;font-weight:600;"><?php esc_html_e( 'Belum ditautkan', 'sagara-baja-suite' ); ?></span><br>
+										<span style="color:#64748b;font-size:12px;"><?php esc_html_e( 'tidak bisa scan absensi', 'sagara-baja-suite' ); ?></span>
+									<?php endif; ?>
+								</td>
 								<td><?php echo (int) ( $emp['is_active'] ?? 1 ) === 1 ? esc_html__( 'Aktif', 'sagara-baja-suite' ) : esc_html__( 'Nonaktif', 'sagara-baja-suite' ); ?></td>
 								<td>
 									<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'view', 'id' => (int) $emp['id'] ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Lihat', 'sagara-baja-suite' ); ?></a>
@@ -636,7 +671,7 @@ class HrAdmin {
 											<input type="hidden" name="action" value="sb_deactivate_employee">
 											<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
 											<?php wp_nonce_field( 'sb_deactivate_employee_action', 'sb_deactivate_employee_nonce' ); ?>
-											<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Nonaktifkan karyawan ini?', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Nonaktifkan', 'sagara-baja-suite' ); ?></button>
+											<button type="submit" class="button-link" data-sb-confirm="<?php echo esc_attr( __( 'Nonaktifkan karyawan ini?', 'sagara-baja-suite' ) ); ?>"><?php esc_html_e( 'Nonaktifkan', 'sagara-baja-suite' ); ?></button>
 										</form>
 										<?php if ( ( new ScanService() )->hasDevice( (int) $emp['id'] ) ) : ?>
 											|
@@ -644,7 +679,7 @@ class HrAdmin {
 												<input type="hidden" name="action" value="sb_reset_employee_device">
 												<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
 												<?php wp_nonce_field( 'sb_reset_employee_device_action', 'sb_reset_employee_device_nonce' ); ?>
-												<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Lepas ikatan perangkat karyawan ini? Scan berikutnya dari HP baru akan mengikat perangkat baru.', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Reset Perangkat', 'sagara-baja-suite' ); ?></button>
+												<button type="submit" class="button-link" data-sb-confirm="<?php echo esc_attr( __( 'Lepas ikatan perangkat karyawan ini? Scan berikutnya dari HP baru akan mengikat perangkat baru.', 'sagara-baja-suite' ) ); ?>"><?php esc_html_e( 'Reset Perangkat', 'sagara-baja-suite' ); ?></button>
 											</form>
 										<?php endif; ?>
 									<?php endif; ?>

@@ -16,6 +16,7 @@ use SagaraBaja\Modules\Hr\Admin\HrAdmin;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeHistoryRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Hr\Services\OrgChart;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -160,15 +161,16 @@ class HrFrontend {
 			'view'        => sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ) === 'employee' ? 'employee' : '',
 			'employee_id' => (int) ( $_GET['employee_id'] ?? 0 ),
 			'tab'         => sanitize_key( wp_unslash( $_GET['tab'] ?? 'data' ) ),
-			'section'     => in_array( $section, [ 'karyawan', 'absensi' ], true ) ? $section : '',
+			'section'     => in_array( $section, [ 'karyawan', 'absensi', 'struktur' ], true ) ? $section : '',
 			'month'       => sanitize_text_field( wp_unslash( $_GET['month'] ?? '' ) ),
 			's'           => sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ),
 		];
 	}
 
 	/**
-	 * Tab modul Karyawan (Fase 3.1): Karyawan | Absensi & Izin — hanya
-	 * tab yang user berhak lihat yang ditawarkan.
+	 * Tab modul Karyawan (Fase 3.1): Karyawan | Absensi & Izin | Struktur
+	 * Organisasi (0.17.4, Fase D) — hanya tab yang user berhak lihat yang
+	 * ditawarkan. Bagan struktur memakai cap lihat karyawan yang sama.
 	 */
 	private static function render_section_tabs( string $active, bool $can_employees, bool $can_attendance, array $params ): string {
 		$base  = [ 'view' => '', 'employee_id' => 0, 'tab' => 'data', 'month' => (string) ( $params['month'] ?? '' ), 's' => '' ];
@@ -179,6 +181,12 @@ class HrFrontend {
 				'label'  => 'Karyawan',
 				'url'    => self::page_url(),
 				'params' => array_merge( $base, [ 'section' => 'karyawan' ] ),
+			];
+			$items[] = [
+				'key'    => 'struktur',
+				'label'  => 'Struktur Organisasi',
+				'url'    => add_query_arg( 'section', 'struktur', self::page_url() ),
+				'params' => array_merge( $base, [ 'section' => 'struktur' ] ),
 			];
 		}
 		if ( $can_attendance ) {
@@ -216,8 +224,11 @@ class HrFrontend {
 		// Tab aktif: param section menang; tanpa param, Karyawan dulu bila
 		// berhak, selain itu Absensi & Izin.
 		$section = (string) ( $params['section'] ?? '' );
-		if ( $section !== 'absensi' && $section !== 'karyawan' ) {
+		if ( $section !== 'absensi' && $section !== 'karyawan' && $section !== 'struktur' ) {
 			$section = $can_employees ? 'karyawan' : 'absensi';
+		}
+		if ( $section === 'struktur' && ! $can_employees ) {
+			$section = 'karyawan';
 		}
 		if ( $section === 'karyawan' && ! $can_employees ) {
 			$section = 'absensi';
@@ -235,11 +246,27 @@ class HrFrontend {
 		<?php
 		if ( $section === 'karyawan' ) {
 			echo self::render_employees_section( $params );
+		} elseif ( $section === 'struktur' ) {
+			echo self::render_structure_section();
 		} else {
 			echo self::render_attendance_section( $params );
 			echo self::render_leaves_section();
 		}
 		?>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * Seksi bagan struktur organisasi (0.17.4, Fase D): Ramdan di puncak
+	 * sebagai Owner sekaligus Admin, karyawan di bawahnya per jabatan.
+	 */
+	private static function render_structure_section(): string {
+		ob_start();
+		?>
+		<h3>Struktur Organisasi</h3>
+		<p style="color:#64748b;margin:0 0 16px;">Ramdan sebagai Owner sekaligus Admin Sagara Baja di puncak bagan; karyawan di bawahnya dikelompokkan per jabatan.</p>
+		<?php echo OrgChart::render( OrgChart::load() ); ?>
 		<?php
 		return (string) ob_get_clean();
 	}
@@ -264,17 +291,26 @@ class HrFrontend {
 		</form>
 		<div class="sb-table-wrap sb-section">
 			<table>
-				<thead><tr><th>Kode</th><th>Nama</th><th>Jabatan</th><th>Status</th></tr></thead>
+				<thead><tr><th>Kode</th><th>Nama</th><th>Jabatan</th><th>Akun Login</th><th>Status</th></tr></thead>
 				<tbody>
 				<?php foreach ( $employees as $emp ) : ?>
 					<tr>
 						<td><strong><?php echo esc_html( $emp['employee_code'] ); ?></strong></td>
 						<td><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'], 'tab' => 'data', 'section' => 'karyawan', 'month' => '', 's' => '' ] ); ?>><strong><?php echo esc_html( $emp['name'] ); ?></strong></a></td>
 						<td><?php echo esc_html( $emp['position'] ); ?></td>
+						<td>
+							<?php if ( ! empty( $emp['user_id'] ) ) : ?>
+								Tertaut
+							<?php elseif ( $can_manage ) : ?>
+								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'], 'tab' => 'data', 'section' => 'karyawan', 'month' => '', 's' => '' ] ); ?> style="color:#b91c1c;font-weight:600;">Belum tertaut — tautkan</a>
+							<?php else : ?>
+								<span style="color:#b91c1c;">Belum tertaut</span>
+							<?php endif; ?>
+						</td>
 						<td><?php echo esc_html( ! empty( $emp['is_active'] ) ? 'Aktif' : 'Nonaktif' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $employees ) : ?><tr><td colspan="4" style="padding:20px;text-align:center;color:#64748b;">Belum ada karyawan aktif.</td></tr><?php endif; ?>
+				<?php if ( ! $employees ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada karyawan aktif.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>

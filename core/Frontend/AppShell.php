@@ -214,10 +214,13 @@ class AppShell {
 
 	/**
 	 * Stepper tahapan proses: tahap yang sudah lewat tercentang, tahap
-	 * semasa ter-highlight, tahap berikutnya redup.
+	 * semasa ter-highlight, tahap berikutnya redup. Bila $current sama
+	 * dengan (atau lebih dari) jumlah tahap, SEMUA tahap tercentang —
+	 * itu keadaan dokumen selesai (0.17.1: PO diterima penuh + lunas
+	 * dan penjualan lunas mengembalikan nilai ini).
 	 *
 	 * @param string[] $stages Label tahapan berurutan.
-	 * @param int      $current Indeks tahap semasa (0-based).
+	 * @param int      $current Indeks tahap semasa (0-based), atau jumlah tahap bila selesai.
 	 */
 	public static function stepper( array $stages, int $current ): string {
 		ob_start();

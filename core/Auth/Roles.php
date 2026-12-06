@@ -15,6 +15,7 @@ class Roles {
     public const ROLE_WAREHOUSE = 'sb_warehouse';
     public const ROLE_FINANCE   = 'sb_finance';
     public const ROLE_EMPLOYEE  = 'sb_employee';
+    public const ROLE_MARKETING = 'sb_marketing';
 
     /**
      * Daftarkan seluruh peran dan mapping capabilities.
@@ -50,6 +51,7 @@ class Roles {
             self::ROLE_WAREHOUSE,
             self::ROLE_FINANCE,
             self::ROLE_EMPLOYEE,
+            self::ROLE_MARKETING,
         ];
 
         foreach ( $roles as $role ) {
@@ -186,6 +188,24 @@ class Roles {
             self::ROLE_EMPLOYEE => [
                 'label' => __( 'SB Karyawan', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
+                    Capabilities::RECORD_ATTENDANCE      => true,
+                    Capabilities::VIEW_OWN_DATA          => true,
+                ] ),
+            ],
+            // 0.17.3 — Marketing (keputusan user 6 Des 2026: peran baru
+            // sb_marketing; menutup pertanyaan terbuka §4 PROGRESS).
+            // Pekerjaannya: Penjualan (lihat) + Pembelian (buat/setujui
+            // PO — PO adalah dokumen yang ia tandatangani di cetakan).
+            // TANPA cap admin/super-admin: tanpa sb_manage_settings,
+            // tanpa sb_edit_pos_price, tanpa POS/kasir, tanpa inventory,
+            // akuntansi, payroll, dan kelola karyawan.
+            self::ROLE_MARKETING => [
+                'label' => __( 'Marketing', 'sagara-baja-suite' ),
+                'caps'  => array_merge( $read_cap, [
+                    Capabilities::ACCESS_DASHBOARD       => true,
+                    Capabilities::VIEW_SALES             => true,
+                    Capabilities::VIEW_PURCHASING        => true,
+                    Capabilities::MANAGE_PURCHASING      => true,
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
                 ] ),

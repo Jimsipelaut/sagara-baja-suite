@@ -154,6 +154,39 @@ Dua perbaikan dokumen cetak atas laporan user:
 - **Surat jalan memuat penerima pengiriman.** `sb_delivery_notes` punya kolom `recipient_name` / `recipient_address` / `recipient_phone` (Migration_019). Form pembuatan surat jalan (front-end maupun wp-admin) menampilkan ketiganya **terisi awal dari data pelanggan** penjualan dan dapat diubah — penerima di lokasi antar sering berbeda dari pembeli. Cetakan menampilkan blok berbingkai **"DIANTAR KEPADA:"** sebagai blok utama dengan rantai fallback: isian penerima tersimpan → data pelanggan → "Umum"; blok Pelanggan tetap ada di bawahnya sebagai info pembeli.
 - **Kuantitas tercetak sebagai nilai aktual.** Semua dokumen cetak (Faktur Penjualan, nota/struk POS — keduanya dari `PdfInvoiceService` — dan surat jalan termasuk totalnya) memformat jumlah dengan `MoneyFormat::qty()`: bulat tanpa desimal (5 → "5"), pecahan dengan koma Indonesia tanpa nol ekor (2.5 → "2,5"), ribuan berpemisah titik. Format uang tidak berubah (tetap integer Rupiah).
 
+### Perbaikan bug Fase A (sejak 0.17.1)
+
+Tiga perbaikan atas laporan pengujian user:
+
+- **Stepper PO sampai Selesai.** PO yang sudah diterima penuh dan lunas kini menampilkan kelima tahap tercentang, termasuk "Selesai"; kartu langkah berikutnya diganti pemberitahuan selesai. Pola yang sama berlaku untuk stepper penjualan (lunas = semua tahap tercentang).
+- **Warna tombol tautan.** Aturan tautan umum di stylesheet kini mengecualikan tombol (`.sb-app a:not(.sb-btn)`), sehingga teks tombol tautan — mis. "+ Buat PO Baru" — terbaca putih di atas latar biru dalam keadaan normal, bukan baru saat hover.
+- **Penautan akun untuk scan absensi.** Daftar karyawan (wp-admin dan /karyawan/) kini menandai karyawan yang akun loginnya belum ditautkan ("Belum ditautkan — tidak bisa scan absensi"); halaman scan memberi tombol pintas ke daftar karyawan bagi pengelola. Aturan penautannya sendiri tidak berubah: akun login tetap ditautkan admin lewat kolom Akun Login di form karyawan.
+
+### Pelanggan khusus berdiskon + dokumen (sejak 0.17.2)
+
+Fase B atas permintaan user:
+
+- **Pelanggan khusus berdiskon.** Master pelanggan punya jenis **Biasa** vs **Khusus** + persentase diskon per pelanggan khusus (`is_special` + `discount_pct`, Migration_020). Diskon diterapkan **otomatis** saat pelanggan khusus dipilih di POS/penjualan, di atas diskon kasir yang diketik, dan total tidak pernah minus (clamp C-14 tetap berlaku); komponennya tersimpan di `special_discount_amount` dan dirinci di invoice. Pemilih pelanggan di POS memisahkan grup **Pelanggan Khusus — diskon otomatis** dari **Pelanggan Biasa**; pelanggan baru dari daftar cepat selalu Biasa dan tidak pernah masuk suggestion khusus.
+- **Dua tabel master pelanggan.** Halaman Master Pelanggan (front-end /penjualan/ dan wp-admin) kini menampilkan tabel **Pelanggan Biasa** dan **Pelanggan Khusus** terpisah; masing-masing baris punya tombol **Ubah**, **Hapus** (nonaktifkan), dan **Pindah** (Biasa ↔ Khusus; pindah ke Biasa menghapus diskonnya).
+- **Modal konfirmasi terpusat.** Semua `confirm()` bawaan browser diganti `SbConfirm` (`assets/js/sb-confirm.js` + `assets/css/sb-confirm.css`): modal di tengah layar bergaya aplikasi dengan tombol Batal / Ya, Lanjutkan. Berlaku untuk semua konfirmasi — form front-end (`data-sb-confirm`, 12 tempat), POS (bayar sebagian), dan wp-admin (hapus barcode/dokumen/barang/komponen, nonaktifkan, reset perangkat, kunci periode).
+- **Tanda tangan mengikuti konteks.** Cetakan invoice/nota menampilkan nama kasir dari **shift yang aktif saat penjualan terjadi** (`shift_id` → kasir shift; tanpa shift jatuh ke kasir dokumen). PO kini bisa dicetak (`Cetak PO` di detail, `PoPrintService`) dengan blok tanda tangan **Dibuat Oleh / Marketing / Supplier** — blok Marketing terisi dari data sejak 0.17.3: penyetuju Marketing → pembuat Marketing → user `sb_marketing` yang ditunjuk (ID terkecil) → garis kosong bila belum ada user Marketing sama sekali. Surat jalan sudah menampilkan nama supir dari data surat jalan.
+- **Redesain invoice (disetujui user).** Faktur Penjualan resmi disusun ulang jadi 5 blok tegas berurutan: (1) kop toko + nomor FAKTUR PENJUALAN, (2) "Ditagihkan Kepada" (nama + alamat pelanggan), (3) tabel barang, (4) ringkasan uang (subtotal, diskon, sudah dibayar, sisa) + cap status **LUNAS / BAYAR SEBAGIAN / BELUM BAYAR** yang besar, (5) tanda tangan kasir sesuai shift. Berlaku untuk semua jalur cetak invoice (front-end, POS, wp-admin); riwayat pembayaran per baris tidak lagi dicetak di faktur — angkanya sudah diringkas di blok 4.
+
+### Kendaraan & supir surat jalan (sejak 0.17.3)
+
+Fase C atas laporan pengujian user:
+
+- **Master kendaraan.** Tabel `sb_vehicles` (Migration_021): Nama, Jenis, **Nomor Plat (wajib, unik)**, Status aktif. Dikelola di tab **Master Data** halaman Stok & Gudang (/stok/), kemampuan `sb_manage_inventory` seperti master lainnya. Plat dinormalisasi (huruf besar, satu spasi); plat yang sudah dipakai tidak bisa diduplikasi; kendaraan yang sudah dipakai surat jalan tidak bisa dihapus (nonaktifkan saja).
+- **Pemilih supir hanya karyawan berjabatan "Supir".** Jabatan di data karyawan adalah teks bebas — pemilih supir di form surat jalan hanya menampilkan karyawan **aktif** yang jabatannya persis "Supir" (bukan "Supir Truk" atau jabatan lain). Bila belum ada karyawan Supir, pemilih kosong dan form memakai isian teks bebas lama dengan petunjuk membuat data karyawan Supir dulu.
+- **Surat jalan menyimpan referensi.** Form buat surat jalan memilih kendaraan ("Nama — PLAT") dan supir dari master; surat jalan menyimpan `vehicle_id` + `driver_employee_id`, dan cetakan menampilkan nama supir dari data karyawan + plat kendaraan. Bila master kosong, isian teks bebas lama tetap dipakai (kompatibel mundur).
+
+### Struktur organisasi (sejak 0.17.4)
+
+Fase D atas laporan pengujian user:
+
+- **Bagan struktur organisasi.** Tab **"Struktur Organisasi"** di halaman Karyawan & Absensi (/karyawan/) dan halaman yang sama di wp-admin (Karyawan → Struktur Organisasi). **Ramdan di puncak sebagai Owner sekaligus Admin** (dibaca dari akun berperang `sb_owner`); di bawahnya karyawan aktif dikelompokkan per jabatan. Tampil bersih bergaya aplikasi, tanpa foto.
+- **Batas yang dicatat:** data karyawan belum menyimpan atasan langsung, jadi susunan di bawah Owner adalah pengelompokan per jabatan, bukan garis atasan–bawahan — tertulis di catatan kaki bagan.
+
 ### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
 
 Atas instruksi pemilik toko, **setiap penjualan baru wajib terikat ke pelanggan terdaftar** — tidak ada lagi konsep "pelanggan umum":
@@ -223,8 +256,9 @@ sagara-baja-suite/
 | `sb_warehouse` | Stok masuk/keluar, opname, transfer gudang |
 | `sb_finance` | Invoice, jurnal, laporan keuangan dan piutang/hutang, penggajian; Purchasing hanya lihat — pencatatan pembayaran hutang butuh Admin/Owner (`sb_manage_purchasing`) |
 | `sb_employee` | Hanya absensi + data diri sendiri; slip gaji sendiri BELUM bisa dilihat (belum ada halamannya — pekerjaan lanjutan) |
+| `sb_marketing` (Marketing, sejak 0.17.3) | Dashboard, Penjualan (lihat), Pembelian — buat/setujui PO + cetak PO (blok Marketing terisi namanya); absensi + data diri sendiri; tanpa pengaturan toko, POS/kasir, stok, akuntansi, penggajian, dan kelola karyawan |
 
-Rencana: peran Marketing (2 orang) — bentuk role-nya (baru vs pakai yang ada) masih diputuskan. **Super Admin** untuk edit harga di kasir = `sb_owner` (dikonfirmasi user 2 Des 2026).
+Peran Marketing (2 orang, keputusan user 6 Des 2026): role baru `sb_marketing` — lihat §6 PROGRESS 0.17.3 untuk aturan nama blok Marketing di cetak PO. **Super Admin** untuk edit harga di kasir = `sb_owner` (dikonfirmasi user 2 Des 2026).
 
 **Akses wp-admin (sejak 0.9.0):** hanya `administrator` dan `sb_owner` (akun Owner a.n. Ramdan — keputusan user 2 Des 2026) yang bisa masuk wp-admin. Semua peran operasional lain dikunci oleh `AccessControl` dan bekerja dari Dashboard Depan (/dashboard/): login mereka diarahkan ke sana dan admin bar disembunyikan.
 

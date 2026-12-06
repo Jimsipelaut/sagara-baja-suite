@@ -1,12 +1,14 @@
 <?php
 namespace SagaraBaja\Modules\Attendance\Frontend;
 
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Attendance\Admin\AttendanceAdmin;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
+use SagaraBaja\Modules\Hr\Frontend\HrFrontend;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -172,6 +174,10 @@ class ScanFrontend {
 			<h2 style="margin:0 0 10px;font-size:20px;">Akun Belum Ditautkan</h2>
 			<p style="margin:0 0 8px;color:#475569;font-size:15px;">Akun login Anda belum ditautkan ke data karyawan, jadi halaman ini belum bisa dipakai untuk scan.</p>
 			<p style="margin:0;color:#475569;font-size:15px;">Minta admin menautkan akun Anda di halaman Karyawan (kolom Akun Login).</p>
+			<?php if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) : ?>
+				<p style="margin:18px 0 0;"><a class="sb-btn sb-btn-primary" href="<?php echo esc_url( HrFrontend::page_url() ); ?>">Buka Daftar Karyawan</a></p>
+				<p style="margin:10px 0 0;color:#64748b;font-size:13px;">Anda pengelola karyawan: cari nama karyawan di daftar — baris yang belum tertaut ditandai — lalu tautkan akunnya di form Ubah (kolom Akun Login).</p>
+			<?php endif; ?>
 		</div>
 		<?php
 		return self::wrap( ob_get_clean() );

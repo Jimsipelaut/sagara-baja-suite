@@ -261,7 +261,7 @@ class PayrollComponentAdmin {
 										<input type="hidden" name="active" value="<?php echo esc_attr( (int) ( $row['is_active'] ?? 0 ) === 1 ? 0 : 1 ); ?>">
 										<button type="submit" class="button"><?php echo (int) ( $row['is_active'] ?? 0 ) === 1 ? esc_html__( 'Nonaktifkan', 'sagara-baja-suite' ) : esc_html__( 'Aktifkan', 'sagara-baja-suite' ); ?></button>
 									</form>
-									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;" onsubmit="return confirm('<?php echo esc_js( __( 'Hapus komponen ini? Komponen yang sudah dipakai di gaji tidak dapat dihapus.', 'sagara-baja-suite' ) ); ?>');">
+									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;" data-sb-confirm="<?php echo esc_attr( __( 'Hapus komponen ini? Komponen yang sudah dipakai di gaji tidak dapat dihapus.', 'sagara-baja-suite' ) ); ?>">
 										<input type="hidden" name="action" value="sb_payroll_component_delete">
 										<?php wp_nonce_field( 'sb_payroll_component_delete_action', 'sb_payroll_component_delete_nonce' ); ?>
 										<input type="hidden" name="component_id" value="<?php echo esc_attr( (int) $row['id'] ); ?>">

@@ -13,6 +13,9 @@ class RolesTest {
         $this->test_only_owner_can_manage_settings();
         $this->test_only_owner_can_manage_products();
         $this->test_owner_label_is_super_admin();
+        $this->test_marketing_caps();
+        $this->test_marketing_no_admin_caps();
+        $this->test_marketing_label_and_slug();
     }
 
     private function test_all_roles_defined(): void {
@@ -24,6 +27,7 @@ class RolesTest {
             Roles::ROLE_WAREHOUSE,
             Roles::ROLE_FINANCE,
             Roles::ROLE_EMPLOYEE,
+            Roles::ROLE_MARKETING,
         ];
 
         foreach ( $expected as $role ) {
@@ -67,7 +71,7 @@ class RolesTest {
         $roles = Roles::get_role_definitions();
 
         assert( ! empty( $roles[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_SETTINGS ] ), 'Gagal: Super Admin (sb_owner) wajib memegang sb_manage_settings.' );
-        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE ] as $role ) {
+        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
             assert( empty( $roles[ $role ]['caps'][ Capabilities::MANAGE_SETTINGS ] ), "Pelanggaran: peran {$role} tidak boleh memegang sb_manage_settings." );
         }
         echo "  [PASS] test_only_owner_can_manage_settings\n";
@@ -77,7 +81,7 @@ class RolesTest {
         $roles = Roles::get_role_definitions();
 
         assert( ! empty( $roles[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_PRODUCTS ] ), 'Gagal: Super Admin (sb_owner) wajib memegang sb_manage_products.' );
-        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE ] as $role ) {
+        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
             assert( empty( $roles[ $role ]['caps'][ Capabilities::MANAGE_PRODUCTS ] ), "Pelanggaran: peran {$role} tidak boleh memegang sb_manage_products." );
         }
         echo "  [PASS] test_only_owner_can_manage_products\n";
@@ -89,5 +93,69 @@ class RolesTest {
         assert( Roles::ROLE_OWNER === 'sb_owner', 'Gagal: slug peran tertinggi harus tetap sb_owner.' );
         assert( $roles[ Roles::ROLE_OWNER ]['label'] === 'Super Admin', "Gagal: label peran tertinggi harus 'Super Admin'." );
         echo "  [PASS] test_owner_label_is_super_admin\n";
+    }
+
+    /**
+     * 0.17.3 — Marketing: Dashboard + Penjualan (lihat) + Pembelian
+     * (lihat + kelola PO) + absensi/data diri — dan hanya itu.
+     */
+    private function test_marketing_caps(): void {
+        $roles = Roles::get_role_definitions();
+        $caps  = $roles[ Roles::ROLE_MARKETING ]['caps'];
+
+        foreach ( [
+            Capabilities::ACCESS_DASHBOARD,
+            Capabilities::VIEW_SALES,
+            Capabilities::VIEW_PURCHASING,
+            Capabilities::MANAGE_PURCHASING,
+            Capabilities::RECORD_ATTENDANCE,
+            Capabilities::VIEW_OWN_DATA,
+        ] as $cap ) {
+            assert( ! empty( $caps[ $cap ] ), "Gagal: Marketing wajib memegang {$cap}." );
+        }
+        echo "  [PASS] test_marketing_caps\n";
+    }
+
+    /**
+     * 0.17.3 — Marketing TIDAK boleh memegang cap admin/super-admin
+     * maupun cap modul lain (POS/kasir, inventory, akuntansi, payroll,
+     * kelola karyawan, void, edit harga POS).
+     */
+    private function test_marketing_no_admin_caps(): void {
+        $roles = Roles::get_role_definitions();
+        $caps  = $roles[ Roles::ROLE_MARKETING ]['caps'];
+
+        foreach ( [
+            Capabilities::MANAGE_SETTINGS,
+            Capabilities::EDIT_POS_PRICE,
+            Capabilities::ACCESS_POS,
+            Capabilities::PROCESS_SALE,
+            Capabilities::CREATE_SALES,
+            Capabilities::CREATE_INVOICE_RESMI,
+            Capabilities::CREATE_NOTA_NONRESMI,
+            Capabilities::VOID_TRANSACTION,
+            Capabilities::VIEW_INVENTORY,
+            Capabilities::MANAGE_INVENTORY,
+            Capabilities::MANAGE_PRODUCTS,
+            Capabilities::VIEW_ACCOUNTING,
+            Capabilities::MANAGE_JOURNAL,
+            Capabilities::VIEW_FINANCIAL_REPORTS,
+            Capabilities::VIEW_EMPLOYEES,
+            Capabilities::MANAGE_EMPLOYEES,
+            Capabilities::VIEW_PAYROLL,
+            Capabilities::PROCESS_PAYROLL,
+            Capabilities::VIEW_AUDIT_LOGS,
+        ] as $cap ) {
+            assert( empty( $caps[ $cap ] ), "Pelanggaran: Marketing tidak boleh memegang {$cap}." );
+        }
+        echo "  [PASS] test_marketing_no_admin_caps\n";
+    }
+
+    private function test_marketing_label_and_slug(): void {
+        $roles = Roles::get_role_definitions();
+
+        assert( Roles::ROLE_MARKETING === 'sb_marketing', 'Gagal: slug peran Marketing harus sb_marketing.' );
+        assert( $roles[ Roles::ROLE_MARKETING ]['label'] === 'Marketing', "Gagal: label peran Marketing harus 'Marketing' (muncul di pemilih peran wp-admin)." );
+        echo "  [PASS] test_marketing_label_and_slug\n";
     }
 }

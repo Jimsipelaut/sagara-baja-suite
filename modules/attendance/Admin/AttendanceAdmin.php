@@ -769,7 +769,7 @@ class AttendanceAdmin {
 										<input type="hidden" name="action" value="sb_barcode_delete">
 										<?php wp_nonce_field( 'sb_barcode_delete_action', 'sb_barcode_delete_nonce' ); ?>
 										<input type="hidden" name="barcode_id" value="<?php echo esc_attr( (int) $barcode['id'] ); ?>">
-										<button type="submit" class="button-link" onclick="return confirm('<?php echo esc_js( __( 'Hapus barcode ini?', 'sagara-baja-suite' ) ); ?>');"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
+										<button type="submit" class="button-link" data-sb-confirm="<?php echo esc_attr( __( 'Hapus barcode ini?', 'sagara-baja-suite' ) ); ?>"><?php esc_html_e( 'Hapus', 'sagara-baja-suite' ); ?></button>
 									</form>
 								<?php else : ?>
 									-

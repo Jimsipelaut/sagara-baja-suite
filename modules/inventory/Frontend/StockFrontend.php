@@ -9,6 +9,7 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Inventory\Repositories\MasterDataRepository;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
+use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
@@ -573,6 +574,18 @@ class StockFrontend {
 				}
 				$tab = 'warehouses';
 				break;
+			case 'vehicle':
+				$v_repo = new VehicleRepository();
+				$name   = sanitize_text_field( $post['name'] ?? '' );
+				$type   = sanitize_text_field( $post['type'] ?? '' );
+				$plate  = sanitize_text_field( $post['plate_no'] ?? '' );
+				if ( $id > 0 ) {
+					$v_repo->update( $id, $name, $type, $plate, ! empty( $post['is_active'] ) );
+				} else {
+					$v_repo->create( $name, $type, $plate );
+				}
+				$tab = 'vehicles';
+				break;
 			default:
 				throw new \InvalidArgumentException( 'Jenis master data tidak dikenal.' );
 		}
@@ -603,6 +616,9 @@ class StockFrontend {
 			case 'warehouse':
 				$repo->delete_warehouse( $id );
 				break;
+			case 'vehicle':
+				( new VehicleRepository() )->delete( $id );
+				break;
 			default:
 				throw new \InvalidArgumentException( 'Jenis master data tidak dikenal.' );
 		}
@@ -616,7 +632,7 @@ class StockFrontend {
 	 */
 	private static function render_master_inner( array $params ): string {
 		$tab = (string) ( $params['master_tab'] ?? 'products' );
-		if ( ! in_array( $tab, [ 'products', 'categories', 'units', 'conversions', 'warehouses' ], true ) ) {
+		if ( ! in_array( $tab, [ 'products', 'categories', 'units', 'conversions', 'warehouses', 'vehicles' ], true ) ) {
 			$tab = 'products';
 		}
 		$can_products = current_user_can( Capabilities::MANAGE_PRODUCTS );
@@ -627,6 +643,7 @@ class StockFrontend {
 			'units'       => 'Satuan',
 			'conversions' => 'Konversi Satuan',
 			'warehouses'  => 'Gudang',
+			'vehicles'    => 'Kendaraan',
 		];
 
 		ob_start();
@@ -728,7 +745,7 @@ class StockFrontend {
 		foreach ( $units as $u ) {
 			$unit_names[ (int) $u['id'] ] = $u['code'];
 		}
-		$entity = [ 'categories' => 'category', 'units' => 'unit', 'conversions' => 'conversion', 'warehouses' => 'warehouse' ][ $tab ];
+		$entity = [ 'categories' => 'category', 'units' => 'unit', 'conversions' => 'conversion', 'warehouses' => 'warehouse', 'vehicles' => 'vehicle' ][ $tab ];
 		$editing = null;
 		$rows = [];
 		if ( $tab === 'categories' ) {
@@ -740,9 +757,13 @@ class StockFrontend {
 		} elseif ( $tab === 'conversions' ) {
 			$rows    = $repo->list_conversions();
 			$editing = $edit_id > 0 ? $repo->find_conversion( $edit_id ) : null;
-		} else {
+		} elseif ( $tab === 'warehouses' ) {
 			$rows    = $repo->list_warehouses();
 			$editing = $edit_id > 0 ? $repo->find_warehouse( $edit_id ) : null;
+		} else { // vehicles
+			$vehicles = new VehicleRepository();
+			$rows     = $vehicles->list();
+			$editing  = $edit_id > 0 ? $vehicles->find( $edit_id ) : null;
 		}
 		$products = $tab === 'conversions' ? ( new ProductRepository() )->all() : [];
 
@@ -754,7 +775,7 @@ class StockFrontend {
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_master_save' ) ); ?>">
 				<input type="hidden" name="entity" value="<?php echo esc_attr( $entity ); ?>">
 				<input type="hidden" name="master_id" value="<?php echo esc_attr( $editing ? (int) $editing['id'] : 0 ); ?>">
-				<h3 style="margin:0 0 12px;font-size:16px;"><?php echo $editing ? 'Ubah' : 'Tambah'; ?> <?php echo esc_html( [ 'categories' => 'Kategori', 'units' => 'Satuan', 'conversions' => 'Konversi', 'warehouses' => 'Gudang' ][ $tab ] ); ?></h3>
+				<h3 style="margin:0 0 12px;font-size:16px;"><?php echo $editing ? 'Ubah' : 'Tambah'; ?> <?php echo esc_html( [ 'categories' => 'Kategori', 'units' => 'Satuan', 'conversions' => 'Konversi', 'warehouses' => 'Gudang', 'vehicles' => 'Kendaraan' ][ $tab ] ); ?></h3>
 				<div style="display:grid;gap:10px;">
 					<?php if ( $tab === 'categories' ) : ?>
 						<label style="font-size:13px;">Nama Kategori<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
@@ -781,11 +802,16 @@ class StockFrontend {
 								<?php foreach ( $units as $u ) : ?><option value="<?php echo esc_attr( (int) $u['id'] ); ?>" <?php echo $editing && (int) $editing['to_unit_id'] === (int) $u['id'] ? 'selected' : ''; ?>><?php echo esc_html( $u['code'] . ' — ' . $u['name'] ); ?></option><?php endforeach; ?>
 							</select></label>
 						<label style="font-size:13px;">Pengali (1 satuan asal = sekian satuan tujuan)<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="multiplier" value="<?php echo esc_attr( $editing ? MoneyFormat::decimal( (float) $editing['multiplier'], 4 ) : '' ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<?php else : ?>
+					<?php elseif ( $tab === 'warehouses' ) : ?>
 						<label style="font-size:13px;">Kode Gudang<br><input type="text" name="code" value="<?php echo esc_attr( (string) ( $editing['code'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 						<label style="font-size:13px;">Nama Gudang<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 						<label style="font-size:13px;">Alamat<br><textarea name="address" rows="2" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $editing['address'] ?? '' ) ); ?></textarea></label>
 						<?php if ( $editing ) : ?><label style="font-size:13px;"><input type="checkbox" name="is_active" value="1" <?php echo (int) ( $editing['is_active'] ?? 1 ) === 1 ? 'checked' : ''; ?>> Gudang aktif</label><?php endif; ?>
+					<?php else : // vehicles ?>
+						<label style="font-size:13px;">Nama Kendaraan<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<label style="font-size:13px;">Jenis Kendaraan<br><input type="text" name="type" value="<?php echo esc_attr( (string) ( $editing['type'] ?? '' ) ); ?>" placeholder="mis. Truk, Pickup" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<label style="font-size:13px;">Nomor Plat<br><input type="text" name="plate_no" value="<?php echo esc_attr( (string) ( $editing['plate_no'] ?? '' ) ); ?>" required placeholder="mis. B 9413 FUD" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<?php if ( $editing ) : ?><label style="font-size:13px;"><input type="checkbox" name="is_active" value="1" <?php echo (int) ( $editing['is_active'] ?? 1 ) === 1 ? 'checked' : ''; ?>> Kendaraan aktif</label><?php endif; ?>
 					<?php endif; ?>
 				</div>
 				<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Simpan</button>
@@ -805,8 +831,10 @@ class StockFrontend {
 							<?php elseif ( $tab === 'conversions' ) : ?>
 								1 <?php echo esc_html( $unit_names[ (int) $r['from_unit_id'] ] ?? ( '#' . (int) $r['from_unit_id'] ) ); ?> = <?php echo esc_html( MoneyFormat::decimal( (float) $r['multiplier'], 4 ) ); ?> <?php echo esc_html( $unit_names[ (int) $r['to_unit_id'] ] ?? ( '#' . (int) $r['to_unit_id'] ) ); ?>
 								<span style="color:#64748b;"><?php echo $r['product_id'] ? '· khusus produk #' . (int) $r['product_id'] : '· global'; ?></span>
-							<?php else : ?>
+							<?php elseif ( $tab === 'warehouses' ) : ?>
 								<strong><?php echo esc_html( $r['code'] ); ?></strong> — <?php echo esc_html( $r['name'] ); ?> <span style="color:#64748b;"><?php echo esc_html( (string) ( $r['address'] ?? '' ) ); ?> · <?php echo (int) ( $r['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></span>
+							<?php else : // vehicles ?>
+								<strong><?php echo esc_html( $r['name'] ); ?></strong> — <?php echo esc_html( $r['plate_no'] ); ?> <span style="color:#64748b;"><?php echo esc_html( (string) ( $r['type'] ?? '' ) ); ?> · <?php echo (int) ( $r['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></span>
 							<?php endif; ?>
 						</td>
 						<?php if ( $can_manage ) : ?>
