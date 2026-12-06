@@ -12,6 +12,7 @@ use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Purchasing\Services\GoodsReceiptService;
+use SagaraBaja\Modules\Purchasing\Services\PoPrintService;
 use SagaraBaja\Modules\Purchasing\Services\PurchaseOrderService;
 use SagaraBaja\Modules\Purchasing\Services\SupplierPaymentService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
@@ -68,6 +69,8 @@ class PurchasingFrontend {
 		add_action( 'wp_ajax_sb_fe_supplier_save',     [ self::class, 'ajaxSupplierSave' ] );
 		add_action( 'admin_post_sb_fe_supplier_deactivate', [ self::class, 'handleSupplierDeactivate' ] );
 		add_action( 'wp_ajax_sb_fe_supplier_deactivate',    [ self::class, 'ajaxSupplierDeactivate' ] );
+		// 0.17.2: cetak PO (admin-post saja — membuka tab baru).
+		add_action( 'admin_post_sb_fe_print_po', [ self::class, 'handlePrintPo' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -198,11 +201,15 @@ class PurchasingFrontend {
 	}
 
 	/**
-	 * Indeks tahap stepper PO (Fase 3.1): Draft(0) → Disetujui(1) →
-	 * Penerimaan Barang(2) → Pembayaran(3) → Selesai(4). Tahap semasa
-	 * adalah pekerjaan berikutnya yang menunggu: PO disetujui menunggu
-	 * penerimaan (2), diterima penuh dengan sisa hutang menunggu
-	 * pembayaran (3), diterima + lunas selesai (4).
+	 * Indeks tahap stepper PO (Fase 3.1, dikoreksi 0.17.1): Draft(0) →
+	 * Disetujui(1) → Penerimaan Barang(2) → Pembayaran(3) → Selesai(4).
+	 * Tahap semasa adalah pekerjaan berikutnya yang menunggu: PO
+	 * disetujui menunggu penerimaan (2), diterima penuh dengan sisa
+	 * hutang menunggu pembayaran (3). Bila PO sudah diterima PENUH dan
+	 * hutang LUNAS, kembalikan 5 (= jumlah tahap): AppShell::stepper()
+	 * menandai SEMUA tahap tercentang — tahap Selesai tidak pernah
+	 * "semasa", ia selesai. Nilai 4 lama untuk keadaan ini adalah bug
+	 * (Selesai hanya ter-highlight, tidak tercentang).
 	 *
 	 * @param array $po
 	 * @param array $out Ringkasan hutang dari SupplierPaymentService::getOutstanding().
@@ -213,7 +220,7 @@ class PurchasingFrontend {
 			case 'diterima_sebagian':
 				return 2;
 			case 'diterima':
-				return (int) ( $out['outstanding'] ?? 0 ) <= 0 ? 4 : 3;
+				return (int) ( $out['outstanding'] ?? 0 ) <= 0 ? 5 : 3;
 			default: // draft, batal, dan status tak dikenal mulai dari Draft.
 				return 0;
 		}
@@ -361,6 +368,7 @@ class PurchasingFrontend {
 		<p class="sb-card-sub" style="margin-bottom:16px;">
 			Supplier: <strong><?php echo esc_html( $supplier['name'] ?? ( 'ID#' . (int) $po['supplier_id'] ) ); ?></strong> ·
 			Tanggal: <?php echo esc_html( $po['po_date'] ); ?> · Status: <strong><?php echo esc_html( self::status_label( (string) $po['status'] ) ); ?></strong>
+			· <a href="<?php echo esc_url( admin_url( 'admin-post.php?action=sb_fe_print_po&id=' . $po_id . '&_wpnonce=' . wp_create_nonce( 'sb_print_po_' . $po_id ) ) ); ?>" target="_blank">Cetak PO</a>
 		</p>
 		<?php if ( isset( $_GET['paid'] ) ) : ?><div class="sb-notice sb-notice-success">Pembayaran hutang berhasil dicatat.</div><?php endif; ?>
 		<?php if ( isset( $_GET['received'] ) ) : ?><div class="sb-notice sb-notice-success">Penerimaan barang berhasil dicatat.</div><?php endif; ?>
@@ -411,6 +419,10 @@ class PurchasingFrontend {
 					'Catat pembayaran hutang ke supplier — sisa Rp ' . number_format( (int) $out['outstanding'], 0, ',', '.' ),
 					'<a class="sb-btn sb-btn-primary" href="#sb-po-pay">Catat Pembayaran</a>'
 				);
+			} elseif ( self::po_stage( $po, $out ) === 5 ) {
+				// PO selesai (diterima penuh + lunas): tidak ada lagi aksi
+				// berikutnya — tampilkan pemberitahuan selesai (0.17.1).
+				echo '<div class="sb-notice sb-notice-success"><strong>PO selesai — barang diterima penuh dan hutang sudah lunas.</strong></div>';
 			}
 		}
 		?>
@@ -789,6 +801,8 @@ class PurchasingFrontend {
 				'frag_params' => [ 'view' => '', 'po_id' => $po_id ],
 			];
 		}
+		// 0.17.3: pembuat dicatat (kolom created_by, Migration_021).
+		$data['created_by'] = get_current_user_id();
 		$new_id = self::po_service()->createDraft( $data );
 		return [
 			'message'     => 'Draft PO baru berhasil dibuat.',
@@ -801,7 +815,8 @@ class PurchasingFrontend {
 	 * @return array{message:string}
 	 */
 	public static function processPoApprove( array $post ): array {
-		self::po_service()->approve( (int) ( $post['po_id'] ?? 0 ) );
+		// 0.17.3: penyetuju dicatat (kolom approved_by, Migration_021).
+		self::po_service()->approve( (int) ( $post['po_id'] ?? 0 ), get_current_user_id() );
 		return [ 'message' => 'PO berhasil disetujui.' ];
 	}
 
@@ -935,6 +950,31 @@ class PurchasingFrontend {
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
+		exit;
+	}
+
+	/**
+	 * Cetak PO (0.17.2) — membuka tab baru dengan HTML siap cetak.
+	 * Pola yang sama dengan handlePrintInvoice di SalesFrontend.
+	 */
+	public static function handlePrintPo(): void {
+		if ( ! current_user_can( 'sb_view_purchasing' ) ) wp_die( 'Akses ditolak.' );
+		$po_id = (int) ( $_GET['id'] ?? 0 );
+		check_admin_referer( 'sb_print_po_' . $po_id );
+
+		$po = self::po_service()->find( $po_id );
+		if ( ! $po ) wp_die( 'PO tidak ditemukan.' );
+
+		$items    = self::po_service()->getItems( $po_id );
+		$supplier = self::suppliers()->find( (int) $po['supplier_id'] );
+		$store    = ( new SettingsRepository( $GLOBALS['wpdb'] ) )->all();
+
+		// 0.17.3: blok Marketing terisi dari data (penyetuju/pembuat
+		// Marketing, lalu user sb_marketing yang ditunjuk; null = garis
+		// kosong bila belum ada user Marketing sama sekali).
+		$marketing_name = PoPrintService::marketingNameForPo( $po );
+
+		echo ( new PoPrintService() )->render( $po, $items, $supplier, $store, $marketing_name );
 		exit;
 	}
 

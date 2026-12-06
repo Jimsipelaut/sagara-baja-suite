@@ -86,6 +86,97 @@ if ( ! function_exists( 'wp_get_current_user' ) ) {
     }
 }
 
+// Mock get_userdata (0.17.2 — resolver kasir per shift di cetakan):
+// ID 1 = Owner Sagara (konsisten dengan wp_get_current_user), ID lain
+// = "Kasir #N" agar tes bisa membedakan kasir shift vs kasir dokumen.
+// 0.17.3 — tes boleh mendaftarkan user di $GLOBALS['_mock_users']
+// (id => ['display_name' => ..., 'roles' => [...]]) agar resolver
+// Marketing bisa membedakan pemegang peran sb_marketing; ID yang
+// tidak terdaftar tetap memakai perilaku lama di atas.
+if ( ! function_exists( 'get_userdata' ) ) {
+    function get_userdata( $user_id ) {
+        $id = (int) $user_id;
+        if ( $id <= 0 ) {
+            return false;
+        }
+        if ( isset( $GLOBALS['_mock_users'][ $id ] ) && is_array( $GLOBALS['_mock_users'][ $id ] ) ) {
+            $mock = $GLOBALS['_mock_users'][ $id ];
+            return (object) [
+                'ID' => $id,
+                'display_name' => $mock['display_name'] ?? ( 'User #' . $id ),
+                'user_login' => $mock['user_login'] ?? ( 'user' . $id ),
+                'roles' => $mock['roles'] ?? [],
+            ];
+        }
+        return (object) [
+            'ID' => $id,
+            'display_name' => $id === 1 ? 'Owner Sagara' : 'Kasir #' . $id,
+            'user_login' => 'user' . $id,
+            'roles' => [],
+        ];
+    }
+}
+
+// Mock get_users (0.17.3 — resolver Marketing di cetakan PO): hanya
+// membaca $GLOBALS['_mock_users']; mendukung argumen 'role', 'orderby'
+// ID, 'order' ASC/DESC, dan 'number'. Tanpa registry, hasilnya kosong.
+// Rekonsiliasi 0.17.4: OrgChartTest mendaftarkan pemilik lewat
+// $GLOBALS['_mock_owner_users'] (daftar objek display_name); entri itu
+// ikut dikembalikan bila peran yang diminta 'sb_owner' (atau tanpa
+// filter peran), agar stub get_users() di OrgChartTest yang tertimpa
+// definisi mock ini tetap berfungsi.
+if ( ! function_exists( 'get_users' ) ) {
+    function get_users( $args = [] ) {
+        $registry = $GLOBALS['_mock_users'] ?? [];
+        if ( ! is_array( $registry ) ) {
+            $registry = [];
+        }
+        $role   = is_array( $args ) ? ( $args['role'] ?? '' ) : '';
+        $number = is_array( $args ) ? (int) ( $args['number'] ?? 0 ) : 0;
+        $order  = is_array( $args ) ? strtoupper( (string) ( $args['order'] ?? 'ASC' ) ) : 'ASC';
+        $ids    = array_keys( $registry );
+        sort( $ids, SORT_NUMERIC );
+        if ( $order === 'DESC' ) {
+            $ids = array_reverse( $ids );
+        }
+        $out = [];
+        foreach ( $ids as $id ) {
+            $mock = is_array( $registry[ $id ] ) ? $registry[ $id ] : [];
+            $roles = $mock['roles'] ?? [];
+            if ( $role !== '' && ( ! is_array( $roles ) || ! in_array( $role, $roles, true ) ) ) {
+                continue;
+            }
+            $out[] = (object) [
+                'ID' => (int) $id,
+                'display_name' => $mock['display_name'] ?? ( 'User #' . $id ),
+                'user_login' => $mock['user_login'] ?? ( 'user' . $id ),
+                'roles' => is_array( $roles ) ? $roles : [],
+            ];
+            if ( $number > 0 && count( $out ) >= $number ) {
+                break;
+            }
+        }
+        if ( ( $role === '' || $role === 'sb_owner' ) && ( $number <= 0 || count( $out ) < $number ) ) {
+            foreach ( (array) ( $GLOBALS['_mock_owner_users'] ?? [] ) as $owner ) {
+                $name = is_object( $owner ) ? (string) ( $owner->display_name ?? '' ) : '';
+                if ( trim( $name ) === '' ) {
+                    continue;
+                }
+                $out[] = (object) [
+                    'ID' => 0,
+                    'display_name' => $name,
+                    'user_login' => '',
+                    'roles' => [ 'sb_owner' ],
+                ];
+                if ( $number > 0 && count( $out ) >= $number ) {
+                    break;
+                }
+            }
+        }
+        return $out;
+    }
+}
+
 $GLOBALS['_mock_options'] = [];
 if ( ! function_exists( 'get_option' ) ) {
     function get_option( $name, $default = false ) {
@@ -586,6 +677,7 @@ class MockWPDB extends wpdb {
             'wp_sb_categories' => [],
             'wp_sb_units' => [],
             'wp_sb_warehouses' => [],
+            'wp_sb_vehicles' => [],
             'wp_sb_products' => [],
             'wp_sb_unit_conversions' => [],
             'wp_sb_stock_balances' => [],
@@ -1257,6 +1349,16 @@ class MockWPDB extends wpdb {
             return null;
         }
 
+        // Kendaraan by plat (VehicleRepository::create/update — duplikat plat)
+        if ( preg_match( "/SELECT id FROM [`]?wp_sb_vehicles[`]? WHERE plate_no = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_vehicles'] as $v ) {
+                if ( ( $v['plate_no'] ?? '' ) === $m[1] ) {
+                    return $v['id'];
+                }
+            }
+            return null;
+        }
+
         // Conversion ratio (multiplier)
         if ( preg_match( "/SELECT multiplier FROM [`]?wp_sb_unit_conversions[`]?.*from_unit_id = (\d+) AND to_unit_id = (\d+)/is", $query, $m ) ) {
             $from = (int) $m[1];
@@ -1567,6 +1669,13 @@ class MockWPDB extends wpdb {
             }
             usort( $list, fn( $a, $b ) => (int) $a['id'] <=> (int) $b['id'] );
             return array_map( fn( $w ) => $output === 'ARRAY_A' ? $w : (object) $w, $list );
+        }
+
+        // Daftar kendaraan, urut nama (VehicleRepository::list)
+        if ( preg_match( "/FROM [`]?wp_sb_vehicles[`]? ORDER BY name ASC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_vehicles'] );
+            usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
         // Saldo stok per gudang gabungan produk/satuan/gudang (StockFrontend::stock_balances)
@@ -2099,13 +2208,20 @@ class MockWPDB extends wpdb {
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
-        // Daftar pelanggan aktif urut nama (CustomerRepository::list)
-        if ( preg_match( "/FROM [`]?wp_sb_customers[`]? WHERE is_active = 1 ORDER BY name ASC/i", $query, $m ) ) {
+        // Daftar pelanggan aktif urut nama (CustomerRepository::list).
+        // 0.17.2: filter jenis opsional "AND is_special = N" (tabel
+        // Pelanggan Khusus / pemilih khusus).
+        if ( preg_match( "/FROM [`]?wp_sb_customers[`]? WHERE is_active = 1(?: AND is_special = (\\d+))? ORDER BY name ASC/i", $query, $m ) ) {
+            $special = isset( $m[1] ) && $m[1] !== '' ? (int) $m[1] : null;
             $rows = [];
             foreach ( $this->tables['wp_sb_customers'] as $row ) {
-                if ( (int) ( $row['is_active'] ?? 1 ) === 1 ) {
-                    $rows[] = $row;
+                if ( (int) ( $row['is_active'] ?? 1 ) !== 1 ) {
+                    continue;
                 }
+                if ( $special !== null && (int) ( $row['is_special'] ?? 0 ) !== $special ) {
+                    continue;
+                }
+                $rows[] = $row;
             }
             usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
             if ( preg_match( "/LIMIT (\d+) OFFSET (\d+)/i", $query, $lm ) ) {

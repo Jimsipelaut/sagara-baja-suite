@@ -29,6 +29,7 @@ require_once __DIR__ . '/Inventory/InventoryAdminTest.php';
 require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
 require_once __DIR__ . '/Inventory/StockOpnameTest.php';
 require_once __DIR__ . '/Inventory/DummyDataSeederTest.php';
+require_once __DIR__ . '/Inventory/VehicleDriverTest.php';
 
 // Sprint 2 Sales Test Suites
 require_once __DIR__ . '/Sales/SalesTest.php';
@@ -37,6 +38,7 @@ require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
 require_once __DIR__ . '/Sales/PosPriceOverrideTest.php';
 require_once __DIR__ . '/Sales/CustomerRequiredTest.php';
+require_once __DIR__ . '/Sales/FaseBTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -44,6 +46,7 @@ require_once __DIR__ . '/Purchasing/GoodsReceiptTest.php';
 
 // Sprint 4 (slice AP payment + Admin UI Purchasing) Test Suites
 require_once __DIR__ . '/Purchasing/SupplierPaymentTest.php';
+require_once __DIR__ . '/Purchasing/MarketingPoPrintTest.php';
 
 // Slice A Accounting Test Suites
 require_once __DIR__ . '/Accounting/JournalServiceTest.php';
@@ -61,6 +64,7 @@ require_once __DIR__ . '/Accounting/ReportServiceTest.php';
 require_once __DIR__ . '/HR/EmployeeRepositoryTest.php';
 require_once __DIR__ . '/HR/EmployeeSeederTest.php';
 require_once __DIR__ . '/HR/EmployeeDocumentRepositoryTest.php';
+require_once __DIR__ . '/HR/OrgChartTest.php';
 require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
 
 // Sprint 5 Attendance Test Suites
@@ -88,6 +92,7 @@ require_once __DIR__ . '/Frontend/Fase3FrontendTest.php';
 require_once __DIR__ . '/Frontend/Fase31ShellTest.php';
 require_once __DIR__ . '/Frontend/Fase32CanvasTest.php';
 require_once __DIR__ . '/Frontend/ChangeLogNotifTest.php';
+require_once __DIR__ . '/Frontend/FaseABugfixTest.php';
 
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
@@ -105,6 +110,7 @@ $tests = [
     'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),
     'StockOpname'          => new \SagaraBaja\Tests\Inventory\StockOpnameTest(),
     'DummyDataSeeder'      => new \SagaraBaja\Tests\Inventory\DummyDataSeederTest(),
+    'VehicleDriver'        => new \SagaraBaja\Tests\Inventory\VehicleDriverTest(),
     'CustomerRepository'   => new \SagaraBaja\Tests\Sales\CustomerRepositoryTest(),
     'SupplierRepository'   => new \SagaraBaja\Tests\Sales\SupplierRepositoryTest(),
     'ShiftService'         => new \SagaraBaja\Tests\Sales\ShiftServiceTest(),
@@ -113,12 +119,14 @@ $tests = [
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),
     'CustomerRequired'     => new \SagaraBaja\Tests\Sales\CustomerRequiredTest(),
+    'FaseB'                => new \SagaraBaja\Tests\Sales\FaseBTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),
     'PurchaseOrderService' => new \SagaraBaja\Tests\Purchasing\PurchaseOrderTest(),
     'GoodsReceiptService'  => new \SagaraBaja\Tests\Purchasing\GoodsReceiptTest(),
     'SupplierPaymentService' => new \SagaraBaja\Tests\Purchasing\SupplierPaymentTest(),
+    'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),
     'CashBankExpense'      => new \SagaraBaja\Tests\Accounting\CashBankExpenseTest(),
     'PeriodClose'          => new \SagaraBaja\Tests\Accounting\PeriodCloseTest(),
@@ -127,6 +135,7 @@ $tests = [
     'EmployeeSeeder'             => new \SagaraBaja\Tests\Hr\EmployeeSeederTest(),
     'EmployeeDocumentRepository' => new \SagaraBaja\Tests\Hr\EmployeeDocumentRepositoryTest(),
     'EmployeeHistory'            => new \SagaraBaja\Tests\Hr\EmployeeHistoryTest(),
+    'OrgChart'                   => new \SagaraBaja\Tests\Hr\OrgChartTest(),
     'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
     'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),
     'PayrollService'       => new \SagaraBaja\Tests\Payroll\PayrollServiceTest(),
@@ -146,6 +155,7 @@ $tests = [
     'Fase31Shell'          => new \SagaraBaja\Tests\Frontend\Fase31ShellTest(),
     'Fase32Canvas'         => new \SagaraBaja\Tests\Frontend\Fase32CanvasTest(),
     'ChangeLogNotif'       => new \SagaraBaja\Tests\Frontend\ChangeLogNotifTest(),
+    'FaseABugfix'          => new \SagaraBaja\Tests\Frontend\FaseABugfixTest(),
 ];
 
 $failed = 0;

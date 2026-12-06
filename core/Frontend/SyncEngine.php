@@ -209,6 +209,12 @@ class SyncEngine {
 		}
 		$done = true;
 		wp_enqueue_script( 'sb-sync', SB_PLUGIN_URL . 'assets/js/sb-sync.js', [], SB_VERSION, true );
+		// 0.17.2: modal konfirmasi terpusat (SbConfirm) — dimuat bersama
+		// sb-sync.js agar selalu tersedia saat form data-sb-confirm dikirim.
+		wp_enqueue_script( 'sb-confirm', SB_PLUGIN_URL . 'assets/js/sb-confirm.js', [], SB_VERSION, true );
+		if ( function_exists( 'wp_enqueue_style' ) ) {
+			wp_enqueue_style( 'sb-confirm', SB_PLUGIN_URL . 'assets/css/sb-confirm.css', [], SB_VERSION );
+		}
 		if ( function_exists( 'wp_localize_script' ) ) {
 			wp_localize_script( 'sb-sync', 'SB_SYNC', [
 				'ajaxUrl'         => admin_url( 'admin-ajax.php' ),

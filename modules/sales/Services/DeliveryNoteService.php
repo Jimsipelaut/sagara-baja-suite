@@ -7,6 +7,8 @@ use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -57,10 +59,15 @@ class DeliveryNoteService {
 	/**
 	 * Terbitkan surat jalan untuk satu penjualan.
 	 *
-	 * @param array{vehicle_no?:string, driver_name?:string, notes?:string, recipient_name?:string, recipient_address?:string, recipient_phone?:string} $data
+	 * @param array{vehicle_no?:string, driver_name?:string, vehicle_id?:int, driver_employee_id?:int, notes?:string, recipient_name?:string, recipient_address?:string, recipient_phone?:string} $data
 	 *        recipient_* adalah penerima di lokasi antar (0.16.1) —
 	 *        diisi awal dari data pelanggan oleh form, dapat diubah;
 	 *        kosong berarti renderer cetak memakai fallback pelanggan.
+	 *        vehicle_id / driver_employee_id (0.17.3) adalah referensi
+	 *        ke master kendaraan / karyawan supir; teks vehicle_no /
+	 *        driver_name disimpan sebagai snapshot agar cetakan dan
+	 *        riwayat tetap terbaca — isi keduanya lewat
+	 *        resolveTransport() sebelum memanggil create().
 	 * @return array Baris surat jalan yang baru dibuat.
 	 * @throws \RuntimeException jika penjualan tidak ada, belum terbit,
 	 *                           atau sudah punya surat jalan aktif.
@@ -88,19 +95,21 @@ class DeliveryNoteService {
 			$issued_at = current_time( 'mysql' );
 
 			$ok = $this->wpdb->insert( $this->t_notes, [
-				'doc_number'       => $doc_no,
-				'sale_id'          => $sale_id,
-				'issued_at'        => $issued_at,
-				'vehicle_no'       => self::cleanText( $data['vehicle_no'] ?? null ),
-				'driver_name'      => self::cleanText( $data['driver_name'] ?? null ),
-				'recipient_name'   => self::cleanText( $data['recipient_name'] ?? null ),
-				'recipient_address' => self::cleanText( $data['recipient_address'] ?? null ),
-				'recipient_phone'  => self::cleanText( $data['recipient_phone'] ?? null ),
-				'notes'            => self::cleanText( $data['notes'] ?? null ),
-				'status'           => 'issued',
-				'created_by'       => $created_by,
-				'created_at'       => $issued_at,
-				'updated_at'       => $issued_at,
+				'doc_number'         => $doc_no,
+				'sale_id'            => $sale_id,
+				'issued_at'          => $issued_at,
+				'vehicle_no'         => self::cleanText( $data['vehicle_no'] ?? null ),
+				'driver_name'        => self::cleanText( $data['driver_name'] ?? null ),
+				'vehicle_id'         => ! empty( $data['vehicle_id'] ) ? (int) $data['vehicle_id'] : null,
+				'driver_employee_id' => ! empty( $data['driver_employee_id'] ) ? (int) $data['driver_employee_id'] : null,
+				'recipient_name'     => self::cleanText( $data['recipient_name'] ?? null ),
+				'recipient_address'  => self::cleanText( $data['recipient_address'] ?? null ),
+				'recipient_phone'    => self::cleanText( $data['recipient_phone'] ?? null ),
+				'notes'              => self::cleanText( $data['notes'] ?? null ),
+				'status'             => 'issued',
+				'created_by'         => $created_by,
+				'created_at'         => $issued_at,
+				'updated_at'         => $issued_at,
 			] );
 			if ( $ok === false ) {
 				throw new \RuntimeException( 'Gagal menerbitkan surat jalan: ' . $this->wpdb->last_error );
@@ -117,7 +126,9 @@ class DeliveryNoteService {
 					'sale_id'         => $sale_id,
 					'sale_doc'        => $sale['doc_number'],
 					'vehicle_no'      => self::cleanText( $data['vehicle_no'] ?? null ),
+					'vehicle_id'      => ! empty( $data['vehicle_id'] ) ? (int) $data['vehicle_id'] : null,
 					'driver_name'     => self::cleanText( $data['driver_name'] ?? null ),
+					'driver_employee_id' => ! empty( $data['driver_employee_id'] ) ? (int) $data['driver_employee_id'] : null,
 					'recipient_name'  => self::cleanText( $data['recipient_name'] ?? null ),
 					'recipient_phone' => self::cleanText( $data['recipient_phone'] ?? null ),
 				]
@@ -232,6 +243,53 @@ class DeliveryNoteService {
 	}
 
 	// ── Helper Privat ─────────────────────────────────────────────────────────
+
+	/**
+	 * Selesaikan pilihan supir + kendaraan dari form menjadi data siap
+	 * simpan (0.17.3, Fase C).
+	 *
+	 * Form mengirim ID master (vehicle_id / driver_employee_id) bila
+	 * pemilih tersedia; bila ID diisi, nama/plat diambil dari master
+	 * dan disimpan sebagai snapshot teks vehicle_no / driver_name.
+	 * Bila ID kosong, teks bebas lama dipakai apa adanya (kompatibel
+	 * dengan surat jalan lama dan bila master belum terdaftar).
+	 *
+	 * @param array $data Data mentah form (vehicle_id, driver_employee_id, vehicle_no, driver_name, ...).
+	 * @return array Data yang sama dengan vehicle_id / driver_employee_id
+	 *               ternormalisasi (int atau null) dan snapshot teks terisi.
+	 * @throws \InvalidArgumentException bila ID kendaraan/supir tidak
+	 *         ditemukan, atau karyawan yang dipilih jabatannya bukan Supir.
+	 */
+	public static function resolveTransport( array $data, VehicleRepository $vehicles, EmployeeRepository $employees ): array {
+		$vehicle_id = (int) ( $data['vehicle_id'] ?? 0 );
+		if ( $vehicle_id > 0 ) {
+			$vehicle = $vehicles->find( $vehicle_id );
+			if ( ! $vehicle ) {
+				throw new \InvalidArgumentException( 'Kendaraan yang dipilih tidak ditemukan.' );
+			}
+			$data['vehicle_id'] = $vehicle_id;
+			$data['vehicle_no'] = (string) ( $vehicle['plate_no'] ?? '' );
+		} else {
+			$data['vehicle_id'] = null;
+		}
+
+		$driver_id = (int) ( $data['driver_employee_id'] ?? 0 );
+		if ( $driver_id > 0 ) {
+			$driver = $employees->find( $driver_id );
+			if ( ! $driver ) {
+				throw new \InvalidArgumentException( 'Supir yang dipilih tidak ditemukan.' );
+			}
+			if ( strtolower( trim( (string) ( $driver['position'] ?? '' ) ) ) !== 'supir' ) {
+				throw new \InvalidArgumentException( 'Karyawan yang dipilih jabatannya bukan Supir.' );
+			}
+			$data['driver_employee_id'] = $driver_id;
+			$data['driver_name']        = (string) ( $driver['name'] ?? '' );
+		} else {
+			$data['driver_employee_id'] = null;
+		}
+
+		return $data;
+	}
 
 	private static function cleanText( $value ): ?string {
 		if ( $value === null ) {

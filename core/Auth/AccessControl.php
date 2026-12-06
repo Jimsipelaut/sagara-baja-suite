@@ -71,6 +71,7 @@ class AccessControl {
 			Roles::ROLE_WAREHOUSE,
 			Roles::ROLE_FINANCE,
 			Roles::ROLE_EMPLOYEE,
+			Roles::ROLE_MARKETING,
 		];
 
 		if ( function_exists( 'apply_filters' ) ) {
