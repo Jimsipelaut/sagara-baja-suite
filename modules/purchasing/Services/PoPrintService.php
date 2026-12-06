@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Services;
 
+use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 /**
@@ -11,12 +12,24 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
  * constraint) — pola yang sama dengan PdfInvoiceService.
  *
  * Sebelum 0.17.2 PO tidak punya jalur cetak sama sekali. Cetakan ini
- * dibuat untuk Fase B butir 4 (tanda tangan mengikuti konteks):
- * blok tanda tangan memuat Marketing — nama terang dikosongkan karena
- * belum ada penanda siapa Marketing di data (tidak ada peran/jabatan
- * Marketing di kode maupun data karyawan); nama diisi tangan saat
- * dokumen ditandatangani. Bila Owner menetapkan siapa Marketing,
- * nama bisa dicetak dari data karyawan.
+ * dibuat untuk Fase B butir 4 (tanda tangan mengikuti konteks).
+ *
+ * 0.17.3 — blok Marketing kini terisi dari data (keputusan user 6 Des
+ * 2026: peran baru sb_marketing). Aturan nama blok Marketing
+ * (PoPrintService::marketingNameForPo, diputuskan 6 Des 2026):
+ *   (1) penyetuju PO bila ia pemegang peran sb_marketing, lalu
+ *       pembuat PO bila ia pemegang peran itu — persetujuan didahulukan
+ *       karena penyetujulah yang mengesahkan pesanan ini; keduanya
+ *       dibaca dari kolom approved_by / created_by (Migration_021);
+ *   (2) bila bukan keduanya, user sb_marketing yang ditunjuk — yakni
+ *       pemegang peran itu dengan ID terkecil (paling dulu dibuat;
+ *       bila toko hanya punya satu orang Marketing, dialah orangnya);
+ *   (3) bila belum ada user Marketing sama sekali, null — cetakan
+ *       memakai garis kosong seperti sebelum 0.17.3; nama TIDAK pernah
+ *       dikarang.
+ * Batas jujur: persetujuan PO lama (sebelum 0.17.3) tidak tercatat di
+ * kolom approved_by (nilainya 0), jadi kasus (1) untuk PO lama hanya
+ * bisa jatuh ke pembuat (bila tercatat) atau ke aturan (2).
  *
  * Struktur: kop toko → judul PURCHASE ORDER + nomor + tanggal/status →
  * blok Supplier → tabel barang → ringkasan uang → tanda tangan
@@ -27,6 +40,66 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
 class PoPrintService {
 
 	/**
+	 * Nama Marketing untuk blok tanda tangan cetakan PO.
+	 *
+	 * Pola yang sama dengan PdfInvoiceService::cashierNameForSale():
+	 * resolver murni atas baris PO + pengguna WordPress, null bila
+	 * tidak ada nama yang bisa dipakai. Aturan (0.17.3, lihat docblock
+	 * kelas): penyetuju Marketing → pembuat Marketing → user
+	 * sb_marketing pertama (ID terkecil) → null (garis kosong).
+	 *
+	 * @param array $po Baris dari sb_purchase_orders.
+	 * @return string|null display_name Marketing, atau null.
+	 */
+	public static function marketingNameForPo( array $po ): ?string {
+		// (1) Penyetuju, lalu pembuat — hanya bila pemegang sb_marketing.
+		foreach ( [ (int) ( $po['approved_by'] ?? 0 ), (int) ( $po['created_by'] ?? 0 ) ] as $user_id ) {
+			if ( $user_id <= 0 ) {
+				continue;
+			}
+			$user = function_exists( 'get_userdata' ) ? get_userdata( $user_id ) : false;
+			if ( $user && ! empty( $user->display_name ) && self::user_has_role( $user, Roles::ROLE_MARKETING ) ) {
+				return (string) $user->display_name;
+			}
+		}
+
+		// (2) User sb_marketing yang ditunjuk: ID terkecil.
+		if ( function_exists( 'get_users' ) ) {
+			$users = get_users( [
+				'role'    => Roles::ROLE_MARKETING,
+				'orderby' => 'ID',
+				'order'   => 'ASC',
+				'number'  => 1,
+			] );
+			if ( is_array( $users ) && $users !== [] ) {
+				$first = $users[0];
+				if ( is_object( $first ) && ! empty( $first->display_name ) ) {
+					return (string) $first->display_name;
+				}
+			}
+		}
+
+		// (3) Belum ada user Marketing sama sekali.
+		return null;
+	}
+
+	/**
+	 * Apakah user WordPress ini memegang peran yang diminta?
+	 * Menerima objek WP_User maupun array (dipakai tes).
+	 *
+	 * @param object|array $user
+	 */
+	private static function user_has_role( $user, string $role ): bool {
+		$roles = [];
+		if ( is_array( $user ) ) {
+			$roles = $user['roles'] ?? [];
+		} elseif ( is_object( $user ) && isset( $user->roles ) ) {
+			$roles = $user->roles;
+		}
+		return is_array( $roles ) && in_array( $role, $roles, true );
+	}
+
+	/**
 	 * Render HTML PO.
 	 *
 	 * @param array $po       Baris dari sb_purchase_orders.
@@ -34,8 +107,11 @@ class PoPrintService {
 	 *                        produk & satuan bila tersedia).
 	 * @param array|null $supplier Baris dari sb_suppliers (null = tidak dikenal).
 	 * @param array $store    Profil toko dari sb_settings.
+	 * @param string|null $marketing_name Nama Marketing untuk blok tanda
+	 *                        tangan (null = garis kosong; isi dari
+	 *                        marketingNameForPo()).
 	 */
-	public function render( array $po, array $items, ?array $supplier, array $store ): string {
+	public function render( array $po, array $items, ?array $supplier, array $store, ?string $marketing_name = null ): string {
 		$doc_no = esc_html( $po['doc_number'] );
 		$date   = esc_html( date( 'd/m/Y', strtotime( (string) $po['po_date'] ) ) );
 		$status = esc_html( (string) ( $po['status'] ?? '' ) );
@@ -99,7 +175,12 @@ class PoPrintService {
 			? "<p style='margin-top:14px'><strong>Catatan:</strong> " . esc_html( (string) $po['notes'] ) . '</p>'
 			: '';
 
-		// ── Tanda Tangan (3 pihak; nama Marketing dikosongkan — lihat docblock) ──
+		// ── Tanda Tangan (3 pihak; Marketing dari marketingNameForPo —
+		//    nama terang bila ada, garis kosong bila belum ada user
+		//    Marketing; pola yang sama dengan DeliveryNotePrintService) ──
+		$marketing = $marketing_name !== null && trim( $marketing_name ) !== ''
+			? esc_html( $marketing_name )
+			: '____________________';
 		$ttd_block = "
 			<div style='display:flex;justify-content:space-between;margin-top:40px'>
 				<div style='text-align:center;width:200px'>
@@ -110,7 +191,7 @@ class PoPrintService {
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Marketing,</p>
 					<div style='height:60px'></div>
-					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
+					<p style='margin:0;border-top:1px solid #000'>({$marketing})</p>
 				</div>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Supplier,</p>

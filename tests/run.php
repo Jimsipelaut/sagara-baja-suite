@@ -45,6 +45,7 @@ require_once __DIR__ . '/Purchasing/GoodsReceiptTest.php';
 
 // Sprint 4 (slice AP payment + Admin UI Purchasing) Test Suites
 require_once __DIR__ . '/Purchasing/SupplierPaymentTest.php';
+require_once __DIR__ . '/Purchasing/MarketingPoPrintTest.php';
 
 // Slice A Accounting Test Suites
 require_once __DIR__ . '/Accounting/JournalServiceTest.php';
@@ -122,6 +123,7 @@ $tests = [
     'PurchaseOrderService' => new \SagaraBaja\Tests\Purchasing\PurchaseOrderTest(),
     'GoodsReceiptService'  => new \SagaraBaja\Tests\Purchasing\GoodsReceiptTest(),
     'SupplierPaymentService' => new \SagaraBaja\Tests\Purchasing\SupplierPaymentTest(),
+    'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),
     'CashBankExpense'      => new \SagaraBaja\Tests\Accounting\CashBankExpenseTest(),
     'PeriodClose'          => new \SagaraBaja\Tests\Accounting\PeriodCloseTest(),

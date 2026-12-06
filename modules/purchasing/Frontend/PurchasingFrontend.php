@@ -801,6 +801,8 @@ class PurchasingFrontend {
 				'frag_params' => [ 'view' => '', 'po_id' => $po_id ],
 			];
 		}
+		// 0.17.3: pembuat dicatat (kolom created_by, Migration_021).
+		$data['created_by'] = get_current_user_id();
 		$new_id = self::po_service()->createDraft( $data );
 		return [
 			'message'     => 'Draft PO baru berhasil dibuat.',
@@ -813,7 +815,8 @@ class PurchasingFrontend {
 	 * @return array{message:string}
 	 */
 	public static function processPoApprove( array $post ): array {
-		self::po_service()->approve( (int) ( $post['po_id'] ?? 0 ) );
+		// 0.17.3: penyetuju dicatat (kolom approved_by, Migration_021).
+		self::po_service()->approve( (int) ( $post['po_id'] ?? 0 ), get_current_user_id() );
 		return [ 'message' => 'PO berhasil disetujui.' ];
 	}
 
@@ -966,7 +969,12 @@ class PurchasingFrontend {
 		$supplier = self::suppliers()->find( (int) $po['supplier_id'] );
 		$store    = ( new SettingsRepository( $GLOBALS['wpdb'] ) )->all();
 
-		echo ( new PoPrintService() )->render( $po, $items, $supplier, $store );
+		// 0.17.3: blok Marketing terisi dari data (penyetuju/pembuat
+		// Marketing, lalu user sb_marketing yang ditunjuk; null = garis
+		// kosong bila belum ada user Marketing sama sekali).
+		$marketing_name = PoPrintService::marketingNameForPo( $po );
+
+		echo ( new PoPrintService() )->render( $po, $items, $supplier, $store, $marketing_name );
 		exit;
 	}
 
