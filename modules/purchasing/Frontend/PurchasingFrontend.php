@@ -198,11 +198,15 @@ class PurchasingFrontend {
 	}
 
 	/**
-	 * Indeks tahap stepper PO (Fase 3.1): Draft(0) → Disetujui(1) →
-	 * Penerimaan Barang(2) → Pembayaran(3) → Selesai(4). Tahap semasa
-	 * adalah pekerjaan berikutnya yang menunggu: PO disetujui menunggu
-	 * penerimaan (2), diterima penuh dengan sisa hutang menunggu
-	 * pembayaran (3), diterima + lunas selesai (4).
+	 * Indeks tahap stepper PO (Fase 3.1, dikoreksi 0.17.1): Draft(0) →
+	 * Disetujui(1) → Penerimaan Barang(2) → Pembayaran(3) → Selesai(4).
+	 * Tahap semasa adalah pekerjaan berikutnya yang menunggu: PO
+	 * disetujui menunggu penerimaan (2), diterima penuh dengan sisa
+	 * hutang menunggu pembayaran (3). Bila PO sudah diterima PENUH dan
+	 * hutang LUNAS, kembalikan 5 (= jumlah tahap): AppShell::stepper()
+	 * menandai SEMUA tahap tercentang — tahap Selesai tidak pernah
+	 * "semasa", ia selesai. Nilai 4 lama untuk keadaan ini adalah bug
+	 * (Selesai hanya ter-highlight, tidak tercentang).
 	 *
 	 * @param array $po
 	 * @param array $out Ringkasan hutang dari SupplierPaymentService::getOutstanding().
@@ -213,7 +217,7 @@ class PurchasingFrontend {
 			case 'diterima_sebagian':
 				return 2;
 			case 'diterima':
-				return (int) ( $out['outstanding'] ?? 0 ) <= 0 ? 4 : 3;
+				return (int) ( $out['outstanding'] ?? 0 ) <= 0 ? 5 : 3;
 			default: // draft, batal, dan status tak dikenal mulai dari Draft.
 				return 0;
 		}
@@ -411,6 +415,10 @@ class PurchasingFrontend {
 					'Catat pembayaran hutang ke supplier — sisa Rp ' . number_format( (int) $out['outstanding'], 0, ',', '.' ),
 					'<a class="sb-btn sb-btn-primary" href="#sb-po-pay">Catat Pembayaran</a>'
 				);
+			} elseif ( self::po_stage( $po, $out ) === 5 ) {
+				// PO selesai (diterima penuh + lunas): tidak ada lagi aksi
+				// berikutnya — tampilkan pemberitahuan selesai (0.17.1).
+				echo '<div class="sb-notice sb-notice-success"><strong>PO selesai — barang diterima penuh dan hutang sudah lunas.</strong></div>';
 			}
 		}
 		?>

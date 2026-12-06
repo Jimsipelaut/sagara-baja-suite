@@ -88,6 +88,7 @@ require_once __DIR__ . '/Frontend/Fase3FrontendTest.php';
 require_once __DIR__ . '/Frontend/Fase31ShellTest.php';
 require_once __DIR__ . '/Frontend/Fase32CanvasTest.php';
 require_once __DIR__ . '/Frontend/ChangeLogNotifTest.php';
+require_once __DIR__ . '/Frontend/FaseABugfixTest.php';
 
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
@@ -146,6 +147,7 @@ $tests = [
     'Fase31Shell'          => new \SagaraBaja\Tests\Frontend\Fase31ShellTest(),
     'Fase32Canvas'         => new \SagaraBaja\Tests\Frontend\Fase32CanvasTest(),
     'ChangeLogNotif'       => new \SagaraBaja\Tests\Frontend\ChangeLogNotifTest(),
+    'FaseABugfix'          => new \SagaraBaja\Tests\Frontend\FaseABugfixTest(),
 ];
 
 $failed = 0;

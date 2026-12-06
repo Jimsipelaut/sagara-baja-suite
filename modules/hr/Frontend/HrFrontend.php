@@ -264,17 +264,26 @@ class HrFrontend {
 		</form>
 		<div class="sb-table-wrap sb-section">
 			<table>
-				<thead><tr><th>Kode</th><th>Nama</th><th>Jabatan</th><th>Status</th></tr></thead>
+				<thead><tr><th>Kode</th><th>Nama</th><th>Jabatan</th><th>Akun Login</th><th>Status</th></tr></thead>
 				<tbody>
 				<?php foreach ( $employees as $emp ) : ?>
 					<tr>
 						<td><strong><?php echo esc_html( $emp['employee_code'] ); ?></strong></td>
 						<td><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'], 'tab' => 'data', 'section' => 'karyawan', 'month' => '', 's' => '' ] ); ?>><strong><?php echo esc_html( $emp['name'] ); ?></strong></a></td>
 						<td><?php echo esc_html( $emp['position'] ); ?></td>
+						<td>
+							<?php if ( ! empty( $emp['user_id'] ) ) : ?>
+								Tertaut
+							<?php elseif ( $can_manage ) : ?>
+								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'], 'tab' => 'data', 'section' => 'karyawan', 'month' => '', 's' => '' ] ); ?> style="color:#b91c1c;font-weight:600;">Belum tertaut — tautkan</a>
+							<?php else : ?>
+								<span style="color:#b91c1c;">Belum tertaut</span>
+							<?php endif; ?>
+						</td>
 						<td><?php echo esc_html( ! empty( $emp['is_active'] ) ? 'Aktif' : 'Nonaktif' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $employees ) : ?><tr><td colspan="4" style="padding:20px;text-align:center;color:#64748b;">Belum ada karyawan aktif.</td></tr><?php endif; ?>
+				<?php if ( ! $employees ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada karyawan aktif.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>

@@ -64,7 +64,11 @@
 	height: auto;
 }
 
-.sb-app a {
+/* Tautan biasa. :not(.sb-btn) PENTING (0.17.1): tanpa pengecualian
+   ini, aturan ini (spesifisitas 0,1,1) mengalahkan .sb-btn (0,1,0)
+   sehingga teks tombol tautan (<a class="sb-btn">) berwarna biru di
+   atas latar biru dan baru terlihat saat hover. */
+.sb-app a:not(.sb-btn) {
 	color: var(--sb-blue);
 }
 

@@ -154,6 +154,14 @@ Dua perbaikan dokumen cetak atas laporan user:
 - **Surat jalan memuat penerima pengiriman.** `sb_delivery_notes` punya kolom `recipient_name` / `recipient_address` / `recipient_phone` (Migration_019). Form pembuatan surat jalan (front-end maupun wp-admin) menampilkan ketiganya **terisi awal dari data pelanggan** penjualan dan dapat diubah — penerima di lokasi antar sering berbeda dari pembeli. Cetakan menampilkan blok berbingkai **"DIANTAR KEPADA:"** sebagai blok utama dengan rantai fallback: isian penerima tersimpan → data pelanggan → "Umum"; blok Pelanggan tetap ada di bawahnya sebagai info pembeli.
 - **Kuantitas tercetak sebagai nilai aktual.** Semua dokumen cetak (Faktur Penjualan, nota/struk POS — keduanya dari `PdfInvoiceService` — dan surat jalan termasuk totalnya) memformat jumlah dengan `MoneyFormat::qty()`: bulat tanpa desimal (5 → "5"), pecahan dengan koma Indonesia tanpa nol ekor (2.5 → "2,5"), ribuan berpemisah titik. Format uang tidak berubah (tetap integer Rupiah).
 
+### Perbaikan bug Fase A (sejak 0.17.1)
+
+Tiga perbaikan atas laporan pengujian user:
+
+- **Stepper PO sampai Selesai.** PO yang sudah diterima penuh dan lunas kini menampilkan kelima tahap tercentang, termasuk "Selesai"; kartu langkah berikutnya diganti pemberitahuan selesai. Pola yang sama berlaku untuk stepper penjualan (lunas = semua tahap tercentang).
+- **Warna tombol tautan.** Aturan tautan umum di stylesheet kini mengecualikan tombol (`.sb-app a:not(.sb-btn)`), sehingga teks tombol tautan — mis. "+ Buat PO Baru" — terbaca putih di atas latar biru dalam keadaan normal, bukan baru saat hover.
+- **Penautan akun untuk scan absensi.** Daftar karyawan (wp-admin dan /karyawan/) kini menandai karyawan yang akun loginnya belum ditautkan ("Belum ditautkan — tidak bisa scan absensi"); halaman scan memberi tombol pintas ke daftar karyawan bagi pengelola. Aturan penautannya sendiri tidak berubah: akun login tetap ditautkan admin lewat kolom Akun Login di form karyawan.
+
 ### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
 
 Atas instruksi pemilik toko, **setiap penjualan baru wajib terikat ke pelanggan terdaftar** — tidak ada lagi konsep "pelanggan umum":

@@ -398,6 +398,9 @@ class HrAdmin {
 			<tr><th scope="row"><?php esc_html_e( 'Gaji Pokok', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( 'Rp' . number_format( (int) ( $employee['base_salary'] ?? 0 ), 0, ',', '.' ) ); ?></td></tr>
 			<tr><th scope="row"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th><td><?php echo (int) ( $employee['is_active'] ?? 1 ) === 1 ? esc_html__( 'Aktif', 'sagara-baja-suite' ) : esc_html__( 'Nonaktif', 'sagara-baja-suite' ); ?></td></tr>
 		</table>
+		<?php if ( $can_manage && (int) ( $employee['user_id'] ?? 0 ) <= 0 ) : ?>
+			<div class="notice notice-warning inline" style="margin:12px 0;"><p><strong><?php esc_html_e( 'Akun login belum ditautkan.', 'sagara-baja-suite' ); ?></strong> <?php esc_html_e( 'Karyawan ini belum bisa scan absensi. Tautkan akunnya lewat tombol "Ubah Data" di bawah (kolom Akun Login).', 'sagara-baja-suite' ); ?></p></div>
+		<?php endif; ?>
 		<?php if ( $can_manage ) : ?>
 			<p><a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'edit', 'id' => (int) $employee['id'] ], admin_url( 'admin.php' ) ) ); ?>" class="button"><?php esc_html_e( 'Ubah Data', 'sagara-baja-suite' ); ?></a></p>
 		<?php endif; ?>
@@ -611,13 +614,14 @@ class HrAdmin {
 						<th><?php esc_html_e( 'Nama', 'sagara-baja-suite' ); ?></th>
 						<th style="width: 160px;"><?php esc_html_e( 'Jabatan', 'sagara-baja-suite' ); ?></th>
 						<th style="width: 150px;"><?php esc_html_e( 'Telepon', 'sagara-baja-suite' ); ?></th>
+						<th style="width: 170px;"><?php esc_html_e( 'Akun Login', 'sagara-baja-suite' ); ?></th>
 						<th style="width: 80px;"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th>
 						<th style="width: 170px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
 					</tr>
 				</thead>
 				<tbody>
 					<?php if ( empty( $employees ) ) : ?>
-						<tr><td colspan="6"><?php esc_html_e( 'Belum ada karyawan terdaftar. Silakan klik tombol "Muat Data Contoh" di atas.', 'sagara-baja-suite' ); ?></td></tr>
+						<tr><td colspan="7"><?php esc_html_e( 'Belum ada karyawan terdaftar. Silakan klik tombol "Muat Data Contoh" di atas.', 'sagara-baja-suite' ); ?></td></tr>
 					<?php else : ?>
 						<?php foreach ( $employees as $emp ) : ?>
 							<tr>
@@ -625,6 +629,14 @@ class HrAdmin {
 								<td><?php echo esc_html( $emp['name'] ); ?></td>
 								<td><?php echo esc_html( $emp['position'] ); ?></td>
 								<td><?php echo esc_html( $emp['phone'] ?? '-' ); ?></td>
+								<td>
+									<?php if ( (int) ( $emp['user_id'] ?? 0 ) > 0 ) : ?>
+										<?php echo esc_html( self::linked_account_label( $emp ) ); ?>
+									<?php else : ?>
+										<span style="color:#b91c1c;font-weight:600;"><?php esc_html_e( 'Belum ditautkan', 'sagara-baja-suite' ); ?></span><br>
+										<span style="color:#64748b;font-size:12px;"><?php esc_html_e( 'tidak bisa scan absensi', 'sagara-baja-suite' ); ?></span>
+									<?php endif; ?>
+								</td>
 								<td><?php echo (int) ( $emp['is_active'] ?? 1 ) === 1 ? esc_html__( 'Aktif', 'sagara-baja-suite' ) : esc_html__( 'Nonaktif', 'sagara-baja-suite' ); ?></td>
 								<td>
 									<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'view', 'id' => (int) $emp['id'] ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Lihat', 'sagara-baja-suite' ); ?></a>

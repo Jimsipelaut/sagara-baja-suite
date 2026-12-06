@@ -170,7 +170,7 @@ class Fase31ShellTest {
 		assert( PurchasingFrontend::po_stage( [ 'status' => 'disetujui' ], $out ) === 2, 'Disetujui menunggu penerimaan = tahap 2.' );
 		assert( PurchasingFrontend::po_stage( [ 'status' => 'diterima_sebagian' ], $out ) === 2, 'Diterima sebagian tetap tahap penerimaan (2).' );
 		assert( PurchasingFrontend::po_stage( [ 'status' => 'diterima' ], $out ) === 3, 'Diterima + sisa hutang = tahap pembayaran (3).' );
-		assert( PurchasingFrontend::po_stage( [ 'status' => 'diterima' ], [ 'outstanding' => 0 ] ) === 4, 'Diterima + lunas = tahap selesai (4).' );
+		assert( PurchasingFrontend::po_stage( [ 'status' => 'diterima' ], [ 'outstanding' => 0 ] ) === 5, 'Diterima + lunas = semua tahap selesai (5).' );
 		echo "  [PASS] test_po_stage_mapping\n";
 	}
 
@@ -235,8 +235,8 @@ class Fase31ShellTest {
 	private function test_sale_stage_mapping_and_detail_stepper(): void {
 		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], false, 100 ) === 1, 'Terbit tanpa surat jalan = tahap Surat Jalan (1).' );
 		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], true, 100 ) === 2, 'Terbit + surat jalan + sisa tagihan = tahap Pembayaran (2).' );
-		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], true, 0 ) === 3, 'Terbit + surat jalan + lunas = tahap Lunas (3).' );
-		assert( SalesFrontend::sale_stage( [ 'status' => 'lunas' ], true, 0 ) === 3, 'Status lunas = tahap Lunas (3).' );
+		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], true, 0 ) === 4, 'Terbit + surat jalan + lunas = semua tahap selesai (4).' );
+		assert( SalesFrontend::sale_stage( [ 'status' => 'lunas' ], true, 0 ) === 4, 'Status lunas = semua tahap selesai (4).' );
 
 		$this->loginWithCaps( [ 'sb_view_sales', 'sb_process_sale' ] );
 		$detail = SalesFrontend::render_fragment( [ 'view' => '', 'sale_id' => $this->sale_id, 'customer_edit' => 0 ] );

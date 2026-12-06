@@ -132,16 +132,18 @@ class SalesFrontend {
 	}
 
 	/**
-	 * Indeks tahap stepper penjualan (Fase 3.1): Terbit(0) → Surat
-	 * Jalan(1) → Pembayaran(2) → Lunas(3). Tahap semasa adalah pekerjaan
-	 * berikutnya: terbit tanpa surat jalan menunggu surat jalan (1),
-	 * dengan surat jalan + sisa tagihan menunggu pembayaran (2).
+	 * Indeks tahap stepper penjualan (Fase 3.1, dikoreksi 0.17.1):
+	 * Terbit(0) → Surat Jalan(1) → Pembayaran(2) → Lunas(3). Tahap
+	 * semasa adalah pekerjaan berikutnya: terbit tanpa surat jalan
+	 * menunggu surat jalan (1), dengan surat jalan + sisa tagihan
+	 * menunggu pembayaran (2). Bila penjualan LUNAS, kembalikan 4
+	 * (= jumlah tahap): semua tahap tercentang, sama seperti pola PO.
 	 *
 	 * @param array $sale
 	 */
 	public static function sale_stage( array $sale, bool $has_active_note, int $outstanding ): int {
 		if ( ( $sale['status'] ?? '' ) === 'lunas' ) {
-			return 3;
+			return 4;
 		}
 		if ( ( $sale['status'] ?? '' ) !== 'terbit' ) {
 			return 0;
@@ -149,7 +151,7 @@ class SalesFrontend {
 		if ( ! $has_active_note ) {
 			return 1;
 		}
-		return $outstanding > 0 ? 2 : 3;
+		return $outstanding > 0 ? 2 : 4;
 	}
 
 	/**
