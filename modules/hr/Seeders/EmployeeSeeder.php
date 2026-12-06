@@ -61,7 +61,7 @@ class EmployeeSeeder {
 		],
 		[
 			'name'        => 'Karyawan Contoh 3',
-			'position'    => 'Sopir',
+			'position'    => 'Driver',
 			'birth_place' => 'Bekasi',
 			'birth_date'  => '1995-02-03',
 			'gender'      => 'L',

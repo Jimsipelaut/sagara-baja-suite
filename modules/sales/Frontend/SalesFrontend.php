@@ -388,10 +388,10 @@ class SalesFrontend {
 							<p style="margin:0;font-size:12px;color:#64748b;">Belum ada kendaraan terdaftar — daftarkan di /stok/ → Master Data → Kendaraan.</p>
 						<?php endif; ?>
 						<?php if ( $dn_drivers ) : ?>
-							<label style="font-size:13px;">Supir<br><select name="driver_employee_id" style="width:100%;"><option value="0">— Pilih Supir —</option><?php foreach ( $dn_drivers as $d ) : ?><option value="<?php echo esc_attr( (int) $d['id'] ); ?>"><?php echo esc_html( $d['name'] ); ?></option><?php endforeach; ?></select></label>
+							<label style="font-size:13px;">Driver<br><select name="driver_employee_id" style="width:100%;"><option value="0">— Pilih Driver —</option><?php foreach ( $dn_drivers as $d ) : ?><option value="<?php echo esc_attr( (int) $d['id'] ); ?>"><?php echo esc_html( $d['name'] ); ?></option><?php endforeach; ?></select></label>
 						<?php else : ?>
-							<label style="font-size:13px;">Nama Supir<br><input type="text" name="driver_name" style="width:100%;"></label>
-							<p style="margin:0;font-size:12px;color:#64748b;">Belum ada karyawan berjabatan Supir — tambahkan karyawan dengan jabatan "Supir" di /karyawan/.</p>
+							<label style="font-size:13px;">Nama Driver<br><input type="text" name="driver_name" style="width:100%;"></label>
+							<p style="margin:0;font-size:12px;color:#64748b;">Belum ada karyawan berjabatan Driver — tambahkan karyawan dengan jabatan "Driver" di /karyawan/.</p>
 						<?php endif; ?>
 						<label style="font-size:13px;">Nama Penerima<br><input type="text" name="recipient_name" value="<?php echo esc_attr( $customer['name'] ?? '' ); ?>" style="width:100%;"></label>
 						<label style="font-size:13px;">Alamat Pengiriman<br><textarea name="recipient_address" rows="2" style="width:100%;"><?php echo esc_textarea( $customer['address'] ?? '' ); ?></textarea></label>

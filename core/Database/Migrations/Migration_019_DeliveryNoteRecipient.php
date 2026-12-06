@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *
  * Latar (bug laporan user dari pengujian lokal): surat jalan tercetak
  * TIDAK memuat penerima & alamat pengiriman sama sekali — tabel hanya
- * punya kendaraan/supir/catatan, dan renderer cetak hanya bisa
+ * punya kendaraan/driver/catatan, dan renderer cetak hanya bisa
  * menampilkan blok Pelanggan dari master pelanggan penjualan; untuk
  * penjualan umum tidak ada apa pun yang tercetak. Padahal penerima di
  * lokasi antar sering berbeda dari pembeli (mis. proyek/tukang).

@@ -44,7 +44,7 @@ class ScanFrontendTest {
 		$this->barcodes  = new BarcodeService();
 		$this->linked_id = $this->employees->create( [ 'name' => 'Budi Santoso', 'position' => 'Kenek', 'user_id' => 1 ] );
 		$this->other_id  = $this->employees->create( [ 'name' => 'Sari Wulandari', 'position' => 'Petugas Gudang' ] );
-		$this->third_id  = $this->employees->create( [ 'name' => 'Agus Wijaya', 'position' => 'Sopir' ] );
+		$this->third_id  = $this->employees->create( [ 'name' => 'Agus Wijaya', 'position' => 'Driver' ] );
 		$this->barcodes->create( 'Toko Utama', 'BC-TOKO-01', -6.2, 106.8, 100 );
 
 		// Jam buka 00:00 supaya scan tidak bergantung jam dinding.

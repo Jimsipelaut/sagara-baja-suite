@@ -18,11 +18,16 @@ use SagaraBaja\Modules\Sales\Services\SaleService;
  *
  * 1. Master kendaraan: tabel sb_vehicles + CRUD (nama/jenis/plat wajib
  *    unik) di tab Master Data /stok/.
- * 2. Pemilih supir di surat jalan hanya karyawan berjabatan Supir.
- *    Jabatan adalah teks bebas di sb_employees; yang dihitung "Supir"
- *    adalah nilai yang dirapikan persis 'supir'.
+ * 2. Pemilih driver di surat jalan hanya karyawan berjabatan Driver
+ *    (0.17.5: jabatan supir bernama "Driver" saja — keputusan user
+ *    6 Des 2026; ejaan lama "Supir"/"Sopir"/"Supir Truk" TIDAK dihitung).
+ *    Jabatan adalah teks bebas di sb_employees; yang dihitung "Driver"
+ *    adalah nilai yang dirapikan persis 'driver'. Validasi service
+ *    (0.17.5, port dari implementasi alternatif Fase C): surat jalan
+ *    menolak karyawan bukan Driver / nonaktif dan kendaraan nonaktif
+ *    — baik lewat resolveTransport() maupun langsung di create().
  * 3. Surat jalan menyimpan referensi vehicle_id + driver_employee_id
- *    beserta snapshot teks (plat + nama supir) untuk cetakan.
+ *    beserta snapshot teks (plat + nama driver) untuk cetakan.
  */
 class VehicleDriverTest {
 
@@ -47,9 +52,10 @@ class VehicleDriverTest {
 		$this->test_migration_021();
 
 		$this->test_vehicle_crud_and_plate_rules();
-		$this->test_list_drivers_only_supir();
+		$this->test_list_drivers_only_driver();
 		$this->test_resolve_transport();
 		$this->test_delivery_note_stores_refs_and_prints();
+		$this->test_create_validates_transport_refs();
 		$this->test_process_master_save_vehicle();
 	}
 
@@ -77,12 +83,14 @@ class VehicleDriverTest {
 	private function seedEmployees(): void {
 		global $wpdb;
 		$rows = [
-			[ 'id' => 11, 'employee_code' => 'KRY-011', 'name' => 'Budi Supir',   'position' => 'Supir',    'is_active' => 1 ],
-			[ 'id' => 12, 'employee_code' => 'KRY-012', 'name' => 'Agus Sopir',   'position' => ' SUPIR ',  'is_active' => 1 ],
-			[ 'id' => 13, 'employee_code' => 'KRY-013', 'name' => 'Citra Kenek',  'position' => 'Kenek',    'is_active' => 1 ],
-			[ 'id' => 14, 'employee_code' => 'KRY-014', 'name' => 'Dedi Kasir',   'position' => 'Kasir',    'is_active' => 1 ],
-			[ 'id' => 15, 'employee_code' => 'KRY-015', 'name' => 'Eko Supir',    'position' => 'Supir',    'is_active' => 0 ],
+			[ 'id' => 11, 'employee_code' => 'KRY-011', 'name' => 'Budi Driver',  'position' => 'Driver',     'is_active' => 1 ],
+			[ 'id' => 12, 'employee_code' => 'KRY-012', 'name' => 'Agus Driver',  'position' => ' DRIVER ',   'is_active' => 1 ],
+			[ 'id' => 13, 'employee_code' => 'KRY-013', 'name' => 'Citra Kenek',  'position' => 'Kenek',      'is_active' => 1 ],
+			[ 'id' => 14, 'employee_code' => 'KRY-014', 'name' => 'Dedi Kasir',   'position' => 'Kasir',      'is_active' => 1 ],
+			[ 'id' => 15, 'employee_code' => 'KRY-015', 'name' => 'Eko Driver',   'position' => 'Driver',     'is_active' => 0 ],
 			[ 'id' => 16, 'employee_code' => 'KRY-016', 'name' => 'Fajar Supir',  'position' => 'Supir Truk', 'is_active' => 1 ],
+			[ 'id' => 17, 'employee_code' => 'KRY-017', 'name' => 'Gita Sopir',   'position' => 'Sopir',      'is_active' => 1 ],
+			[ 'id' => 18, 'employee_code' => 'KRY-018', 'name' => 'Hadi Supir',   'position' => 'Supir',      'is_active' => 1 ],
 		];
 		foreach ( $rows as $row ) {
 			$wpdb->insert( $wpdb->prefix . 'sb_employees', $row );
@@ -147,11 +155,11 @@ class VehicleDriverTest {
 		echo "  [PASS] test_vehicle_crud_and_plate_rules\n";
 	}
 
-	private function test_list_drivers_only_supir(): void {
+	private function test_list_drivers_only_driver(): void {
 		$drivers = $this->employees->listDrivers();
 		$names   = array_map( static fn ( array $d ): string => (string) $d['name'], $drivers );
-		assert( $names === [ 'Agus Sopir', 'Budi Supir' ], 'Hanya supir aktif berjabatan persis Supir yang boleh dipilih. Dapat: ' . implode( ', ', $names ) );
-		echo "  [PASS] test_list_drivers_only_supir\n";
+		assert( $names === [ 'Agus Driver', 'Budi Driver' ], 'Hanya driver aktif berjabatan persis Driver yang boleh dipilih. Dapat: ' . implode( ', ', $names ) );
+		echo "  [PASS] test_list_drivers_only_driver\n";
 	}
 
 	private function test_resolve_transport(): void {
@@ -162,7 +170,7 @@ class VehicleDriverTest {
 			'vehicle_no' => '', 'driver_name' => '',
 		], $this->vehicles, $this->employees );
 		assert( $resolved['vehicle_no'] === 'B 1234 XYZ', 'Plat harus diisi dari master kendaraan. Dapat: ' . $resolved['vehicle_no'] );
-		assert( $resolved['driver_name'] === 'Budi Supir', 'Nama supir harus diisi dari data karyawan. Dapat: ' . $resolved['driver_name'] );
+		assert( $resolved['driver_name'] === 'Budi Driver', 'Nama driver harus diisi dari data karyawan. Dapat: ' . $resolved['driver_name'] );
 		assert( $resolved['vehicle_id'] === $vehicle_id && $resolved['driver_employee_id'] === 11, 'ID referensi harus dipertahankan.' );
 
 		$thrown = false;
@@ -179,13 +187,48 @@ class VehicleDriverTest {
 		} catch ( \InvalidArgumentException $e ) {
 			$thrown = true;
 		}
-		assert( $thrown, 'Karyawan berjabatan Kenek tidak boleh dipilih sebagai supir.' );
+		assert( $thrown, 'Karyawan berjabatan Kenek tidak boleh dipilih sebagai driver.' );
+
+		// Ejaan lama bukan Driver: "Sopir" (id 17) dan "Supir Truk" (id 16) ditolak.
+		foreach ( [ 16, 17, 18 ] as $not_driver_id ) {
+			$thrown = false;
+			try {
+				DeliveryNoteService::resolveTransport( [ 'vehicle_id' => 0, 'driver_employee_id' => $not_driver_id ], $this->vehicles, $this->employees );
+			} catch ( \InvalidArgumentException $e ) {
+				$thrown = true;
+			}
+			assert( $thrown, "Karyawan id {$not_driver_id} (bukan Driver) tidak boleh dipilih sebagai driver." );
+		}
+
+		// Driver nonaktif (id 15, Eko Driver) → ditolak, pesan menyebut nonaktif.
+		$thrown = false;
+		$msg    = '';
+		try {
+			DeliveryNoteService::resolveTransport( [ 'vehicle_id' => 0, 'driver_employee_id' => 15 ], $this->vehicles, $this->employees );
+		} catch ( \InvalidArgumentException $e ) {
+			$thrown = true;
+			$msg    = $e->getMessage();
+		}
+		assert( $thrown && str_contains( $msg, 'nonaktif' ), 'Driver nonaktif tidak boleh dipilih sebagai driver.' );
+
+		// Kendaraan nonaktif → ditolak, pesan menyebut nonaktif.
+		$dead_vehicle = $this->vehicles->create( 'Truk Mati', 'Truk', 'B 0000 ZZ' );
+		$this->vehicles->update( $dead_vehicle, 'Truk Mati', 'Truk', 'B 0000 ZZ', false );
+		$thrown = false;
+		$msg    = '';
+		try {
+			DeliveryNoteService::resolveTransport( [ 'vehicle_id' => $dead_vehicle, 'driver_employee_id' => 0 ], $this->vehicles, $this->employees );
+		} catch ( \InvalidArgumentException $e ) {
+			$thrown = true;
+			$msg    = $e->getMessage();
+		}
+		assert( $thrown && str_contains( $msg, 'nonaktif' ), 'Kendaraan nonaktif tidak boleh dipilih.' );
 
 		$legacy = DeliveryNoteService::resolveTransport( [
 			'vehicle_id' => 0, 'driver_employee_id' => 0,
-			'vehicle_no' => 'B 0000 AA', 'driver_name' => 'Supir Lepas',
+			'vehicle_no' => 'B 0000 AA', 'driver_name' => 'Driver Lepas',
 		], $this->vehicles, $this->employees );
-		assert( $legacy['vehicle_no'] === 'B 0000 AA' && $legacy['driver_name'] === 'Supir Lepas', 'Tanpa ID master, teks bebas lama harus tetap dipakai.' );
+		assert( $legacy['vehicle_no'] === 'B 0000 AA' && $legacy['driver_name'] === 'Driver Lepas', 'Tanpa ID master, teks bebas lama harus tetap dipakai.' );
 		assert( $legacy['vehicle_id'] === null && $legacy['driver_employee_id'] === null, 'Tanpa ID master, referensi harus null.' );
 		echo "  [PASS] test_resolve_transport\n";
 	}
@@ -202,7 +245,7 @@ class VehicleDriverTest {
 		assert( (int) ( $note['vehicle_id'] ?? 0 ) === $vehicle_id, 'Surat jalan harus menyimpan vehicle_id.' );
 		assert( (int) ( $note['driver_employee_id'] ?? 0 ) === 12, 'Surat jalan harus menyimpan driver_employee_id.' );
 		assert( $note['vehicle_no'] === 'B 7777 TT', 'Snapshot plat harus tersimpan. Dapat: ' . ( $note['vehicle_no'] ?? '' ) );
-		assert( $note['driver_name'] === 'Agus Sopir', 'Snapshot nama supir harus tersimpan. Dapat: ' . ( $note['driver_name'] ?? '' ) );
+		assert( $note['driver_name'] === 'Agus Driver', 'Snapshot nama driver harus tersimpan. Dapat: ' . ( $note['driver_name'] ?? '' ) );
 
 		$html = ( new DeliveryNotePrintService() )->render(
 			$note,
@@ -213,7 +256,7 @@ class VehicleDriverTest {
 			'Owner Sagara'
 		);
 		assert( str_contains( $html, 'B 7777 TT' ), 'Cetakan harus memuat plat kendaraan dari master.' );
-		assert( str_contains( $html, 'Supir: Agus Sopir' ), 'Cetakan harus memuat nama supir dari karyawan.' );
+		assert( str_contains( $html, 'Driver: Agus Driver' ), 'Cetakan harus memuat nama driver dari karyawan.' );
 
 		$thrown = false;
 		try {
@@ -223,6 +266,43 @@ class VehicleDriverTest {
 		}
 		assert( $thrown, 'Kendaraan yang sudah dipakai surat jalan tidak boleh dihapus.' );
 		echo "  [PASS] test_delivery_note_stores_refs_and_prints\n";
+	}
+
+	private function test_create_validates_transport_refs(): void {
+		// Void dulu surat jalan dari tes sebelumnya agar bisa terbit lagi.
+		$active = $this->notes->findActiveBySale( $this->published_sale );
+		assert( $active !== null, 'Harus ada surat jalan aktif untuk di-void.' );
+		$this->notes->void( (int) $active['id'], 'Uji validasi ulang', 1 );
+
+		$dead_vehicle = $this->vehicles->create( 'Truk Mati Dua', 'Truk', 'B 0000 ZY' );
+		$this->vehicles->update( $dead_vehicle, 'Truk Mati Dua', 'Truk', 'B 0000 ZY', false );
+
+		$base = [
+			'vehicle_no' => 'B 7777 TT', 'driver_name' => 'Budi Driver',
+			'recipient_name' => 'Pak Proyek', 'recipient_address' => 'Jl. Proyek 5', 'recipient_phone' => '0819',
+		];
+
+		// create() langsung (tanpa resolveTransport) harus menolak referensi tak valid.
+		foreach ( [
+			[ 'driver_employee_id' => 15, 'vehicle_id' => 0, 'label' => 'driver nonaktif' ],
+			[ 'driver_employee_id' => 13, 'vehicle_id' => 0, 'label' => 'bukan driver' ],
+			[ 'driver_employee_id' => 17, 'vehicle_id' => 0, 'label' => 'jabatan Sopir lama' ],
+			[ 'driver_employee_id' => 0, 'vehicle_id' => $dead_vehicle, 'label' => 'kendaraan nonaktif' ],
+			[ 'driver_employee_id' => 9999, 'vehicle_id' => 0, 'label' => 'driver tidak ada' ],
+		] as $case ) {
+			$thrown = false;
+			try {
+				$this->notes->create( $this->published_sale, array_merge( $base, $case ), 1 );
+			} catch ( \InvalidArgumentException $e ) {
+				$thrown = true;
+			}
+			assert( $thrown, "create() langsung harus menolak {$case['label']}." );
+		}
+
+		// Referensi valid langsung ke create() → berhasil.
+		$note = $this->notes->create( $this->published_sale, array_merge( $base, [ 'driver_employee_id' => 11, 'vehicle_id' => 0 ] ), 1 );
+		assert( (int) ( $note['driver_employee_id'] ?? 0 ) === 11, 'create() langsung harus menyimpan driver_employee_id yang valid.' );
+		echo "  [PASS] test_create_validates_transport_refs\n";
 	}
 
 	private function test_process_master_save_vehicle(): void {

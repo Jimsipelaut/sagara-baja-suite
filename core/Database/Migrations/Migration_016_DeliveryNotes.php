@@ -22,8 +22,8 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   setelah void penjualan boleh punya surat jalan baru.
  * - Nomor dokumen memakai sequence sendiri 'delivery_note' (SJ-SB/),
  *   tidak berbagi dengan invoice/nota (SOUL 4.4, pola Migration_005).
- * - Kendaraan + supir dicatat saat pembuatan (mengikuti contoh surat
- *   jalan lapangan: kotak No. Kendaraan + nama supir).
+ * - Kendaraan + driver dicatat saat pembuatan (mengikuti contoh surat
+ *   jalan lapangan: kotak No. Kendaraan + nama driver).
  * - Surat jalan TIDAK menggerakkan stok dan TIDAK membuat jurnal —
  *   stok sudah terpotong saat penjualan diterbitkan.
  */

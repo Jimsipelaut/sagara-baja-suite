@@ -59,7 +59,7 @@ class PayrollFrontendTest {
 
 		$repo = new EmployeeRepository();
 		$repo->create( [ 'name' => 'Karyawan A', 'position' => 'Kenek', 'base_salary' => 3000000 ] );
-		$repo->create( [ 'name' => 'Karyawan B', 'position' => 'Sopir', 'base_salary' => 2000000 ] );
+		$repo->create( [ 'name' => 'Karyawan B', 'position' => 'Driver', 'base_salary' => 2000000 ] );
 
 		$this->period = date( 'Y-m' );
 	}

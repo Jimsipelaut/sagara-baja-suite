@@ -63,7 +63,7 @@ class EmployeeRepositoryTest {
 		$id = $this->repo->create( [
 			'employee_code' => 'KRY-900',
 			'name'          => 'Agus Wijaya',
-			'position'      => 'Sopir',
+			'position'      => 'Driver',
 			'nik'           => '3333444455556666',
 		] );
 		$row = $this->repo->find( $id );
@@ -251,7 +251,7 @@ class EmployeeRepositoryTest {
 
 	public function test_find_by_user_id(): void {
 		$a = $this->repo->create( [ 'name' => 'Taut A', 'position' => 'Kenek', 'user_id' => 7 ] );
-		$this->repo->create( [ 'name' => 'Taut B', 'position' => 'Sopir' ] );
+		$this->repo->create( [ 'name' => 'Taut B', 'position' => 'Driver' ] );
 
 		$found = $this->repo->findByUserId( 7 );
 		assert( $found !== null && (int) $found['id'] === $a, 'findByUserId harus menemukan karyawan yang ditautkan ke akun 7.' );
@@ -264,7 +264,7 @@ class EmployeeRepositoryTest {
 		$this->repo->create( [ 'name' => 'Taut C', 'position' => 'Kenek', 'user_id' => 8 ] );
 
 		try {
-			$this->repo->create( [ 'name' => 'Taut D', 'position' => 'Sopir', 'user_id' => 8 ] );
+			$this->repo->create( [ 'name' => 'Taut D', 'position' => 'Driver', 'user_id' => 8 ] );
 			assert( false, 'Akun login yang sudah ditautkan ke karyawan lain harus ditolak saat create.' );
 		} catch ( \InvalidArgumentException $e ) {
 			assert( true );
@@ -274,7 +274,7 @@ class EmployeeRepositoryTest {
 
 	public function test_update_links_unlinks_and_rejects_duplicate(): void {
 		$a = $this->repo->create( [ 'name' => 'Taut E', 'position' => 'Kenek' ] );
-		$b = $this->repo->create( [ 'name' => 'Taut F', 'position' => 'Sopir', 'user_id' => 9 ] );
+		$b = $this->repo->create( [ 'name' => 'Taut F', 'position' => 'Driver', 'user_id' => 9 ] );
 
 		try {
 			$this->repo->update( $a, [ 'user_id' => 9 ] );

@@ -427,14 +427,14 @@ class SalesAdmin {
 						echo '<p style="color:#646970;font-size:13px;">Belum ada kendaraan terdaftar — daftarkan di /stok/ → Master Data → Kendaraan.</p>';
 					}
 					if ( $dn_drivers ) {
-						echo '<p><label>Supir:</label><br><select name="driver_employee_id" style="width:100%"><option value="0">— Pilih Supir —</option>';
+						echo '<p><label>Driver:</label><br><select name="driver_employee_id" style="width:100%"><option value="0">— Pilih Driver —</option>';
 						foreach ( $dn_drivers as $d ) {
 							echo '<option value="' . esc_attr( (int) $d['id'] ) . '">' . esc_html( $d['name'] ) . '</option>';
 						}
 						echo '</select></p>';
 					} else {
-						echo '<p><label>Nama Supir:</label><br><input type="text" name="driver_name" style="width:100%"></p>';
-						echo '<p style="color:#646970;font-size:13px;">Belum ada karyawan berjabatan Supir — tambahkan karyawan dengan jabatan "Supir" di Karyawan.</p>';
+						echo '<p><label>Nama Driver:</label><br><input type="text" name="driver_name" style="width:100%"></p>';
+						echo '<p style="color:#646970;font-size:13px;">Belum ada karyawan berjabatan Driver — tambahkan karyawan dengan jabatan "Driver" di Karyawan.</p>';
 					}
 					echo '<p><label>Nama Penerima:</label><br><input type="text" name="recipient_name" value="' . esc_attr( $dn_customer['name'] ?? '' ) . '" style="width:100%"></p>';
 					echo '<p><label>Alamat Pengiriman:</label><br><textarea name="recipient_address" rows="2" style="width:100%">' . esc_textarea( $dn_customer['address'] ?? '' ) . '</textarea></p>';
@@ -449,7 +449,7 @@ class SalesAdmin {
 				$history = $this->delivery_notes->listBySale( $sale_id );
 				if ( $history ) {
 					echo '<h3>Riwayat Surat Jalan Penjualan Ini</h3>';
-					echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>No. Surat Jalan</th><th>Diterbitkan</th><th>Kendaraan</th><th>Supir</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+					echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>No. Surat Jalan</th><th>Diterbitkan</th><th>Kendaraan</th><th>Driver</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
 					foreach ( $history as $n ) {
 						$print_url = esc_url( admin_url( 'admin-post.php?action=sb_print_delivery_note&id=' . $n['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_sj_' . $n['id'] ) ) );
 						echo '<tr>';
@@ -469,7 +469,7 @@ class SalesAdmin {
 		$notes = $this->delivery_notes->list( 100 );
 		echo '<h2 style="margin-top:24px">Daftar Surat Jalan</h2>';
 		echo '<table class="wp-list-table widefat fixed striped">';
-		echo '<thead><tr><th>No. Surat Jalan</th><th>Penjualan</th><th>Diterbitkan</th><th>Kendaraan</th><th>Supir</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+		echo '<thead><tr><th>No. Surat Jalan</th><th>Penjualan</th><th>Diterbitkan</th><th>Kendaraan</th><th>Driver</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
 		foreach ( $notes as $n ) {
 			$sale      = $this->sale_service->find( (int) $n['sale_id'] );
 			$print_url = esc_url( admin_url( 'admin-post.php?action=sb_print_delivery_note&id=' . $n['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_sj_' . $n['id'] ) ) );

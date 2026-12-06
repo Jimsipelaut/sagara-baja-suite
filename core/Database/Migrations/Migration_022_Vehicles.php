@@ -8,7 +8,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 /**
  * Migration_022_Vehicles
  *
- * Master kendaraan + referensi supir/kendaraan di surat jalan (0.17.3,
+ * Master kendaraan + referensi driver/kendaraan di surat jalan (0.17.3,
  * Fase C laporan pengujian user 6 Des 2026):
  *   sb_vehicles (baru)                 — kendaraan milik kantor:
  *     name      nama kendaraan (mis. "Truk Engkel")

@@ -183,17 +183,19 @@ class EmployeeRepository {
 	}
 
 	/**
-	 * Karyawan aktif yang jabatannya Supir — untuk pemilih supir di
-	 * form surat jalan (0.17.3, Fase C).
+	 * Karyawan aktif yang jabatannya Driver — untuk pemilih driver di
+	 * form surat jalan (0.17.3, Fase C; 0.17.5: jabatan supir bernama
+	 * "Driver" saja — keputusan user 6 Des 2026).
 	 *
 	 * Jabatan di sb_employees adalah teks bebas (bukan enum), jadi
-	 * yang dihitung "Supir" adalah nilai jabatan yang setelah
-	 * dirapikan (trim + huruf kecil) persis 'supir' — "Supir",
-	 * "SUPIR", " supir " lolos; "Supir Truk" atau "Kenek" tidak.
+	 * yang dihitung "Driver" adalah nilai jabatan yang setelah
+	 * dirapikan (trim + huruf kecil) persis 'driver' — "Driver",
+	 * "DRIVER", " driver " lolos; "Supir", "Sopir", "Supir Truk"
+	 * atau "Kenek" tidak.
 	 * Penyaringan dilakukan di PHP di atas list() agar tidak
 	 * bergantung pada fungsi SQL di semua lapisan.
 	 *
-	 * @return array Baris karyawan supir aktif, urut nama.
+	 * @return array Baris karyawan driver aktif, urut nama.
 	 */
 	public function listDrivers(): array {
 		$rows = $this->list( '', 500, 0 );
@@ -201,7 +203,7 @@ class EmployeeRepository {
 			if ( (int) ( $row['is_active'] ?? 1 ) !== 1 ) {
 				return false;
 			}
-			return strtolower( trim( (string) ( $row['position'] ?? '' ) ) ) === 'supir';
+			return strtolower( trim( (string) ( $row['position'] ?? '' ) ) ) === 'driver';
 		} ) );
 		usort( $drivers, static fn ( array $a, array $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
 		return $drivers;
