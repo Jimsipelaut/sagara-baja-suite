@@ -65,6 +65,7 @@ require_once __DIR__ . '/Accounting/ReportServiceTest.php';
 
 // Sprint 5 HR Test Suites
 require_once __DIR__ . '/HR/EmployeeRepositoryTest.php';
+require_once __DIR__ . '/HR/PositionsTest.php';
 require_once __DIR__ . '/HR/EmployeeSeederTest.php';
 require_once __DIR__ . '/HR/EmployeeDocumentRepositoryTest.php';
 require_once __DIR__ . '/HR/OrgChartTest.php';
@@ -140,6 +141,7 @@ $tests = [
     'PeriodClose'          => new \SagaraBaja\Tests\Accounting\PeriodCloseTest(),
     'ReportService'        => new \SagaraBaja\Tests\Accounting\ReportServiceTest(),
     'EmployeeRepository'         => new \SagaraBaja\Tests\Hr\EmployeeRepositoryTest(),
+    'Positions'                  => new \SagaraBaja\Tests\Hr\PositionsTest(),
     'EmployeeSeeder'             => new \SagaraBaja\Tests\Hr\EmployeeSeederTest(),
     'EmployeeDocumentRepository' => new \SagaraBaja\Tests\Hr\EmployeeDocumentRepositoryTest(),
     'EmployeeHistory'            => new \SagaraBaja\Tests\Hr\EmployeeHistoryTest(),

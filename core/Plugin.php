@@ -10,6 +10,7 @@ use SagaraBaja\Modules\Inventory\Admin\InventoryAdmin;
 use SagaraBaja\Modules\Purchasing\Admin\PurchasingAdmin;
 use SagaraBaja\Modules\Accounting\Admin\AccountingAdmin;
 use SagaraBaja\Modules\Hr\Admin\HrAdmin;
+use SagaraBaja\Modules\Hr\Admin\PositionsAdmin;
 use SagaraBaja\Modules\Attendance\Admin\AttendanceAdmin;
 use SagaraBaja\Modules\Payroll\Admin\PayrollAdmin;
 use SagaraBaja\Modules\Payroll\Admin\PayrollComponentAdmin;
@@ -62,6 +63,7 @@ class Plugin {
             PurchasingAdmin::register();
             AccountingAdmin::register();
             HrAdmin::register();
+            PositionsAdmin::register();
             AttendanceAdmin::register();
             PayrollAdmin::register();
             PayrollComponentAdmin::register();
