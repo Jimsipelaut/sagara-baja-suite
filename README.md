@@ -211,6 +211,11 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Checkout, buka/tutup shift, dan daftar cepat pelanggan kini menjawab sukses langsung.** Sebelumnya respons sukses dikirim dari dalam blok `try/catch`; di harness tes itu tertangkap dan dibungkus lagi jadi respons error (di WordPress nyata tidak terjadi apa-apa karena respons sukses langsung menghentikan request). Perilaku kasir tidak berubah.
 - **Tes kasir cetakan tidak lagi bocor antar kelas tes.** Registry pengguna mock kini dibersihkan di awal tiap run kelas tes, jadi nama kasir di cetakan selalu dari shift-nya, bukan sisa tes lain.
 
+### Redirect admin-post tidak lagi tertelan (sejak 0.17.7)
+
+- **Simpan pelanggan/supplier dan pindah pelanggan kini redirect dengan benar.** Sebelumnya `wp_redirect()` dipanggil dari dalam blok `try/catch`; di harness tes itu tertangkap dan berubah jadi pesan error (di WordPress nyata tidak terjadi apa-apa karena redirect langsung menghentikan request). Perilaku admin tidak berubah: gagal tetap menampilkan pesan error, berhasil tetap kembali ke daftar.
+- **Koreksi diagnosis:** tes yang gagal bukan penolakan Marketing — pemeriksaan cap `sb_process_sale` bekerja dan Marketing tetap ditolak saat menyimpan pelanggan; yang gagal adalah jalur sukses (redirect) yang tertelan. Keamanan akses tidak berubah.
+
 ### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
 
 Atas instruksi pemilik toko, **setiap penjualan baru wajib terikat ke pelanggan terdaftar** — tidak ada lagi konsep "pelanggan umum":

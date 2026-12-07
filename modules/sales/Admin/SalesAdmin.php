@@ -661,10 +661,10 @@ class SalesAdmin {
 				$id = $this->customers->create( $data );
 				$this->audit->log( 'customer_created', 'sb_customers', $id, null, [] );
 			}
-			wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
+		wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
 		exit;
 	}
 
@@ -699,10 +699,10 @@ class SalesAdmin {
 				'is_special'   => $to_special ? 1 : 0,
 				'discount_pct' => $to_special ? (float) ( $current['discount_pct'] ?? 0 ) : 0,
 			] );
-			wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
+		wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
 		exit;
 	}
 
@@ -717,10 +717,10 @@ class SalesAdmin {
 				'address' => sanitize_textarea_field( $_POST['address'] ?? '' ),
 			] );
 			$this->audit->log( 'supplier_created', 'sb_suppliers', $id, null, [] );
-			wp_redirect( admin_url( 'admin.php?page=sb-suppliers&saved=1' ) );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
+		wp_redirect( admin_url( 'admin.php?page=sb-suppliers&saved=1' ) );
 		exit;
 	}
 

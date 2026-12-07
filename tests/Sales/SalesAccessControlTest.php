@@ -86,6 +86,12 @@ class SalesAccessControlTest {
         $_REQUEST = [];
         $GLOBALS['_mock_caps'] = [];
         $GLOBALS['_mock_redirect_url'] = null;
+        // Isolasi antar metode: tiap tes mulai dari database kosong.
+        // Dulu tes "allowed" selalu gagal sebelum menyimpan, jadi benih
+        // PLG-0001 tidak pernah bertabrakan; kini tes itu berhasil
+        // menyimpan, dan benih berikutnya dengan kode yang sama akan
+        // ditolak repository sebagai duplikat.
+        $GLOBALS['wpdb']->reset();
     }
 
     private function expect_wp_die( callable $handler, string $contains ): void {
