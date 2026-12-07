@@ -196,6 +196,7 @@ Atas temuan audit hak akses 7 Des 2026 (F1, F5, F3):
 - **Izin/cuti.** Mengajukan atas nama orang lain wajib `sb_manage_employees` atau `sb_approve_leave`; non-manajer hanya untuk diri sendiri. Di form pengajuan izin front-end (/karyawan/), dropdown karyawan non-manajer hanya berisi dirinya sendiri; akun yang belum ditautkan ke data karyawan melihat pesan penautan, bukan dropdown kosong.
 - **Ekspor CSV absensi.** Kini memakai `sb_view_employees` — hanya Owner dan SB Admin.
 - **Bukan temuan (F4):** rekap absensi dan daftar izin semua karyawan sengaja terlihat semua peran — owner, kasir, marketing, dan driver semuanya karyawan (keputusan user 7 Des 2026).
+- **Penjualan & seed dummy (GRUP 3, 0.17.6).** Cetak invoice POS (`ajaxPrint`) kini wajib `sb_view_sales` (sebelumnya hanya nonce); simpan/nonaktifkan/pindah pelanggan kini wajib `sb_process_sale` (Marketing kehilangan akses tulis master pelanggan), simpan supplier wajib `sb_manage_purchasing` (gudang dan keuangan kehilangan akses, Marketing tetap boleh); muat data dummy kini hanya Super Admin dan administrator WordPress (`sb_manage_products`, gudang tidak lagi boleh).
 
 ### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
 

@@ -56,9 +56,12 @@ class InventoryAdmin {
 
     /**
      * Handler untuk inisialisasi data dummy barang material.
+     * Hanya Super Admin (sb_manage_products, pola yang sama seperti
+     * handler produk) — petugas gudang (sb_manage_inventory) tidak
+     * boleh memuat data dummy ke database produksi.
      */
     public static function handle_seed_dummy(): void {
-        if ( ! current_user_can( Capabilities::MANAGE_INVENTORY ) ) {
+        if ( ! self::can_manage_products() ) {
             wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
         }
 

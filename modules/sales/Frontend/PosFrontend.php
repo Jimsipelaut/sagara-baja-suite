@@ -1397,6 +1397,10 @@ class PosFrontend {
 	}
 
 	public static function ajaxPrint(): void {
+		if ( ! current_user_can( Capabilities::VIEW_SALES ) ) {
+			wp_die( 'Akses ditolak.' );
+		}
+
 		$sale_id = (int) ( $_GET['id'] ?? 0 );
 		$nonce   = $_GET['_nonce'] ?? '';
 

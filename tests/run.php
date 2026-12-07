@@ -37,6 +37,7 @@ require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
 require_once __DIR__ . '/Sales/PosPriceOverrideTest.php';
+require_once __DIR__ . '/Sales/SalesAccessControlTest.php';
 require_once __DIR__ . '/Sales/CustomerRequiredTest.php';
 require_once __DIR__ . '/Sales/FaseBTest.php';
 
@@ -119,6 +120,7 @@ $tests = [
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),
+    'SalesAccessControl'   => new \SagaraBaja\Tests\Sales\SalesAccessControlTest(),
     'CustomerRequired'     => new \SagaraBaja\Tests\Sales\CustomerRequiredTest(),
     'FaseB'                => new \SagaraBaja\Tests\Sales\FaseBTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),

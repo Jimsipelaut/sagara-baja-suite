@@ -620,7 +620,7 @@ class SalesAdmin {
 	}
 
 	public function handleSaveCustomer(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_save_customer' );
 		try {
 			$customer_id = (int) ( $_POST['customer_id'] ?? 0 );
@@ -652,7 +652,7 @@ class SalesAdmin {
 	 * Hapus (nonaktifkan) pelanggan dari wp-admin (0.17.2).
 	 */
 	public function handleDeactivateCustomer(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_deactivate_customer' );
 		$this->customers->deactivate( (int) ( $_POST['customer_id'] ?? 0 ) );
 		wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
@@ -665,7 +665,7 @@ class SalesAdmin {
 	 * ke Biasa menghapus diskonnya.
 	 */
 	public function handleMoveCustomer(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_move_customer' );
 		try {
 			$customer_id = (int) ( $_POST['customer_id'] ?? 0 );
@@ -687,7 +687,7 @@ class SalesAdmin {
 	}
 
 	public function handleSaveSupplier(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_manage_purchasing' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_save_supplier' );
 		try {
 			$id = $this->suppliers->create( [

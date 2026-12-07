@@ -433,6 +433,13 @@ if ( ! function_exists( 'wp_safe_redirect' ) ) {
     }
 }
 
+if ( ! function_exists( 'wp_redirect' ) ) {
+    function wp_redirect( $url, $status = 302, $x_redirect_by = 'WordPress' ) {
+        $GLOBALS['_mock_redirect_url'] = (string) $url;
+        throw new SB_Test_Redirect_Exception( (string) $url );
+    }
+}
+
 if ( ! function_exists( 'wp_nonce_field' ) ) {
     function wp_nonce_field( $action, $name = '_wpnonce', $referer = true, $display = true ) {
         $field = '<input type="hidden" name="' . esc_attr( $name ) . '" value="' . esc_attr( wp_create_nonce( $action ) ) . '" />';
