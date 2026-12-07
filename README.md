@@ -283,6 +283,8 @@ Peran Marketing (2 orang, keputusan user 6 Des 2026): role baru `sb_marketing` �
 
 **Multi-peran (sejak 0.17.7):** satu akun boleh memegang beberapa peran sekaligus — Owner mencentang peran-peran itu di halaman profil/pengguna wp-admin (mis. Ramdan = Owner + Admin, Putri = Marketing + Admin). Hanya 6 peran yang bisa diberikan (Owner, Admin, Kasir, Marketing, Driver, Kenek); peran lain (mis. `administrator`) tidak bisa diberikan dari sini dan tidak diubah. Pemberian peran hanya untuk Owner (`sb_manage_settings`).
 
+**Koreksi harness tes (0.17.7, tanpa perubahan perilaku produk):** mock `sanitize_title` di `tests/bootstrap.php` kini meniru WordPress — karakter tak valid dibuang (mis. 'Supervisor!' → slug `sb_supervisor`), sehingga jabatan yang menghasilkan slug sama tetap ditolak sebagai duplikat; sebelumnya mock menghasilkan `sb_supervisor-` dan penolakan itu lolos di tes. `UserRolesAdminTest` juga membersihkan registry pengguna mock di awal/akhir agar tidak mencemari tes lain. Lihat §6 PROGRESS 0.17.7-perbaikan-tes-laragon.
+
 **Akses wp-admin (sejak 0.9.0):** hanya `administrator` dan `sb_owner` (akun Owner a.n. Ramdan — keputusan user 2 Des 2026) yang bisa masuk wp-admin. Semua peran operasional lain dikunci oleh `AccessControl` dan bekerja dari Dashboard Depan (/dashboard/): login mereka diarahkan ke sana dan admin bar disembunyikan.
 
 ---

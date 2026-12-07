@@ -7,6 +7,8 @@ use SagaraBaja\Core\Auth\UserRolesAdmin;
 class UserRolesAdminTest {
 
     public function run(): void {
+        $GLOBALS['_mock_users'] = [];
+
         $this->test_editable_roles_returns_only_six_assignable();
         $this->test_register_hooks();
         $this->test_render_only_for_owner();
@@ -17,6 +19,8 @@ class UserRolesAdminTest {
         $this->test_save_rejected_when_zero_roles();
         $this->test_save_rejected_when_removing_own_owner_role();
         $this->test_save_enforces_checked_set_after_core_dropdown();
+
+        $GLOBALS['_mock_users'] = [];
     }
 
     private function as_owner(): void {
@@ -114,7 +118,7 @@ class UserRolesAdminTest {
         assert( str_contains( $out, 'sb_user_roles_nonce' ), 'Gagal: render harus menyertakan nonce field.' );
         assert( str_contains( $out, 'value="sb_cashier" checked' ), 'Gagal: peran yang dipegang (sb_cashier) harus tercentang.' );
         assert( str_contains( $out, 'value="sb_owner"' ), 'Gagal: render harus memuat centang sb_owner.' );
-        assert( str_contains( $out, 'daftar centang inilah yang berlaku' ), 'Gagal: render harus menjelaskan bahwa centang yang berlaku saat disimpan.' );
+        assert( str_contains( $out, 'Daftar centang inilah yang berlaku' ), 'Gagal: render harus menjelaskan bahwa centang yang berlaku saat disimpan.' );
 
         echo "  [PASS] test_render_only_for_owner\n";
     }

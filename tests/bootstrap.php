@@ -36,7 +36,18 @@ if ( ! function_exists( 'sanitize_textarea_field' ) ) {
 
 if ( ! function_exists( 'sanitize_title' ) ) {
     function sanitize_title( $title ) {
-        return preg_replace( '/[^a-z0-9_\-]/', '-', strtolower( trim( (string) $title ) ) );
+        // Meniru WordPress (sanitize_title): huruf kecil, spasi jadi '-',
+        // karakter tak valid DIBUANG (bukan diganti '-'), dash beruntun
+        // diciutkan, dash di ujung dipangkas. Mock lama mengganti tiap
+        // karakter tak valid dengan '-' sehingga 'Supervisor!' jadi
+        // 'supervisor-' dan cek tabrakan slug di PositionRepository
+        // meleset (slug 'sb_supervisor-' != 'sb_supervisor').
+        $title = strtolower( trim( (string) $title ) );
+        $title = preg_replace( '/\s+/', '-', $title );
+        $title = preg_replace( '/[^a-z0-9_\-]/', '', $title );
+        $title = preg_replace( '/-+/', '-', $title );
+
+        return trim( $title, '-' );
     }
 }
 
