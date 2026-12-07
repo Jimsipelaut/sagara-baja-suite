@@ -254,7 +254,7 @@ class CustomerRepository {
 		if ( $is_special === 0 ) {
 			$discount_pct = 0.0;
 		} elseif ( $discount_pct < 0 || $discount_pct > 100 ) {
-			throw new \InvalidArgumentException( 'Persentase diskon pelanggan khusus harus 0–100%.' );
+			throw new \InvalidArgumentException( 'Persentase diskon pelanggan mitra harus 0–100%.' );
 		}
 		return [ $is_special, $discount_pct ];
 	}

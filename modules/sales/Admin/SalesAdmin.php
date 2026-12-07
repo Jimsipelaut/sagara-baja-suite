@@ -192,7 +192,7 @@ class SalesAdmin {
 		echo '<p><label>Pelanggan (wajib):</label><br><select name="customer_id" required><option value="">— Pilih Pelanggan —</option>';
 		foreach ( $customers as $c ) {
 			$suffix = ! empty( $c['is_special'] )
-				? ' — Khusus, diskon ' . rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ) . '%'
+				? ' — Mitra, diskon ' . rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ) . '%'
 				: '';
 			echo '<option value="' . esc_attr( $c['id'] ) . '">' . esc_html( $c['name'] . $suffix ) . '</option>';
 		}
@@ -252,30 +252,38 @@ class SalesAdmin {
 		echo '<p><label>Telepon:</label><br><input type="text" name="phone" value="' . esc_attr( (string) ( $editing['phone'] ?? '' ) ) . '"></p>';
 		echo '<p><label>Alamat:</label><br><textarea name="address" rows="2" style="width:400px">' . esc_textarea( (string) ( $editing['address'] ?? '' ) ) . '</textarea></p>';
 		echo '<p><label>Limit Kredit (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="' . esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : 'Rp 0' ) . '"></p>';
-		echo '<p><label>Jenis Pelanggan:</label><br><select name="is_special"><option value="0"' . ( $editing_special ? '' : ' selected' ) . '>Biasa</option><option value="1"' . ( $editing_special ? ' selected' : '' ) . '>Khusus (diskon otomatis)</option></select></p>';
-		echo '<p><label>Diskon Khusus (%) — hanya berlaku bila jenis Khusus:</label><br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="' . esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ) . '"></p>';
+		echo '<p><label>Jenis Pelanggan:</label><br><select name="is_special"><option value="0"' . ( $editing_special ? '' : ' selected' ) . '>Biasa</option><option value="1"' . ( $editing_special ? ' selected' : '' ) . '>Mitra (diskon otomatis)</option></select></p>';
+		echo '<p><label>Diskon Mitra (%) — hanya berlaku bila jenis Mitra:</label><br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="' . esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ) . '"></p>';
 		echo '<button type="submit" class="button button-primary">Simpan</button>';
 		if ( $editing ) {
 			echo ' <a href="' . esc_url( admin_url( 'admin.php?page=sb-customers' ) ) . '" class="button">Batal ubah</a>';
 		}
 		echo '</form>';
 
+		// 0.17.9: kotak search (nama/kode) — $search sudah dibaca dari
+		// $_GET['s'] di atas dan diteruskan ke list() kedua tabel.
+		echo '<form method="get" style="margin-bottom:16px;">';
+		echo '<input type="hidden" name="page" value="sb-customers">';
+		echo '<input type="search" name="s" value="' . esc_attr( $search ) . '" placeholder="Cari kode atau nama...">';
+		echo ' <button type="submit" class="button">Cari</button>';
+		echo '</form>';
+
 		// Satu tabel pelanggan (dipakai dua kali: Biasa + Khusus).
 		$render_table = function ( array $rows, string $type ) use ( $search ): void {
 			$is_special = $type === 'special';
-			$title = $is_special ? 'Pelanggan Khusus — diskon otomatis saat dipilih di POS/penjualan' : 'Pelanggan Biasa';
+			$title = $is_special ? 'Pelanggan Mitra — diskon otomatis saat dipilih di POS/penjualan' : 'Pelanggan Biasa';
 			echo '<h2>' . esc_html( $title ) . '</h2>';
 			echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>Kode</th><th>Nama</th><th>Telepon</th><th>Limit Kredit</th>';
 			if ( $is_special ) {
-				echo '<th>Diskon Khusus</th>';
+				echo '<th>Diskon Mitra</th>';
 			}
 			echo '<th>Status</th><th>Aksi</th></tr></thead><tbody>';
 			foreach ( $rows as $c ) {
 				$target      = $is_special ? 'regular' : 'special';
-				$move_label  = $is_special ? 'Pindah ke Biasa' : 'Pindah ke Khusus';
+				$move_label  = $is_special ? 'Pindah ke Biasa' : 'Pindah ke Mitra';
 				$move_confirm = $is_special
-					? 'Pindahkan pelanggan ini ke Pelanggan Biasa? Diskon khususnya dihapus.'
-					: 'Pindahkan pelanggan ini ke Pelanggan Khusus?';
+					? 'Pindahkan pelanggan ini ke Pelanggan Biasa? Diskon mitranya dihapus.'
+					: 'Pindahkan pelanggan ini ke Pelanggan Mitra?';
 				echo '<tr><td>' . esc_html( $c['code'] ) . '</td><td>' . esc_html( $c['name'] ) . '</td><td>' . esc_html( $c['phone'] ?? '-' ) . '</td><td>Rp ' . esc_html( number_format( (int) $c['credit_limit'], 0, ',', '.' ) ) . '</td>';
 				if ( $is_special ) {
 					echo '<td>' . esc_html( rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ) ) . '%</td>';
@@ -299,7 +307,7 @@ class SalesAdmin {
 				echo '</td></tr>';
 			}
 			if ( ! $rows ) {
-				echo '<tr><td colspan="7" style="text-align:center;color:#64748b">Belum ada pelanggan' . ( $is_special ? ' khusus' : '' ) . '.</td></tr>';
+				echo '<tr><td colspan="7" style="text-align:center;color:#64748b">Belum ada pelanggan' . ( $is_special ? ' mitra' : '' ) . '.</td></tr>';
 			}
 			echo '</tbody></table>';
 		};

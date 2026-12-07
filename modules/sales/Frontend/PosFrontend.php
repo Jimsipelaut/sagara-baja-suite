@@ -249,6 +249,9 @@ class PosFrontend {
 			</div>
 		</div>
 
+		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css' ); ?>">
+		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js' ); ?>"></script>
+
 		<script>
 		document.getElementById('form-open-shift').addEventListener('submit', function(e) {
 			e.preventDefault();
@@ -266,13 +269,13 @@ class PosFrontend {
 				if (res.success) {
 					window.location.reload();
 				} else {
-					alert(res.data?.message || 'Gagal membuka shift');
+					SbNotify.show(res.data?.message || 'Gagal membuka shift', { variant: 'error', title: 'Gagal Membuka Shift' });
 					btn.disabled = false;
 					btn.textContent = 'Buka Shift & Masuk Kasir';
 				}
 			})
 			.catch(err => {
-				alert('Terjadi kesalahan jaringan');
+				SbNotify.show('Terjadi kesalahan jaringan', { variant: 'error', title: 'Kesalahan Jaringan' });
 				btn.disabled = false;
 				btn.textContent = 'Buka Shift & Masuk Kasir';
 			});
@@ -435,18 +438,21 @@ class PosFrontend {
 							<div style="flex:1;">
 								<label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:4px;">Pelanggan (wajib)</label>
 								<div style="display:flex;gap:6px;">
-									<select id="pos-customer" onchange="onCustomerChange()" style="flex:1;min-width:0;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
+									<div id="pos-customer-picker" style="position:relative;flex:1;min-width:0;">
+										<input type="text" id="pos-customer-search" placeholder="🔍 Ketik nama / kode pelanggan…" autocomplete="off" style="width:100%;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
+										<div id="pos-customer-list" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:260px;overflow-y:auto;background:#131c2e;border:1px solid #334155;border-radius:8px;z-index:50;box-shadow:0 12px 30px rgba(0,0,0,0.5);"></div>
+										<select id="pos-customer" onchange="onCustomerChange()" style="display:none;">
 										<option value="">— Pilih Pelanggan —</option>
 										<?php
 										$special_customers = array_values( array_filter( $customers, static fn( $c ) => ! empty( $c['is_special'] ) ) );
 										$regular_customers = array_values( array_filter( $customers, static fn( $c ) => empty( $c['is_special'] ) ) );
 										?>
 										<?php if ( $special_customers ) : ?>
-										<optgroup label="Pelanggan Khusus — diskon otomatis" id="pos-group-special">
+										<optgroup label="Pelanggan Mitra — diskon otomatis" id="pos-group-special">
 											<?php foreach ( $special_customers as $c ) : ?>
 											<?php $pct_label = rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ); ?>
 											<option value="<?php echo esc_attr( $c['id'] ); ?>" data-limit="<?php echo esc_attr( $c['credit_limit'] ); ?>" data-special="1" data-discount-pct="<?php echo esc_attr( (string) ( $c['discount_pct'] ?? 0 ) ); ?>">
-												<?php echo esc_html( $c['name'] ); ?> (<?php echo esc_html( $c['code'] ); ?>) — Khusus, diskon <?php echo esc_html( $pct_label ); ?>%
+												<?php echo esc_html( $c['name'] ); ?> (<?php echo esc_html( $c['code'] ); ?>) — Mitra, diskon <?php echo esc_html( $pct_label ); ?>%
 											</option>
 											<?php endforeach; ?>
 										</optgroup>
@@ -459,6 +465,7 @@ class PosFrontend {
 											<?php endforeach; ?>
 										</optgroup>
 									</select>
+									</div>
 									<button type="button" onclick="openCustomerModal()" title="Daftarkan pelanggan baru (nama + alamat + telepon)" style="padding:8px 10px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;">+ Pelanggan Baru</button>
 								</div>
 								<p id="pos-special-note" style="display:none;margin:6px 0 0;font-size:12px;color:#f59e0b;"></p>
@@ -486,7 +493,7 @@ class PosFrontend {
 						<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#94a3b8;margin-bottom:10px;">
 							<span>Diskon Nota (Rp)</span>
 						<div id="row-special-discount" style="display:none;justify-content:space-between;font-size:13px;color:#f59e0b;margin-bottom:10px;">
-							<span>Diskon Pelanggan Khusus</span>
+							<span>Diskon Pelanggan Mitra</span>
 							<span id="txt-special-discount">- Rp 0</span>
 						</div>
 							<input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="inp-discount" value="Rp 0" oninput="formatMoneyInput(this); recalcTotals()" style="width:140px;padding:4px 8px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;text-align:right;font-size:13px;">
@@ -591,6 +598,8 @@ class PosFrontend {
 
 		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-confirm.css' ); ?>">
 		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-confirm.js' ); ?>"></script>
+		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css' ); ?>">
+		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js' ); ?>"></script>
 
 		<?php echo MoneyFormat::script(); ?>
 
@@ -783,7 +792,7 @@ class PosFrontend {
 			renderCart();
 		}
 
-		// ── Pelanggan Khusus (0.17.2) ──────────────────────────────────────
+		// ── Pelanggan Mitra (0.17.2) ──────────────────────────────────────
 		// Persentase diskon pelanggan khusus yang sedang terpilih (0 bila
 		// pelanggan biasa / belum pilih). Server menghitung ulang nilai
 		// yang sama — tampilan di sini hanya cermin agar total di layar
@@ -806,13 +815,106 @@ class PosFrontend {
 			const pct = selectedSpecialPct();
 			const note = document.getElementById('pos-special-note');
 			if (pct > 0) {
-				note.textContent = 'Pelanggan khusus — diskon otomatis ' + pct.toLocaleString('id-ID') + '% dari subtotal.';
+				note.textContent = 'Pelanggan Mitra — diskon otomatis ' + pct.toLocaleString('id-ID') + '% dari subtotal.';
 				note.style.display = 'block';
 			} else {
 				note.style.display = 'none';
 			}
 			recalcTotals();
 		}
+
+		// ── Pemilih Pelanggan Bisa Dicari (0.17.9) ───────────────────────────
+		// Daftar turun dibangun dari opsi <select id="pos-customer"> yang
+		// sudah dirender server (filter client-side atas nama/kode, tanpa
+		// endpoint baru). Select asli disembunyikan tapi tetap menyimpan
+		// nilai terpilih, jadi selectedSpecialPct(), submitSale(), dan
+		// checkout membaca pelanggan seperti semula.
+		function buildCustomerPicker() {
+			const sel = document.getElementById('pos-customer');
+			const list = document.getElementById('pos-customer-list');
+			if (!sel || !list) { return; }
+			list.innerHTML = '';
+			sel.querySelectorAll('optgroup').forEach(function (group) {
+				const head = document.createElement('div');
+				head.className = 'pos-customer-group';
+				head.dataset.group = group.id || '';
+				head.textContent = group.label;
+				head.style.cssText = 'padding:8px 12px 4px;font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px;';
+				list.appendChild(head);
+				group.querySelectorAll('option').forEach(function (opt) {
+					const item = document.createElement('div');
+					item.className = 'pos-customer-item';
+					item.dataset.value = opt.value;
+					item.dataset.group = group.id || '';
+					item.dataset.search = opt.textContent.toLowerCase();
+					item.textContent = opt.textContent.trim();
+					item.style.cssText = 'padding:8px 12px;font-size:13px;color:#f8fafc;cursor:pointer;';
+					item.addEventListener('mouseenter', function () { item.style.background = '#1e293b'; });
+					item.addEventListener('mouseleave', function () { item.style.background = ''; });
+					item.addEventListener('click', function () { selectCustomer(opt.value); });
+					list.appendChild(item);
+				});
+			});
+			const empty = document.createElement('div');
+			empty.className = 'pos-customer-empty';
+			empty.textContent = 'Tidak ada pelanggan yang cocok.';
+			empty.style.cssText = 'display:none;padding:12px;font-size:13px;color:#94a3b8;text-align:center;';
+			list.appendChild(empty);
+		}
+
+		function filterCustomerPicker() {
+			const input = document.getElementById('pos-customer-search');
+			const list = document.getElementById('pos-customer-list');
+			if (!input || !list) { return; }
+			const q = input.value.toLowerCase().trim();
+			if (q === '') {
+				// Kolom dikosongkan = batal memilih pelanggan.
+				document.getElementById('pos-customer').value = '';
+				onCustomerChange();
+			}
+			let anyVisible = false;
+			list.querySelectorAll('.pos-customer-item').forEach(function (item) {
+				const show = !q || item.dataset.search.indexOf(q) !== -1;
+				item.style.display = show ? 'block' : 'none';
+				if (show) { anyVisible = true; }
+			});
+			list.querySelectorAll('.pos-customer-group').forEach(function (head) {
+				const hasVisible = Array.from(list.querySelectorAll('.pos-customer-item[data-group="' + head.dataset.group + '"]')).some(function (it) { return it.style.display !== 'none'; });
+				head.style.display = hasVisible ? 'block' : 'none';
+			});
+			const empty = list.querySelector('.pos-customer-empty');
+			if (empty) { empty.style.display = (q !== '' && !anyVisible) ? 'block' : 'none'; }
+			list.style.display = 'block';
+		}
+
+		function selectCustomer(value) {
+			const sel = document.getElementById('pos-customer');
+			const input = document.getElementById('pos-customer-search');
+			const list = document.getElementById('pos-customer-list');
+			if (!sel) { return; }
+			sel.value = String(value);
+			const opt = sel.options[sel.selectedIndex];
+			if (input && opt) { input.value = opt.textContent.trim(); }
+			if (list) { list.style.display = 'none'; }
+			onCustomerChange();
+		}
+
+		// Wiring pemilih pelanggan (dijalankan sekali saat POS dimuat).
+		(function initCustomerPicker() {
+			const input = document.getElementById('pos-customer-search');
+			const list = document.getElementById('pos-customer-list');
+			if (!input || !list) { return; }
+			buildCustomerPicker();
+			input.addEventListener('input', filterCustomerPicker);
+			input.addEventListener('focus', filterCustomerPicker);
+			input.addEventListener('keydown', function (e) {
+				if (e.key === 'Escape') { list.style.display = 'none'; }
+			});
+			document.addEventListener('click', function (e) {
+				const picker = document.getElementById('pos-customer-picker');
+				if (picker && !picker.contains(e.target)) { list.style.display = 'none'; }
+			});
+		})();
 
 		function recalcTotals() {
 			let subtotal = 0;
@@ -928,32 +1030,35 @@ class PosFrontend {
 					opt.setAttribute('data-discount-pct', '0');
 					const regularGroup = document.getElementById('pos-group-regular');
 					if (regularGroup) { regularGroup.appendChild(opt); } else { sel.appendChild(opt); }
-					sel.value = String(res.data.id);
-					onCustomerChange();
+					// Masukkan pelanggan baru ke daftar picker lalu pilih:
+					// selectCustomer() mengisi kolom ketik + memanggil
+					// onCustomerChange() (hitung ulang diskon khusus).
+					buildCustomerPicker();
+					selectCustomer(res.data.id);
 					closeCustomerModal();
 					document.getElementById('form-quick-customer').reset();
-					alert('✅ Pelanggan "' + res.data.name + '" (' + res.data.code + ') terdaftar dan sudah terpilih.');
+					SbNotify.show('Pelanggan "' + res.data.name + '" (' + res.data.code + ') terdaftar dan sudah terpilih.', { variant: 'success', title: 'Pelanggan Terdaftar' });
 				} else {
-					alert('❌ Gagal mendaftarkan pelanggan: ' + (res?.data?.message || 'Terjadi kesalahan sistem.'));
+					SbNotify.show('Gagal mendaftarkan pelanggan: ' + (res?.data?.message || 'Terjadi kesalahan sistem.'), { variant: 'error', title: 'Gagal Mendaftarkan Pelanggan' });
 				}
 			})
 			.catch(err => {
 				btn.disabled = false;
 				btn.textContent = 'Simpan & Pilih';
-				alert('❌ Terjadi kesalahan jaringan saat mendaftarkan pelanggan.');
+				SbNotify.show('Terjadi kesalahan jaringan saat mendaftarkan pelanggan.', { variant: 'error', title: 'Kesalahan Jaringan' });
 			});
 		});
 
 		// ── Submit Transaksi Kasir ──────────────────────────────────────────
 		function submitSale() {
 			if (cart.length === 0) {
-				alert('Keranjang belanja kosong! Pilih barang terlebih dahulu.');
+				SbNotify.show('Keranjang belanja kosong! Pilih barang terlebih dahulu.', { variant: 'error', title: 'Keranjang Kosong' });
 				return;
 			}
 
 			// 0.17.0: pelanggan WAJIB — tidak ada penjualan umum.
 			if (!document.getElementById('pos-customer').value) {
-				alert('Pilih pelanggan dulu, atau daftarkan pelanggan baru lewat tombol "+ Pelanggan Baru" — penjualan umum tidak tersedia.');
+				SbNotify.show('Pilih pelanggan dulu, atau daftarkan pelanggan baru lewat tombol "+ Pelanggan Baru" — penjualan umum tidak tersedia.', { variant: 'error', title: 'Pelanggan Belum Dipilih' });
 				return;
 			}
 
@@ -1032,24 +1137,39 @@ class PosFrontend {
 				txt.textContent = 'BAYAR & CETAK STRUK';
 
 				if (res && res.success) {
-					// Cetak struk otomatis
+					// Cetak struk otomatis — dipanggil DULU sebelum pop-up
+					// agar modal SbNotify tidak memblokir dialog cetak.
 					printReceipt(res.data.sale_id);
 
-					alert('✅ Transaksi Berhasil Terbit!\nNo. Dokumen: ' + res.data.doc_number + '\nTotal: Rp ' + Number(res.data.grand_total).toLocaleString('id-ID'));
-
-					// Reset Keranjang
-					cart = [];
-					document.getElementById('inp-discount').value = 'Rp 0';
-					document.getElementById('inp-cash-paid').value = '';
-					renderCart();
+					// Reset keranjang setelah kasir menekan OK (dialog lama
+					// lama memblokir sampai OK ditekan; .then() menjaga
+					// urutan yang sama).
+					const resetAfterSale = function () {
+						cart = [];
+						document.getElementById('inp-discount').value = 'Rp 0';
+						document.getElementById('inp-cash-paid').value = '';
+						renderCart();
+					};
+					if (window.SbNotify && window.SbNotify.show) {
+						window.SbNotify.show('Transaksi berhasil diterbitkan.', {
+							variant: 'success',
+							title: 'Transaksi Berhasil Terbit',
+							lines: [
+								'No. Dokumen: ' + res.data.doc_number,
+								'Total: Rp ' + Number(res.data.grand_total).toLocaleString('id-ID')
+							]
+						}).then(resetAfterSale);
+					} else {
+						resetAfterSale();
+					}
 				} else {
-					alert('❌ Transaksi Gagal: ' + (res?.data?.message || 'Terjadi kesalahan sistem.'));
+					SbNotify.show('Transaksi Gagal: ' + (res?.data?.message || 'Terjadi kesalahan sistem.'), { variant: 'error', title: 'Transaksi Gagal' });
 				}
 			})
 			.catch(err => {
 				btn.disabled = false;
 				txt.textContent = 'BAYAR & CETAK STRUK';
-				alert('❌ Terjadi kesalahan jaringan saat checkout.');
+				SbNotify.show('Terjadi kesalahan jaringan saat checkout.', { variant: 'error', title: 'Kesalahan Jaringan' });
 			});
 		}
 
@@ -1081,13 +1201,18 @@ class PosFrontend {
 			.then(r => r.json())
 			.then(res => {
 				if (res.success) {
-					alert('Shift berhasil ditutup.');
-					window.location.reload();
+					// Muat ulang setelah kasir menekan OK (dialog lama
+					// memblokir sampai OK ditekan; .then() menjaga urutan).
+					if (window.SbNotify && window.SbNotify.show) {
+						window.SbNotify.show('Shift berhasil ditutup.', { variant: 'success', title: 'Shift Ditutup' }).then(function () { window.location.reload(); });
+					} else {
+						window.location.reload();
+					}
 				} else {
-					alert(res.data?.message || 'Gagal menutup shift');
+					SbNotify.show(res.data?.message || 'Gagal menutup shift', { variant: 'error', title: 'Gagal Menutup Shift' });
 				}
 			})
-			.catch(err => alert('Kesalahan jaringan'));
+			.catch(err => SbNotify.show('Kesalahan jaringan', { variant: 'error', title: 'Kesalahan Jaringan' }));
 		});
 		</script>
 		<?php

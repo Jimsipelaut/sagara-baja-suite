@@ -170,6 +170,7 @@ class SalesFrontend {
 			'view'          => sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ) === 'customers' ? 'customers' : '',
 			'sale_id'       => (int) ( $_GET['sale_id'] ?? 0 ),
 			'customer_edit' => (int) ( $_GET['customer_edit'] ?? 0 ),
+			's'             => sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ),
 		];
 	}
 
@@ -186,7 +187,7 @@ class SalesFrontend {
 			return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Akun Anda tidak memiliki wewenang melihat penjualan.</p></div>';
 		}
 		if ( ( $params['view'] ?? '' ) === 'customers' ) {
-			return self::render_customers_inner( (int) ( $params['customer_edit'] ?? 0 ) );
+			return self::render_customers_inner( (int) ( $params['customer_edit'] ?? 0 ), (string) ( $params['s'] ?? '' ) );
 		}
 		$sale_id = (int) ( $params['sale_id'] ?? 0 );
 		return $sale_id > 0 ? self::render_detail_inner( $sale_id ) : self::render_list_inner();
@@ -421,12 +422,13 @@ class SalesFrontend {
 
 	// ── Master pelanggan (Fase 3) ────────────────────────────────────────────
 
-	private static function render_customers_inner( int $edit_id ): string {
+	private static function render_customers_inner( int $edit_id, string $search = '' ): string {
 		$can_manage = current_user_can( 'sb_process_sale' );
 		$repo       = self::customers();
 		// 0.17.2: dua tabel terpisah — Biasa dan Khusus (diskon otomatis).
-		$rows_regular = $repo->list( '', 200, 0, 'regular' );
-		$rows_special = $repo->list( '', 200, 0, 'special' );
+		// 0.17.9: $search (nama/kode) diteruskan ke kedua tabel.
+		$rows_regular = $repo->list( $search, 200, 0, 'regular' );
+		$rows_special = $repo->list( $search, 200, 0, 'special' );
 		$editing      = $edit_id > 0 ? $repo->find( $edit_id ) : null;
 		$editing_special = $editing && ! empty( $editing['is_special'] );
 
@@ -434,16 +436,16 @@ class SalesFrontend {
 		$table = static function ( array $rows, string $type ) use ( $can_manage ): string {
 			$is_special_table = $type === 'special';
 			$target      = $is_special_table ? 'regular' : 'special';
-			$move_label  = $is_special_table ? 'Pindah ke Biasa' : 'Pindah ke Khusus';
+			$move_label  = $is_special_table ? 'Pindah ke Biasa' : 'Pindah ke Mitra';
 			$move_confirm = $is_special_table
-				? 'Pindahkan pelanggan ini ke Pelanggan Biasa? Diskon khususnya dihapus.'
-				: 'Pindahkan pelanggan ini ke Pelanggan Khusus?';
+				? 'Pindahkan pelanggan ini ke Pelanggan Biasa? Diskon mitranya dihapus.'
+				: 'Pindahkan pelanggan ini ke Pelanggan Mitra?';
 			$colspan = $is_special_table ? 7 : 6;
 			ob_start();
 			?>
 			<div class="sb-table-wrap">
 			<table>
-				<thead><tr><th>Kode</th><th>Nama</th><th>Telepon</th><th>Batas Kredit</th><?php if ( $is_special_table ) : ?><th>Diskon Khusus</th><?php endif; ?><th>Status</th><?php if ( $can_manage ) : ?><th>Aksi</th><?php endif; ?></tr></thead>
+				<thead><tr><th>Kode</th><th>Nama</th><th>Telepon</th><th>Batas Kredit</th><?php if ( $is_special_table ) : ?><th>Diskon Mitra</th><?php endif; ?><th>Status</th><?php if ( $can_manage ) : ?><th>Aksi</th><?php endif; ?></tr></thead>
 				<tbody>
 				<?php foreach ( $rows as $c ) : ?>
 					<tr>
@@ -475,7 +477,7 @@ class SalesFrontend {
 						<?php endif; ?>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $rows ) : ?><tr><td colspan="<?php echo (int) $colspan; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum ada pelanggan<?php echo $is_special_table ? ' khusus' : ''; ?>.</td></tr><?php endif; ?>
+				<?php if ( ! $rows ) : ?><tr><td colspan="<?php echo (int) $colspan; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum ada pelanggan<?php echo $is_special_table ? ' mitra' : ''; ?>.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 			</div>
@@ -501,18 +503,23 @@ class SalesFrontend {
 					<label style="font-size:13px;">Batas Kredit (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Jenis Pelanggan<br><select name="is_special" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 						<option value="0"<?php echo $editing_special ? '' : ' selected'; ?>>Biasa</option>
-						<option value="1"<?php echo $editing_special ? ' selected' : ''; ?>>Khusus (diskon otomatis)</option>
+						<option value="1"<?php echo $editing_special ? ' selected' : ''; ?>>Mitra (diskon otomatis)</option>
 					</select></label>
-					<label style="font-size:13px;">Diskon Khusus (%) — hanya berlaku bila jenis Khusus<br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="<?php echo esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Diskon Mitra (%) — hanya berlaku bila jenis Mitra<br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="<?php echo esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Catatan<br><input type="text" name="notes" value="<?php echo esc_attr( (string) ( $editing['notes'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				</div>
 				<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Simpan Pelanggan</button>
 				<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( 'view', 'customers', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
 			</form>
 		<?php endif; ?>
+		<form method="get" class="sb-filterbar" data-sb-nav-form>
+			<input type="hidden" name="view" value="customers">
+			<input type="search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="Cari kode atau nama..." style="min-width:240px;">
+			<button type="submit" class="sb-btn">Cari</button>
+		</form>
 		<h3 style="margin:22px 0 10px;font-size:15px;">Pelanggan Biasa</h3>
 		<?php echo $table( $rows_regular, 'regular' ); ?>
-		<h3 style="margin:22px 0 10px;font-size:15px;">Pelanggan Khusus <span style="font-weight:400;color:#64748b;font-size:13px;">— diskon otomatis saat dipilih di POS/penjualan</span></h3>
+		<h3 style="margin:22px 0 10px;font-size:15px;">Pelanggan Mitra <span style="font-weight:400;color:#64748b;font-size:13px;">— diskon otomatis saat dipilih di POS/penjualan</span></h3>
 		<?php echo $table( $rows_special, 'special' ); ?>
 		<?php
 		return (string) ob_get_clean();
@@ -693,7 +700,7 @@ class SalesFrontend {
 			'discount_pct' => $to_special ? (float) ( $current['discount_pct'] ?? 0 ) : 0,
 		] );
 		return [
-			'message'     => $to_special ? 'Pelanggan dipindah ke Pelanggan Khusus.' : 'Pelanggan dipindah ke Pelanggan Biasa.',
+			'message'     => $to_special ? 'Pelanggan dipindah ke Pelanggan Mitra.' : 'Pelanggan dipindah ke Pelanggan Biasa.',
 			'frag_params' => [ 'view' => 'customers', 'customer_edit' => 0 ],
 		];
 	}

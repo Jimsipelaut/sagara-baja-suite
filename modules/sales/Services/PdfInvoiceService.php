@@ -185,7 +185,7 @@ class PdfInvoiceService {
 			$discount     = 'Rp ' . number_format( (int) $sale['discount_amount'], 0, ',', '.' );
 			$special_note = '';
 			if ( (int) ( $sale['special_discount_amount'] ?? 0 ) > 0 ) {
-				$special_note = ' <span style="font-weight:normal;color:#475569">(termasuk diskon pelanggan khusus ' . 'Rp ' . number_format( (int) $sale['special_discount_amount'], 0, ',', '.' ) . ')</span>';
+				$special_note = ' <span style="font-weight:normal;color:#475569">(termasuk diskon pelanggan mitra ' . 'Rp ' . number_format( (int) $sale['special_discount_amount'], 0, ',', '.' ) . ')</span>';
 			}
 			$discount_row = "<tr><td class='label'>Diskon{$special_note}</td><td style='text-align:right'>- {$discount}</td></tr>";
 		}

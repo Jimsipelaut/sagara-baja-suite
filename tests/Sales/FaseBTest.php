@@ -1,13 +1,17 @@
 <?php
 namespace SagaraBaja\Tests\Sales;
 
+use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Database\Migrations\Migration_020_SpecialCustomers;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Purchasing\Services\PoPrintService;
+use SagaraBaja\Modules\Sales\Admin\SalesAdmin;
 use SagaraBaja\Modules\Sales\Frontend\SalesFrontend;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
+use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 use SagaraBaja\Modules\Sales\Services\SaleService;
@@ -56,6 +60,10 @@ class FaseBTest {
 		$this->test_delivery_note_driver_from_note();
 		$this->test_no_native_confirm();
 		$this->test_pos_special_picker_markup();
+		$this->test_admin_customers_search_box();
+		$this->test_admin_customers_search_filters_list();
+		$this->test_frontend_customers_search_box();
+		$this->test_frontend_customers_search_filters_list();
 	}
 
 	private function setupData(): void {
@@ -173,7 +181,7 @@ class FaseBTest {
 	private function test_move_customer_type(): void {
 		// Biasa → Khusus (persentase lama dipertahankan), lalu kembali.
 		$res = SalesFrontend::processCustomerMove( [ 'customer_id' => $this->regular_id, 'target' => 'special' ] );
-		assert( str_contains( $res['message'], 'Khusus' ), 'Pindah ke Khusus harus mengembalikan pesan yang sesuai.' );
+		assert( str_contains( $res['message'], 'Mitra' ), 'Pindah ke Mitra harus mengembalikan pesan yang sesuai.' );
 		global $wpdb;
 		$row = ( new CustomerRepository( $wpdb ) )->find( $this->regular_id );
 		assert( (int) ( $row['is_special'] ?? 0 ) === 1, 'Setelah pindah, pelanggan harus khusus.' );
@@ -329,7 +337,7 @@ class FaseBTest {
 		assert( ! str_contains( $html, 'Dibuat untuk' ), "Label lama 'Dibuat untuk' harus hilang." );
 		assert( ! str_contains( $html, 'Riwayat Pembayaran' ), 'Riwayat pembayaran per baris tidak lagi dicetak di faktur.' );
 		assert( str_contains( $html, 'Sisa Tagihan' ), 'Blok 4 harus menampilkan Sisa Tagihan.' );
-		assert( str_contains( $html, 'termasuk diskon pelanggan khusus' ), 'Blok 4 harus merinci komponen diskon khusus.' );
+		assert( str_contains( $html, 'termasuk diskon pelanggan mitra' ), 'Blok 4 harus merinci komponen diskon khusus.' );
 		assert( str_contains( $html, 'Rp 50.000' ), 'Komponen diskon khusus Rp 50.000 harus tampil.' );
 		echo "  [PASS] test_invoice_five_blocks_order\n";
 	}
@@ -451,12 +459,97 @@ class FaseBTest {
 		assert( str_contains( $pos, 'pos-special-note' ), 'POS harus punya catatan diskon khusus.' );
 
 		$fe = (string) file_get_contents( $root . 'modules/sales/Frontend/SalesFrontend.php' );
-		assert( str_contains( $fe, "Pelanggan Khusus" ), 'Master pelanggan front-end harus punya tabel Pelanggan Khusus.' );
+		assert( str_contains( $fe, "Pelanggan Mitra" ), 'Master pelanggan front-end harus punya tabel Pelanggan Mitra.' );
 		assert( str_contains( $fe, "Pelanggan Biasa" ), 'Master pelanggan front-end harus punya tabel Pelanggan Biasa.' );
 		assert( str_contains( $fe, 'sb_fe_customer_move' ), 'Master harus punya aksi Pindah jenis pelanggan.' );
 		$admin = (string) file_get_contents( $root . 'modules/sales/Admin/SalesAdmin.php' );
 		assert( str_contains( $admin, 'sb_move_customer' ), 'Master wp-admin harus punya aksi Pindah jenis pelanggan.' );
 		assert( str_contains( $admin, 'sb_deactivate_customer' ), 'Master wp-admin harus punya aksi Hapus pelanggan.' );
 		echo "  [PASS] test_pos_special_picker_markup\n";
+	}
+
+	// ── Search daftar pelanggan (0.17.9) ──────────────────────────────────
+
+	private function salesAdmin(): SalesAdmin {
+		global $wpdb;
+		return new SalesAdmin(
+			$this->saleService(),
+			new ShiftService( $wpdb ),
+			new PdfInvoiceService(),
+			new CustomerRepository( $wpdb ),
+			new SupplierRepository( $wpdb ),
+			new AuditLogger( $wpdb ),
+			new SettingsRepository( $wpdb )
+		);
+	}
+
+	private function resetSearchRequest(): void {
+		$_GET = [];
+		$GLOBALS['_mock_caps'] = [];
+		$GLOBALS['_mock_logged_in'] = false;
+	}
+
+	private function test_admin_customers_search_box(): void {
+		$GLOBALS['_mock_logged_in'] = true;
+		$GLOBALS['_mock_caps']      = [ 'sb_view_sales' => true ];
+		$_GET = [ 's' => '' ];
+		ob_start();
+		$this->salesAdmin()->pageCustomers();
+		$html = (string) ob_get_clean();
+		assert( str_contains( $html, 'name="s"' ), 'Master pelanggan wp-admin harus punya kotak search.' );
+		assert( str_contains( $html, 'Cari kode atau nama' ), 'Kotak search wp-admin harus berplaceholder Cari kode atau nama.' );
+		assert( str_contains( $html, '>Cari</button>' ), 'Kotak search wp-admin harus punya tombol Cari.' );
+		assert( str_contains( $html, 'Pelanggan Mitra' ), 'Master pelanggan wp-admin harus memakai label Pelanggan Mitra.' );
+		assert( ! str_contains( $html, 'Pelanggan Khusus' ), 'Label lama Pelanggan Khusus tidak boleh lagi tampil di wp-admin.' );
+		$this->resetSearchRequest();
+		echo "  [PASS] test_admin_customers_search_box\n";
+	}
+
+	private function test_admin_customers_search_filters_list(): void {
+		$GLOBALS['_mock_logged_in'] = true;
+		$GLOBALS['_mock_caps']      = [ 'sb_view_sales' => true ];
+		$_GET = [ 's' => 'K01' ];
+		ob_start();
+		$this->salesAdmin()->pageCustomers();
+		$html = (string) ob_get_clean();
+		assert( str_contains( $html, 'value="K01"' ), 'Kotak search harus mempertahankan istilah yang diketik.' );
+		assert( str_contains( $html, 'PT Khusus Diskon' ), 'Search K01 harus menampilkan pelanggan berkode PLG-K01.' );
+		assert( ! str_contains( $html, 'Toko Biasa' ), 'Search K01 TIDAK boleh menampilkan pelanggan Biasa.' );
+		$_GET = [ 's' => 'Biasa' ];
+		ob_start();
+		$this->salesAdmin()->pageCustomers();
+		$html = (string) ob_get_clean();
+		assert( str_contains( $html, 'Toko Biasa' ), 'Search Biasa harus menampilkan pelanggan Biasa.' );
+		assert( ! str_contains( $html, 'PT Khusus Diskon' ), 'Search Biasa TIDAK boleh menampilkan pelanggan Mitra.' );
+		$this->resetSearchRequest();
+		echo "  [PASS] test_admin_customers_search_filters_list\n";
+	}
+
+	private function test_frontend_customers_search_box(): void {
+		$GLOBALS['_mock_logged_in'] = true;
+		$GLOBALS['_mock_caps']      = [ 'sb_view_sales' => true, 'sb_process_sale' => true ];
+		$html = SalesFrontend::render_fragment( [ 'view' => 'customers', 'customer_edit' => 0, 's' => '' ] );
+		assert( str_contains( $html, 'name="s"' ), 'Master pelanggan front-end harus punya kotak search.' );
+		assert( str_contains( $html, 'Cari kode atau nama' ), 'Kotak search front-end harus berplaceholder Cari kode atau nama.' );
+		assert( str_contains( $html, '>Cari</button>' ), 'Kotak search front-end harus punya tombol Cari.' );
+		assert( str_contains( $html, 'Pelanggan Mitra' ), 'Master pelanggan front-end harus memakai label Pelanggan Mitra.' );
+		assert( str_contains( $html, 'PT Khusus Diskon' ), 'Tanpa search, pelanggan Mitra harus tampil.' );
+		assert( str_contains( $html, 'Toko Biasa' ), 'Tanpa search, pelanggan Biasa harus tampil.' );
+		$this->resetSearchRequest();
+		echo "  [PASS] test_frontend_customers_search_box\n";
+	}
+
+	private function test_frontend_customers_search_filters_list(): void {
+		$GLOBALS['_mock_logged_in'] = true;
+		$GLOBALS['_mock_caps']      = [ 'sb_view_sales' => true, 'sb_process_sale' => true ];
+		$html = SalesFrontend::render_fragment( [ 'view' => 'customers', 'customer_edit' => 0, 's' => 'K01' ] );
+		assert( str_contains( $html, 'value="K01"' ), 'Kotak search harus mempertahankan istilah yang diketik.' );
+		assert( str_contains( $html, 'PT Khusus Diskon' ), 'Search K01 harus menampilkan pelanggan berkode PLG-K01.' );
+		assert( ! str_contains( $html, 'Toko Biasa' ), 'Search K01 TIDAK boleh menampilkan pelanggan Biasa.' );
+		$html = SalesFrontend::render_fragment( [ 'view' => 'customers', 'customer_edit' => 0, 's' => 'Biasa' ] );
+		assert( str_contains( $html, 'Toko Biasa' ), 'Search Biasa harus menampilkan pelanggan Biasa.' );
+		assert( ! str_contains( $html, 'PT Khusus Diskon' ), 'Search Biasa TIDAK boleh menampilkan pelanggan Mitra.' );
+		$this->resetSearchRequest();
+		echo "  [PASS] test_frontend_customers_search_filters_list\n";
 	}
 }

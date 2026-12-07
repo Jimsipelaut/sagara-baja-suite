@@ -18,6 +18,7 @@ class UiUxTest {
         $this->test_appbar_text_is_white_on_blue();
         $this->test_logout_button_is_solid();
         $this->test_po_quantities_use_qty();
+        $this->test_pos_no_native_alert();
     }
 
     private function test_appbar_text_is_white_on_blue(): void {
@@ -56,6 +57,20 @@ class UiUxTest {
             assert( ! str_contains( $src, "(string) \$ri['qty_received']" ), "{$rel} tidak boleh echo mentah qty_received tanda terima." );
         }
         echo "  [PASS] test_po_quantities_use_qty\n";
+    }
+
+    // ── POS 0.17.9: alert() bawaan diganti SbNotify ────────────────────────
+
+    private function test_pos_no_native_alert(): void {
+        $pos = file_get_contents( SB_PLUGIN_DIR . 'modules/sales/Frontend/PosFrontend.php' );
+        assert( $pos !== false, 'Tidak bisa membaca modules/sales/Frontend/PosFrontend.php.' );
+        $pos = (string) $pos;
+        assert( ! str_contains( $pos, 'alert(' ), 'PosFrontend.php tidak boleh lagi memakai alert() bawaan browser.' );
+        assert( str_contains( $pos, 'SbNotify.show' ), 'POS harus memakai SbNotify.show() untuk pemberitahuan.' );
+        assert( str_contains( $pos, 'sb-notify' ), 'POS harus memuat aset SbNotify.' );
+        assert( ! str_contains( $pos, 'Pelanggan Khusus' ), 'Label UI POS harus "Pelanggan Mitra", bukan "Pelanggan Khusus".' );
+        assert( str_contains( $pos, 'Pelanggan Mitra' ), 'POS harus memakai label "Pelanggan Mitra".' );
+        echo "  [PASS] test_pos_no_native_alert\n";
     }
 
     private function frontend_css(): string {

@@ -100,6 +100,7 @@ require_once __DIR__ . '/Frontend/Fase32CanvasTest.php';
 require_once __DIR__ . '/Frontend/ChangeLogNotifTest.php';
 require_once __DIR__ . '/Frontend/FaseABugfixTest.php';
 require_once __DIR__ . '/Frontend/UiUxTest.php';
+require_once __DIR__ . '/Frontend/PosNotifyPickerTest.php';
 
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
@@ -170,6 +171,7 @@ $tests = [
     'ChangeLogNotif'       => new \SagaraBaja\Tests\Frontend\ChangeLogNotifTest(),
     'FaseABugfix'          => new \SagaraBaja\Tests\Frontend\FaseABugfixTest(),
     'UiUx'                 => new \SagaraBaja\Tests\Frontend\UiUxTest(),
+    'PosNotifyPicker'      => new \SagaraBaja\Tests\Frontend\PosNotifyPickerTest(),
 ];
 
 $failed = 0;

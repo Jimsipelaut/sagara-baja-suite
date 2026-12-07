@@ -137,7 +137,7 @@ class SaleService {
 
 			$note = "Draft penjualan {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.';
 			if ( $special_discount > 0 ) {
-				$note .= ' Termasuk diskon pelanggan khusus ' . MoneyFormat::rupiah( $special_discount ) . '.';
+				$note .= ' Termasuk diskon pelanggan mitra ' . MoneyFormat::rupiah( $special_discount ) . '.';
 			}
 			ChangeLog::note( 'sales', $note );
 			DataVersion::bump( 'sales' );

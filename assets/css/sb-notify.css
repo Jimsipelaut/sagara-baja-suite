@@ -1,0 +1,111 @@
+/* SbNotify — pop-up pemberitahuan terpusat (0.17.9). Dipakai POS
+   menggantikan alert() bawaan browser. Gaya mengikuti SbConfirm:
+   biru–putih, sudut membulat, tanpa bayangan berlebihan; ikon
+   centang hijau untuk sukses, silang merah untuk gagal. */
+.sb-notify-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.55);
+    padding: 16px;
+    box-sizing: border-box;
+}
+.sb-notify-overlay.sb-notify-open { display: flex; }
+.sb-notify-dialog {
+    background: #ffffff;
+    color: #0f172a;
+    border-radius: 12px;
+    box-shadow: 0 20px 50px rgba(2, 6, 23, 0.35);
+    max-width: 420px;
+    width: 100%;
+    padding: 26px 22px 18px;
+    box-sizing: border-box;
+    font-family: inherit;
+    text-align: center;
+}
+.sb-notify-icon {
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 14px;
+}
+.sb-notify-icon-svg {
+    width: 64px;
+    height: 64px;
+    display: block;
+}
+.sb-notify-icon-circle {
+    stroke-width: 2.5;
+    stroke-dasharray: 151;
+    stroke-dashoffset: 151;
+    animation: sb-notify-draw 0.5s ease-out forwards;
+}
+.sb-notify-icon-mark {
+    stroke-width: 3.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 48;
+    stroke-dashoffset: 48;
+    animation: sb-notify-draw 0.35s 0.4s ease-out forwards;
+}
+.sb-notify-success .sb-notify-icon-circle,
+.sb-notify-success .sb-notify-icon-mark { stroke: #16a34a; }
+.sb-notify-error .sb-notify-icon-circle,
+.sb-notify-error .sb-notify-icon-mark { stroke: #dc2626; }
+@keyframes sb-notify-draw {
+    to { stroke-dashoffset: 0; }
+}
+.sb-notify-title {
+    margin: 0 0 8px;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.35;
+}
+.sb-notify-message {
+    margin: 0 0 6px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: #334155;
+}
+.sb-notify-lines {
+    margin: 10px 0 4px;
+    padding: 10px 14px;
+    list-style: none;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #0f172a;
+    text-align: left;
+}
+.sb-notify-actions {
+    display: flex;
+    justify-content: center;
+    margin-top: 16px;
+}
+.sb-notify-btn {
+    padding: 9px 28px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid #0050f0;
+    background: #0050f0;
+    color: #ffffff;
+}
+.sb-notify-btn:hover { background: #0040c0; }
+.sb-notify-btn:focus-visible {
+    outline: 2px solid #0050f0;
+    outline-offset: 2px;
+}
+.sb-notify-error .sb-notify-btn {
+    background: #dc2626;
+    border-color: #dc2626;
+}
+.sb-notify-error .sb-notify-btn:hover { background: #b91c1c; }
+.sb-notify-error .sb-notify-btn:focus-visible {
+    outline-color: #dc2626;
+}

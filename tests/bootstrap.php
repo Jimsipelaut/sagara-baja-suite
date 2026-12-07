@@ -2352,8 +2352,11 @@ class MockWPDB extends wpdb {
         // Daftar pelanggan aktif urut nama (CustomerRepository::list).
         // 0.17.2: filter jenis opsional "AND is_special = N" (tabel
         // Pelanggan Khusus / pemilih khusus).
-        if ( preg_match( "/FROM [`]?wp_sb_customers[`]? WHERE is_active = 1(?: AND is_special = (\\d+))? ORDER BY name ASC/i", $query, $m ) ) {
+        // 0.17.9: pencarian nama/kode opsional "AND (name LIKE '%...%'
+        // OR code LIKE '%...%')" (kotak search master pelanggan).
+        if ( preg_match( "/FROM [`]?wp_sb_customers[`]?\s+WHERE\s+is_active\s*=\s*1(?:\s+AND\s+is_special\s*=\s*(\d+))?(?:\s+AND\s+\(name LIKE '%([^%]*)%' OR code LIKE '%[^%]*%'\))?\s+ORDER BY name ASC/i", $query, $m ) ) {
             $special = isset( $m[1] ) && $m[1] !== '' ? (int) $m[1] : null;
+            $search  = isset( $m[2] ) && $m[2] !== '' ? $m[2] : null;
             $rows = [];
             foreach ( $this->tables['wp_sb_customers'] as $row ) {
                 if ( (int) ( $row['is_active'] ?? 1 ) !== 1 ) {
@@ -2361,6 +2364,13 @@ class MockWPDB extends wpdb {
                 }
                 if ( $special !== null && (int) ( $row['is_special'] ?? 0 ) !== $special ) {
                     continue;
+                }
+                if ( $search !== null ) {
+                    $hay_name = stripos( (string) ( $row['name'] ?? '' ), $search ) !== false;
+                    $hay_code = stripos( (string) ( $row['code'] ?? '' ), $search ) !== false;
+                    if ( ! $hay_name && ! $hay_code ) {
+                        continue;
+                    }
                 }
                 $rows[] = $row;
             }
