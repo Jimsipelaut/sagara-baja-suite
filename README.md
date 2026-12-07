@@ -216,6 +216,14 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Simpan pelanggan/supplier dan pindah pelanggan kini redirect dengan benar.** Sebelumnya `wp_redirect()` dipanggil dari dalam blok `try/catch`; di harness tes itu tertangkap dan berubah jadi pesan error (di WordPress nyata tidak terjadi apa-apa karena redirect langsung menghentikan request). Perilaku admin tidak berubah: gagal tetap menampilkan pesan error, berhasil tetap kembali ke daftar.
 - **Koreksi diagnosis:** tes yang gagal bukan penolakan Marketing — pemeriksaan cap `sb_process_sale` bekerja dan Marketing tetap ditolak saat menyimpan pelanggan; yang gagal adalah jalur sukses (redirect) yang tertelan. Keamanan akses tidak berubah.
 
+### Nama tanda tangan pelaku transaksi (sejak 0.17.8)
+
+- **Nama di blok tanda tangan kini nama pelaku transaksinya, bukan nama yang mencetak.** Berlaku di invoice resmi, nota, PO, surat jalan, dan slip gaji: nama diambil dari akun pelaku saat transaksi dilakukan (pelaku tersimpan bersama dokumen), jadi mencetak ulang sebagai orang lain tidak mengubah nama yang tercetak.
+- **Bila akun pelaku tertaut ke data karyawan, tampil nama karyawannya; bila belum tertaut, tampil jabatannya saja** (mis. "Marketing", "Admin") — bukan nama akun WordPress. Bila tidak ada pelaku sama sekali, blok tetap garis kosong.
+- **PO.** Urutan tidak berubah: penyetuju Marketing, lalu pembuat Marketing, lalu user Marketing yang ditunjuk (ID terkecil); hanya sumber namanya yang kini mengikuti aturan di atas.
+- **Surat jalan.** Nama driver tetap snapshot dari data karyawan saat surat jalan dibuat; bila snapshot kosong, nama diambil dari data karyawan drivernya, dan bila data karyawan itu sudah dihapus tampil "Driver". Tanpa driver, kotak kendaraan tetap menampilkan "—".
+- **Slip gaji.** "Diterima oleh" tetap nama karyawan penerima (snapshot saat gaji dihitung). "Hormat Kami" kini diisi nama pengunci periode gaji (nama karyawan tertaut, atau label perannya bila belum tertaut); slip periode yang belum dikunci tetap garis kosong.
+
 ### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
 
 Atas instruksi pemilik toko, **setiap penjualan baru wajib terikat ke pelanggan terdaftar** — tidak ada lagi konsep "pelanggan umum":

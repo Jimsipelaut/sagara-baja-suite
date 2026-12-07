@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Sales\Frontend;
 use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
+use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
@@ -572,10 +573,9 @@ class SalesFrontend {
 		$store    = ( new SettingsRepository( $GLOBALS['wpdb'] ) )->all();
 		$customer = $sale['customer_id'] ? self::customers()->find( (int) $sale['customer_id'] ) : null;
 
-		$issuer      = ! empty( $note['created_by'] ) ? get_userdata( (int) $note['created_by'] ) : false;
-		$issuer_name = $issuer ? $issuer->display_name : null;
+		$issuer_name = ActorName::issuerNameForDeliveryNote( $note, $GLOBALS['wpdb'] );
 
-		echo ( new DeliveryNotePrintService() )->render( $note, $sale, $items, $store, $customer, $issuer_name );
+		echo ( new DeliveryNotePrintService() )->render( $note, $sale, $items, $store, $customer, $issuer_name, $GLOBALS['wpdb'] );
 		exit;
 	}
 

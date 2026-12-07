@@ -39,6 +39,8 @@ class MarketingPoPrintTest {
 		$this->test_no_marketing_user_returns_null();
 		$this->test_render_shows_marketing_name();
 		$this->test_marketing_tiles_and_nav();
+		$this->test_linked_employee_name_wins_over_display_name();
+		$this->test_viewer_print_does_not_change_po_signature();
 		$GLOBALS['_mock_users'] = [];
 	}
 
@@ -170,28 +172,28 @@ class MarketingPoPrintTest {
 	private function test_approver_marketing_wins(): void {
 		$po   = $this->make_po( 11, 10 );
 		$name = PoPrintService::marketingNameForPo( $po );
-		assert( $name === 'Rina Marketing', "Penyetuju Marketing harus dipakai. Dapat: " . var_export( $name, true ) );
+		assert( $name === 'Marketing', "Penyetuju Marketing tanpa karyawan tertaut harus tampil jabatannya ('Marketing'), bukan display_name. Dapat: " . var_export( $name, true ) );
 		echo "  [PASS] test_approver_marketing_wins\n";
 	}
 
 	private function test_creator_marketing_when_approver_not_marketing(): void {
 		$po   = $this->make_po( 10, 11 );
 		$name = PoPrintService::marketingNameForPo( $po );
-		assert( $name === 'Rina Marketing', "Pembuat Marketing harus dipakai bila penyetuju bukan Marketing. Dapat: " . var_export( $name, true ) );
+		assert( $name === 'Marketing', "Pembuat Marketing tanpa karyawan tertaut harus tampil jabatannya ('Marketing'), bukan display_name. Dapat: " . var_export( $name, true ) );
 		echo "  [PASS] test_creator_marketing_when_approver_not_marketing\n";
 	}
 
 	private function test_approver_beats_creator_when_both_marketing(): void {
 		$po   = $this->make_po( 12, 10 );
 		$name = PoPrintService::marketingNameForPo( $po );
-		assert( $name === 'Rina Marketing', "Bila pembuat DAN penyetuju Marketing, penyetujulah yang mengesahkan PO. Dapat: " . var_export( $name, true ) );
+		assert( $name === 'Marketing', "Bila pembuat DAN penyetuju Marketing tanpa karyawan tertaut, tampil jabatannya ('Marketing'). Dapat: " . var_export( $name, true ) );
 		echo "  [PASS] test_approver_beats_creator_when_both_marketing\n";
 	}
 
 	private function test_designated_marketing_when_neither_actor(): void {
 		$po   = $this->make_po( 11, 11 );
 		$name = PoPrintService::marketingNameForPo( $po );
-		assert( $name === 'Rina Marketing', "Bukan pembuat/penyetuju: pakai user Marketing yang ditunjuk (ID terkecil, 10 sebelum 12). Dapat: " . var_export( $name, true ) );
+		assert( $name === 'Marketing', "Bukan pembuat/penyetuju: pakai user Marketing yang ditunjuk (ID terkecil, 10 sebelum 12) — tanpa karyawan tertaut tampil 'Marketing'. Dapat: " . var_export( $name, true ) );
 		echo "  [PASS] test_designated_marketing_when_neither_actor\n";
 	}
 
@@ -231,6 +233,78 @@ class MarketingPoPrintTest {
 		assert( str_contains( $seg_null, '(____________________)' ), 'Tanpa nama Marketing, bloknya tetap garis kosong.' );
 		assert( substr_count( $html_null, '(____________________)' ) === 3, 'Tanpa nama, ketiga blok tanda tangan bergaris kosong.' );
 		echo "  [PASS] test_render_shows_marketing_name\n";
+	}
+
+	/**
+	 * Tautkan satu karyawan ke satu akun login (0.17.8): nama yang
+	 * tercetak harus nama karyawan ini, bukan display_name akunnya.
+	 */
+	private function seedLinkedEmployee( int $id, string $name, int $user_id ): void {
+		global $wpdb;
+		$wpdb->insert( $wpdb->prefix . 'sb_employees', [
+			'id'            => $id,
+			'employee_code' => 'KRY-' . $id,
+			'name'          => $name,
+			'position'      => 'Marketing',
+			'user_id'       => $user_id,
+			'is_active'     => 1,
+		] );
+	}
+
+	private function test_linked_employee_name_wins_over_display_name(): void {
+		$this->seedLinkedEmployee( 900, 'Rina Wijaya', 10 );
+		$this->seedLinkedEmployee( 901, 'Budi Santoso', 12 );
+
+		// Penyetuju tertaut → nama karyawannya, bukan 'Rina Marketing'.
+		$po   = $this->make_po( 11, 10 );
+		$name = PoPrintService::marketingNameForPo( $po );
+		assert( $name === 'Rina Wijaya', "Penyetuju Marketing yang tertaut harus tampil nama karyawannya. Dapat: " . var_export( $name, true ) );
+
+		// Pembuat tertaut → nama karyawannya.
+		$po   = $this->make_po( 10, 11 );
+		$name = PoPrintService::marketingNameForPo( $po );
+		assert( $name === 'Rina Wijaya', "Pembuat Marketing yang tertaut harus tampil nama karyawannya. Dapat: " . var_export( $name, true ) );
+
+		// Bukan pelaku: user yang ditunjuk (ID terkecil, 10) tertaut.
+		$po   = $this->make_po( 11, 11 );
+		$name = PoPrintService::marketingNameForPo( $po );
+		assert( $name === 'Rina Wijaya', "User Marketing yang ditunjuk dan tertaut harus tampil nama karyawannya. Dapat: " . var_export( $name, true ) );
+
+		// Nama mengikuti PELAKUNYA, bukan user Marketing pertama: bila
+		// penyetujunya Budi (12), yang tampil nama Budi.
+		$po   = $this->make_po( 11, 12 );
+		$name = PoPrintService::marketingNameForPo( $po );
+		assert( $name === 'Budi Santoso', "Penyetuju Budi yang tertaut harus tampil nama karyawannya, bukan Rina. Dapat: " . var_export( $name, true ) );
+		echo "  [PASS] test_linked_employee_name_wins_over_display_name\n";
+	}
+
+	private function test_viewer_print_does_not_change_po_signature(): void {
+		$po_a = $this->make_po( 11, 10 );
+		$po_b = $this->make_po( 11, 12 );
+
+		$name_a = PoPrintService::marketingNameForPo( $po_a );
+		$name_b = PoPrintService::marketingNameForPo( $po_b );
+		assert( $name_a === 'Rina Wijaya' && $name_b === 'Budi Santoso', "Dua PO dengan penyetuju berbeda harus membawa namanya masing-masing. Dapat: A=" . var_export( $name_a, true ) . " B=" . var_export( $name_b, true ) );
+
+		// Penonton (bukan pelaku) ikut terdaftar lalu mencetak ulang:
+		// nama tidak boleh berubah atau tertukar.
+		$GLOBALS['_mock_users'][20] = [ 'display_name' => 'Penonton', 'user_login' => 'penonton', 'roles' => [ Roles::ROLE_ADMIN ] ];
+		assert( PoPrintService::marketingNameForPo( $po_a ) === 'Rina Wijaya', 'Cetak ulang PO A oleh penonton harus tetap Rina Wijaya.' );
+		assert( PoPrintService::marketingNameForPo( $po_b ) === 'Budi Santoso', 'Cetak ulang PO B oleh penonton harus tetap Budi Santoso.' );
+
+		$store    = [ 'store_name' => 'Sagara Baja' ];
+		$supplier = [ 'name' => 'PT Krakatau Steel', 'address' => 'Jl. Baja No. 1', 'phone' => '021-999' ];
+		$svc      = new PoPrintService();
+		$base_po  = [
+			'po_date' => date( 'Y-m-d' ), 'status' => 'disetujui',
+			'subtotal' => 500000, 'grand_total' => 500000, 'paid_amount' => 0, 'discount_amount' => 0,
+		];
+		$html_a = $svc->render( array_merge( $base_po, [ 'doc_number' => 'PO-SB/2026/00001' ] ), [], $supplier, $store, $name_a );
+		$html_b = $svc->render( array_merge( $base_po, [ 'doc_number' => 'PO-SB/2026/00002' ] ), [], $supplier, $store, $name_b );
+		assert( str_contains( $html_a, '(Rina Wijaya)' ) && ! str_contains( $html_a, 'Budi Santoso' ), 'Cetakan PO A harus memuat Rina Wijaya saja.' );
+		assert( str_contains( $html_b, '(Budi Santoso)' ) && ! str_contains( $html_b, 'Rina Wijaya' ), 'Cetakan PO B harus memuat Budi Santoso saja.' );
+		unset( $GLOBALS['_mock_users'][20] );
+		echo "  [PASS] test_viewer_print_does_not_change_po_signature\n";
 	}
 
 	private function test_marketing_tiles_and_nav(): void {

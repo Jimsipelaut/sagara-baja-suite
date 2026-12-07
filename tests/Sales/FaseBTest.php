@@ -3,6 +3,7 @@ namespace SagaraBaja\Tests\Sales;
 
 use SagaraBaja\Core\Database\Migrations\Migration_020_SpecialCustomers;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Purchasing\Services\PoPrintService;
 use SagaraBaja\Modules\Sales\Frontend\SalesFrontend;
@@ -248,16 +249,29 @@ class FaseBTest {
 		$shift_id = $shifts->open( 2, 1, 0, 'Shift uji Fase B' );
 
 		// Penjualan di shift kasir #2 tapi cashier_user_id dokumen = 1
-		// → nama yang tercetak harus kasir shift (#2), bukan dokumen.
+		// → nama yang tercetak harus kasir shift, bukan dokumen.
+		// 0.17.8: akun 2 belum tertaut ke karyawan, jadi yang tampil
+		// jabatannya saja ("Kasir"), bukan display_name WordPress.
 		$name = PdfInvoiceService::cashierNameForSale(
 			[ 'shift_id' => $shift_id, 'cashier_user_id' => 1 ],
 			$wpdb
 		);
-		assert( $name === 'Kasir #2', "Kasir cetakan harus dari shift (Kasir #2). Dapat: {$name}." );
+		assert( $name === 'Kasir', "Kasir shift belum tertaut harus tampil 'Kasir'. Dapat: {$name}." );
 
-		// Tanpa shift → jatuh ke cashier_user_id dokumen.
+		// Kasir shift yang SUDAH tertaut ke karyawan → nama karyawan.
+		( new EmployeeRepository( $wpdb ) )->create( [
+			'name' => 'Putri Novy Yani', 'position' => 'Kasir', 'user_id' => 2,
+		] );
+		$name_linked = PdfInvoiceService::cashierNameForSale(
+			[ 'shift_id' => $shift_id, 'cashier_user_id' => 1 ],
+			$wpdb
+		);
+		assert( $name_linked === 'Putri Novy Yani', "Kasir shift tertaut harus tampil nama karyawan. Dapat: {$name_linked}." );
+
+		// Tanpa shift → jatuh ke cashier_user_id dokumen (akun 1
+		// belum tertaut → "Kasir").
 		$name2 = PdfInvoiceService::cashierNameForSale( [ 'shift_id' => 0, 'cashier_user_id' => 1 ], $wpdb );
-		assert( $name2 === 'Owner Sagara', "Tanpa shift, kasir cetakan = kasir dokumen. Dapat: {$name2}." );
+		assert( $name2 === 'Kasir', "Tanpa shift, kasir cetakan = kasir dokumen ('Kasir'). Dapat: {$name2}." );
 
 		// Tanpa keduanya → null (garis kosong di cetakan).
 		$name3 = PdfInvoiceService::cashierNameForSale( [ 'shift_id' => 0, 'cashier_user_id' => 0 ], $wpdb );

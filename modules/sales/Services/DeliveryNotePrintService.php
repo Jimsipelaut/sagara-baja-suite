@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Sales\Services;
 
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 
 /**
  * DeliveryNotePrintService
@@ -29,6 +30,42 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
 class DeliveryNotePrintService {
 
 	/**
+	 * Nama driver untuk kotak kendaraan surat jalan (0.17.8).
+	 *
+	 * driver_name di baris surat jalan adalah SNAPSHOT teks dari data
+	 * karyawan (diisi DeliveryNoteService::resolveTransport dari
+	 * $driver['name']) — snapshot itu sudah nama karyawan, jadi
+	 * dipakai apa adanya dan tidak pernah diganti nama siapa pun
+	 * yang sedang mencetak. Hanya bila snapshot kosong, nama
+	 * diambil dari data karyawan lewat driver_employee_id:
+	 * karyawan ditemukan → namanya; karyawan tidak ditemukan
+	 * (dihapus) → label jabatan "Driver"; tanpa driver sama sekali
+	 * (employee_id kosong) → null, sehingga kotak kendaraan tetap
+	 * menampilkan "—" seperti sebelumnya.
+	 *
+	 * @param array $note Baris dari sb_delivery_notes.
+	 * @param \wpdb|null $wpdb Koneksi database (null = $GLOBALS['wpdb']).
+	 */
+	public static function driverNameForNote( array $note, ?\wpdb $wpdb = null ): ?string {
+		$snapshot = trim( (string) ( $note['driver_name'] ?? '' ) );
+		if ( $snapshot !== '' ) {
+			return $snapshot;
+		}
+		$employee_id = (int) ( $note['driver_employee_id'] ?? 0 );
+		if ( $employee_id <= 0 ) {
+			return null;
+		}
+		$db = $wpdb ?? ( $GLOBALS['wpdb'] ?? null );
+		if ( $db !== null ) {
+			$employee = ( new EmployeeRepository( $db ) )->find( $employee_id );
+			if ( $employee !== null && trim( (string) ( $employee['name'] ?? '' ) ) !== '' ) {
+				return (string) $employee['name'];
+			}
+		}
+		return 'Driver';
+	}
+
+	/**
 	 * Render HTML surat jalan.
 	 *
 	 * @param array $note    Baris dari sb_delivery_notes.
@@ -37,8 +74,9 @@ class DeliveryNotePrintService {
 	 * @param array $store   Profil toko dari sb_settings.
 	 * @param array|null $customer Baris dari sb_customers (null = umum).
 	 * @param string|null $issuer_name Nama terang penerbit (untuk blok Hormat Kami).
+	 * @param \wpdb|null $wpdb Koneksi database untuk nama driver (null = $GLOBALS['wpdb']).
 	 */
-	public function render( array $note, array $sale, array $items, array $store, ?array $customer = null, ?string $issuer_name = null ): string {
+	public function render( array $note, array $sale, array $items, array $store, ?array $customer = null, ?string $issuer_name = null, ?\wpdb $wpdb = null ): string {
 		$doc_no = esc_html( $note['doc_number'] );
 		$issued = strtotime( (string) ( $note['issued_at'] ?? $note['created_at'] ?? 'now' ) );
 		$date   = esc_html( date( 'd/m/Y', $issued ) );
@@ -99,8 +137,12 @@ class DeliveryNotePrintService {
 </div>";
 
 		// ── Kendaraan / Driver ─────────────────────────────────────────────
+		// Nama driver dari driverNameForNote(): snapshot bila ada, bila
+		// kosong nama karyawan lewat driver_employee_id, bila tidak ada
+		// driver sama sekali null → tampil "—" (0.17.8).
 		$vehicle = esc_html( $note['vehicle_no'] ?? '' );
-		$driver  = esc_html( $note['driver_name'] ?? '' );
+		$driver_name = self::driverNameForNote( $note, $wpdb );
+		$driver  = $driver_name !== null ? esc_html( $driver_name ) : '';
 		$vehicle_line = trim( implode( ' — ', array_filter( [
 			$vehicle !== '' ? 'No. Kendaraan: ' . $vehicle : '',
 			$driver !== '' ? 'Driver: ' . $driver : '',

@@ -972,7 +972,7 @@ class PurchasingFrontend {
 		// 0.17.3: blok Marketing terisi dari data (penyetuju/pembuat
 		// Marketing, lalu user sb_marketing yang ditunjuk; null = garis
 		// kosong bila belum ada user Marketing sama sekali).
-		$marketing_name = PoPrintService::marketingNameForPo( $po );
+		$marketing_name = PoPrintService::marketingNameForPo( $po, $GLOBALS['wpdb'] );
 
 		echo ( new PoPrintService() )->render( $po, $items, $supplier, $store, $marketing_name );
 		exit;

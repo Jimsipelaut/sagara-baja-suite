@@ -42,6 +42,7 @@ require_once __DIR__ . '/Sales/SalesAccessControlTest.php';
 require_once __DIR__ . '/Sales/CapabilitiesF7Test.php';
 require_once __DIR__ . '/Sales/CustomerRequiredTest.php';
 require_once __DIR__ . '/Sales/FaseBTest.php';
+require_once __DIR__ . '/Sales/ActorSignatureTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -129,6 +130,7 @@ $tests = [
     'CapabilitiesF7'       => new \SagaraBaja\Tests\Sales\CapabilitiesF7Test(),
     'CustomerRequired'     => new \SagaraBaja\Tests\Sales\CustomerRequiredTest(),
     'FaseB'                => new \SagaraBaja\Tests\Sales\FaseBTest(),
+    'ActorSignature'       => new \SagaraBaja\Tests\Sales\ActorSignatureTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),

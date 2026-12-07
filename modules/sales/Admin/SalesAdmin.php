@@ -9,6 +9,7 @@ use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
@@ -797,10 +798,9 @@ class SalesAdmin {
 		$store    = $this->settings->all();
 		$customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
 
-		$issuer      = ! empty( $note['created_by'] ) ? get_userdata( (int) $note['created_by'] ) : false;
-		$issuer_name = $issuer ? $issuer->display_name : null;
+		$issuer_name = ActorName::issuerNameForDeliveryNote( $note, $GLOBALS['wpdb'] );
 
-		echo $this->delivery_print->render( $note, $sale, $items, $store, $customer, $issuer_name );
+		echo $this->delivery_print->render( $note, $sale, $items, $store, $customer, $issuer_name, $GLOBALS['wpdb'] );
 		exit;
 	}
 }
