@@ -193,7 +193,7 @@ Atas temuan audit hak akses 7 Des 2026 (F1, F5, F3):
 
 - **Scan tidak bisa titip absen.** `AttendanceAdmin::handle_scan()` mengambil identitas selalu dari akun login yang ditautkan ke data karyawan — `employee_id` dari POST diabaikan, baik dari halaman front-end maupun dari request langsung ke admin-post. Hanya pemegang `sb_manage_employees` yang boleh scan atas nama karyawan lain (cabang wp-admin). `redirect_to` tetap hanya menentukan tujuan redirect.
 - **Check-in/out manual.** Atas nama karyawan lain wajib `sb_manage_employees`; diri sendiri tetap boleh dengan `sb_record_attendance` (identitas dari akun tertaut).
-- **Izin/cuti.** Mengajukan atas nama orang lain wajib `sb_manage_employees` atau `sb_approve_leave`; non-manajer hanya untuk diri sendiri.
+- **Izin/cuti.** Mengajukan atas nama orang lain wajib `sb_manage_employees` atau `sb_approve_leave`; non-manajer hanya untuk diri sendiri. Di form pengajuan izin front-end (/karyawan/), dropdown karyawan non-manajer hanya berisi dirinya sendiri; akun yang belum ditautkan ke data karyawan melihat pesan penautan, bukan dropdown kosong.
 - **Ekspor CSV absensi.** Kini memakai `sb_view_employees` — hanya Owner dan SB Admin.
 - **Bukan temuan (F4):** rekap absensi dan daftar izin semua karyawan sengaja terlihat semua peran — owner, kasir, marketing, dan driver semuanya karyawan (keputusan user 7 Des 2026).
 

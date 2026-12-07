@@ -16,10 +16,17 @@ use SagaraBaja\Modules\Hr\Frontend\HrFrontend;
  * status pengajuan; tautan scan menunjuk halaman Scan Absensi
  * front-end (/scan-absensi/); pembuatan halaman /karyawan/ idempoten;
  * hook terdaftar.
+ *
+ * 0.17.6, temuan audit F3 front-end: pengajuan izin/cuti atas nama
+ * rekan ditolak untuk non-manajer (diri sendiri boleh, manajer dan
+ * penyetuju boleh, akun belum tertaut ditolak); dropdown form izin
+ * non-manajer hanya berisi dirinya sendiri (manajer melihat semua
+ * karyawan aktif, akun belum tertaut melihat pesan penautan).
  */
 class HrFrontendTest {
 
 	private int $employee_id = 0;
+	private int $other_id = 0;
 	private int $leave_id = 0;
 
 	public function run(): void {
@@ -30,6 +37,13 @@ class HrFrontendTest {
 		$this->test_recap_and_leaves_for_attendance_cap();
 		$this->test_decide_buttons_only_for_approve_cap();
 		$this->test_leave_decision_flow();
+		$this->test_leave_submit_untuk_rekan_ditolak();
+		$this->test_leave_submit_diri_sendiri_boleh();
+		$this->test_leave_submit_manajer_untuk_orang_lain_boleh();
+		$this->test_leave_submit_penyetuju_untuk_orang_lain_boleh();
+		$this->test_form_izin_non_manajer_hanya_diri_sendiri();
+		$this->test_form_izin_manajer_melihat_semua_karyawan();
+		$this->test_leave_submit_akun_belum_tertaut_ditolak();
 		$this->test_register_hooks();
 		$this->test_ensure_page_idempotent();
 	}
@@ -55,8 +69,10 @@ class HrFrontendTest {
 		$this->resetState();
 
 		$repo = new EmployeeRepository();
-		$this->employee_id = $repo->create( [ 'name' => 'Budi Santoso', 'position' => 'Kasir', 'base_salary' => 3000000 ] );
-		$repo->create( [ 'name' => 'Sari Wulandari', 'position' => 'Petugas Gudang', 'base_salary' => 2500000 ] );
+		// Budi tertaut ke akun login harness (get_current_user_id()
+		// mock selalu 1) — ia "diri sendiri" di tes F3 front-end.
+		$this->employee_id = $repo->create( [ 'name' => 'Budi Santoso', 'position' => 'Kasir', 'base_salary' => 3000000, 'user_id' => 1 ] );
+		$this->other_id    = $repo->create( [ 'name' => 'Sari Wulandari', 'position' => 'Petugas Gudang', 'base_salary' => 2500000 ] );
 
 		$service = new AttendanceService();
 		$today   = date( 'Y-m-d' );
@@ -144,6 +160,108 @@ class HrFrontendTest {
 		$html = HrFrontend::render_shortcode();
 		assert( ! str_contains( $html, 'sb_fe_leave_decide' ), 'Pengajuan yang sudah diputuskan tidak boleh menampilkan tombol lagi.' );
 		echo "  [PASS] test_leave_decision_flow\n";
+	}
+
+	private function future_date( int $days ): string {
+		return date( 'Y-m-d', strtotime( '+' . $days . ' days' ) );
+	}
+
+	private function leave_post( int $employee_id, string $start, string $reason ): array {
+		return [
+			'employee_id' => $employee_id,
+			'type'        => 'izin',
+			'start_date'  => $start,
+			'end_date'    => $start,
+			'reason'      => $reason,
+		];
+	}
+
+	private function find_leave_by_reason( string $reason ): ?array {
+		foreach ( ( new AttendanceService() )->listLeaves() as $leave ) {
+			if ( (string) ( $leave['reason'] ?? '' ) === $reason ) {
+				return $leave;
+			}
+		}
+		return null;
+	}
+
+	private function leave_employee_select( string $html ): string {
+		if ( preg_match( '/<select name="employee_id".*?<\/select>/s', $html, $m ) ) {
+			return $m[0];
+		}
+		return '';
+	}
+
+	private function test_leave_submit_untuk_rekan_ditolak(): void {
+		// F3 front-end: non-manajer mengajukan izin atas nama Sari ditolak.
+		$this->loginWithCaps( [ 'sb_record_attendance' ] );
+		try {
+			HrFrontend::processLeaveSubmit( $this->leave_post( $this->other_id, $this->future_date( 21 ), 'Tes izin rekan ditolak' ) );
+			assert( false, 'Pengajuan izin atas nama rekan harus ditolak untuk non-manajer.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( str_contains( $e->getMessage(), 'diri sendiri' ), 'Pesan penolakan harus menyebut hanya untuk diri sendiri. Didapat: ' . $e->getMessage() );
+		}
+		assert( $this->find_leave_by_reason( 'Tes izin rekan ditolak' ) === null, 'Pengajuan yang ditolak tidak boleh tersimpan.' );
+		echo "  [PASS] test_leave_submit_untuk_rekan_ditolak\n";
+	}
+
+	private function test_leave_submit_diri_sendiri_boleh(): void {
+		$this->loginWithCaps( [ 'sb_record_attendance' ] );
+		$result = HrFrontend::processLeaveSubmit( $this->leave_post( $this->employee_id, $this->future_date( 22 ), 'Tes izin diri sendiri' ) );
+		assert( $result['message'] === 'Pengajuan izin/cuti berhasil dikirim.', 'Pengajuan izin diri sendiri harus berhasil.' );
+		$leave = $this->find_leave_by_reason( 'Tes izin diri sendiri' );
+		assert( $leave !== null && (int) $leave['employee_id'] === $this->employee_id, 'Pengajuan diri sendiri harus tersimpan atas nama Budi.' );
+		echo "  [PASS] test_leave_submit_diri_sendiri_boleh\n";
+	}
+
+	private function test_leave_submit_manajer_untuk_orang_lain_boleh(): void {
+		$this->loginWithCaps( [ 'sb_record_attendance', 'sb_manage_employees' ] );
+		$result = HrFrontend::processLeaveSubmit( $this->leave_post( $this->other_id, $this->future_date( 23 ), 'Tes izin manajer untuk Sari' ) );
+		assert( $result['message'] === 'Pengajuan izin/cuti berhasil dikirim.', 'Pengajuan izin manajer atas nama orang lain harus berhasil.' );
+		$leave = $this->find_leave_by_reason( 'Tes izin manajer untuk Sari' );
+		assert( $leave !== null && (int) $leave['employee_id'] === $this->other_id, 'Pengajuan manajer harus tersimpan atas nama Sari.' );
+		echo "  [PASS] test_leave_submit_manajer_untuk_orang_lain_boleh\n";
+	}
+
+	private function test_leave_submit_penyetuju_untuk_orang_lain_boleh(): void {
+		$this->loginWithCaps( [ 'sb_record_attendance', 'sb_approve_leave' ] );
+		$result = HrFrontend::processLeaveSubmit( $this->leave_post( $this->other_id, $this->future_date( 24 ), 'Tes izin penyetuju untuk Sari' ) );
+		assert( $result['message'] === 'Pengajuan izin/cuti berhasil dikirim.', 'Pengajuan izin penyetuju atas nama orang lain harus berhasil.' );
+		$leave = $this->find_leave_by_reason( 'Tes izin penyetuju untuk Sari' );
+		assert( $leave !== null && (int) $leave['employee_id'] === $this->other_id, 'Pengajuan penyetuju harus tersimpan atas nama Sari.' );
+		echo "  [PASS] test_leave_submit_penyetuju_untuk_orang_lain_boleh\n";
+	}
+
+	private function test_form_izin_non_manajer_hanya_diri_sendiri(): void {
+		$this->loginWithCaps( [ 'sb_record_attendance' ] );
+		$select = $this->leave_employee_select( HrFrontend::render_shortcode() );
+		assert( $select !== '', 'Form izin harus menampilkan pemilih karyawan.' );
+		assert( str_contains( $select, 'Budi Santoso' ), 'Pemilih karyawan non-manajer harus berisi dirinya sendiri.' );
+		assert( ! str_contains( $select, 'Sari Wulandari' ), 'Pemilih karyawan non-manajer TIDAK boleh berisi rekan.' );
+		echo "  [PASS] test_form_izin_non_manajer_hanya_diri_sendiri\n";
+	}
+
+	private function test_form_izin_manajer_melihat_semua_karyawan(): void {
+		$this->loginWithCaps( [ 'sb_record_attendance', 'sb_manage_employees' ] );
+		$select = $this->leave_employee_select( HrFrontend::render_shortcode() );
+		assert( str_contains( $select, 'Budi Santoso' ) && str_contains( $select, 'Sari Wulandari' ), 'Pemilih karyawan manajer harus berisi semua karyawan aktif.' );
+		echo "  [PASS] test_form_izin_manajer_melihat_semua_karyawan\n";
+	}
+
+	private function test_leave_submit_akun_belum_tertaut_ditolak(): void {
+		( new EmployeeRepository() )->update( $this->employee_id, [ 'user_id' => null ] );
+		$this->loginWithCaps( [ 'sb_record_attendance' ] );
+		try {
+			HrFrontend::processLeaveSubmit( $this->leave_post( $this->employee_id, $this->future_date( 25 ), 'Tes izin akun belum tertaut' ) );
+			assert( false, 'Pengajuan izin akun belum tertaut harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( str_contains( $e->getMessage(), 'ditautkan' ), 'Pesan penolakan harus menyebut akun belum ditautkan. Didapat: ' . $e->getMessage() );
+		}
+		$html = HrFrontend::render_shortcode();
+		assert( ! str_contains( $html, '<select name="employee_id"' ), 'Form izin akun belum tertaut TIDAK boleh menampilkan pemilih karyawan.' );
+		assert( str_contains( $html, 'belum ditautkan ke data karyawan' ), 'Form izin akun belum tertaut harus menampilkan pesan penautan.' );
+		( new EmployeeRepository() )->update( $this->employee_id, [ 'user_id' => 1 ] );
+		echo "  [PASS] test_leave_submit_akun_belum_tertaut_ditolak\n";
 	}
 
 	private function test_register_hooks(): void {
