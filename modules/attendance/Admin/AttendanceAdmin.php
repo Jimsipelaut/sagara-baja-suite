@@ -20,6 +20,11 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Pemetaan capability (mengikuti Roles.php yang sudah ada):
  * halaman + pencatatan memakai sb_record_attendance; tombol
  * Setujui/Tolak izin memakai sb_approve_leave (hanya Owner/Admin).
+ * Identitas pencatatan (scan, check-in/out manual, izin/cuti)
+ * selalu dari akun yang login, kecuali pemegang sb_manage_employees
+ * (boleh atas nama karyawan lain) dan — khusus pengajuan izin/cuti —
+ * pemegang sb_approve_leave; ekspor CSV absensi memakai
+ * sb_view_employees (hanya Owner/Admin).
  */
 class AttendanceAdmin {
 	public static function register(): void {
@@ -60,7 +65,7 @@ class AttendanceAdmin {
 
 		check_admin_referer( 'sb_attendance_checkin_action', 'sb_attendance_checkin_nonce' );
 
-		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$employee_id = self::resolve_self_employee_id( isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0, current_user_can( Capabilities::MANAGE_EMPLOYEES ), __( 'Anda hanya boleh mencatat absensi untuk diri sendiri.', 'sagara-baja-suite' ), self::posted_redirect_context() );
 		$when        = self::posted_datetime( 'checkin_at' );
 		$service     = new AttendanceService();
 
@@ -83,7 +88,7 @@ class AttendanceAdmin {
 
 		check_admin_referer( 'sb_attendance_checkout_action', 'sb_attendance_checkout_nonce' );
 
-		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$employee_id = self::resolve_self_employee_id( isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0, current_user_can( Capabilities::MANAGE_EMPLOYEES ), __( 'Anda hanya boleh mencatat absensi untuk diri sendiri.', 'sagara-baja-suite' ), self::posted_redirect_context() );
 		$when        = self::posted_datetime( 'checkout_at' );
 		$service     = new AttendanceService();
 
@@ -106,7 +111,7 @@ class AttendanceAdmin {
 
 		check_admin_referer( 'sb_leave_save_action', 'sb_leave_save_nonce' );
 
-		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$employee_id = self::resolve_self_employee_id( isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0, current_user_can( Capabilities::MANAGE_EMPLOYEES ) || current_user_can( Capabilities::APPROVE_LEAVE ), __( 'Anda hanya boleh mengajukan izin/cuti untuk diri sendiri.', 'sagara-baja-suite' ), [ 'view' => 'leaves' ] );
 		$type        = isset( $_POST['type'] ) ? sanitize_text_field( wp_unslash( $_POST['type'] ) ) : '';
 		$start_date  = isset( $_POST['start_date'] ) ? sanitize_text_field( wp_unslash( $_POST['start_date'] ) ) : '';
 		$end_date    = isset( $_POST['end_date'] ) ? sanitize_text_field( wp_unslash( $_POST['end_date'] ) ) : '';
@@ -155,19 +160,21 @@ class AttendanceAdmin {
 
 		check_admin_referer( 'sb_scan_attendance_action', 'sb_scan_attendance_nonce' );
 
-		// Mode front-end (halaman /scan-absensi/): identitas pegawai
-		// diambil dari akun yang sedang login, BUKAN dari POST —
-		// employee_id yang dikirim form diabaikan supaya tidak bisa
-		// titip absen lewat POST buatan.
+		// Identitas scan SELALU dari akun yang sedang login, apa pun
+		// isi POST dan dari mana pun request datang — employee_id
+		// yang dikirim form diabaikan supaya tidak bisa titip absen
+		// lewat POST buatan. Hanya pemegang MANAGE_EMPLOYEES yang
+		// boleh scan atas nama karyawan lain (cabang wp-admin).
+		// redirect_to tetap dipakai hanya sebagai tujuan redirect.
 		$frontend_url = self::validated_frontend_redirect();
-		if ( $frontend_url !== null ) {
+		if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		} else {
 			$linked = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
 			if ( ! $linked ) {
 				self::redirect_scan_outcome( 'error', __( 'Akun Anda belum ditautkan ke data karyawan. Minta admin menautkannya di halaman Karyawan.', 'sagara-baja-suite' ), [], 'sb-scan-absensi', $frontend_url );
 			}
 			$employee_id = (int) $linked['id'];
-		} else {
-			$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
 		}
 
 		$barcode_value = isset( $_POST['barcode_value'] ) ? sanitize_text_field( wp_unslash( $_POST['barcode_value'] ) ) : '';
@@ -192,6 +199,27 @@ class AttendanceAdmin {
 		AuditLogger::log( 'attendance_scan', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'action' => $result['action'], 'status' => $result['status'], 'distance_m' => $result['distance_m'], 'barcode_id' => $result['barcode_id'] ] );
 
 		self::redirect_scan_outcome( 'notice', $result['action'] === 'check_out' ? 'scanout' : 'scanin', [ 'employee_id' => $employee_id, 'scan_status' => $result['status'] ], 'sb-scan-absensi', $frontend_url );
+	}
+
+	/**
+	 * employee_id untuk pencatatan manual: bila $may_act_for_others
+	 * (pemegang MANAGE_EMPLOYEES, atau — khusus izin/cuti — pemegang
+	 * APPROVE_LEAVE), ID dari POST dipakai apa adanya; bila tidak,
+	 * identitas selalu dari akun yang login. POST kosong (0) berarti
+	 * diri sendiri. Pelanggaran dialihkan dengan pesan error.
+	 */
+	private static function resolve_self_employee_id( int $posted_id, bool $may_act_for_others, string $other_message, array $error_context ): int {
+		if ( $may_act_for_others ) {
+			return $posted_id;
+		}
+		$linked = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
+		if ( ! $linked ) {
+			self::redirect_with_error( __( 'Akun Anda belum ditautkan ke data karyawan. Minta admin menautkannya di halaman Karyawan.', 'sagara-baja-suite' ), $error_context );
+		}
+		if ( $posted_id !== 0 && $posted_id !== (int) $linked['id'] ) {
+			self::redirect_with_error( $other_message, $error_context );
+		}
+		return (int) $linked['id'];
 	}
 
 	public static function handle_barcode_save(): void {
@@ -245,7 +273,7 @@ class AttendanceAdmin {
 	}
 
 	public static function handle_export(): void {
-		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+		if ( ! current_user_can( Capabilities::VIEW_EMPLOYEES ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
 		}
 

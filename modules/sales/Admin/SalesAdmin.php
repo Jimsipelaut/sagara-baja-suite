@@ -9,6 +9,7 @@ use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
@@ -156,7 +157,9 @@ class SalesAdmin {
 	// ── Halaman: POS / Buat Penjualan ────────────────────────────────────────
 
 	public function pagePOS(): void {
-		if ( ! current_user_can( 'sb_process_sale' ) ) {
+		// 0.17.6 (F7): pemegang sb_create_sales boleh membuka halaman
+		// buat penjualan, sama seperti gerbang handleSaleDraft().
+		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_create_sales' ) ) {
 			wp_die( 'Akses ditolak.' );
 		}
 		global $wpdb;
@@ -189,7 +192,7 @@ class SalesAdmin {
 		echo '<p><label>Pelanggan (wajib):</label><br><select name="customer_id" required><option value="">— Pilih Pelanggan —</option>';
 		foreach ( $customers as $c ) {
 			$suffix = ! empty( $c['is_special'] )
-				? ' — Khusus, diskon ' . rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ) . '%'
+				? ' — Mitra, diskon ' . rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ) . '%'
 				: '';
 			echo '<option value="' . esc_attr( $c['id'] ) . '">' . esc_html( $c['name'] . $suffix ) . '</option>';
 		}
@@ -249,30 +252,38 @@ class SalesAdmin {
 		echo '<p><label>Telepon:</label><br><input type="text" name="phone" value="' . esc_attr( (string) ( $editing['phone'] ?? '' ) ) . '"></p>';
 		echo '<p><label>Alamat:</label><br><textarea name="address" rows="2" style="width:400px">' . esc_textarea( (string) ( $editing['address'] ?? '' ) ) . '</textarea></p>';
 		echo '<p><label>Limit Kredit (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="' . esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : 'Rp 0' ) . '"></p>';
-		echo '<p><label>Jenis Pelanggan:</label><br><select name="is_special"><option value="0"' . ( $editing_special ? '' : ' selected' ) . '>Biasa</option><option value="1"' . ( $editing_special ? ' selected' : '' ) . '>Khusus (diskon otomatis)</option></select></p>';
-		echo '<p><label>Diskon Khusus (%) — hanya berlaku bila jenis Khusus:</label><br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="' . esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ) . '"></p>';
+		echo '<p><label>Jenis Pelanggan:</label><br><select name="is_special"><option value="0"' . ( $editing_special ? '' : ' selected' ) . '>Biasa</option><option value="1"' . ( $editing_special ? ' selected' : '' ) . '>Mitra (diskon otomatis)</option></select></p>';
+		echo '<p><label>Diskon Mitra (%) — hanya berlaku bila jenis Mitra:</label><br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="' . esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ) . '"></p>';
 		echo '<button type="submit" class="button button-primary">Simpan</button>';
 		if ( $editing ) {
 			echo ' <a href="' . esc_url( admin_url( 'admin.php?page=sb-customers' ) ) . '" class="button">Batal ubah</a>';
 		}
 		echo '</form>';
 
+		// 0.17.9: kotak search (nama/kode) — $search sudah dibaca dari
+		// $_GET['s'] di atas dan diteruskan ke list() kedua tabel.
+		echo '<form method="get" style="margin-bottom:16px;">';
+		echo '<input type="hidden" name="page" value="sb-customers">';
+		echo '<input type="search" name="s" value="' . esc_attr( $search ) . '" placeholder="Cari kode atau nama...">';
+		echo ' <button type="submit" class="button">Cari</button>';
+		echo '</form>';
+
 		// Satu tabel pelanggan (dipakai dua kali: Biasa + Khusus).
 		$render_table = function ( array $rows, string $type ) use ( $search ): void {
 			$is_special = $type === 'special';
-			$title = $is_special ? 'Pelanggan Khusus — diskon otomatis saat dipilih di POS/penjualan' : 'Pelanggan Biasa';
+			$title = $is_special ? 'Pelanggan Mitra — diskon otomatis saat dipilih di POS/penjualan' : 'Pelanggan Biasa';
 			echo '<h2>' . esc_html( $title ) . '</h2>';
 			echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>Kode</th><th>Nama</th><th>Telepon</th><th>Limit Kredit</th>';
 			if ( $is_special ) {
-				echo '<th>Diskon Khusus</th>';
+				echo '<th>Diskon Mitra</th>';
 			}
 			echo '<th>Status</th><th>Aksi</th></tr></thead><tbody>';
 			foreach ( $rows as $c ) {
 				$target      = $is_special ? 'regular' : 'special';
-				$move_label  = $is_special ? 'Pindah ke Biasa' : 'Pindah ke Khusus';
+				$move_label  = $is_special ? 'Pindah ke Biasa' : 'Pindah ke Mitra';
 				$move_confirm = $is_special
-					? 'Pindahkan pelanggan ini ke Pelanggan Biasa? Diskon khususnya dihapus.'
-					: 'Pindahkan pelanggan ini ke Pelanggan Khusus?';
+					? 'Pindahkan pelanggan ini ke Pelanggan Biasa? Diskon mitranya dihapus.'
+					: 'Pindahkan pelanggan ini ke Pelanggan Mitra?';
 				echo '<tr><td>' . esc_html( $c['code'] ) . '</td><td>' . esc_html( $c['name'] ) . '</td><td>' . esc_html( $c['phone'] ?? '-' ) . '</td><td>Rp ' . esc_html( number_format( (int) $c['credit_limit'], 0, ',', '.' ) ) . '</td>';
 				if ( $is_special ) {
 					echo '<td>' . esc_html( rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ) ) . '%</td>';
@@ -296,7 +307,7 @@ class SalesAdmin {
 				echo '</td></tr>';
 			}
 			if ( ! $rows ) {
-				echo '<tr><td colspan="7" style="text-align:center;color:#64748b">Belum ada pelanggan' . ( $is_special ? ' khusus' : '' ) . '.</td></tr>';
+				echo '<tr><td colspan="7" style="text-align:center;color:#64748b">Belum ada pelanggan' . ( $is_special ? ' mitra' : '' ) . '.</td></tr>';
 			}
 			echo '</tbody></table>';
 		};
@@ -490,7 +501,20 @@ class SalesAdmin {
 	// ── Handler POST ──────────────────────────────────────────────────────────
 
 	public function handleSaleDraft(): void {
-		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.6 (F7) — sb_create_sales disambungkan: pemegang cap itu
+		// boleh membuat penjualan walau tanpa sb_process_sale.
+		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_create_sales' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.6 (F7) — jenis dokumen dijaga capability spesifiknya:
+		// invoice resmi wajib sb_create_invoice_resmi, nota non-resmi
+		// wajib sb_create_nota_nonresmi; gerbang OR dengan
+		// sb_process_sale supaya tidak ada peran yang kehilangan
+		// akses (kasir/SB Admin hari ini memegang kedua cap itu).
+		$invoice_type_req = sanitize_text_field( $_POST['invoice_type'] ?? 'non_resmi' );
+		$type_caps        = [
+			'resmi'     => 'sb_create_invoice_resmi',
+			'non_resmi' => 'sb_create_nota_nonresmi',
+		];
+		if ( isset( $type_caps[ $invoice_type_req ] ) && ! current_user_can( $type_caps[ $invoice_type_req ] ) && ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_sale_draft' );
 
 		$items_raw = $_POST['items'] ?? [];
@@ -539,7 +563,12 @@ class SalesAdmin {
 	}
 
 	public function handleSaleVoid(): void {
-		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.6 (F7) — sb_void_transaction disambungkan, gerbang OR
+		// dengan sb_process_sale: kasir hari ini void lewat
+		// sb_process_sale dan TIDAK memegang sb_void_transaction
+		// (hanya Owner + SB Admin) — mengganti ceknya akan mencabut
+		// akses void kasir, jadi dipakai OR, bukan pengganti.
+		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_void_transaction' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_sale_void' );
 		$id     = (int) ( $_POST['sale_id'] ?? 0 );
 		$reason = sanitize_textarea_field( $_POST['void_reason'] ?? '' );
@@ -620,7 +649,7 @@ class SalesAdmin {
 	}
 
 	public function handleSaveCustomer(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_save_customer' );
 		try {
 			$customer_id = (int) ( $_POST['customer_id'] ?? 0 );
@@ -641,10 +670,10 @@ class SalesAdmin {
 				$id = $this->customers->create( $data );
 				$this->audit->log( 'customer_created', 'sb_customers', $id, null, [] );
 			}
-			wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
+		wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
 		exit;
 	}
 
@@ -652,7 +681,7 @@ class SalesAdmin {
 	 * Hapus (nonaktifkan) pelanggan dari wp-admin (0.17.2).
 	 */
 	public function handleDeactivateCustomer(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_deactivate_customer' );
 		$this->customers->deactivate( (int) ( $_POST['customer_id'] ?? 0 ) );
 		wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
@@ -665,7 +694,7 @@ class SalesAdmin {
 	 * ke Biasa menghapus diskonnya.
 	 */
 	public function handleMoveCustomer(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_move_customer' );
 		try {
 			$customer_id = (int) ( $_POST['customer_id'] ?? 0 );
@@ -679,15 +708,15 @@ class SalesAdmin {
 				'is_special'   => $to_special ? 1 : 0,
 				'discount_pct' => $to_special ? (float) ( $current['discount_pct'] ?? 0 ) : 0,
 			] );
-			wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
+		wp_redirect( admin_url( 'admin.php?page=sb-customers&saved=1' ) );
 		exit;
 	}
 
 	public function handleSaveSupplier(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_manage_purchasing' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_save_supplier' );
 		try {
 			$id = $this->suppliers->create( [
@@ -697,10 +726,10 @@ class SalesAdmin {
 				'address' => sanitize_textarea_field( $_POST['address'] ?? '' ),
 			] );
 			$this->audit->log( 'supplier_created', 'sb_suppliers', $id, null, [] );
-			wp_redirect( admin_url( 'admin.php?page=sb-suppliers&saved=1' ) );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
+		wp_redirect( admin_url( 'admin.php?page=sb-suppliers&saved=1' ) );
 		exit;
 	}
 
@@ -777,10 +806,9 @@ class SalesAdmin {
 		$store    = $this->settings->all();
 		$customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
 
-		$issuer      = ! empty( $note['created_by'] ) ? get_userdata( (int) $note['created_by'] ) : false;
-		$issuer_name = $issuer ? $issuer->display_name : null;
+		$issuer_name = ActorName::issuerNameForDeliveryNote( $note, $GLOBALS['wpdb'] );
 
-		echo $this->delivery_print->render( $note, $sale, $items, $store, $customer, $issuer_name );
+		echo $this->delivery_print->render( $note, $sale, $items, $store, $customer, $issuer_name, $GLOBALS['wpdb'] );
 		exit;
 	}
 }

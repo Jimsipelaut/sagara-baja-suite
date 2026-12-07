@@ -41,6 +41,9 @@ class InventoryAdminTest {
         $this->test_delete_unknown_id();
         $this->test_form_prefills_preserved_values();
         $this->test_form_edit_shows_database_values();
+        $this->test_seed_denied_for_warehouse();
+        $this->test_seed_allowed_for_owner();
+        $this->test_seed_allowed_via_manage_options();
     }
 
     private function reset_request(): void {
@@ -61,6 +64,10 @@ class InventoryAdminTest {
 
     private function valid_delete_nonce(): void {
         $_REQUEST['sb_delete_product_nonce'] = wp_create_nonce( 'sb_delete_product_action' );
+    }
+
+    private function valid_seed_nonce(): void {
+        $_REQUEST['sb_seed_dummy_nonce'] = wp_create_nonce( 'sb_seed_dummy_action' );
     }
 
     private function save_post( array $overrides ): void {
@@ -377,5 +384,46 @@ class InventoryAdminTest {
         assert( str_contains( $html, 'class="regular-text"' ), 'Input harga di form ubah harus memakai regular-text agar nilai "Rp ..." tampil lengkap.' );
         assert( ! str_contains( $html, 'small-text' ), 'Input form produk tidak boleh memakai small-text (nilai "Rp ..." terpotong).' );
         echo "  [PASS] test_form_edit_shows_database_values\n";
+    }
+
+    public function test_seed_denied_for_warehouse(): void {
+        $this->reset_request();
+        // Gudang: memegang sb_manage_inventory, tanpa sb_manage_products.
+        $GLOBALS['_mock_caps'] = [ Capabilities::MANAGE_INVENTORY => true ];
+        $this->valid_seed_nonce();
+
+        try {
+            InventoryAdmin::handle_seed_dummy();
+            assert( false, 'Seed dummy oleh gudang harus ditolak dengan wp_die.' );
+        } catch ( \SB_Test_Wp_Die_Exception $e ) {
+            assert( str_contains( $e->getMessage(), 'tidak memiliki wewenang' ), 'Pesan wp_die harus menyebut wewenang. Didapat: ' . $e->getMessage() );
+        }
+        assert( $this->repo->find_by_sku( 'SB-BESI-08' ) === null, 'Data dummy tidak boleh masuk saat ditolak.' );
+        echo "  [PASS] test_seed_denied_for_warehouse\n";
+    }
+
+    public function test_seed_allowed_for_owner(): void {
+        $this->reset_request();
+        $this->as_owner();
+        $this->valid_seed_nonce();
+
+        $url = $this->call_handler_expect_redirect( [ InventoryAdmin::class, 'handle_seed_dummy' ] );
+        $params = $this->redirect_params( $url );
+        assert( ( $params['seeded'] ?? '' ) === '1', 'Redirect sukses harus membawa seeded=1. URL: ' . $url );
+
+        $product = $this->repo->find_by_sku( 'SB-BESI-08' );
+        assert( $product !== null, 'Seeder harus mengisi produk dummy untuk Super Admin.' );
+        echo "  [PASS] test_seed_allowed_for_owner\n";
+    }
+
+    public function test_seed_allowed_via_manage_options(): void {
+        $this->reset_request();
+        $GLOBALS['_mock_caps'] = [ 'manage_options' => true ];
+        $this->valid_seed_nonce();
+
+        $url = $this->call_handler_expect_redirect( [ InventoryAdmin::class, 'handle_seed_dummy' ] );
+        $params = $this->redirect_params( $url );
+        assert( ( $params['seeded'] ?? '' ) === '1', 'Administrator WordPress harus bisa seed dummy. URL: ' . $url );
+        echo "  [PASS] test_seed_allowed_via_manage_options\n";
     }
 }

@@ -56,9 +56,12 @@ class InventoryAdmin {
 
     /**
      * Handler untuk inisialisasi data dummy barang material.
+     * Hanya Super Admin (sb_manage_products, pola yang sama seperti
+     * handler produk) — petugas gudang (sb_manage_inventory) tidak
+     * boleh memuat data dummy ke database produksi.
      */
     public static function handle_seed_dummy(): void {
-        if ( ! current_user_can( Capabilities::MANAGE_INVENTORY ) ) {
+        if ( ! self::can_manage_products() ) {
             wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
         }
 
@@ -260,7 +263,7 @@ class InventoryAdmin {
                                 <td>Rp <?php echo number_format( (float) $p['sell_price_wholesale'], 0, ',', '.' ); ?></td>
                                 <td>Rp <?php echo number_format( (float) $p['sell_price_project'], 0, ',', '.' ); ?></td>
                                 <td>
-                                    <strong><?php echo number_format( (float) $p['total_stock'], 2, ',', '.' ); ?></strong>
+                                    <strong><?php echo MoneyFormat::qty( (float) $p['total_stock'] ); ?></strong>
                                     <?php echo esc_html( $p['unit_code'] ?? '' ); ?>
                                 </td>
                                 <td>
@@ -407,7 +410,7 @@ class InventoryAdmin {
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-min-stock"><?php esc_html_e( 'Stok Minimum', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal id="sb-min-stock" name="min_stock" value="<?php echo esc_attr( MoneyFormat::decimal( MoneyFormat::parse_post_decimal( $v( 'min_stock', 0 ) ) ) ); ?>" class="regular-text"></td>
+                        <td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal id="sb-min-stock" name="min_stock" value="<?php echo esc_attr( MoneyFormat::qty( MoneyFormat::parse_post_decimal( $v( 'min_stock', 0 ) ) ) ); ?>" class="regular-text"></td>
                     </tr>
                 </table>
 
@@ -474,9 +477,9 @@ class InventoryAdmin {
                                 <td><?php echo esc_html( $m['product_name'] ?? '-' ); ?></td>
                                 <td><code><?php echo esc_html( $m['ref_type'] ); ?></code></td>
                                 <td style="color: <?php echo $delta >= 0 ? '#10b981' : '#ef4444'; ?>; font-weight: bold;">
-                                    <?php echo ( $delta > 0 ? '+' : '' ) . number_format( $delta, 2, ',', '.' ); ?>
+                                    <?php echo ( $delta > 0 ? '+' : '' ) . MoneyFormat::qty( $delta ); ?>
                                 </td>
-                                <td><strong><?php echo number_format( (float) $m['balance_after'], 2, ',', '.' ); ?></strong></td>
+                                <td><strong><?php echo MoneyFormat::qty( (float) $m['balance_after'] ); ?></strong></td>
                                 <td><?php echo esc_html( $m['notes'] ?? '-' ); ?></td>
                             </tr>
                         <?php endforeach; ?>

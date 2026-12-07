@@ -2,6 +2,7 @@
 namespace SagaraBaja\Core;
 
 use SagaraBaja\Core\Auth\Roles;
+use SagaraBaja\Core\Auth\UserRolesAdmin;
 use SagaraBaja\Core\Database\Migrator;
 use SagaraBaja\Core\Admin\AdminMenu;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -9,6 +10,7 @@ use SagaraBaja\Modules\Inventory\Admin\InventoryAdmin;
 use SagaraBaja\Modules\Purchasing\Admin\PurchasingAdmin;
 use SagaraBaja\Modules\Accounting\Admin\AccountingAdmin;
 use SagaraBaja\Modules\Hr\Admin\HrAdmin;
+use SagaraBaja\Modules\Hr\Admin\PositionsAdmin;
 use SagaraBaja\Modules\Attendance\Admin\AttendanceAdmin;
 use SagaraBaja\Modules\Payroll\Admin\PayrollAdmin;
 use SagaraBaja\Modules\Payroll\Admin\PayrollComponentAdmin;
@@ -42,6 +44,10 @@ class Plugin {
         // Registrasi menu dan antarmuka admin
         if ( is_admin() ) {
             AdminMenu::register();
+
+            // Manajemen peran pengguna wp-admin (0.17.7): daftar
+            // centang multi-peran + filter editable_roles.
+            UserRolesAdmin::register();
             // Modal konfirmasi terpusat (0.17.2): ganti confirm() bawaan
             // browser di semua halaman wp-admin (form data-sb-confirm).
             add_action( 'admin_enqueue_scripts', function() {
@@ -57,6 +63,7 @@ class Plugin {
             PurchasingAdmin::register();
             AccountingAdmin::register();
             HrAdmin::register();
+            PositionsAdmin::register();
             AttendanceAdmin::register();
             PayrollAdmin::register();
             PayrollComponentAdmin::register();

@@ -7,6 +7,7 @@ use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeHistoryRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Hr\Repositories\PositionRepository;
 use SagaraBaja\Modules\Hr\Services\OrgChart;
 use SagaraBaja\Modules\Hr\Seeders\EmployeeSeeder;
 
@@ -103,6 +104,19 @@ class HrAdmin {
 		}
 		if ( $data['nik'] === '' ) {
 			$data['nik'] = null;
+		}
+
+		// Jabatan wajib dipilih dari master Jabatan (0.17.7) — nilai di
+		// luar daftar (mis. kiriman POST langsung) ditolak di sini.
+		$master_names = array_map(
+			static fn( array $row ): string => (string) ( $row['name'] ?? '' ),
+			( new PositionRepository() )->list()
+		);
+
+		if ( ! in_array( $data['position'], $master_names, true ) ) {
+			self::render_employee_form( $id > 0 ? $repo->find( $id ) : null, 'Jabatan wajib dipilih dari daftar master Jabatan.', $data );
+
+			return;
 		}
 
 		try {
@@ -755,6 +769,21 @@ class HrAdmin {
 		$is_edit = $employee !== null;
 		$linked_id   = (int) $val( 'user_id' );
 		$login_users = self::employee_login_users( $linked_id );
+
+		// Jabatan dari master (0.17.7) — bukan teks bebas lagi. Bila
+		// posisi karyawan saat ini tidak ada di master (data lama),
+		// tampilkan sebagai opsi terpilih tambahan agar nilainya
+		// tidak hilang saat form dibuka.
+		$positions        = ( new PositionRepository() )->list();
+		$current_position = $val( 'position' );
+		$position_in_master = false;
+
+		foreach ( $positions as $position_row ) {
+			if ( (string) ( $position_row['name'] ?? '' ) === $current_position ) {
+				$position_in_master = true;
+				break;
+			}
+		}
 		?>
 		<div class="wrap">
 			<h1><?php echo $is_edit ? esc_html__( 'Ubah Karyawan', 'sagara-baja-suite' ) : esc_html__( 'Tambah Karyawan', 'sagara-baja-suite' ); ?></h1>
@@ -781,7 +810,17 @@ class HrAdmin {
 					</tr>
 					<tr>
 						<th scope="row"><label for="sb-emp-position"><?php esc_html_e( 'Jabatan', 'sagara-baja-suite' ); ?></label></th>
-						<td><input type="text" id="sb-emp-position" name="position" value="<?php echo esc_attr( $val( 'position' ) ); ?>" class="regular-text" required></td>
+						<td>
+							<select id="sb-emp-position" name="position" required>
+								<option value=""><?php esc_html_e( '— Pilih Jabatan —', 'sagara-baja-suite' ); ?></option>
+								<?php foreach ( $positions as $position_row ) : ?>
+									<option value="<?php echo esc_attr( (string) $position_row['name'] ); ?>" <?php selected( $current_position, (string) $position_row['name'] ); ?>><?php echo esc_html( (string) $position_row['name'] ); ?></option>
+								<?php endforeach; ?>
+								<?php if ( $current_position !== '' && ! $position_in_master ) : ?>
+									<option value="<?php echo esc_attr( $current_position ); ?>" selected><?php echo esc_html( $current_position ); ?> (<?php esc_html_e( 'tidak ada di master', 'sagara-baja-suite' ); ?>)</option>
+								<?php endif; ?>
+							</select>
+						</td>
 					</tr>
 					<tr>
 						<th scope="row"><label for="sb-emp-birth-place"><?php esc_html_e( 'Tempat Lahir', 'sagara-baja-suite' ); ?></label></th>

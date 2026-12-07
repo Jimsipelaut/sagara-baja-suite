@@ -24,6 +24,7 @@ class MoneyFormatTest {
         $this->test_parse_post_decimal();
         $this->test_script_contains_helpers();
         $this->test_script_binds_data_attributes();
+        $this->test_qty_trims_trailing_zeros();
     }
 
     private function test_rupiah_formats(): void {
@@ -80,6 +81,21 @@ class MoneyFormatTest {
         }
         assert( str_contains( $js, '__sbNumberFormatLoaded' ), 'Blok script harus punya guard anti-duplikasi.' );
         echo "  [PASS] test_script_contains_helpers\n";
+    }
+
+    private function test_qty_trims_trailing_zeros(): void {
+        // Regresi laporan user 7 Des 2026: pesan 10 barang tampil
+        // "10,000" (echo mentah DECIMAL). qty() memangkas nol ekor:
+        // bilangan bulat tanpa desimal, pecahan tanpa ",00".
+        assert( MoneyFormat::qty( 10 ) === '10', 'qty(10) harus "10", bukan "10,00"/"10,000". Dapat: ' . MoneyFormat::qty( 10 ) );
+        assert( MoneyFormat::qty( 10.5 ) === '10,5', 'qty(10.5) harus "10,5". Dapat: ' . MoneyFormat::qty( 10.5 ) );
+        assert( MoneyFormat::qty( 2.75 ) === '2,75', 'qty(2.75) harus "2,75". Dapat: ' . MoneyFormat::qty( 2.75 ) );
+        assert( MoneyFormat::qty( 1000 ) === '1.000', 'qty(1000) harus "1.000". Dapat: ' . MoneyFormat::qty( 1000 ) );
+        assert( MoneyFormat::qty( 0 ) === '0', 'qty(0) harus "0". Dapat: ' . MoneyFormat::qty( 0 ) );
+        assert( MoneyFormat::qty( -2.5 ) === '-2,5', 'qty(-2.5) harus "-2,5". Dapat: ' . MoneyFormat::qty( -2.5 ) );
+        assert( ! str_contains( MoneyFormat::qty( 10 ), ',' ), 'qty bilangan bulat tidak boleh mengandung koma desimal.' );
+        assert( ! str_contains( MoneyFormat::rupiah( 10000 ), ',' ), 'rupiah tidak boleh mengandung koma desimal.' );
+        echo "  [PASS] test_qty_trims_trailing_zeros\n";
     }
 
     private function test_script_binds_data_attributes(): void {

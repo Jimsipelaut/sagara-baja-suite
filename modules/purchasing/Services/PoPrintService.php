@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Purchasing\Services;
 
 use SagaraBaja\Core\Auth\Roles;
+use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 /**
@@ -31,6 +32,14 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
  * kolom approved_by (nilainya 0), jadi kasus (1) untuk PO lama hanya
  * bisa jatuh ke pembuat (bila tercatat) atau ke aturan (2).
  *
+ * 0.17.8 — nama yang tampil BUKAN lagi display_name WordPress, melainkan
+ * nama pelaku transaksi (lihat ActorName): nama karyawan yang tertaut
+ * ke akun pelaku (via user_id) bila ada, bila belum tertaut tampil
+ * jabatan pelakunya saja ("Marketing"). Urutan aturan (1)(2)(3) TIDAK
+ * berubah; yang berubah hanya dari mana namanya diambil. Nama yang
+ * tercetak adalah nama pelaku saat transaksi dilakukan (disimpan di
+ * kolom approved_by / created_by), bukan siapa yang mencetak.
+ *
  * Struktur: kop toko → judul PURCHASE ORDER + nomor + tanggal/status →
  * blok Supplier → tabel barang → ringkasan uang → tanda tangan
  * (Dibuat Oleh / Marketing / Supplier).
@@ -48,18 +57,32 @@ class PoPrintService {
 	 * kelas): penyetuju Marketing → pembuat Marketing → user
 	 * sb_marketing pertama (ID terkecil) → null (garis kosong).
 	 *
+	 * 0.17.8 — nama diselesaikan lewat ActorName: nama karyawan yang
+	 * tertaut ke akun pelaku (via user_id) bila ada; bila akun pelaku
+	 * belum tertaut ke data karyawan, tampil label jabatannya
+	 * ("Marketing"), BUKAN display_name WordPress. Urutan aturan
+	 * (1)(2)(3) tidak berubah; null hanya bila tidak ada user
+	 * Marketing sama sekali.
+	 *
 	 * @param array $po Baris dari sb_purchase_orders.
-	 * @return string|null display_name Marketing, atau null.
+	 * @param \wpdb|null $wpdb Koneksi database (null = $GLOBALS['wpdb']).
+	 * @return string|null Nama karyawan tertaut / "Marketing", atau null.
 	 */
-	public static function marketingNameForPo( array $po ): ?string {
+	public static function marketingNameForPo( array $po, ?\wpdb $wpdb = null ): ?string {
+		$definitions = Roles::get_role_definitions();
+		$marketing_label = (string) ( $definitions[ Roles::ROLE_MARKETING ]['label'] ?? 'Marketing' );
+
 		// (1) Penyetuju, lalu pembuat — hanya bila pemegang sb_marketing.
 		foreach ( [ (int) ( $po['approved_by'] ?? 0 ), (int) ( $po['created_by'] ?? 0 ) ] as $user_id ) {
 			if ( $user_id <= 0 ) {
 				continue;
 			}
 			$user = function_exists( 'get_userdata' ) ? get_userdata( $user_id ) : false;
-			if ( $user && ! empty( $user->display_name ) && self::user_has_role( $user, Roles::ROLE_MARKETING ) ) {
-				return (string) $user->display_name;
+			if ( $user && self::user_has_role( $user, Roles::ROLE_MARKETING ) ) {
+				$resolved = ActorName::forUserId( $user_id, $marketing_label, $wpdb );
+				if ( $resolved !== null && trim( $resolved ) !== '' ) {
+					return $resolved;
+				}
 			}
 		}
 
@@ -73,8 +96,11 @@ class PoPrintService {
 			] );
 			if ( is_array( $users ) && $users !== [] ) {
 				$first = $users[0];
-				if ( is_object( $first ) && ! empty( $first->display_name ) ) {
-					return (string) $first->display_name;
+				if ( is_object( $first ) && (int) ( $first->ID ?? 0 ) > 0 ) {
+					$resolved = ActorName::forUserId( (int) $first->ID, $marketing_label, $wpdb );
+					if ( $resolved !== null && trim( $resolved ) !== '' ) {
+						return $resolved;
+					}
 				}
 			}
 		}

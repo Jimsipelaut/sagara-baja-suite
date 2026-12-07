@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Payroll\Services;
 
+use SagaraBaja\Core\Helpers\ActorName;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
 }
@@ -24,8 +26,10 @@ class PayslipService {
 	 * @param array|null $employee Baris sb_employees (null = pakai
 	 *                             snapshot nama/jabatan di item).
 	 * @param array $store    Profil toko dari sb_settings.
+	 * @param \wpdb|null $wpdb Koneksi database untuk nama pengunci
+	 *                         (null = $GLOBALS['wpdb']).
 	 */
-	public function render( array $item, array $period, ?array $employee, array $store ): string {
+	public function render( array $item, array $period, ?array $employee, array $store, ?\wpdb $wpdb = null ): string {
 		$period_label = self::periodLabel( (string) ( $period['period'] ?? '' ) );
 		$status       = (string) ( $item['status'] ?? 'draft' );
 		$status_lbl   = $status === 'terkunci' ? 'TERKUNCI' : 'DRAFT';
@@ -65,6 +69,29 @@ class PayslipService {
 		$other_row = '';
 		if ( (int) ( $item['other_deduction'] ?? 0 ) > 0 ) {
 			$other_row = "<tr><td>Potongan lain-lain</td><td style='text-align:right'>{$other}</td></tr>";
+		}
+
+		// ── Tanda Tangan ─────────────────────────────────────────────────
+		// "Diterima oleh" memakai snapshot nama karyawan di item (sudah
+		// benar — nama penerima saat gaji dihitung, bukan data master
+		// yang bisa berubah sesudahnya).
+		// "Hormat Kami" memakai pengunci periode (0.17.8): kolom
+		// locked_by di sb_payroll_periods (Migration_012) diisi
+		// PayrollService::lock() dengan ID akun yang mengunci
+		// (get_current_user_id di kedua caller lock) — nama karyawan
+		// yang tertaut ke akun itu via ActorName, bila belum tertaut
+		// tampil label perannya saja. Periode belum terkunci
+		// (locked_by kosong) tetap garis kosong.
+		$signer = '____________________';
+		$locked_by = (int) ( $period['locked_by'] ?? 0 );
+		if ( $locked_by > 0 ) {
+			$role_label = ActorName::roleLabelForUser( $locked_by );
+			if ( $role_label !== null && trim( $role_label ) !== '' ) {
+				$resolved = ActorName::forUserId( $locked_by, $role_label, $wpdb );
+				if ( $resolved !== null && trim( $resolved ) !== '' ) {
+					$signer = esc_html( $resolved );
+				}
+			}
 		}
 
 		return "<!DOCTYPE html>
@@ -135,7 +162,7 @@ class PayslipService {
     <p style='margin:0'>Hormat Kami,</p>
     <p style='margin:0'>{$store_name}</p>
     <div style='height:60px'></div>
-    <p style='margin:0;border-top:1px solid #000'>(____________________)</p>
+    <p style='margin:0;border-top:1px solid #000'>( {$signer} )</p>
   </div>
 </div>
 </body>

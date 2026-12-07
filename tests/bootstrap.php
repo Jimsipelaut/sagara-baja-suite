@@ -36,7 +36,18 @@ if ( ! function_exists( 'sanitize_textarea_field' ) ) {
 
 if ( ! function_exists( 'sanitize_title' ) ) {
     function sanitize_title( $title ) {
-        return preg_replace( '/[^a-z0-9_\-]/', '-', strtolower( trim( (string) $title ) ) );
+        // Meniru WordPress (sanitize_title): huruf kecil, spasi jadi '-',
+        // karakter tak valid DIBUANG (bukan diganti '-'), dash beruntun
+        // diciutkan, dash di ujung dipangkas. Mock lama mengganti tiap
+        // karakter tak valid dengan '-' sehingga 'Supervisor!' jadi
+        // 'supervisor-' dan cek tabrakan slug di PositionRepository
+        // meleset (slug 'sb_supervisor-' != 'sb_supervisor').
+        $title = strtolower( trim( (string) $title ) );
+        $title = preg_replace( '/\s+/', '-', $title );
+        $title = preg_replace( '/[^a-z0-9_\-]/', '', $title );
+        $title = preg_replace( '/-+/', '-', $title );
+
+        return trim( $title, '-' );
     }
 }
 
@@ -176,6 +187,66 @@ if ( ! function_exists( 'get_users' ) ) {
         return $out;
     }
 }
+
+// Mock WP_User (0.17.7 — Grup 2, UserRolesAdmin): peran dibaca dari
+// registry $GLOBALS['_mock_users'] yang sama seperti get_userdata /
+// get_users, dan setiap perubahan peran ditulis kembali ke sana
+// supaya tes bisa membaca hasil akhirnya. set_role() meniru inti
+// WordPress (dipakai simulasi interferensi dropdown peran inti).
+if ( ! class_exists( 'WP_User' ) ) {
+    class WP_User {
+
+        public int $ID = 0;
+
+        public array $roles = [];
+
+        public function __construct( $id = 0 ) {
+            $id       = (int) $id;
+            $this->ID = $id;
+
+            if ( $id > 0 && isset( $GLOBALS['_mock_users'][ $id ] ) && is_array( $GLOBALS['_mock_users'][ $id ] ) ) {
+                $this->roles = array_values( (array) ( $GLOBALS['_mock_users'][ $id ]['roles'] ?? [] ) );
+            }
+        }
+
+        public function exists(): bool {
+            return $this->ID > 0;
+        }
+
+        public function add_role( $role ): void {
+            $role = (string) $role;
+
+            if ( ! in_array( $role, $this->roles, true ) ) {
+                $this->roles[] = $role;
+            }
+
+            $this->sync_roles();
+        }
+
+        public function remove_role( $role ): void {
+            $this->roles = array_values( array_diff( $this->roles, [ (string) $role ] ) );
+            $this->sync_roles();
+        }
+
+        public function set_role( $role ): void {
+            $this->roles = $role === '' ? [] : [ (string) $role ];
+            $this->sync_roles();
+        }
+
+        private function sync_roles(): void {
+            if ( $this->ID <= 0 ) {
+                return;
+            }
+
+            if ( ! isset( $GLOBALS['_mock_users'][ $this->ID ] ) || ! is_array( $GLOBALS['_mock_users'][ $this->ID ] ) ) {
+                $GLOBALS['_mock_users'][ $this->ID ] = [];
+            }
+
+            $GLOBALS['_mock_users'][ $this->ID ]['roles'] = $this->roles;
+        }
+    }
+}
+
 
 $GLOBALS['_mock_options'] = [];
 if ( ! function_exists( 'get_option' ) ) {
@@ -428,6 +499,13 @@ if ( ! function_exists( 'wp_send_json_error' ) ) {
 
 if ( ! function_exists( 'wp_safe_redirect' ) ) {
     function wp_safe_redirect( $url, $status = 302, $x_redirect_by = 'WordPress' ) {
+        $GLOBALS['_mock_redirect_url'] = (string) $url;
+        throw new SB_Test_Redirect_Exception( (string) $url );
+    }
+}
+
+if ( ! function_exists( 'wp_redirect' ) ) {
+    function wp_redirect( $url, $status = 302, $x_redirect_by = 'WordPress' ) {
         $GLOBALS['_mock_redirect_url'] = (string) $url;
         throw new SB_Test_Redirect_Exception( (string) $url );
     }
@@ -715,6 +793,7 @@ class MockWPDB extends wpdb {
             'wp_sb_employee_documents' => [],
             'wp_sb_employee_history' => [],
             'wp_sb_delivery_notes' => [],
+            'wp_sb_positions' => [],
         ];
         $this->sequences =& $this->tables['wp_sb_document_sequences'];
         $this->insert_id = 10;
@@ -1038,6 +1117,26 @@ class MockWPDB extends wpdb {
                 }
             }
             return $found ? ( $output === 'ARRAY_A' ? $found : (object) $found ) : null;
+        }
+
+        // Jabatan by slug (PositionRepository::find_by_slug).
+        if ( preg_match( "/FROM [`]?wp_sb_positions[`]? WHERE slug = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_positions'] ?? [] as $row ) {
+                if ( ( $row['slug'] ?? '' ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
+        // Jabatan by name (PositionRepository::find_by_name).
+        if ( preg_match( "/FROM [`]?wp_sb_positions[`]? WHERE name = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_positions'] ?? [] as $row ) {
+                if ( ( $row['name'] ?? '' ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
         }
 
         // Generic lookup by code: sb_suppliers, sb_customers (Fase 3 — findByCode)
@@ -1409,6 +1508,48 @@ class MockWPDB extends wpdb {
         }
 
         return null;
+    }
+
+    public function get_col( string $query ): array {
+        $this->queries[] = $query;
+
+        // Satu kolom DISTINCT (Migration_023_Positions: nilai position
+        // lama di sb_employees).
+        if ( preg_match( "/SELECT DISTINCT ([a-z_]+) FROM [`]?wp_(sb_[a-z_]+)[`]?/i", $query, $m ) ) {
+            $col  = $m[1];
+            $tbl  = 'wp_' . $m[2];
+            $vals = [];
+
+            foreach ( $this->tables[ $tbl ] ?? [] as $row ) {
+                $v = $row[ $col ] ?? null;
+
+                if ( $v !== null && $v !== '' && ! in_array( $v, $vals, true ) ) {
+                    $vals[] = $v;
+                }
+            }
+
+            return $vals;
+        }
+
+        // Satu kolom dengan syarat kesetaraan sederhana
+        // (Migration_023_Positions: user_id karyawan 'Marketing & Admin').
+        if ( preg_match( "/SELECT ([a-z_]+) FROM [`]?wp_(sb_[a-z_]+)[`]? WHERE ([a-z_]+) = ('([^']*)'|(\\d+))/i", $query, $m ) ) {
+            $col  = $m[1];
+            $tbl  = 'wp_' . $m[2];
+            $wcol = $m[3];
+            $wval = ( $m[5] ?? '' ) !== '' ? $m[5] : ( $m[6] ?? '' );
+            $vals = [];
+
+            foreach ( $this->tables[ $tbl ] ?? [] as $row ) {
+                if ( (string) ( $row[ $wcol ] ?? '' ) === (string) $wval ) {
+                    $vals[] = $row[ $col ] ?? null;
+                }
+            }
+
+            return $vals;
+        }
+
+        return [];
     }
 
     public function get_results( string $query, string $output = 'OBJECT' ): array {
@@ -2211,8 +2352,11 @@ class MockWPDB extends wpdb {
         // Daftar pelanggan aktif urut nama (CustomerRepository::list).
         // 0.17.2: filter jenis opsional "AND is_special = N" (tabel
         // Pelanggan Khusus / pemilih khusus).
-        if ( preg_match( "/FROM [`]?wp_sb_customers[`]? WHERE is_active = 1(?: AND is_special = (\\d+))? ORDER BY name ASC/i", $query, $m ) ) {
+        // 0.17.9: pencarian nama/kode opsional "AND (name LIKE '%...%'
+        // OR code LIKE '%...%')" (kotak search master pelanggan).
+        if ( preg_match( "/FROM [`]?wp_sb_customers[`]?\s+WHERE\s+is_active\s*=\s*1(?:\s+AND\s+is_special\s*=\s*(\d+))?(?:\s+AND\s+\(name LIKE '%([^%]*)%' OR code LIKE '%[^%]*%'\))?\s+ORDER BY name ASC/i", $query, $m ) ) {
             $special = isset( $m[1] ) && $m[1] !== '' ? (int) $m[1] : null;
+            $search  = isset( $m[2] ) && $m[2] !== '' ? $m[2] : null;
             $rows = [];
             foreach ( $this->tables['wp_sb_customers'] as $row ) {
                 if ( (int) ( $row['is_active'] ?? 1 ) !== 1 ) {
@@ -2221,12 +2365,26 @@ class MockWPDB extends wpdb {
                 if ( $special !== null && (int) ( $row['is_special'] ?? 0 ) !== $special ) {
                     continue;
                 }
+                if ( $search !== null ) {
+                    $hay_name = stripos( (string) ( $row['name'] ?? '' ), $search ) !== false;
+                    $hay_code = stripos( (string) ( $row['code'] ?? '' ), $search ) !== false;
+                    if ( ! $hay_name && ! $hay_code ) {
+                        continue;
+                    }
+                }
                 $rows[] = $row;
             }
             usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
             if ( preg_match( "/LIMIT (\d+) OFFSET (\d+)/i", $query, $lm ) ) {
                 $rows = array_slice( $rows, (int) $lm[2], (int) $lm[1] );
             }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Daftar jabatan urut nama (PositionRepository::list).
+        if ( preg_match( "/FROM [`]?wp_sb_positions[`]? ORDER BY name ASC/i", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_positions'] ?? [] );
+            usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
@@ -2253,3 +2411,160 @@ $GLOBALS['wpdb'] = new MockWPDB();
 // Register autoloader
 require_once SB_PLUGIN_DIR . 'core/Autoloader.php';
 \SagaraBaja\Core\Autoloader::register();
+
+// ── Mock peran & pengguna WordPress (0.17.7 — master Jabatan) ──
+// add_role/get_role/remove_role/get_user_by belum ada di harness;
+// stub minimal ini menyimpan peran di $GLOBALS['wp_roles']->roles
+// (satu sumber kebenaran, cermin WP_Roles) agar PositionsAdmin dan
+// Migration_023 bisa dites. Reset per tes lewat
+// $GLOBALS['wp_roles']->roles = [] dan $GLOBALS['_mock_users'] = [].
+if ( ! class_exists( 'SB_Test_Role' ) ) {
+    class SB_Test_Role {
+        public string $name = '';
+        public array $capabilities = [];
+        private string $key = '';
+
+        public function __construct( string $key, string $name, array $caps ) {
+            $this->key          = $key;
+            $this->name         = $name;
+            $this->capabilities = $caps;
+        }
+
+        public function add_cap( $cap, $grant = true ) {
+            $this->capabilities[ $cap ] = (bool) $grant;
+
+            if ( isset( $GLOBALS['wp_roles']->roles[ $this->key ] ) ) {
+                $GLOBALS['wp_roles']->roles[ $this->key ]['capabilities'] = $this->capabilities;
+            }
+        }
+
+        public function remove_cap( $cap ) {
+            unset( $this->capabilities[ $cap ] );
+
+            if ( isset( $GLOBALS['wp_roles']->roles[ $this->key ] ) ) {
+                $GLOBALS['wp_roles']->roles[ $this->key ]['capabilities'] = $this->capabilities;
+            }
+        }
+    }
+}
+
+if ( ! class_exists( 'SB_Test_User' ) ) {
+    class SB_Test_User {
+        public int $ID = 0;
+        public string $display_name = '';
+        public string $user_login = '';
+        public array $roles = [];
+
+        public function __construct( int $id, array $mock ) {
+            $this->ID           = $id;
+            $this->display_name = $mock['display_name'] ?? ( 'User #' . $id );
+            $this->user_login   = $mock['user_login'] ?? ( 'user' . $id );
+            $this->roles        = $mock['roles'] ?? [];
+        }
+
+        public function add_role( $role ) {
+            if ( ! in_array( $role, $this->roles, true ) ) {
+                $this->roles[] = $role;
+            }
+
+            if ( isset( $GLOBALS['_mock_users'][ $this->ID ] ) && is_array( $GLOBALS['_mock_users'][ $this->ID ] ) ) {
+                $GLOBALS['_mock_users'][ $this->ID ]['roles'] = $this->roles;
+            }
+        }
+    }
+}
+
+if ( ! isset( $GLOBALS['wp_roles'] ) || ! is_object( $GLOBALS['wp_roles'] ) ) {
+    $GLOBALS['wp_roles'] = (object) [ 'roles' => [], 'role_key' => 'wp_user_roles' ];
+}
+
+if ( ! function_exists( 'add_role' ) ) {
+    function add_role( $role, $display_name, $capabilities = [] ) {
+        if ( ! isset( $GLOBALS['wp_roles'] ) || ! is_object( $GLOBALS['wp_roles'] ) ) {
+            $GLOBALS['wp_roles'] = (object) [ 'roles' => [], 'role_key' => 'wp_user_roles' ];
+        }
+
+        if ( isset( $GLOBALS['wp_roles']->roles[ $role ] ) ) {
+            return null;
+        }
+
+        $GLOBALS['wp_roles']->roles[ $role ] = [ 'name' => $display_name, 'capabilities' => $capabilities ];
+
+        return get_role( $role );
+    }
+}
+
+if ( ! function_exists( 'get_role' ) ) {
+    function get_role( $role ) {
+        if ( ! isset( $GLOBALS['wp_roles']->roles[ $role ] ) ) {
+            return null;
+        }
+
+        $data = $GLOBALS['wp_roles']->roles[ $role ];
+
+        return new SB_Test_Role( $role, (string) ( $data['name'] ?? '' ), (array) ( $data['capabilities'] ?? [] ) );
+    }
+}
+
+if ( ! function_exists( 'remove_role' ) ) {
+    function remove_role( $role ) {
+        unset( $GLOBALS['wp_roles']->roles[ $role ] );
+    }
+}
+
+if ( ! function_exists( 'get_user_by' ) ) {
+    function get_user_by( $field, $value ) {
+        if ( $field !== 'id' ) {
+            return false;
+        }
+
+        $id = (int) $value;
+
+        if ( $id <= 0 || ! isset( $GLOBALS['_mock_users'][ $id ] ) || ! is_array( $GLOBALS['_mock_users'][ $id ] ) ) {
+            return false;
+        }
+
+        return new SB_Test_User( $id, $GLOBALS['_mock_users'][ $id ] );
+    }
+}
+
+// ── Mock helper form wp-admin (0.17.7 — render form Jabatan/karyawan) ──
+if ( ! function_exists( 'selected' ) ) {
+    function selected( $selected, $current = true, $echo = true ) {
+        $out = (string) $selected === (string) $current ? ' selected="selected"' : '';
+
+        if ( $echo ) {
+            echo $out;
+        }
+
+        return $out;
+    }
+}
+
+if ( ! function_exists( 'checked' ) ) {
+    function checked( $checked, $current = true, $echo = true ) {
+        $out = (string) $checked === (string) $current ? ' checked="checked"' : '';
+
+        if ( $echo ) {
+            echo $out;
+        }
+
+        return $out;
+    }
+}
+
+if ( ! function_exists( 'add_submenu_page' ) ) {
+    function add_submenu_page( $parent_slug, $page_title, $menu_title, $capability, $menu_slug, $callback = '', $position = null ) {
+        $GLOBALS['_mock_submenu_pages'][] = [ 'parent' => $parent_slug, 'slug' => $menu_slug, 'capability' => $capability, 'callback' => $callback ];
+
+        return $menu_slug;
+    }
+}
+
+if ( ! function_exists( 'add_menu_page' ) ) {
+    function add_menu_page( $page_title, $menu_title, $capability, $menu_slug, $callback = '', $icon_url = '', $position = null ) {
+        $GLOBALS['_mock_menu_pages'][] = [ 'slug' => $menu_slug, 'capability' => $capability, 'callback' => $callback ];
+
+        return $menu_slug;
+    }
+}

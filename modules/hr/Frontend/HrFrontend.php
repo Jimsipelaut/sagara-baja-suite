@@ -363,6 +363,22 @@ class HrFrontend {
 	private static function render_leaves_section(): string {
 		$leaves      = self::list_leaves();
 		$can_approve = current_user_can( 'sb_approve_leave' );
+		// 0.17.6, temuan audit F3 front-end: dropdown pengajuan izin
+		// hanya berisi karyawan yang boleh diajukan pengirim — semua
+		// karyawan aktif untuk manajer/penyetuju, dirinya sendiri
+		// untuk non-manajer, dan pesan bila akun belum ditautkan.
+		$can_act_for_others = $can_approve || current_user_can( Capabilities::MANAGE_EMPLOYEES );
+		$linked             = $can_act_for_others ? null : ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
+		$leave_employees    = [];
+		if ( $can_act_for_others ) {
+			foreach ( ( new EmployeeRepository() )->list( '', 1000, 0 ) as $emp ) {
+				if ( ! empty( $emp['is_active'] ) ) {
+					$leave_employees[] = $emp;
+				}
+			}
+		} elseif ( $linked && ! empty( $linked['is_active'] ) ) {
+			$leave_employees[] = $linked;
+		}
 		$names       = [];
 		foreach ( ( new EmployeeRepository() )->list( '', 1000, 0 ) as $emp ) {
 			$names[ (int) $emp['id'] ] = $emp['name'];
@@ -377,9 +393,13 @@ class HrFrontend {
 			<h4 style="margin:0 0 12px;">Ajukan Izin / Cuti / Sakit</h4>
 			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
 				<label style="font-size:13px;">Karyawan<br>
+					<?php if ( $leave_employees ) : ?>
 					<select name="employee_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
-						<?php foreach ( ( new EmployeeRepository() )->list( '', 1000, 0 ) as $emp ) : ?><?php if ( ! empty( $emp['is_active'] ) ) : ?><option value="<?php echo esc_attr( (int) $emp['id'] ); ?>"><?php echo esc_html( $emp['name'] . ' (' . $emp['employee_code'] . ')' ); ?></option><?php endif; ?><?php endforeach; ?>
-					</select></label>
+						<?php foreach ( $leave_employees as $emp ) : ?><option value="<?php echo esc_attr( (int) $emp['id'] ); ?>"><?php echo esc_html( $emp['name'] . ' (' . $emp['employee_code'] . ')' ); ?></option><?php endforeach; ?>
+					</select>
+					<?php else : ?>
+					<span style="display:block;padding:9px;border:1px solid #fecaca;border-radius:6px;background:#fef2f2;color:#b91c1c;">Akun Anda belum ditautkan ke data karyawan. Minta admin menautkannya di halaman Karyawan.</span>
+					<?php endif; ?></label>
 				<label style="font-size:13px;">Jenis<br>
 					<select name="type" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><option value="izin">Izin</option><option value="cuti">Cuti</option><option value="sakit">Sakit</option></select></label>
 				<label style="font-size:13px;">Mulai<br><input type="date" name="start_date" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
@@ -641,12 +661,33 @@ class HrFrontend {
 	}
 
 	/**
+	 * employee_id untuk pengajuan izin/cuti front-end (0.17.6, temuan
+	 * audit F3): pemegang MANAGE_EMPLOYEES atau APPROVE_LEAVE boleh
+	 * mengajukan atas nama karyawan lain; non-manajer hanya untuk
+	 * karyawan yang tertaut ke akun login. POST kosong (0) berarti
+	 * diri sendiri. Pelanggaran ditolak dengan pesan Indonesia.
+	 */
+	private static function resolve_leave_employee_id( int $posted_id ): int {
+		if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) || current_user_can( Capabilities::APPROVE_LEAVE ) ) {
+			return $posted_id;
+		}
+		$linked = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
+		if ( ! $linked ) {
+			throw new \InvalidArgumentException( 'Akun Anda belum ditautkan ke data karyawan. Minta admin menautkannya di halaman Karyawan.' );
+		}
+		if ( $posted_id !== 0 && $posted_id !== (int) $linked['id'] ) {
+			throw new \InvalidArgumentException( 'Anda hanya boleh mengajukan izin/cuti untuk diri sendiri.' );
+		}
+		return (int) $linked['id'];
+	}
+
+	/**
 	 * @param array<string,mixed> $post
 	 * @return array{message:string}
 	 */
 	public static function processLeaveSubmit( array $post ): array {
 		( new AttendanceService() )->recordLeave(
-			(int) ( $post['employee_id'] ?? 0 ),
+			self::resolve_leave_employee_id( (int) ( $post['employee_id'] ?? 0 ) ),
 			sanitize_text_field( wp_unslash( $post['type'] ?? '' ) ),
 			sanitize_text_field( wp_unslash( $post['start_date'] ?? '' ) ),
 			sanitize_text_field( wp_unslash( $post['end_date'] ?? '' ) ),

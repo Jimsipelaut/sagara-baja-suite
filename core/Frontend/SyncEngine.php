@@ -137,6 +137,21 @@ class SyncEngine {
 	}
 
 	/**
+	 * Varian handle_ajax() dengan gerbang OR: lolos bila pengguna
+	 * memegang SALAH SATU capability yang diberikan. Dipakai saat
+	 * capability spesifik baru disambungkan tanpa mencabut akses
+	 * lama (0.17.6 F7 — void penjualan: sb_void_transaction ATAU
+	 * sb_process_sale; kasir hari ini void lewat sb_process_sale
+	 * dan tidak memegang sb_void_transaction).
+	 *
+	 * @param string[] $capabilities
+	 * @param callable():array{message?:string} $process
+	 */
+	public static function handle_ajax_any( array $capabilities, string $nonce_action, callable $process, string ...$fragment_modules ): void {
+		self::handle_ajax_internal( $capabilities, $nonce_action, null, $process, $fragment_modules );
+	}
+
+	/**
 	 * Varian handle_ajax() untuk form yang nonce-nya memakai nama field
 	 * kustom (warisan back office, mis. 'sb_leave_decide_nonce') sehingga
 	 * check_ajax_referer() — yang hanya membaca _ajax_nonce/_wpnonce —
@@ -149,11 +164,21 @@ class SyncEngine {
 	}
 
 	/**
+	 * @param string|string[] $capability Satu capability, atau daftar
+	 *                                     capability (gerbang OR: cukup
+	 *                                     salah satu).
 	 * @param callable():array{message?:string} $process
 	 * @param string[] $fragment_modules
 	 */
-	private static function handle_ajax_internal( string $capability, string $nonce_action, ?string $nonce_field, callable $process, array $fragment_modules ): void {
-		if ( ! current_user_can( $capability ) ) {
+	private static function handle_ajax_internal( string|array $capability, string $nonce_action, ?string $nonce_field, callable $process, array $fragment_modules ): void {
+		$allowed = false;
+		foreach ( (array) $capability as $cap ) {
+			if ( current_user_can( $cap ) ) {
+				$allowed = true;
+				break;
+			}
+		}
+		if ( ! $allowed ) {
 			wp_send_json_error( [ 'message' => 'Anda tidak memiliki wewenang untuk tindakan ini.' ], 403 );
 		}
 		$nonce_ok = $nonce_field !== null
