@@ -1,0 +1,257 @@
+<?php
+
+namespace SagaraBaja\Tests\Core;
+
+use SagaraBaja\Core\Auth\UserRolesAdmin;
+
+class UserRolesAdminTest {
+
+    public function run(): void {
+        $this->test_editable_roles_returns_only_six_assignable();
+        $this->test_register_hooks();
+        $this->test_render_only_for_owner();
+        $this->test_render_shows_extra_roles_note();
+        $this->test_save_multi_roles();
+        $this->test_save_rejected_for_non_owner();
+        $this->test_save_rejected_when_nonce_invalid();
+        $this->test_save_rejected_when_zero_roles();
+        $this->test_save_rejected_when_removing_own_owner_role();
+        $this->test_save_enforces_checked_set_after_core_dropdown();
+    }
+
+    private function as_owner(): void {
+        $GLOBALS['_mock_caps'] = [ 'sb_manage_settings' => true ];
+    }
+
+    private function as_non_owner(): void {
+        $GLOBALS['_mock_caps'] = [];
+    }
+
+    private function set_user( int $id, array $roles ): void {
+        $GLOBALS['_mock_users'][ $id ] = [
+            'display_name' => 'User #' . $id,
+            'user_login'   => 'user' . $id,
+            'roles'        => $roles,
+        ];
+    }
+
+    private function user_roles( int $id ): array {
+        return $GLOBALS['_mock_users'][ $id ]['roles'] ?? [];
+    }
+
+    private function post_valid_nonce( array $selected ): void {
+        $_POST = [];
+        $_POST[ UserRolesAdmin::NONCE_FIELD ] = wp_create_nonce( UserRolesAdmin::NONCE_ACTION );
+        $_POST[ UserRolesAdmin::FIELD ]       = $selected;
+    }
+
+    private function reset_post(): void {
+        $_POST = [];
+    }
+
+    private function test_editable_roles_returns_only_six_assignable(): void {
+        $input = [
+            'administrator' => [ 'name' => 'Administrator', 'capabilities' => [] ],
+            'subscriber'    => [ 'name' => 'Subscriber', 'capabilities' => [] ],
+            'sb_owner'      => [ 'name' => 'Super Admin', 'capabilities' => [] ],
+            'sb_admin'      => [ 'name' => 'SB Admin', 'capabilities' => [] ],
+            'sb_cashier'    => [ 'name' => 'SB Kasir / Sales', 'capabilities' => [] ],
+            'sb_warehouse'  => [ 'name' => 'SB Petugas Gudang', 'capabilities' => [] ],
+            'sb_finance'    => [ 'name' => 'SB Keuangan & Akunting', 'capabilities' => [] ],
+            'sb_employee'   => [ 'name' => 'SB Karyawan', 'capabilities' => [] ],
+            'sb_marketing'  => [ 'name' => 'Marketing', 'capabilities' => [] ],
+            'sb_driver'     => [ 'name' => 'Driver', 'capabilities' => [] ],
+            'sb_kenek'      => [ 'name' => 'Kenek', 'capabilities' => [] ],
+        ];
+
+        $out = UserRolesAdmin::editable_roles( $input );
+
+        assert( array_keys( $out ) === [ 'sb_owner', 'sb_admin', 'sb_cashier', 'sb_marketing', 'sb_driver', 'sb_kenek' ], 'Gagal: editable_roles harus mengembalikan tepat 6 peran assignable.' );
+        assert( $out['sb_owner']['name'] === 'Owner', "Gagal: label sb_owner harus 'Owner'." );
+        assert( $out['sb_admin']['name'] === 'Admin', "Gagal: label sb_admin harus 'Admin'." );
+        assert( $out['sb_cashier']['name'] === 'Kasir', "Gagal: label sb_cashier harus 'Kasir'." );
+        assert( $out['sb_marketing']['name'] === 'Marketing', "Gagal: label sb_marketing harus 'Marketing'." );
+        assert( $out['sb_driver']['name'] === 'Driver', "Gagal: label sb_driver harus 'Driver'." );
+        assert( $out['sb_kenek']['name'] === 'Kenek', "Gagal: label sb_kenek harus 'Kenek'." );
+        assert( ! isset( $out['administrator'] ) && ! isset( $out['sb_warehouse'] ) && ! isset( $out['sb_employee'] ) && ! isset( $out['sb_finance'] ), 'Gagal: administrator/sb_warehouse/sb_employee/sb_finance tidak boleh masuk editable_roles.' );
+
+        echo "  [PASS] test_editable_roles_returns_only_six_assignable\n";
+    }
+
+    private function test_register_hooks(): void {
+        $GLOBALS['_mock_hooks'] = [];
+
+        UserRolesAdmin::register();
+
+        $tags = [];
+        foreach ( $GLOBALS['_mock_hooks'] as $hook ) {
+            $tags[] = $hook[0] . ':' . $hook[1];
+        }
+
+        assert( in_array( 'filter:editable_roles', $tags, true ), 'Gagal: filter editable_roles tidak terdaftar.' );
+        assert( in_array( 'action:show_user_profile', $tags, true ), 'Gagal: action show_user_profile tidak terdaftar.' );
+        assert( in_array( 'action:edit_user_profile', $tags, true ), 'Gagal: action edit_user_profile tidak terdaftar.' );
+        assert( in_array( 'action:personal_options_update', $tags, true ), 'Gagal: action personal_options_update tidak terdaftar.' );
+        assert( in_array( 'action:edit_user_profile_update', $tags, true ), 'Gagal: action edit_user_profile_update tidak terdaftar.' );
+
+        echo "  [PASS] test_register_hooks\n";
+    }
+
+    private function test_render_only_for_owner(): void {
+        $this->set_user( 2, [ 'sb_cashier' ] );
+        $user = new \WP_User( 2 );
+
+        $this->as_non_owner();
+        ob_start();
+        UserRolesAdmin::render_role_checkboxes( $user );
+        $out = ob_get_clean();
+        assert( $out === '', 'Gagal: daftar centang tidak boleh tampil untuk non-Owner.' );
+
+        $this->as_owner();
+        ob_start();
+        UserRolesAdmin::render_role_checkboxes( $user );
+        $out = ob_get_clean();
+        assert( str_contains( $out, 'sb_user_roles_nonce' ), 'Gagal: render harus menyertakan nonce field.' );
+        assert( str_contains( $out, 'value="sb_cashier" checked' ), 'Gagal: peran yang dipegang (sb_cashier) harus tercentang.' );
+        assert( str_contains( $out, 'value="sb_owner"' ), 'Gagal: render harus memuat centang sb_owner.' );
+        assert( str_contains( $out, 'daftar centang inilah yang berlaku' ), 'Gagal: render harus menjelaskan bahwa centang yang berlaku saat disimpan.' );
+
+        echo "  [PASS] test_render_only_for_owner\n";
+    }
+
+    private function test_render_shows_extra_roles_note(): void {
+        $this->as_owner();
+        $this->set_user( 3, [ 'administrator', 'sb_admin' ] );
+        $user = new \WP_User( 3 );
+
+        ob_start();
+        UserRolesAdmin::render_role_checkboxes( $user );
+        $out = ob_get_clean();
+
+        assert( str_contains( $out, 'administrator' ), 'Gagal: peran di luar 6 (administrator) harus dicatat di render.' );
+        assert( str_contains( $out, 'tetap dipertahankan' ), 'Gagal: render harus menyatakan peran lain tetap dipertahankan.' );
+
+        echo "  [PASS] test_render_shows_extra_roles_note\n";
+    }
+
+    private function test_save_multi_roles(): void {
+        $this->as_owner();
+        $this->set_user( 2, [ 'sb_cashier', 'administrator' ] );
+        $this->post_valid_nonce( [ 'sb_owner', 'sb_driver' ] );
+
+        UserRolesAdmin::handle_save_roles( 2 );
+
+        $roles = $this->user_roles( 2 );
+        sort( $roles );
+        assert( $roles === [ 'administrator', 'sb_driver', 'sb_owner' ], 'Gagal: peran dicentang harus ditambah, yang tidak dicentang dihapus, administrator tidak disentuh.' );
+
+        $this->reset_post();
+
+        echo "  [PASS] test_save_multi_roles\n";
+    }
+
+    private function test_save_rejected_for_non_owner(): void {
+        $this->as_non_owner();
+        $this->set_user( 2, [ 'sb_cashier' ] );
+        $this->post_valid_nonce( [ 'sb_owner' ] );
+
+        UserRolesAdmin::handle_save_roles( 2 );
+
+        assert( $this->user_roles( 2 ) === [ 'sb_cashier' ], 'Gagal: simpan oleh non-Owner tidak boleh mengubah peran.' );
+
+        $this->reset_post();
+
+        echo "  [PASS] test_save_rejected_for_non_owner\n";
+    }
+
+    private function test_save_rejected_when_nonce_invalid(): void {
+        $this->as_owner();
+        $this->set_user( 2, [ 'sb_cashier' ] );
+        $_POST = [];
+        $_POST[ UserRolesAdmin::NONCE_FIELD ] = 'nonce-salah';
+        $_POST[ UserRolesAdmin::FIELD ]       = [ 'sb_owner' ];
+
+        $thrown = false;
+
+        try {
+            UserRolesAdmin::handle_save_roles( 2 );
+        } catch ( \SB_Test_Wp_Die_Exception $e ) {
+            $thrown = true;
+            assert( str_contains( $e->getMessage(), 'Nonce tidak valid' ), 'Gagal: pesan penolakan nonce harus Bahasa Indonesia.' );
+        }
+
+        assert( $thrown, 'Gagal: simpan dengan nonce tidak valid harus wp_die.' );
+        assert( $this->user_roles( 2 ) === [ 'sb_cashier' ], 'Gagal: simpan dengan nonce tidak valid tidak boleh mengubah peran.' );
+
+        $this->reset_post();
+
+        echo "  [PASS] test_save_rejected_when_nonce_invalid\n";
+    }
+
+    private function test_save_rejected_when_zero_roles(): void {
+        $this->as_owner();
+        $this->set_user( 2, [ 'sb_cashier' ] );
+        $this->post_valid_nonce( [] );
+
+        $thrown = false;
+
+        try {
+            UserRolesAdmin::handle_save_roles( 2 );
+        } catch ( \SB_Test_Wp_Die_Exception $e ) {
+            $thrown = true;
+            assert( str_contains( $e->getMessage(), 'minimal satu peran' ), 'Gagal: pesan penolakan nol peran harus Bahasa Indonesia.' );
+        }
+
+        assert( $thrown, 'Gagal: simpan dengan nol peran harus wp_die.' );
+        assert( $this->user_roles( 2 ) === [ 'sb_cashier' ], 'Gagal: simpan dengan nol peran tidak boleh mengubah peran.' );
+
+        $this->reset_post();
+
+        echo "  [PASS] test_save_rejected_when_zero_roles\n";
+    }
+
+    private function test_save_rejected_when_removing_own_owner_role(): void {
+        $this->as_owner();
+        $this->set_user( 1, [ 'sb_owner', 'sb_admin' ] );
+        $this->post_valid_nonce( [ 'sb_admin' ] );
+
+        $thrown = false;
+
+        try {
+            UserRolesAdmin::handle_save_roles( 1 );
+        } catch ( \SB_Test_Wp_Die_Exception $e ) {
+            $thrown = true;
+            assert( str_contains( $e->getMessage(), 'akun Anda sendiri' ), 'Gagal: pesan penolakan hapus-diri harus Bahasa Indonesia.' );
+        }
+
+        assert( $thrown, 'Gagal: menghapus sb_owner dari akun sendiri harus wp_die.' );
+        assert( $this->user_roles( 1 ) === [ 'sb_owner', 'sb_admin' ], 'Gagal: hapus-diri yang ditolak tidak boleh mengubah peran.' );
+
+        $this->reset_post();
+
+        echo "  [PASS] test_save_rejected_when_removing_own_owner_role\n";
+    }
+
+    private function test_save_enforces_checked_set_after_core_dropdown(): void {
+        $this->as_owner();
+        $this->set_user( 2, [ 'sb_cashier' ] );
+
+        $core_user = new \WP_User( 2 );
+        $core_user->set_role( 'sb_admin' );
+        assert( $this->user_roles( 2 ) === [ 'sb_admin' ], 'Gagal: simulasi set_role inti harus meninggalkan satu peran (sb_admin).' );
+
+        $this->post_valid_nonce( [ 'sb_owner', 'sb_driver' ] );
+        $_POST['role'] = 'sb_admin';
+
+        UserRolesAdmin::handle_save_roles( 2 );
+
+        $roles = $this->user_roles( 2 );
+        sort( $roles );
+        assert( $roles === [ 'sb_driver', 'sb_owner' ], 'Gagal: handler harus menegakkan himpunan centang walau dropdown inti sudah memilih satu peran.' );
+        assert( ! isset( $_POST['role'] ), 'Gagal: handler harus menghapus $_POST[\'role\'] supaya edit_user() inti tidak menimpa hasil centang.' );
+
+        $this->reset_post();
+
+        echo "  [PASS] test_save_enforces_checked_set_after_core_dropdown\n";
+    }
+}

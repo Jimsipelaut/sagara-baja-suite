@@ -177,6 +177,65 @@ if ( ! function_exists( 'get_users' ) ) {
     }
 }
 
+// Mock WP_User (0.17.7 — Grup 2, UserRolesAdmin): peran dibaca dari
+// registry $GLOBALS['_mock_users'] yang sama seperti get_userdata /
+// get_users, dan setiap perubahan peran ditulis kembali ke sana
+// supaya tes bisa membaca hasil akhirnya. set_role() meniru inti
+// WordPress (dipakai simulasi interferensi dropdown peran inti).
+if ( ! class_exists( 'WP_User' ) ) {
+    class WP_User {
+
+        public int $ID = 0;
+
+        public array $roles = [];
+
+        public function __construct( $id = 0 ) {
+            $id       = (int) $id;
+            $this->ID = $id;
+
+            if ( $id > 0 && isset( $GLOBALS['_mock_users'][ $id ] ) && is_array( $GLOBALS['_mock_users'][ $id ] ) ) {
+                $this->roles = array_values( (array) ( $GLOBALS['_mock_users'][ $id ]['roles'] ?? [] ) );
+            }
+        }
+
+        public function exists(): bool {
+            return $this->ID > 0;
+        }
+
+        public function add_role( $role ): void {
+            $role = (string) $role;
+
+            if ( ! in_array( $role, $this->roles, true ) ) {
+                $this->roles[] = $role;
+            }
+
+            $this->sync_roles();
+        }
+
+        public function remove_role( $role ): void {
+            $this->roles = array_values( array_diff( $this->roles, [ (string) $role ] ) );
+            $this->sync_roles();
+        }
+
+        public function set_role( $role ): void {
+            $this->roles = $role === '' ? [] : [ (string) $role ];
+            $this->sync_roles();
+        }
+
+        private function sync_roles(): void {
+            if ( $this->ID <= 0 ) {
+                return;
+            }
+
+            if ( ! isset( $GLOBALS['_mock_users'][ $this->ID ] ) || ! is_array( $GLOBALS['_mock_users'][ $this->ID ] ) ) {
+                $GLOBALS['_mock_users'][ $this->ID ] = [];
+            }
+
+            $GLOBALS['_mock_users'][ $this->ID ]['roles'] = $this->roles;
+        }
+    }
+}
+
 $GLOBALS['_mock_options'] = [];
 if ( ! function_exists( 'get_option' ) ) {
     function get_option( $name, $default = false ) {

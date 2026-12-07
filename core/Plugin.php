@@ -2,6 +2,7 @@
 namespace SagaraBaja\Core;
 
 use SagaraBaja\Core\Auth\Roles;
+use SagaraBaja\Core\Auth\UserRolesAdmin;
 use SagaraBaja\Core\Database\Migrator;
 use SagaraBaja\Core\Admin\AdminMenu;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -42,6 +43,10 @@ class Plugin {
         // Registrasi menu dan antarmuka admin
         if ( is_admin() ) {
             AdminMenu::register();
+
+            // Manajemen peran pengguna wp-admin (0.17.7): daftar
+            // centang multi-peran + filter editable_roles.
+            UserRolesAdmin::register();
             // Modal konfirmasi terpusat (0.17.2): ganti confirm() bawaan
             // browser di semua halaman wp-admin (form data-sb-confirm).
             add_action( 'admin_enqueue_scripts', function() {
