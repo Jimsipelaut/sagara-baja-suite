@@ -194,8 +194,8 @@ class PurchasingAdmin {
 		foreach ( $items as $item ) {
 			echo '<tr>';
 			echo '<td>' . esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? 'ID#' . (int) $item['product_id'] ) ) . '</td>';
-			echo '<td>' . esc_html( (string) $item['qty_ordered'] . ' ' . ( $item['unit_name'] ?? '' ) ) . '</td>';
-			echo '<td>' . esc_html( (string) $item['qty_received'] ) . '</td>';
+			echo '<td>' . esc_html( MoneyFormat::qty( (float) $item['qty_ordered'] ) . ' ' . ( $item['unit_name'] ?? '' ) ) . '</td>';
+			echo '<td>' . esc_html( MoneyFormat::qty( (float) $item['qty_received'] ) ) . '</td>';
 			echo '<td>Rp ' . esc_html( number_format( (int) $item['unit_cost'], 0, ',', '.' ) ) . '</td>';
 			echo '<td>Rp ' . esc_html( number_format( (int) $item['line_total'], 0, ',', '.' ) ) . '</td>';
 			echo '</tr>';
@@ -212,7 +212,7 @@ class PurchasingAdmin {
 				$r_items = $this->gr_service->getReceiptItems( (int) $r['id'] );
 				$lines   = [];
 				foreach ( $r_items as $ri ) {
-					$lines[] = ( $ri['product_sku'] ?? '' ) . ' — ' . ( $ri['product_name'] ?? 'ID#' . (int) $ri['product_id'] ) . ': ' . (string) $ri['qty_received'];
+					$lines[] = ( $ri['product_sku'] ?? '' ) . ' — ' . ( $ri['product_name'] ?? 'ID#' . (int) $ri['product_id'] ) . ': ' . MoneyFormat::qty( (float) $ri['qty_received'] );
 				}
 				echo '<tr>';
 				echo '<td>' . esc_html( $r['receipt_number'] ) . '</td>';
@@ -296,7 +296,7 @@ class PurchasingAdmin {
 			$r_items = $this->gr_service->getReceiptItems( (int) $r['id'] );
 			$lines   = [];
 			foreach ( $r_items as $ri ) {
-				$lines[] = ( $ri['product_sku'] ?? '' ) . ' — ' . ( $ri['product_name'] ?? 'ID#' . (int) $ri['product_id'] ) . ': ' . (string) $ri['qty_received'];
+				$lines[] = ( $ri['product_sku'] ?? '' ) . ' — ' . ( $ri['product_name'] ?? 'ID#' . (int) $ri['product_id'] ) . ': ' . MoneyFormat::qty( (float) $ri['qty_received'] );
 			}
 			$po_url = esc_url( admin_url( 'admin.php?page=sb-purchasing&po_id=' . (int) $r['po_id'] ) );
 			echo '<tr>';

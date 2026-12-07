@@ -271,5 +271,157 @@ class DeliveryNotePrintServiceTest {
 		$html_default  = $svc->render( $note, $sale, $items, $store_default, $customer, 'Dita' );
 		assert( str_contains( $html_default, '<img' ) && str_contains( $html_default, SB_PLUGIN_URL . 'assets/images/logo.png' ), 'Logo bawaan harus tampil di surat jalan bila store_logo default.' );
 		echo "  [PASS] test_render_delivery_note_default_logo\n";
+
+		$this->test_driver_name_snapshot_wins();
+		$this->test_driver_name_from_employee_when_snapshot_empty();
+		$this->test_driver_name_falls_back_to_driver_label_when_employee_missing();
+		$this->test_driver_name_null_without_driver();
+		$this->test_two_notes_keep_their_own_drivers();
+	}
+
+	private function seedDriver( int $id, string $name ): void {
+		global $wpdb;
+		$wpdb->insert( $wpdb->prefix . 'sb_employees', [
+			'id'            => $id,
+			'employee_code' => 'KRY-' . $id,
+			'name'          => $name,
+			'position'      => 'Driver',
+			'is_active'     => 1,
+		] );
+	}
+
+	private function noteFixtures(): array {
+		return [
+			'note' => [
+				'doc_number'  => 'SJ-SB/2026/00001',
+				'sale_id'     => 7,
+				'issued_at'   => '2026-12-02 11:08:00',
+				'vehicle_no'  => 'B 9413 FUD',
+				'driver_name' => 'Aziz',
+				'notes'       => 'PENGAMBILAN BARANG',
+				'status'      => 'issued',
+				'created_by'  => 1,
+			],
+			'sale' => [
+				'doc_number'   => 'NOT-NR/2026/00007',
+				'invoice_type' => 'non_resmi',
+				'sale_date'    => '2026-12-02',
+				'customer_id'  => 3,
+				'status'       => 'terbit',
+			],
+			'items' => [[
+				'product_id'           => 1,
+				'product_name'         => 'Hollow Galvanis 40x40',
+				'product_thickness_mm' => 1.2,
+				'unit_id'              => 1,
+				'unit_name'            => 'Batang',
+				'qty'                  => 4,
+				'unit_price'           => 50000,
+				'discount_amount'      => 0,
+				'line_total'           => 200000,
+			]],
+			'store' => [
+				'store_name'    => 'Sagara Baja',
+				'store_tagline' => 'Toko Material & Logistik Bangunan',
+				'store_address' => 'Jl. Raya Bantar Gebang No 53, Setu, Bekasi',
+				'store_phone'   => '082127920930',
+				'store_email'   => '',
+			],
+			'customer' => [
+				'code'    => 'CS26000359',
+				'name'    => 'Toko Berkah',
+				'phone'   => '08123456789',
+				'address' => 'Setu, Bekasi',
+			],
+		];
+	}
+
+	private function renderNote( array $note ): string {
+		global $wpdb;
+		$f = $this->noteFixtures();
+		return ( new DeliveryNotePrintService() )->render( $note, $f['sale'], $f['items'], $f['store'], $f['customer'], 'Dita', $wpdb );
+	}
+
+	private function test_driver_name_snapshot_wins(): void {
+		global $wpdb;
+		$this->seedDriver( 902, 'Fahad Fadilah' );
+		$note = $this->noteFixtures()['note'];
+		// Snapshot 'Aziz' terisi DAN employee_id menunjuk karyawan lain:
+		// snapshot menang — nama di kotak kendaraan tidak boleh
+		// diganti nama karyawan dari employee_id.
+		$note['driver_employee_id'] = 902;
+		$name = DeliveryNotePrintService::driverNameForNote( $note, $wpdb );
+		assert( $name === 'Aziz', "Snapshot driver harus dipakai apa adanya. Dapat: " . var_export( $name, true ) );
+		assert( str_contains( $this->renderNote( $note ), 'Driver: Aziz' ), 'Kotak kendaraan harus menampilkan snapshot Aziz, bukan Fahad.' );
+		assert( ! str_contains( $this->renderNote( $note ), 'Fahad Fadilah' ), 'Nama karyawan dari employee_id tidak boleh muncul bila snapshot terisi.' );
+		echo "  [PASS] test_driver_name_snapshot_wins\n";
+	}
+
+	private function test_driver_name_from_employee_when_snapshot_empty(): void {
+		global $wpdb;
+		$this->seedDriver( 901, 'Didan Sulamarela' );
+		$note = $this->noteFixtures()['note'];
+		$note['driver_name']        = '';
+		$note['driver_employee_id'] = 901;
+		$name = DeliveryNotePrintService::driverNameForNote( $note, $wpdb );
+		assert( $name === 'Didan Sulamarela', "Snapshot kosong + employee_id harus memakai nama karyawan. Dapat: " . var_export( $name, true ) );
+		assert( str_contains( $this->renderNote( $note ), 'Driver: Didan Sulamarela' ), 'Kotak kendaraan harus menampilkan nama karyawan Didan Sulamarela.' );
+		echo "  [PASS] test_driver_name_from_employee_when_snapshot_empty\n";
+	}
+
+	private function test_driver_name_falls_back_to_driver_label_when_employee_missing(): void {
+		global $wpdb;
+		$note = $this->noteFixtures()['note'];
+		$note['driver_name']        = '';
+		$note['driver_employee_id'] = 999;
+		$name = DeliveryNotePrintService::driverNameForNote( $note, $wpdb );
+		assert( $name === 'Driver', "Karyawan driver tidak ditemukan harus tampil label jabatan 'Driver'. Dapat: " . var_export( $name, true ) );
+		assert( str_contains( $this->renderNote( $note ), 'Driver: Driver' ), 'Kotak kendaraan harus menampilkan label Driver bila data karyawan hilang.' );
+		echo "  [PASS] test_driver_name_falls_back_to_driver_label_when_employee_missing\n";
+	}
+
+	private function test_driver_name_null_without_driver(): void {
+		global $wpdb;
+		$note = $this->noteFixtures()['note'];
+		$note['driver_name']        = '';
+		$note['driver_employee_id'] = 0;
+		$name = DeliveryNotePrintService::driverNameForNote( $note, $wpdb );
+		assert( $name === null, 'Tanpa driver sama sekali resolver harus null. Dapat: ' . var_export( $name, true ) );
+
+		// Tanpa driver + tanpa kendaraan: kotak menampilkan "—".
+		$note['vehicle_no'] = '';
+		$html = $this->renderNote( $note );
+		assert( str_contains( $html, 'No. Kendaraan: —' ) && str_contains( $html, 'Driver: —' ), 'Tanpa kendaraan + driver, kotak harus menampilkan "—" seperti sebelumnya.' );
+
+		// Kendaraan terisi, driver kosong: hanya nomor kendaraan tampil.
+		$note['vehicle_no'] = 'B 1234 CD';
+		$html = $this->renderNote( $note );
+		assert( str_contains( $html, 'No. Kendaraan: B 1234 CD' ) && ! str_contains( $html, 'Driver:' ), 'Kendaraan tanpa driver tidak boleh memuat label Driver.' );
+		echo "  [PASS] test_driver_name_null_without_driver\n";
+	}
+
+	private function test_two_notes_keep_their_own_drivers(): void {
+		$this->seedDriver( 902, 'Fahad Fadilah' );
+		$f = $this->noteFixtures();
+
+		$note_a = $f['note'];
+		$note_a['doc_number'] = 'SJ-SB/2026/00001';
+		$note_a['driver_name'] = 'Didan Sulamarela';
+		$note_a['driver_employee_id'] = 901;
+
+		$note_b = $f['note'];
+		$note_b['doc_number'] = 'SJ-SB/2026/00002';
+		$note_b['driver_name'] = '';
+		$note_b['driver_employee_id'] = 902;
+
+		$html_a = $this->renderNote( $note_a );
+		$html_b = $this->renderNote( $note_b );
+		assert( str_contains( $html_a, 'Driver: Didan Sulamarela' ) && ! str_contains( $html_a, 'Fahad Fadilah' ), 'Surat jalan A harus memuat Didan saja.' );
+		assert( str_contains( $html_b, 'Driver: Fahad Fadilah' ) && ! str_contains( $html_b, 'Didan Sulamarela' ), 'Surat jalan B harus memuat Fahad saja.' );
+
+		// Penonton non-pelaku mencetak ulang: tanda tangan tidak berubah.
+		assert( $this->renderNote( $note_a ) === $html_a, 'Cetak ulang surat jalan A harus identik (nama tidak boleh berubah).' );
+		assert( $this->renderNote( $note_b ) === $html_b, 'Cetak ulang surat jalan B harus identik (nama tidak boleh berubah).' );
+		echo "  [PASS] test_two_notes_keep_their_own_drivers\n";
 	}
 }

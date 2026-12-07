@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Auth\Roles;
+use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 /**
@@ -74,31 +76,30 @@ class PdfInvoiceService {
 	}
 
 	/**
-	 * Nama kasir untuk tanda tangan cetakan (0.17.2): kasir dari SHIFT
-	 * yang aktif saat penjualan itu terjadi — bukan sembarang kasir.
-	 * Sumber: sale.shift_id → ShiftService::find() → cashier_user_id →
-	 * display_name. Bila penjualan tidak punya shift (mis. dibuat manual
-	 * dari wp-admin), jatuh ke sale.cashier_user_id; bila keduanya kosong,
-	 * null (cetakan memakai garis kosong).
+	 * Nama kasir untuk tanda tangan cetakan (0.17.2, direvisi 0.17.8):
+	 * kasir dari SHIFT yang aktif saat penjualan itu terjadi — bukan
+	 * sembarang kasir, dan bukan siapa yang mencetak. Nama diambil
+	 * dari karyawan yang TERTAUT ke akun kasir (via user_id); bila
+	 * akun belum tertaut, tampil jabatannya saja ("Kasir") — bukan
+	 * display_name WordPress. Sumber: sale.shift_id →
+	 * ShiftService::find() → cashier_user_id → ActorName. Bila
+	 * penjualan tidak punya shift (mis. dibuat manual dari
+	 * wp-admin), jatuh ke sale.cashier_user_id; bila keduanya
+	 * kosong, null (cetakan memakai garis kosong).
 	 */
 	public static function cashierNameForSale( array $sale, \wpdb $wpdb ): ?string {
+		$cashier_label = ActorName::labelForRole( Roles::ROLE_CASHIER, 'Kasir' );
 		$shift_id = (int) ( $sale['shift_id'] ?? 0 );
 		if ( $shift_id > 0 ) {
 			$shift = ( new ShiftService( $wpdb ) )->find( $shift_id );
 			$cashier_id = (int) ( $shift['cashier_user_id'] ?? 0 );
 			if ( $cashier_id > 0 ) {
-				$user = function_exists( 'get_userdata' ) ? get_userdata( $cashier_id ) : false;
-				if ( $user && ! empty( $user->display_name ) ) {
-					return (string) $user->display_name;
-				}
+				return ActorName::forUserId( $cashier_id, $cashier_label, $wpdb );
 			}
 		}
 		$cashier_id = (int) ( $sale['cashier_user_id'] ?? 0 );
 		if ( $cashier_id > 0 ) {
-			$user = function_exists( 'get_userdata' ) ? get_userdata( $cashier_id ) : false;
-			if ( $user && ! empty( $user->display_name ) ) {
-				return (string) $user->display_name;
-			}
+			return ActorName::forUserId( $cashier_id, $cashier_label, $wpdb );
 		}
 		return null;
 	}
@@ -184,7 +185,7 @@ class PdfInvoiceService {
 			$discount     = 'Rp ' . number_format( (int) $sale['discount_amount'], 0, ',', '.' );
 			$special_note = '';
 			if ( (int) ( $sale['special_discount_amount'] ?? 0 ) > 0 ) {
-				$special_note = ' <span style="font-weight:normal;color:#475569">(termasuk diskon pelanggan khusus ' . 'Rp ' . number_format( (int) $sale['special_discount_amount'], 0, ',', '.' ) . ')</span>';
+				$special_note = ' <span style="font-weight:normal;color:#475569">(termasuk diskon pelanggan mitra ' . 'Rp ' . number_format( (int) $sale['special_discount_amount'], 0, ',', '.' ) . ')</span>';
 			}
 			$discount_row = "<tr><td class='label'>Diskon{$special_note}</td><td style='text-align:right'>- {$discount}</td></tr>";
 		}

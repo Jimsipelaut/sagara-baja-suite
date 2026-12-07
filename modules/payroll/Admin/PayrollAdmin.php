@@ -264,7 +264,7 @@ class PayrollAdmin {
 
 		$store  = SettingsRepository::get_all();
 		$render = new PayslipService();
-		echo $render->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store );
+		echo $render->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store, $GLOBALS['wpdb'] );
 		exit;
 	}
 

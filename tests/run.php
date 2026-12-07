@@ -17,6 +17,7 @@ require_once __DIR__ . '/Core/NumberingServiceTest.php';
 require_once __DIR__ . '/Core/TransactionTest.php';
 require_once __DIR__ . '/Core/AuditLoggerTest.php';
 require_once __DIR__ . '/Core/RolesTest.php';
+require_once __DIR__ . '/Core/UserRolesAdminTest.php';
 require_once __DIR__ . '/Core/MoneyFormatTest.php';
 require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
 require_once __DIR__ . '/Core/AccessControlTest.php';
@@ -37,8 +38,11 @@ require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
 require_once __DIR__ . '/Sales/PosPriceOverrideTest.php';
+require_once __DIR__ . '/Sales/SalesAccessControlTest.php';
+require_once __DIR__ . '/Sales/CapabilitiesF7Test.php';
 require_once __DIR__ . '/Sales/CustomerRequiredTest.php';
 require_once __DIR__ . '/Sales/FaseBTest.php';
+require_once __DIR__ . '/Sales/ActorSignatureTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -62,6 +66,7 @@ require_once __DIR__ . '/Accounting/ReportServiceTest.php';
 
 // Sprint 5 HR Test Suites
 require_once __DIR__ . '/HR/EmployeeRepositoryTest.php';
+require_once __DIR__ . '/HR/PositionsTest.php';
 require_once __DIR__ . '/HR/EmployeeSeederTest.php';
 require_once __DIR__ . '/HR/EmployeeDocumentRepositoryTest.php';
 require_once __DIR__ . '/HR/OrgChartTest.php';
@@ -70,6 +75,7 @@ require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
 // Sprint 5 Attendance Test Suites
 require_once __DIR__ . '/Attendance/AttendanceServiceTest.php';
 require_once __DIR__ . '/Attendance/BarcodeScanTest.php';
+require_once __DIR__ . '/Attendance/AttendanceAdminHandlerTest.php';
 
 // Sprint 6 Payroll Test Suites
 require_once __DIR__ . '/Payroll/PayrollServiceTest.php';
@@ -93,11 +99,14 @@ require_once __DIR__ . '/Frontend/Fase31ShellTest.php';
 require_once __DIR__ . '/Frontend/Fase32CanvasTest.php';
 require_once __DIR__ . '/Frontend/ChangeLogNotifTest.php';
 require_once __DIR__ . '/Frontend/FaseABugfixTest.php';
+require_once __DIR__ . '/Frontend/UiUxTest.php';
+require_once __DIR__ . '/Frontend/PosNotifyPickerTest.php';
 
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
     'Roles & Capabilities' => new \SagaraBaja\Tests\Core\RolesTest(),
+    'UserRolesAdmin'       => new \SagaraBaja\Tests\Core\UserRolesAdminTest(),
     'MoneyFormat'          => new \SagaraBaja\Tests\Core\MoneyFormatTest(),
     'NumberingService'     => new \SagaraBaja\Tests\Core\NumberingServiceTest(),
     'Transaction'          => new \SagaraBaja\Tests\Core\TransactionTest(),
@@ -118,8 +127,11 @@ $tests = [
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),
+    'SalesAccessControl'   => new \SagaraBaja\Tests\Sales\SalesAccessControlTest(),
+    'CapabilitiesF7'       => new \SagaraBaja\Tests\Sales\CapabilitiesF7Test(),
     'CustomerRequired'     => new \SagaraBaja\Tests\Sales\CustomerRequiredTest(),
     'FaseB'                => new \SagaraBaja\Tests\Sales\FaseBTest(),
+    'ActorSignature'       => new \SagaraBaja\Tests\Sales\ActorSignatureTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),
@@ -132,12 +144,14 @@ $tests = [
     'PeriodClose'          => new \SagaraBaja\Tests\Accounting\PeriodCloseTest(),
     'ReportService'        => new \SagaraBaja\Tests\Accounting\ReportServiceTest(),
     'EmployeeRepository'         => new \SagaraBaja\Tests\Hr\EmployeeRepositoryTest(),
+    'Positions'                  => new \SagaraBaja\Tests\Hr\PositionsTest(),
     'EmployeeSeeder'             => new \SagaraBaja\Tests\Hr\EmployeeSeederTest(),
     'EmployeeDocumentRepository' => new \SagaraBaja\Tests\Hr\EmployeeDocumentRepositoryTest(),
     'EmployeeHistory'            => new \SagaraBaja\Tests\Hr\EmployeeHistoryTest(),
     'OrgChart'                   => new \SagaraBaja\Tests\Hr\OrgChartTest(),
     'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
     'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),
+    'AttendanceAdminHandler' => new \SagaraBaja\Tests\Attendance\AttendanceAdminHandlerTest(),
     'PayrollService'       => new \SagaraBaja\Tests\Payroll\PayrollServiceTest(),
     'PayrollComponent'     => new \SagaraBaja\Tests\Payroll\PayrollComponentTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
@@ -156,6 +170,8 @@ $tests = [
     'Fase32Canvas'         => new \SagaraBaja\Tests\Frontend\Fase32CanvasTest(),
     'ChangeLogNotif'       => new \SagaraBaja\Tests\Frontend\ChangeLogNotifTest(),
     'FaseABugfix'          => new \SagaraBaja\Tests\Frontend\FaseABugfixTest(),
+    'UiUx'                 => new \SagaraBaja\Tests\Frontend\UiUxTest(),
+    'PosNotifyPicker'      => new \SagaraBaja\Tests\Frontend\PosNotifyPickerTest(),
 ];
 
 $failed = 0;

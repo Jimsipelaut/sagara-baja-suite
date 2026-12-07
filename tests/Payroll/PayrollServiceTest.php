@@ -3,6 +3,7 @@ namespace SagaraBaja\Tests\Payroll;
 
 require_once __DIR__ . '/../../tests/bootstrap.php';
 
+use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Database\Migrations\Migration_008_Accounting;
 use SagaraBaja\Core\Database\Migrations\Migration_012_Payroll;
@@ -67,6 +68,7 @@ class PayrollServiceTest {
 		$this->test_inactive_employee_excluded_and_advance_carryover();
 		$this->test_invalid_periods_rejected();
 		$this->test_payslip();
+		$this->test_payslip_signer_from_locked_by();
 		$this->test_late_overtime_approval_not_in_locked_period();
 	}
 
@@ -442,6 +444,62 @@ class PayrollServiceTest {
 			assert( true );
 		}
 		echo "  [PASS] test_payslip\n";
+	}
+
+	/**
+	 * Penanda tangan slip gaji (0.17.8): "Diterima oleh" tetap snapshot
+	 * nama karyawan di item; "Hormat Kami" diisi pengunci periode
+	 * (locked_by) — nama karyawan tertaut bila ada, bila belum
+	 * tertaut label perannya; periode belum terkunci tetap garis
+	 * kosong.
+	 */
+	public function test_payslip_signer_from_locked_by(): void {
+		global $wpdb;
+		$prev_users = $GLOBALS['_mock_users'] ?? [];
+		$GLOBALS['_mock_users'] = [
+			1 => [ 'display_name' => 'Ramdan Owner', 'user_login' => 'ramdan', 'roles' => [ Roles::ROLE_OWNER ] ],
+			2 => [ 'display_name' => 'Andi Admin', 'user_login' => 'andi', 'roles' => [ Roles::ROLE_ADMIN ] ],
+		];
+		$wpdb->insert( $wpdb->prefix . 'sb_employees', [
+			'id'            => 900,
+			'employee_code' => 'KRY-900',
+			'name'          => 'Ramdan Fauzi',
+			'position'      => 'Owner',
+			'user_id'       => 1,
+			'is_active'     => 1,
+		] );
+
+		$item = [
+			'employee_code' => 'KRY-001', 'name' => 'Karyawan A', 'position' => 'Kenek',
+			'status' => 'terkunci', 'base_salary' => 3000000, 'overtime_minutes' => 0,
+			'overtime_amount' => 0, 'gross' => 3000000, 'cash_advance_deduction' => 0,
+			'bpjs_amount' => 0, 'pph21_amount' => 0, 'other_deduction' => 0,
+			'total_deductions' => 0, 'net' => 3000000,
+		];
+		$store  = [ 'store_name' => 'Sagara Baja', 'store_address' => 'Jl. Raya Setu' ];
+		$render = new PayslipService();
+
+		$seg = static fn ( string $html, string $label ): string => substr( $html, (int) strpos( $html, $label ), 300 );
+
+		// Pengunci tertaut ke karyawan → nama karyawan.
+		$period = [ 'period' => '2026-12', 'status' => 'terkunci', 'locked_by' => 1 ];
+		$html   = $render->render( $item, $period, null, $store, $wpdb );
+		assert( str_contains( $seg( $html, 'Hormat Kami,' ), '( Ramdan Fauzi )' ), 'Hormat Kami harus memuat nama karyawan pengunci (Ramdan Fauzi).' );
+		assert( str_contains( $seg( $html, 'Diterima oleh,' ), '( Karyawan A )' ), 'Diterima oleh harus tetap snapshot nama karyawan di item.' );
+
+		// Pengunci belum tertaut → label perannya saja, bukan display_name.
+		$period = [ 'period' => '2026-12', 'status' => 'terkunci', 'locked_by' => 2 ];
+		$html   = $render->render( $item, $period, null, $store, $wpdb );
+		assert( str_contains( $seg( $html, 'Hormat Kami,' ), '( Admin )' ), "Pengunci tanpa karyawan tertaut harus tampil label perannya ('Admin')." );
+		assert( ! str_contains( $seg( $html, 'Hormat Kami,' ), 'Andi Admin' ), 'display_name pengunci tidak boleh tampil di Hormat Kami.' );
+
+		// Periode belum terkunci (locked_by kosong) → garis kosong.
+		$period = [ 'period' => '2027-01', 'status' => 'draft', 'locked_by' => 0 ];
+		$html   = $render->render( $item, $period, null, $store, $wpdb );
+		assert( str_contains( $seg( $html, 'Hormat Kami,' ), '( ____________________ )' ), 'Periode belum terkunci harus tetap garis kosong di Hormat Kami.' );
+
+		$GLOBALS['_mock_users'] = $prev_users;
+		echo "  [PASS] test_payslip_signer_from_locked_by\n";
 	}
 
 	public function test_late_overtime_approval_not_in_locked_period(): void {

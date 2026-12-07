@@ -442,8 +442,8 @@ class PurchasingFrontend {
 				<?php foreach ( $items as $item ) : ?>
 					<tr>
 						<td><?php echo esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? ( 'ID#' . (int) $item['product_id'] ) ) ); ?></td>
-						<td><?php echo esc_html( (string) $item['qty_ordered'] . ' ' . ( $item['unit_name'] ?? '' ) ); ?></td>
-						<td><?php echo esc_html( (string) $item['qty_received'] ); ?></td>
+						<td><?php echo esc_html( MoneyFormat::qty( (float) $item['qty_ordered'] ) . ' ' . ( $item['unit_name'] ?? '' ) ); ?></td>
+						<td><?php echo esc_html( MoneyFormat::qty( (float) $item['qty_received'] ) ); ?></td>
 						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $item['unit_cost'], 0, ',', '.' ) ); ?></td>
 						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $item['line_total'], 0, ',', '.' ) ); ?></td>
 					</tr>
@@ -486,7 +486,7 @@ class PurchasingFrontend {
 					$r_items = self::gr_service()->getReceiptItems( (int) $r['id'] );
 					$lines   = [];
 					foreach ( $r_items as $ri ) {
-						$lines[] = ( $ri['product_sku'] ?? '' ) . ' — ' . ( $ri['product_name'] ?? ( 'ID#' . (int) $ri['product_id'] ) ) . ': ' . (string) $ri['qty_received'];
+						$lines[] = ( $ri['product_sku'] ?? '' ) . ' — ' . ( $ri['product_name'] ?? ( 'ID#' . (int) $ri['product_id'] ) ) . ': ' . MoneyFormat::qty( (float) $ri['qty_received'] );
 					}
 					?>
 					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( $r['receipt_number'] ); ?></strong> — <?php echo esc_html( $r['receipt_date'] ); ?><br><span style="color:#64748b;"><?php echo esc_html( implode( '; ', $lines ) ); ?></span></p>
@@ -603,7 +603,7 @@ class PurchasingFrontend {
 								<option value="<?php echo esc_attr( (int) $u['id'] ); ?>" <?php echo $item && (int) $item['unit_id'] === (int) $u['id'] ? 'selected' : ''; ?>><?php echo esc_html( $u['code'] ); ?></option>
 							<?php endforeach; ?>
 						</select></td>
-						<td style="padding:6px;"><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="items[<?php echo (int) $i; ?>][qty_ordered]" value="<?php echo esc_attr( $item ? MoneyFormat::decimal( (float) $item['qty_ordered'], 2 ) : '' ); ?>" required style="width:90px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
+						<td style="padding:6px;"><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="items[<?php echo (int) $i; ?>][qty_ordered]" value="<?php echo esc_attr( $item ? MoneyFormat::qty( (float) $item['qty_ordered'] ) : '' ); ?>" required style="width:90px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
 						<td style="padding:6px;"><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="items[<?php echo (int) $i; ?>][unit_cost]" value="<?php echo esc_attr( $item ? MoneyFormat::rupiah( (int) $item['unit_cost'] ) : '' ); ?>" required style="width:130px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
 						<td style="padding:6px;"><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="items[<?php echo (int) $i; ?>][discount_amount]" value="<?php echo esc_attr( $item ? MoneyFormat::rupiah( (int) $item['discount_amount'] ) : '' ); ?>" style="width:120px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
 						<td style="padding:6px;"><button type="button" data-sb-remove-item style="background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:6px;padding:7px 10px;cursor:pointer;">✕</button></td>
@@ -972,7 +972,7 @@ class PurchasingFrontend {
 		// 0.17.3: blok Marketing terisi dari data (penyetuju/pembuat
 		// Marketing, lalu user sb_marketing yang ditunjuk; null = garis
 		// kosong bila belum ada user Marketing sama sekali).
-		$marketing_name = PoPrintService::marketingNameForPo( $po );
+		$marketing_name = PoPrintService::marketingNameForPo( $po, $GLOBALS['wpdb'] );
 
 		echo ( new PoPrintService() )->render( $po, $items, $supplier, $store, $marketing_name );
 		exit;

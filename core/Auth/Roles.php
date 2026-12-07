@@ -16,6 +16,8 @@ class Roles {
     public const ROLE_FINANCE   = 'sb_finance';
     public const ROLE_EMPLOYEE  = 'sb_employee';
     public const ROLE_MARKETING = 'sb_marketing';
+    public const ROLE_DRIVER    = 'sb_driver';
+    public const ROLE_KENEK     = 'sb_kenek';
 
     /**
      * Daftarkan seluruh peran dan mapping capabilities.
@@ -52,6 +54,8 @@ class Roles {
             self::ROLE_FINANCE,
             self::ROLE_EMPLOYEE,
             self::ROLE_MARKETING,
+            self::ROLE_DRIVER,
+            self::ROLE_KENEK,
         ];
 
         foreach ( $roles as $role ) {
@@ -67,7 +71,7 @@ class Roles {
      * cap berawalan 'sb_' yang dimiliki tapi tidak ada di definisi
      * (mis. sb_manage_settings yang dicabut dari sb_admin), dan
      * perbarui nama tampilan bila berbeda (mis. 'SB Owner' lama
-     * menjadi 'Super Admin'). Cap inti WordPress tidak disentuh, dan
+     * menjadi 'Owner'). Cap inti WordPress tidak disentuh, dan
      * peran administrator bawaan tidak disentuh di sini.
      */
     private static function sync_existing_roles( array $definitions ): void {
@@ -112,17 +116,25 @@ class Roles {
 
         return [
             self::ROLE_OWNER => [
-                'label' => __( 'Super Admin', 'sagara-baja-suite' ),
-                'caps'  => array_merge( $read_cap, array_fill_keys( self::get_all_capabilities(), true ) ),
+                'label' => __( 'Owner', 'sagara-baja-suite' ),
+                'caps'  => array_merge( $read_cap, array_fill_keys( self::get_all_capabilities(), true ), [
+                    // 0.17.7 — cap inti WordPress untuk kelola pengguna:
+                    // hanya Owner yang boleh memberi peran (dipakai Grup 2/3).
+                    'create_users'  => true,
+                    'edit_users'    => true,
+                    'list_users'    => true,
+                    'promote_users' => true,
+                    'delete_users'  => true,
+                    'remove_users'  => true,
+                ] ),
             ],
             self::ROLE_ADMIN => [
-                'label' => __( 'SB Admin', 'sagara-baja-suite' ),
+                'label' => __( 'Admin', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
                     Capabilities::VIEW_AUDIT_LOGS        => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::MANAGE_INVENTORY       => true,
-                    Capabilities::APPROVE_STOCK_OPNAME   => true,
                     Capabilities::ACCESS_POS             => true,
                     Capabilities::VIEW_SALES             => true,
                     Capabilities::PROCESS_SALE           => true,
@@ -142,7 +154,7 @@ class Roles {
                 ] ),
             ],
             self::ROLE_CASHIER => [
-                'label' => __( 'SB Kasir / Sales', 'sagara-baja-suite' ),
+                'label' => __( 'Kasir', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_POS             => true,
                     Capabilities::VIEW_SALES             => true,
@@ -210,6 +222,39 @@ class Roles {
                     Capabilities::VIEW_OWN_DATA          => true,
                 ] ),
             ],
+            // 0.17.7 — Driver & Kenek (keputusan user 7 Des 2026: peran
+            // login sendiri untuk jabatan Driver/Kenek di master
+            // karyawan). Haknya sama persis seperti Karyawan: hanya
+            // absensi + data diri sendiri.
+            self::ROLE_DRIVER => [
+                'label' => __( 'Driver', 'sagara-baja-suite' ),
+                'caps'  => array_merge( $read_cap, [
+                    Capabilities::RECORD_ATTENDANCE      => true,
+                    Capabilities::VIEW_OWN_DATA          => true,
+                ] ),
+            ],
+            self::ROLE_KENEK => [
+                'label' => __( 'Kenek', 'sagara-baja-suite' ),
+                'caps'  => array_merge( $read_cap, [
+                    Capabilities::RECORD_ATTENDANCE      => true,
+                    Capabilities::VIEW_OWN_DATA          => true,
+                ] ),
+            ],
+        ];
+    }
+
+    /**
+     * Peran yang bisa diberikan ke pengguna (dipakai Grup 2/3).
+     * Urutan tampil: Owner, Admin, Kasir, Marketing, Driver, Kenek.
+     */
+    public static function assignable_role_keys(): array {
+        return [
+            self::ROLE_OWNER,
+            self::ROLE_ADMIN,
+            self::ROLE_CASHIER,
+            self::ROLE_MARKETING,
+            self::ROLE_DRIVER,
+            self::ROLE_KENEK,
         ];
     }
 

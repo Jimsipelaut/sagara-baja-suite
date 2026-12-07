@@ -1117,7 +1117,7 @@ class PayrollFrontend {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
 		$store = SettingsRepository::get_all();
-		echo ( new PayslipService() )->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store );
+		echo ( new PayslipService() )->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store, $GLOBALS['wpdb'] );
 		exit;
 	}
 }

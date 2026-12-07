@@ -18,7 +18,6 @@ final class Capabilities {
     public const VIEW_INVENTORY       = 'sb_view_inventory';
     public const MANAGE_INVENTORY     = 'sb_manage_inventory';
     public const MANAGE_PRODUCTS      = 'sb_manage_products';
-    public const APPROVE_STOCK_OPNAME = 'sb_approve_stock_opname';
 
     // Penjualan & POS
     public const ACCESS_POS           = 'sb_access_pos';
@@ -50,5 +49,10 @@ final class Capabilities {
     public const VIEW_PAYROLL         = 'sb_view_payroll';
     public const PROCESS_PAYROLL      = 'sb_process_payroll';
     public const LOCK_PAYROLL         = 'sb_lock_payroll';
+    // DICADANGKAN (0.17.6, temuan audit F7): belum diwujudkan di
+    // handler mana pun dan JANGAN dipakai sebagai filter absensi
+    // (temuan F4 dibatalkan user 2026-12-07 — rekap/daftar izin
+    // sengaja terlihat semua peran). Cadangan untuk layanan mandiri
+    // pegawai di masa depan (mis. melihat slip gaji sendiri).
     public const VIEW_OWN_DATA        = 'sb_view_own_data';
 }

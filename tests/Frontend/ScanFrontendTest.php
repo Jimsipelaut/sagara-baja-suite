@@ -19,7 +19,8 @@ use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
  * /scan-absensi/; employee_id yang dikirim POST diabaikan (scan
  * tercatat untuk pegawai yang login, bukan yang dikirim); akun
  * belum ditautkan ditolak; redirect_to luar ditolak dan alur
- * kembali ke wp-admin seperti semula; pembuatan halaman idempoten.
+ * kembali ke wp-admin seperti semula (identitas tetap dari akun
+ * login, bukan dari POST); pembuatan halaman idempoten.
  *
  * Jam buka mesin diubah ke 00:00 selama tes supaya alur scan tidak
  * bergantung pada jam dinding saat suite dijalankan (pola
@@ -268,28 +269,29 @@ class ScanFrontendTest {
 	}
 
 	public function test_external_redirect_to_ignored(): void {
-		global $wpdb;
-		// Jam masuk Agus dimundurkan ke 00:00 hari ini supaya scan
-		// pulang ("sekarang") pasti lebih akhir — pola yang sama dengan
-		// test_scan_checkout_second_scan (82bafa4): jam "sekarang" di
-		// harness adalah UTC (mock current_time memakai gmdate), jadi
-		// 07:00 masih di masa depan saat suite dijalankan pagi hari WIB.
-		$moved = $wpdb->update(
-			$wpdb->prefix . 'sb_attendances',
-			[ 'check_in' => $this->today() . ' 00:00:00' ],
-			[ 'employee_id' => $this->third_id, 'work_date' => $this->today() ]
-		);
-		assert( $moved === 1, 'Baris absen masuk Agus hari ini harus ada untuk dimundurkan jamnya.' );
-
 		// redirect_to ke URL luar harus diabaikan: alur kembali ke
-		// wp-admin seperti semula (Agus sudah masuk hari ini, jadi
-		// scan kedua ini tercatat sebagai pulang di halaman admin).
+		// wp-admin seperti semula, dan identitas tetap dari akun login
+		// — POST employee_id (Agus) diabaikan. Akun 1 sementara
+		// ditautkan ke Sari (belum absen hari ini) supaya scan masuk
+		// berhasil dan tercatat untuk Sari, bukan Agus.
+		$this->employees->update( $this->linked_id, [ 'user_id' => null ] );
+		$this->employees->update( $this->other_id, [ 'user_id' => 1 ] );
+
 		$this->resetRequest();
 		$this->loginAsEmployee();
 		$url    = $this->post_scan( [ 'redirect_to' => 'https://evil.example/x', 'employee_id' => $this->third_id ] );
 		$params = $this->redirect_params( $url );
 		assert( str_contains( $url, 'sb-scan-absensi' ), 'redirect_to luar harus diabaikan dan kembali ke wp-admin. Didapat: ' . $url );
-		assert( ( $params['notice'] ?? '' ) === 'scanout', 'Scan kedua Agus harus tercatat sebagai pulang (notice=scanout). Didapat: ' . $url );
+		assert( ( $params['notice'] ?? '' ) === 'scanin', 'Scan masuk Sari harus tercatat (notice=scanin). Didapat: ' . $url );
+
+		$sari = ( new AttendanceService() )->getDay( $this->other_id, $this->today() );
+		assert( $sari !== null && ! empty( $sari['check_in'] ), 'Absen masuk harus tercatat untuk Sari (pemilik akun login), bukan Agus.' );
+		$agus = ( new AttendanceService() )->getDay( $this->third_id, $this->today() );
+		assert( $agus !== null && empty( $agus['check_out'] ), 'Agus tidak boleh tercatat pulang dari scan ini.' );
+
+		// Kembalikan tautan akun 1 ke Budi untuk tes berikutnya.
+		$this->employees->update( $this->other_id, [ 'user_id' => null ] );
+		$this->employees->update( $this->linked_id, [ 'user_id' => 1 ] );
 		echo "  [PASS] test_external_redirect_to_ignored\n";
 	}
 

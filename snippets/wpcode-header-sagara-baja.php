@@ -139,14 +139,15 @@ if ( ! function_exists( 'sb_header_render' ) ) {
 			.sbh-brand{display:flex;align-items:center;gap:12px;text-decoration:none;color:#fff;margin-right:auto;}
 			.sbh-logo{background:#fff;border-radius:8px;padding:4px 8px;display:flex;align-items:center;}
 			.sbh-logo img{height:34px;max-width:130px;object-fit:contain;display:block;}
-			.sbh-name{font-size:17px;font-weight:700;line-height:1.2;}
-			.sbh-tagline{font-size:12px;opacity:.85;line-height:1.2;}
+			.sbh-name{font-size:17px;font-weight:700;line-height:1.2;color:#fff;}
+			.sbh-tagline{font-size:12px;opacity:.85;line-height:1.2;color:#fff;}
 			.sbh-nav{display:flex;gap:4px;flex-wrap:wrap;align-items:center;}
 			.sbh-nav a{color:#e8f1fe;text-decoration:none;font-size:13.5px;font-weight:600;padding:7px 11px;border-radius:8px;}
 			.sbh-nav a:hover{background:rgba(255,255,255,.14);color:#fff;}
 			.sbh-nav a.sbh-active{background:#fff;color:#003fa8;}
 			.sbh-user{display:flex;gap:10px;align-items:center;font-size:13.5px;}
-			.sbh-user a{color:#fff;font-weight:600;text-decoration:underline;text-underline-offset:3px;}
+			.sbh-user span{color:#fff;}
+			.sbh-user a{background:#fff;color:#003fa8;font-weight:600;text-decoration:none;padding:5px 14px;border-radius:999px;}
 			@media (max-width:720px){.sbh-tagline{display:none;}.sbh-inner{gap:10px;padding:8px 12px;}.sbh-nav a{padding:6px 8px;font-size:13px;}}
 		</style>
 		<header class="sbh-header">
