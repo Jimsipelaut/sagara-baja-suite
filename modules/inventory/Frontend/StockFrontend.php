@@ -286,7 +286,7 @@ class StockFrontend {
 							<?php else : ?>-<?php endif; ?>
 						</td>
 						<td><?php echo esc_html( $b['warehouse_name'] ?? ( 'Gudang #' . (int) $b['warehouse_id'] ) ); ?></td>
-						<td><strong><?php echo esc_html( number_format( (float) $b['qty'], 2, ',', '.' ) ); ?></strong> <?php echo esc_html( $b['unit_code'] ?? '' ); ?></td>
+						<td><strong><?php echo esc_html( MoneyFormat::qty( (float) $b['qty'] ) ); ?></strong> <?php echo esc_html( $b['unit_code'] ?? '' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				<?php if ( ! $balances ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada saldo stok.</td></tr><?php endif; ?>
@@ -300,7 +300,7 @@ class StockFrontend {
 				<p style="font-size:14px;color:#64748b;">Semua stok di atas batas minimum.</p>
 			<?php else : ?>
 				<?php foreach ( $low as $p ) : ?>
-					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( $p['name'] ); ?></strong> (<?php echo esc_html( $p['sku'] ); ?>) — sisa <?php echo esc_html( number_format( (float) $p['total_stock'], 2, ',', '.' ) ); ?> dari minimum <?php echo esc_html( number_format( (float) $p['min_stock'], 2, ',', '.' ) ); ?></p>
+					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( $p['name'] ); ?></strong> (<?php echo esc_html( $p['sku'] ); ?>) — sisa <?php echo esc_html( MoneyFormat::qty( (float) $p['total_stock'] ) ); ?> dari minimum <?php echo esc_html( MoneyFormat::qty( (float) $p['min_stock'] ) ); ?></p>
 				<?php endforeach; ?>
 			<?php endif; ?>
 		</div>
@@ -334,8 +334,8 @@ class StockFrontend {
 						<td><?php echo esc_html( $m['warehouse_name'] ?? '-' ); ?></td>
 						<td><?php echo esc_html( ( $m['sku'] ?? '' ) . ' — ' . ( $m['product_name'] ?? '-' ) ); ?></td>
 						<td><code><?php echo esc_html( $m['ref_type'] ); ?></code></td>
-						<td style="color:<?php echo $delta >= 0 ? '#059669' : '#dc2626'; ?>;font-weight:600;"><?php echo esc_html( ( $delta > 0 ? '+' : '' ) . number_format( $delta, 2, ',', '.' ) ); ?></td>
-						<td><strong><?php echo esc_html( number_format( (float) $m['balance_after'], 2, ',', '.' ) ); ?></strong></td>
+						<td style="color:<?php echo $delta >= 0 ? '#059669' : '#dc2626'; ?>;font-weight:600;"><?php echo esc_html( ( $delta > 0 ? '+' : '' ) . MoneyFormat::qty( $delta ) ); ?></td>
+						<td><strong><?php echo esc_html( MoneyFormat::qty( (float) $m['balance_after'] ) ); ?></strong></td>
 						<td><?php echo esc_html( $m['notes'] ?? '-' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
@@ -699,7 +699,7 @@ class StockFrontend {
 					<label style="font-size:13px;">Harga Retail (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sell_price_retail" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['sell_price_retail'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Harga Grosir (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sell_price_wholesale" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['sell_price_wholesale'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Harga Proyek (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sell_price_project" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['sell_price_project'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<label style="font-size:13px;">Stok Minimum<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="min_stock" value="<?php echo esc_attr( $editing ? MoneyFormat::decimal( (float) $editing['min_stock'], 2 ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Stok Minimum<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="min_stock" value="<?php echo esc_attr( $editing ? MoneyFormat::qty( (float) $editing['min_stock'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				</div>
 				<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Simpan Barang</button>
 				<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => 'products' ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'master', 'tab' => 'stok', 'master_tab' => 'products', 'product_edit' => 0, 'master_edit' => 0, 'warehouse_id' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
@@ -716,7 +716,7 @@ class StockFrontend {
 						<td><?php echo esc_html( (string) ( $p['category_name'] ?? '-' ) ); ?></td>
 						<td><?php echo esc_html( (string) ( $p['unit_code'] ?? '' ) ); ?></td>
 						<td class="sb-num"><?php echo esc_html( MoneyFormat::rupiah( (int) $p['sell_price_retail'] ) ); ?></td>
-						<td><?php echo esc_html( MoneyFormat::decimal( (float) ( $p['total_stock'] ?? 0 ), 2 ) ); ?></td>
+						<td><?php echo esc_html( MoneyFormat::qty( (float) ( $p['total_stock'] ?? 0 ) ) ); ?></td>
 						<?php if ( $can_manage ) : ?>
 							<td style="white-space:nowrap;">
 								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => 'products', 'product_edit' => (int) $p['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'master', 'tab' => 'stok', 'master_tab' => 'products', 'product_edit' => (int) $p['id'], 'master_edit' => 0, 'warehouse_id' => 0 ] ); ?>>Ubah</a>
@@ -801,7 +801,7 @@ class StockFrontend {
 							<select name="to_unit_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 								<?php foreach ( $units as $u ) : ?><option value="<?php echo esc_attr( (int) $u['id'] ); ?>" <?php echo $editing && (int) $editing['to_unit_id'] === (int) $u['id'] ? 'selected' : ''; ?>><?php echo esc_html( $u['code'] . ' — ' . $u['name'] ); ?></option><?php endforeach; ?>
 							</select></label>
-						<label style="font-size:13px;">Pengali (1 satuan asal = sekian satuan tujuan)<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="multiplier" value="<?php echo esc_attr( $editing ? MoneyFormat::decimal( (float) $editing['multiplier'], 4 ) : '' ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<label style="font-size:13px;">Pengali (1 satuan asal = sekian satuan tujuan)<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="multiplier" value="<?php echo esc_attr( $editing ? MoneyFormat::qty( (float) $editing['multiplier'] ) : '' ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<?php elseif ( $tab === 'warehouses' ) : ?>
 						<label style="font-size:13px;">Kode Gudang<br><input type="text" name="code" value="<?php echo esc_attr( (string) ( $editing['code'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 						<label style="font-size:13px;">Nama Gudang<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
@@ -829,7 +829,7 @@ class StockFrontend {
 							<?php elseif ( $tab === 'units' ) : ?>
 								<strong><?php echo esc_html( $r['code'] ); ?></strong> — <?php echo esc_html( $r['name'] ); ?>
 							<?php elseif ( $tab === 'conversions' ) : ?>
-								1 <?php echo esc_html( $unit_names[ (int) $r['from_unit_id'] ] ?? ( '#' . (int) $r['from_unit_id'] ) ); ?> = <?php echo esc_html( MoneyFormat::decimal( (float) $r['multiplier'], 4 ) ); ?> <?php echo esc_html( $unit_names[ (int) $r['to_unit_id'] ] ?? ( '#' . (int) $r['to_unit_id'] ) ); ?>
+								1 <?php echo esc_html( $unit_names[ (int) $r['from_unit_id'] ] ?? ( '#' . (int) $r['from_unit_id'] ) ); ?> = <?php echo esc_html( MoneyFormat::qty( (float) $r['multiplier'] ) ); ?> <?php echo esc_html( $unit_names[ (int) $r['to_unit_id'] ] ?? ( '#' . (int) $r['to_unit_id'] ) ); ?>
 								<span style="color:#64748b;"><?php echo $r['product_id'] ? '· khusus produk #' . (int) $r['product_id'] : '· global'; ?></span>
 							<?php elseif ( $tab === 'warehouses' ) : ?>
 								<strong><?php echo esc_html( $r['code'] ); ?></strong> — <?php echo esc_html( $r['name'] ); ?> <span style="color:#64748b;"><?php echo esc_html( (string) ( $r['address'] ?? '' ) ); ?> · <?php echo (int) ( $r['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif'; ?></span>

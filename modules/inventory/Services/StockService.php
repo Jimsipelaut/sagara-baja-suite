@@ -149,8 +149,8 @@ class StockService {
                 throw new \UnderflowException( sprintf(
                     "Stok tidak mencukupi untuk barang '%s' di gudang ini. Sisa stok: %s, diminta: %s.",
                     esc_html( $sku ),
-                    number_format( $current_balance, 2 ),
-                    number_format( $base_qty, 2 )
+                    MoneyFormat::qty( (float) $current_balance ),
+                    MoneyFormat::qty( (float) $base_qty )
                 ) );
             }
 

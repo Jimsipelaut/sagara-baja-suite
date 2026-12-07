@@ -1,0 +1,79 @@
+<?php
+namespace SagaraBaja\Tests\Frontend;
+
+/**
+ * Regresi UI/UX 0.17.7: kontras teks di atas banner biru + kuantitas
+ * tanpa nol ekor ("10,000").
+ *
+ * Tes CSS di sini membaca berkas CSS plugin (bukan render browser):
+ * yang diuji adalah aturan warna eksplisit, bukan hasil render akhir.
+ * Verifikasi visual akhir (apakah banner benar-benar terbaca di
+ * browser user) tetap manual — lihat PROGRESS.md §6 0.17.7.
+ *
+ * Tes guard sumber memastikan bug "pesan 10 tampil 10.000" tidak
+ * kembali: nilai DECIMAL MySQL ("10.000") tidak boleh di-echo mentah.
+ */
+class UiUxTest {
+    public function run(): void {
+        $this->test_appbar_text_is_white_on_blue();
+        $this->test_logout_button_is_solid();
+        $this->test_po_quantities_use_qty();
+    }
+
+    private function test_appbar_text_is_white_on_blue(): void {
+        $css = $this->frontend_css();
+        foreach ( [ '.sb-brand-name', '.sb-brand-tag', '.sb-user-name' ] as $selector ) {
+            $block = $this->css_block( $css, $selector );
+            assert( $block !== '', "CSS harus memuat aturan {$selector}." );
+            assert( str_contains( $block, 'color: #fff' ), "{$selector} harus berwarna putih eksplisit di atas banner biru (bukan hanya mewarisi)." );
+        }
+        echo "  [PASS] test_appbar_text_is_white_on_blue\n";
+    }
+
+    private function test_logout_button_is_solid(): void {
+        $css   = $this->frontend_css();
+        $block = $this->css_block( $css, '.sb-app .sb-user-logout' );
+        assert( $block !== '', 'CSS harus memuat aturan .sb-app .sb-user-logout.' );
+        assert( str_contains( $block, 'background: #fff' ), 'Tombol Keluar harus berlatar putih solid (bukan outline pudar).' );
+        assert( str_contains( $block, 'color: var(--sb-blue-dark)' ), 'Teks tombol Keluar harus biru gelap di atas putih.' );
+        echo "  [PASS] test_logout_button_is_solid\n";
+    }
+
+    private function test_po_quantities_use_qty(): void {
+        // Regresi bug "pesan 10 tampil 10.000": qty PO pernah di-echo
+        // mentah dari kolom DECIMAL(?,3) ("10.000"). Kuantitas PO wajib
+        // lewat MoneyFormat::qty() (pangkas nol ekor).
+        foreach ( [
+            'modules/purchasing/Frontend/PurchasingFrontend.php',
+            'modules/purchasing/Admin/PurchasingAdmin.php',
+        ] as $rel ) {
+            $src = file_get_contents( SB_PLUGIN_DIR . $rel );
+            assert( $src !== false, "Tidak bisa membaca {$rel}." );
+            $src = (string) $src;
+            assert( str_contains( $src, 'MoneyFormat::qty(' ), "{$rel} harus memakai MoneyFormat::qty() untuk kuantitas." );
+            assert( ! str_contains( $src, "(string) \$item['qty_ordered']" ), "{$rel} tidak boleh echo mentah qty_ordered (DECIMAL mentah tampil '10.000')." );
+            assert( ! str_contains( $src, "(string) \$item['qty_received']" ), "{$rel} tidak boleh echo mentah qty_received." );
+            assert( ! str_contains( $src, "(string) \$ri['qty_received']" ), "{$rel} tidak boleh echo mentah qty_received tanda terima." );
+        }
+        echo "  [PASS] test_po_quantities_use_qty\n";
+    }
+
+    private function frontend_css(): string {
+        $css = file_get_contents( SB_PLUGIN_DIR . 'assets/css/sb-frontend.css' );
+        assert( $css !== false, 'Tidak bisa membaca assets/css/sb-frontend.css.' );
+        return (string) $css;
+    }
+
+    private function css_block( string $css, string $selector ): string {
+        $pos = strpos( $css, $selector );
+        if ( $pos === false ) {
+            return '';
+        }
+        $open  = strpos( $css, '{', $pos );
+        $close = $open === false ? false : strpos( $css, '}', $open );
+        if ( $open === false || $close === false ) {
+            return '';
+        }
+        return substr( $css, $open, $close - $open );
+    }
+}
