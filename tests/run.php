@@ -70,6 +70,7 @@ require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
 // Sprint 5 Attendance Test Suites
 require_once __DIR__ . '/Attendance/AttendanceServiceTest.php';
 require_once __DIR__ . '/Attendance/BarcodeScanTest.php';
+require_once __DIR__ . '/Attendance/AttendanceAdminHandlerTest.php';
 
 // Sprint 6 Payroll Test Suites
 require_once __DIR__ . '/Payroll/PayrollServiceTest.php';
@@ -138,6 +139,7 @@ $tests = [
     'OrgChart'                   => new \SagaraBaja\Tests\Hr\OrgChartTest(),
     'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
     'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),
+    'AttendanceAdminHandler' => new \SagaraBaja\Tests\Attendance\AttendanceAdminHandlerTest(),
     'PayrollService'       => new \SagaraBaja\Tests\Payroll\PayrollServiceTest(),
     'PayrollComponent'     => new \SagaraBaja\Tests\Payroll\PayrollComponentTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
