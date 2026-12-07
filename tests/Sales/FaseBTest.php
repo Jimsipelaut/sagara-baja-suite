@@ -29,6 +29,13 @@ class FaseBTest {
 	public function run(): void {
 		global $wpdb;
 		$wpdb->reset();
+		// Tegakkan prakondisi sendiri: tes kasir shift memakai mock
+		// get_userdata bawaan ("Kasir #N") — registry _mock_users yang
+		// tertinggal dari kelas tes lain (mis. UserRolesAdminTest yang
+		// mendaftarkan "User #2") harus dibersihkan dulu, kalau tidak
+		// test_cashier_name_from_shift mendapat nama yang salah.
+		// Preseden: PositionsTest::reset_state().
+		$GLOBALS['_mock_users'] = [];
 		$this->setupData();
 
 		$this->test_migration_020();

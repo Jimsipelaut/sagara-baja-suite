@@ -206,6 +206,11 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Header banner biru kini kontras.** Nama merek, tagline, dan nama pengguna di bar atas kini putih eksplisit; tombol **Keluar** kini pil putih solid dengan teks biru gelap (sebelumnya outline putih pudar). Berlaku di semua halaman front-end (Dashboard, POS, Scan Absensi, Karyawan, Stok, Pembelian, Laporan, Penggajian, prompt login) karena semuanya memakai bar yang sama. Bila setelah pull masih tampak gelap, hard-refresh browser (Ctrl+Shift+R) — CSS memakai nomor versi plugin sebagai penanda cache.
 - **Kuantitas tanpa nol ekor.** Akar masalahnya: nilai DECIMAL dari database di-echo mentah ("10.000") sehingga terbaca sepuluh ribu. Kini semua tampilan kuantitas di PO, tanda terima, kartu stok, dan master barang memakai `MoneyFormat::qty()` — 10 tampil "10", 10,5 tampil "10,5", tidak pernah "10,00" atau "10,000". Nominal Rupiah tetap tanpa desimal ("Rp 13.000.000").
 
+### Checkout POS menjawab sukses langsung (sejak 0.17.7)
+
+- **Checkout, buka/tutup shift, dan daftar cepat pelanggan kini menjawab sukses langsung.** Sebelumnya respons sukses dikirim dari dalam blok `try/catch`; di harness tes itu tertangkap dan dibungkus lagi jadi respons error (di WordPress nyata tidak terjadi apa-apa karena respons sukses langsung menghentikan request). Perilaku kasir tidak berubah.
+- **Tes kasir cetakan tidak lagi bocor antar kelas tes.** Registry pengguna mock kini dibersihkan di awal tiap run kelas tes, jadi nama kasir di cetakan selalu dari shift-nya, bukan sisa tes lain.
+
 ### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
 
 Atas instruksi pemilik toko, **setiap penjualan baru wajib terikat ke pelanggan terdaftar** — tidak ada lagi konsep "pelanggan umum":

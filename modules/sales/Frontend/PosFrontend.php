@@ -1111,12 +1111,17 @@ class PosFrontend {
 
 		$shift_service = new ShiftService( $wpdb );
 
+		// Respons sukses dikirim SETELAH try/catch: wp_send_json_* di
+		// WordPress nyata langsung exit, tapi di harness tes ia melempar
+		// SB_Test_Json_Exception — bila dikirim di dalam try, catch
+		// menangkapnya dan membungkus lagi jadi respons error.
 		try {
 			$shift_id = $shift_service->open( $user_id, $warehouse_id, $opening_cash, $notes );
-			wp_send_json_success( [ 'shift_id' => $shift_id ] );
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
+
+		wp_send_json_success( [ 'shift_id' => $shift_id ] );
 	}
 
 	public static function ajaxCloseShift(): void {
@@ -1133,12 +1138,16 @@ class PosFrontend {
 
 		$shift_service = new ShiftService( $wpdb );
 
+		// Respons sukses dikirim SETELAH try/catch (lihat ajaxOpenShift):
+		// wp_send_json_success() di dalam try akan ditangkap catch dan
+		// dibungkus lagi jadi respons error di harness tes.
 		try {
 			$shift_service->close( $shift_id, $closing_cash, $notes );
-			wp_send_json_success();
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
+
+		wp_send_json_success();
 	}
 
 	/**
@@ -1161,6 +1170,9 @@ class PosFrontend {
 		global $wpdb;
 		$customers = new CustomerRepository( $wpdb );
 
+		// Respons sukses dikirim SETELAH try/catch (lihat ajaxOpenShift):
+		// wp_send_json_success() di dalam try akan ditangkap catch dan
+		// dibungkus lagi jadi respons error di harness tes.
 		try {
 			$customer_id = $customers->createQuick( [
 				'name'    => sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) ),
@@ -1168,14 +1180,15 @@ class PosFrontend {
 				'phone'   => sanitize_text_field( wp_unslash( $_POST['phone'] ?? '' ) ),
 			] );
 			$customer = $customers->find( $customer_id );
-			wp_send_json_success( [
-				'id'   => $customer_id,
-				'code' => (string) ( $customer['code'] ?? '' ),
-				'name' => (string) ( $customer['name'] ?? '' ),
-			] );
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
+
+		wp_send_json_success( [
+			'id'   => $customer_id,
+			'code' => (string) ( $customer['code'] ?? '' ),
+			'name' => (string) ( $customer['name'] ?? '' ),
+		] );
 	}
 
 	public static function ajaxCheckout(): void {
@@ -1291,16 +1304,20 @@ class PosFrontend {
 				self::recordPriceOverrides( $wpdb, $sale_id, (string) ( $sale['doc_number'] ?? '' ), $price_overrides );
 			}
 
-			wp_send_json_success( [
-				'sale_id'     => $sale_id,
-				'doc_number'  => $sale['doc_number'],
-				'grand_total' => (int) $sale['grand_total'],
-				'status'      => $sale['status'],
-			] );
-
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
+
+		// Respons sukses dikirim SETELAH try/catch (lihat ajaxOpenShift):
+		// wp_send_json_success() di dalam try akan ditangkap catch dan
+		// dibungkus lagi jadi respons error di harness tes. Di WordPress
+		// nyata perilaku tidak berubah — wp_send_json_* langsung exit.
+		wp_send_json_success( [
+			'sale_id'     => $sale_id,
+			'doc_number'  => $sale['doc_number'],
+			'grand_total' => (int) $sale['grand_total'],
+			'status'      => $sale['status'],
+		] );
 	}
 
 	/**

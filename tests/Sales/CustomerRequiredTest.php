@@ -172,10 +172,11 @@ class CustomerRequiredTest {
 
 	/**
 	 * Jalankan handler AJAX POS dan tangkap payload JSON-nya.
-	 * wp_send_json_* di harness melempar SB_Test_Json_Exception; handler
-	 * POS lama membungkusnya lagi, jadi keberhasilan dibaca dari isi
-	 * pesan + keadaan database (perilaku produksi tidak terpengaruh —
-	 * wp_send_json_* menghentikan request secara nyata di WordPress).
+	 * wp_send_json_* di harness melempar SB_Test_Json_Exception
+	 * (mensimulasikan exit di WordPress nyata); handler POS mengirim
+	 * respons sukses SETELAH try/catch agar eksepsi sukses itu tidak
+	 * ditangkap catch lalu dibungkus lagi jadi respons error —
+	 * keberhasilan dibaca langsung dari payload['success'].
 	 */
 	private function callPosAjax( callable $fn ): \SB_Test_Json_Exception {
 		try {
@@ -223,7 +224,7 @@ class CustomerRequiredTest {
 		];
 		$_REQUEST = $_POST;
 		$e = $this->callPosAjax( fn() => PosFrontend::ajaxCheckout() );
-		assert( str_contains( (string) ( $e->payload['data']['message'] ?? '' ), '"success":true' ),
+		assert( ( $e->payload['success'] ?? false ) === true,
 			'Checkout POS dengan pelanggan baru harus sukses. Payload: ' . wp_json_encode( $e->payload ) );
 
 		$sales = array_values( $wpdb->tables['wp_sb_sales'] );
