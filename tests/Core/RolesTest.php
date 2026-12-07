@@ -12,10 +12,16 @@ class RolesTest {
         $this->test_owner_has_all_capabilities();
         $this->test_only_owner_can_manage_settings();
         $this->test_only_owner_can_manage_products();
-        $this->test_owner_label_is_super_admin();
+        $this->test_owner_label_is_owner();
         $this->test_marketing_caps();
         $this->test_marketing_no_admin_caps();
         $this->test_marketing_label_and_slug();
+        $this->test_role_labels_admin_cashier_driver_kenek();
+        $this->test_driver_and_kenek_match_employee_caps();
+        $this->test_assignable_roles_can_record_attendance();
+        $this->test_owner_has_user_management_caps();
+        $this->test_non_owner_cannot_manage_users();
+        $this->test_assignable_role_keys();
     }
 
     private function test_all_roles_defined(): void {
@@ -28,6 +34,8 @@ class RolesTest {
             Roles::ROLE_FINANCE,
             Roles::ROLE_EMPLOYEE,
             Roles::ROLE_MARKETING,
+            Roles::ROLE_DRIVER,
+            Roles::ROLE_KENEK,
         ];
 
         foreach ( $expected as $role ) {
@@ -70,8 +78,8 @@ class RolesTest {
     private function test_only_owner_can_manage_settings(): void {
         $roles = Roles::get_role_definitions();
 
-        assert( ! empty( $roles[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_SETTINGS ] ), 'Gagal: Super Admin (sb_owner) wajib memegang sb_manage_settings.' );
-        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
+        assert( ! empty( $roles[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_SETTINGS ] ), 'Gagal: Owner (sb_owner) wajib memegang sb_manage_settings.' );
+        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ] as $role ) {
             assert( empty( $roles[ $role ]['caps'][ Capabilities::MANAGE_SETTINGS ] ), "Pelanggaran: peran {$role} tidak boleh memegang sb_manage_settings." );
         }
         echo "  [PASS] test_only_owner_can_manage_settings\n";
@@ -80,19 +88,19 @@ class RolesTest {
     private function test_only_owner_can_manage_products(): void {
         $roles = Roles::get_role_definitions();
 
-        assert( ! empty( $roles[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_PRODUCTS ] ), 'Gagal: Super Admin (sb_owner) wajib memegang sb_manage_products.' );
-        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
+        assert( ! empty( $roles[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_PRODUCTS ] ), 'Gagal: Owner (sb_owner) wajib memegang sb_manage_products.' );
+        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ] as $role ) {
             assert( empty( $roles[ $role ]['caps'][ Capabilities::MANAGE_PRODUCTS ] ), "Pelanggaran: peran {$role} tidak boleh memegang sb_manage_products." );
         }
         echo "  [PASS] test_only_owner_can_manage_products\n";
     }
 
-    private function test_owner_label_is_super_admin(): void {
+    private function test_owner_label_is_owner(): void {
         $roles = Roles::get_role_definitions();
 
         assert( Roles::ROLE_OWNER === 'sb_owner', 'Gagal: slug peran tertinggi harus tetap sb_owner.' );
-        assert( $roles[ Roles::ROLE_OWNER ]['label'] === 'Super Admin', "Gagal: label peran tertinggi harus 'Super Admin'." );
-        echo "  [PASS] test_owner_label_is_super_admin\n";
+        assert( $roles[ Roles::ROLE_OWNER ]['label'] === 'Owner', "Gagal: label peran tertinggi harus 'Owner'." );
+        echo "  [PASS] test_owner_label_is_owner\n";
     }
 
     /**
@@ -157,5 +165,93 @@ class RolesTest {
         assert( Roles::ROLE_MARKETING === 'sb_marketing', 'Gagal: slug peran Marketing harus sb_marketing.' );
         assert( $roles[ Roles::ROLE_MARKETING ]['label'] === 'Marketing', "Gagal: label peran Marketing harus 'Marketing' (muncul di pemilih peran wp-admin)." );
         echo "  [PASS] test_marketing_label_and_slug\n";
+    }
+
+    /**
+     * 0.17.7 — label peran tanpa 'SB': Admin, Kasir, Driver, Kenek;
+     * slug tetap sb_*.
+     */
+    private function test_role_labels_admin_cashier_driver_kenek(): void {
+        $roles = Roles::get_role_definitions();
+
+        assert( Roles::ROLE_ADMIN === 'sb_admin', 'Gagal: slug peran Admin harus tetap sb_admin.' );
+        assert( $roles[ Roles::ROLE_ADMIN ]['label'] === 'Admin', "Gagal: label peran Admin harus 'Admin'." );
+        assert( Roles::ROLE_CASHIER === 'sb_cashier', 'Gagal: slug peran Kasir harus tetap sb_cashier.' );
+        assert( $roles[ Roles::ROLE_CASHIER ]['label'] === 'Kasir', "Gagal: label peran Kasir harus 'Kasir'." );
+        assert( Roles::ROLE_DRIVER === 'sb_driver', 'Gagal: slug peran Driver harus sb_driver.' );
+        assert( $roles[ Roles::ROLE_DRIVER ]['label'] === 'Driver', "Gagal: label peran Driver harus 'Driver'." );
+        assert( Roles::ROLE_KENEK === 'sb_kenek', 'Gagal: slug peran Kenek harus sb_kenek.' );
+        assert( $roles[ Roles::ROLE_KENEK ]['label'] === 'Kenek', "Gagal: label peran Kenek harus 'Kenek'." );
+        echo "  [PASS] test_role_labels_admin_cashier_driver_kenek\n";
+    }
+
+    /**
+     * 0.17.7 — Driver & Kenek memegang tepat capability yang sama
+     * dengan Karyawan (read + absensi + data diri), tidak lebih.
+     */
+    private function test_driver_and_kenek_match_employee_caps(): void {
+        $roles = Roles::get_role_definitions();
+
+        $employee_caps = array_keys( array_filter( $roles[ Roles::ROLE_EMPLOYEE ]['caps'] ) );
+        sort( $employee_caps );
+        assert( $employee_caps === [ 'read', Capabilities::RECORD_ATTENDANCE, Capabilities::VIEW_OWN_DATA ], 'Gagal: Karyawan wajib memegang tepat read + sb_record_attendance + sb_view_own_data.' );
+
+        foreach ( [ Roles::ROLE_DRIVER, Roles::ROLE_KENEK ] as $role ) {
+            $caps = array_keys( array_filter( $roles[ $role ]['caps'] ) );
+            sort( $caps );
+            assert( $caps === $employee_caps, "Gagal: peran {$role} wajib memegang tepat capability yang sama dengan Karyawan." );
+        }
+        echo "  [PASS] test_driver_and_kenek_match_employee_caps\n";
+    }
+
+    /**
+     * 0.17.7 — keenam peran yang bisa diberikan wajib bisa scan
+     * absensi (sb_record_attendance).
+     */
+    private function test_assignable_roles_can_record_attendance(): void {
+        $roles = Roles::get_role_definitions();
+
+        foreach ( Roles::assignable_role_keys() as $role ) {
+            assert( ! empty( $roles[ $role ]['caps'][ Capabilities::RECORD_ATTENDANCE ] ), "Gagal: peran {$role} wajib memegang sb_record_attendance." );
+        }
+        echo "  [PASS] test_assignable_roles_can_record_attendance\n";
+    }
+
+    /**
+     * 0.17.7 — Owner memegang 6 capability inti WordPress untuk
+     * kelola pengguna (memberi peran, dipakai Grup 2/3).
+     */
+    private function test_owner_has_user_management_caps(): void {
+        $roles = Roles::get_role_definitions();
+        $owner_caps = $roles[ Roles::ROLE_OWNER ]['caps'];
+
+        foreach ( [ 'create_users', 'edit_users', 'list_users', 'promote_users', 'delete_users', 'remove_users' ] as $cap ) {
+            assert( ! empty( $owner_caps[ $cap ] ), "Gagal: Owner wajib memegang capability WordPress {$cap}." );
+        }
+        echo "  [PASS] test_owner_has_user_management_caps\n";
+    }
+
+    /**
+     * 0.17.7 — peran non-Owner tidak boleh memberi peran ke pengguna
+     * lain (tanpa create_users / promote_users).
+     */
+    private function test_non_owner_cannot_manage_users(): void {
+        $roles = Roles::get_role_definitions();
+
+        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ] as $role ) {
+            assert( empty( $roles[ $role ]['caps']['create_users'] ), "Pelanggaran: peran {$role} tidak boleh memegang create_users." );
+            assert( empty( $roles[ $role ]['caps']['promote_users'] ), "Pelanggaran: peran {$role} tidak boleh memegang promote_users." );
+        }
+        echo "  [PASS] test_non_owner_cannot_manage_users\n";
+    }
+
+    /**
+     * 0.17.7 — assignable_role_keys() mengembalikan tepat 6 slug
+     * peran yang bisa diberikan, urut Owner, Admin, Kasir, Marketing,
+     * Driver, Kenek.
+     */
+    private function test_assignable_role_keys(): void {
+        assert( Roles::assignable_role_keys() === [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_MARKETING, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ], 'Gagal: assignable_role_keys() wajib mengembalikan tepat 6 slug peran yang bisa diberikan, urut Owner, Admin, Kasir, Marketing, Driver, Kenek.' );
+        echo "  [PASS] test_assignable_role_keys\n";
     }
 }
