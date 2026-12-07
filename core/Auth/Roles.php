@@ -122,7 +122,6 @@ class Roles {
                     Capabilities::VIEW_AUDIT_LOGS        => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::MANAGE_INVENTORY       => true,
-                    Capabilities::APPROVE_STOCK_OPNAME   => true,
                     Capabilities::ACCESS_POS             => true,
                     Capabilities::VIEW_SALES             => true,
                     Capabilities::PROCESS_SALE           => true,

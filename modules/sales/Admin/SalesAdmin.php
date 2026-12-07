@@ -156,7 +156,9 @@ class SalesAdmin {
 	// ── Halaman: POS / Buat Penjualan ────────────────────────────────────────
 
 	public function pagePOS(): void {
-		if ( ! current_user_can( 'sb_process_sale' ) ) {
+		// 0.17.6 (F7): pemegang sb_create_sales boleh membuka halaman
+		// buat penjualan, sama seperti gerbang handleSaleDraft().
+		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_create_sales' ) ) {
 			wp_die( 'Akses ditolak.' );
 		}
 		global $wpdb;
@@ -490,7 +492,20 @@ class SalesAdmin {
 	// ── Handler POST ──────────────────────────────────────────────────────────
 
 	public function handleSaleDraft(): void {
-		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.6 (F7) — sb_create_sales disambungkan: pemegang cap itu
+		// boleh membuat penjualan walau tanpa sb_process_sale.
+		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_create_sales' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.6 (F7) — jenis dokumen dijaga capability spesifiknya:
+		// invoice resmi wajib sb_create_invoice_resmi, nota non-resmi
+		// wajib sb_create_nota_nonresmi; gerbang OR dengan
+		// sb_process_sale supaya tidak ada peran yang kehilangan
+		// akses (kasir/SB Admin hari ini memegang kedua cap itu).
+		$invoice_type_req = sanitize_text_field( $_POST['invoice_type'] ?? 'non_resmi' );
+		$type_caps        = [
+			'resmi'     => 'sb_create_invoice_resmi',
+			'non_resmi' => 'sb_create_nota_nonresmi',
+		];
+		if ( isset( $type_caps[ $invoice_type_req ] ) && ! current_user_can( $type_caps[ $invoice_type_req ] ) && ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_sale_draft' );
 
 		$items_raw = $_POST['items'] ?? [];
@@ -539,7 +554,12 @@ class SalesAdmin {
 	}
 
 	public function handleSaleVoid(): void {
-		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.6 (F7) — sb_void_transaction disambungkan, gerbang OR
+		// dengan sb_process_sale: kasir hari ini void lewat
+		// sb_process_sale dan TIDAK memegang sb_void_transaction
+		// (hanya Owner + SB Admin) — mengganti ceknya akan mencabut
+		// akses void kasir, jadi dipakai OR, bukan pengganti.
+		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_void_transaction' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_sale_void' );
 		$id     = (int) ( $_POST['sale_id'] ?? 0 );
 		$reason = sanitize_textarea_field( $_POST['void_reason'] ?? '' );

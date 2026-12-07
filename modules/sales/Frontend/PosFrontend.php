@@ -134,7 +134,9 @@ class PosFrontend {
 		}
 
 		$user = wp_get_current_user();
-		$can_pos = current_user_can( 'sb_access_pos' ) || current_user_can( 'sb_process_sale' ) || current_user_can( 'manage_options' );
+		// 0.17.6 (F7): sb_create_sales ikut membuka POS — sama seperti
+		// gerbang checkout di ajaxCheckout().
+		$can_pos = current_user_can( 'sb_access_pos' ) || current_user_can( 'sb_process_sale' ) || current_user_can( 'sb_create_sales' ) || current_user_can( 'manage_options' );
 		if ( ! $can_pos ) {
 			return '<div style="max-width:500px;margin:100px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center;color:#ef4444;border:1px solid #ef4444;"><h3>Akses Ditolak</h3><p style="margin-top:10px;color:#cbd5e1;">Akun Anda tidak memiliki wewenang untuk membuka Terminal Kasir POS.</p><p style="margin-top:20px;"><a href="' . esc_url( wp_logout_url( home_url() ) ) . '" style="color:#38bdf8;">Keluar (Logout)</a></p></div>';
 		}
@@ -1190,7 +1192,27 @@ class PosFrontend {
 			wp_send_json_error( [ 'message' => 'Token keamanan (nonce) tidak valid.' ] );
 		}
 
-		if ( ! current_user_can( 'sb_access_pos' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' ) ) {
+		// 0.17.6 (F7) — sb_create_sales disambungkan: pemegang cap itu
+		// boleh checkout walau tanpa sb_process_sale. Tidak ada peran
+		// yang kehilangan akses (pemegang sb_create_sales hari ini —
+		// Owner, SB Admin, kasir — juga memegang sb_process_sale).
+		if ( ! current_user_can( 'sb_access_pos' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( Capabilities::CREATE_SALES ) && ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( [ 'message' => 'Akses ditolak.' ] );
+		}
+
+		// 0.17.6 (F7) — jenis dokumen yang diterbitkan dijaga
+		// capability spesifiknya: invoice resmi wajib
+		// sb_create_invoice_resmi, nota non-resmi wajib
+		// sb_create_nota_nonresmi. Gerbang OR dengan sb_process_sale:
+		// kasir/SB Admin hari ini memegang kedua cap jenis itu, jadi
+		// tidak ada yang kehilangan akses; cap spesifik kini sungguh
+		// dicek di titik keputusan, bukan hanya didefinisikan.
+		$invoice_type_req = (string) ( $data['invoice_type'] ?? 'non_resmi' );
+		$type_caps        = [
+			'resmi'     => Capabilities::CREATE_INVOICE_RESMI,
+			'non_resmi' => Capabilities::CREATE_NOTA_NONRESMI,
+		];
+		if ( isset( $type_caps[ $invoice_type_req ] ) && ! current_user_can( $type_caps[ $invoice_type_req ] ) && ! current_user_can( Capabilities::PROCESS_SALE ) ) {
 			wp_send_json_error( [ 'message' => 'Akses ditolak.' ] );
 		}
 

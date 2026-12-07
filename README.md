@@ -197,6 +197,7 @@ Atas temuan audit hak akses 7 Des 2026 (F1, F5, F3):
 - **Ekspor CSV absensi.** Kini memakai `sb_view_employees` — hanya Owner dan SB Admin.
 - **Bukan temuan (F4):** rekap absensi dan daftar izin semua karyawan sengaja terlihat semua peran — owner, kasir, marketing, dan driver semuanya karyawan (keputusan user 7 Des 2026).
 - **Penjualan & seed dummy (GRUP 3, 0.17.6).** Cetak invoice POS (`ajaxPrint`) kini wajib `sb_view_sales` (sebelumnya hanya nonce); simpan/nonaktifkan/pindah pelanggan kini wajib `sb_process_sale` (Marketing kehilangan akses tulis master pelanggan), simpan supplier wajib `sb_manage_purchasing` (gudang dan keuangan kehilangan akses, Marketing tetap boleh); muat data dummy kini hanya Super Admin dan administrator WordPress (`sb_manage_products`, gudang tidak lagi boleh).
+- **Capability mati disambungkan (GRUP 4, 0.17.6, F7).** `sb_create_sales` kini membuka checkout POS dan pembuatan penjualan wp-admin (bersama `sb_process_sale`); jenis dokumen dijaga cap spesifiknya — invoice resmi wajib `sb_create_invoice_resmi`, nota wajib `sb_create_nota_nonresmi`; void penjualan menerima `sb_void_transaction` atau `sb_process_sale` (kasir tetap bisa void). `sb_approve_stock_opname` dihapus — tidak ada alur opname di plugin; `sb_view_own_data` tetap dicadangkan untuk layanan mandiri pegawai (mis. slip gaji sendiri) dan bukan filter absensi.
 
 ### Pelanggan wajib — tidak ada penjualan umum (sejak 0.17.0)
 

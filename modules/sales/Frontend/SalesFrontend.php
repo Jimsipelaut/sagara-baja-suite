@@ -751,7 +751,10 @@ class SalesFrontend {
 	}
 
 	public static function handleSaleVoid(): void {
-		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.6 (F7) — sb_void_transaction disambungkan, gerbang OR
+		// dengan sb_process_sale (kasir void lewat sb_process_sale;
+		// mengganti ceknya akan mencabut akses void kasir).
+		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_void_transaction' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_sale_void' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
@@ -814,7 +817,9 @@ class SalesFrontend {
 	}
 
 	public static function ajaxSaleVoid(): void {
-		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_sale_void', static fn (): array => self::processSaleVoid( $_POST ), 'sales' );
+		// 0.17.6 (F7) — gerbang OR: sb_void_transaction ATAU
+		// sb_process_sale (alasan sama seperti handleSaleVoid).
+		SyncEngine::handle_ajax_any( [ 'sb_process_sale', 'sb_void_transaction' ], 'sb_sale_void', static fn (): array => self::processSaleVoid( $_POST ), 'sales' );
 	}
 
 	public static function ajaxCustomerSave(): void {
