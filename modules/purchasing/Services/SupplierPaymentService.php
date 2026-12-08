@@ -25,7 +25,11 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * 1. Hutang hanya ada setelah penerimaan barang. PO draft, PO batal, dan PO
  *    tanpa satu pun tanda terima tidak bisa dibayar.
  * 2. Semua nilai uang integer Rupiah. Jumlah bayar harus > 0 dan tidak boleh
- *    melebihi sisa hutang (grand_total − paid_amount).
+ *    melebihi sisa hutang (grand_total − paid_amount). (0.17.11 Gel.2,
+ *    S3/M7: jumlah bayar JUGA tidak boleh melebihi nilai barang yang
+ *    sudah diterima bersih − paid_amount — hutang atas barang yang
+ *    belum datang belum boleh dibayar, dan PO hanya boleh lunas bila
+ *    barang sudah diterima penuh.)
  * 3. Metode bayar hanya 'tunai' atau 'transfer' (lingkup slice ini).
  * 4. Nomor pembayaran memakai sequence 'supplier_payment' (BYR-SB/), diambil
  *    lewat NumberingService di dalam transaksi, urutan sendiri.
@@ -177,6 +181,17 @@ class SupplierPaymentService {
 			if ( $amount > $outstanding ) {
 				throw new \InvalidArgumentException(
 					"Jumlah bayar (Rp " . number_format( $amount, 0, ',', '.' ) . ") melebihi sisa hutang (Rp " . number_format( $outstanding, 0, ',', '.' ) . ")."
+				);
+			}
+
+			// 0.17.11 Gel.2 (S3/M7): bayar hutang dibatasi nilai barang
+			// yang SUDAH DITERIMA bersih — hutang atas barang yang belum
+			// datang belum boleh dibayar. Akibatnya PO hanya bisa lunas
+			// bila barang sudah diterima penuh (nilai terima = grand_total).
+			$received_cap = $this->po_service->getReceivedNetValue( $po_id ) - (int) $po['paid_amount'];
+			if ( $amount > $received_cap ) {
+				throw new \InvalidArgumentException(
+					"Jumlah bayar (Rp " . number_format( $amount, 0, ',', '.' ) . ") melebihi nilai barang yang sudah diterima (Rp " . number_format( max( 0, $received_cap ), 0, ',', '.' ) . "). Terima barang dulu sebelum membayar sisanya."
 				);
 			}
 

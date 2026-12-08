@@ -277,6 +277,111 @@ class ProductRepository {
         };
     }
 
+    /**
+     * Harga pokok per satuan dasar untuk jurnal HPP (0.17.11 Gel.2,
+     * S4/C-07). Urutan cadangan — yang pertama tersedia dipakai:
+     *   1. avg_cost (harga pokok rata-rata bergerak, dari penerimaan),
+     *   2. last_purchase_cost (harga beli bersih terakhir),
+     *   3. cost_price (harga pokok master yang diisi manual di form
+     *      produk; 0 bila tidak diisi),
+     *   4. 0 — tidak ada dasar biaya sama sekali, HPP baris itu 0.
+     * Nilai NULL dibedakan dari 0: barang yang pernah diterima gratis
+     * (avg_cost 0) tetap ber-HPP 0, bukan jatuh ke cadangan.
+     */
+    public function unitCostForCogs( int $product_id ): float {
+        $row = $this->wpdb->get_row(
+            $this->wpdb->prepare(
+                "SELECT avg_cost, last_purchase_cost, cost_price FROM `{$this->table_products}` WHERE id = %d",
+                $product_id
+            ),
+            \ARRAY_A
+        );
+        if ( ! $row ) {
+            throw new \InvalidArgumentException( sprintf( "Produk #%d tidak ditemukan.", $product_id ) );
+        }
+        $avg_cost = $row['avg_cost'] ?? null;
+        if ( $avg_cost !== null && $avg_cost !== '' ) {
+            return max( 0.0, (float) $avg_cost );
+        }
+        $last_cost = $row['last_purchase_cost'] ?? null;
+        if ( $last_cost !== null && $last_cost !== '' ) {
+            return max( 0.0, (float) $last_cost );
+        }
+        return max( 0.0, (float) ( $row['cost_price'] ?? 0 ) );
+    }
+
+    /**
+     * Perbarui harga pokok rata-rata bergerak setelah satu baris
+     * penerimaan barang (0.17.11 Gel.2, S4/C-07). Dipanggil dari
+     * GoodsReceiptService sesudah stok bertambah, di dalam transaksi
+     * penerimaan yang sama — gagal di sini membatalkan penerimaan.
+     *
+     * @param int   $net_amount nilai bersih baris penerimaan (Rupiah,
+     *                          setelah diskon baris + diskon header)
+     * @param float $base_qty   kuantitas baris itu dalam satuan dasar
+     *                          (dari StockService::add_stock)
+     * @return array{avg_cost: float, last_purchase_cost: float}
+     *
+     * Aturan rata-rata: total stok SEMUA gudang dipakai sebagai bobot
+     * (avg_cost berlaku per produk, bukan per gudang). Bila avg_cost
+     * masih NULL (belum pernah ada penerimaan — termasuk bila ada stok
+     * lama dari stok awal/opname yang tidak punya biaya tercatat),
+     * avg_cost baru = harga bersih satuan penerimaan ini; stok lama
+     * itu ikut dinilai ulang pada biaya tersebut (dicatat di PROGRESS
+     * sebagai batasan, bukan dihitung mundur).
+     */
+    public function applyReceiptCost( int $product_id, int $net_amount, float $base_qty ): array {
+        if ( $base_qty <= 0 ) {
+            throw new \InvalidArgumentException( "Kuantitas penerimaan harus lebih dari nol." );
+        }
+        // Kunci baris produk agar dua penerimaan bersamaan tidak
+        // menghitung rata-rata dari angka yang sama.
+        $row = $this->wpdb->get_row(
+            $this->wpdb->prepare(
+                "SELECT * FROM `{$this->table_products}` WHERE id = %d FOR UPDATE",
+                $product_id
+            ),
+            \ARRAY_A
+        );
+        if ( ! $row ) {
+            throw new \InvalidArgumentException( sprintf( "Produk #%d tidak ditemukan.", $product_id ) );
+        }
+
+        $unit_cost = $net_amount / $base_qty;
+
+        $total_qty = (float) $this->wpdb->get_var(
+            $this->wpdb->prepare(
+                "SELECT COALESCE(SUM(qty), 0) FROM `{$this->table_balances}` WHERE product_id = %d",
+                $product_id
+            )
+        );
+
+        $old_avg = ( ( $row['avg_cost'] ?? null ) === null || ( $row['avg_cost'] ?? null ) === '' ) ? null : (float) $row['avg_cost'];
+        if ( $old_avg === null ) {
+            $new_avg = $unit_cost;
+        } else {
+            $old_qty = $total_qty - $base_qty;
+            $new_avg = $old_qty <= 0
+                ? $unit_cost
+                : ( $old_qty * $old_avg + $net_amount ) / $total_qty;
+        }
+
+        $new_avg       = round( max( 0.0, $new_avg ), 4 );
+        $unit_cost     = round( max( 0.0, $unit_cost ), 4 );
+
+        $this->wpdb->update(
+            $this->table_products,
+            [
+                'avg_cost'           => $new_avg,
+                'last_purchase_cost' => $unit_cost,
+                'updated_at'         => current_time( 'mysql', true ),
+            ],
+            [ 'id' => $product_id ]
+        );
+
+        return [ 'avg_cost' => $new_avg, 'last_purchase_cost' => $unit_cost ];
+    }
+
     public function find_by_id( int $id ): ?array {
         $row = $this->wpdb->get_row( $this->wpdb->prepare(
             "SELECT p.*, c.name AS category_name, u.code AS unit_code, u.name AS unit_name

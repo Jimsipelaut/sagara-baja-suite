@@ -53,6 +53,9 @@ require_once __DIR__ . '/Purchasing/GoodsReceiptTest.php';
 require_once __DIR__ . '/Purchasing/SupplierPaymentTest.php';
 require_once __DIR__ . '/Purchasing/MarketingPoPrintTest.php';
 
+// 0.17.11 Gelombang 2 (Pembelian & HPP — S3/S4/S5/M7/C-07)
+require_once __DIR__ . '/Purchasing/Gelombang2Test.php';
+
 // Slice A Accounting Test Suites
 require_once __DIR__ . '/Accounting/JournalServiceTest.php';
 
@@ -140,6 +143,7 @@ $tests = [
     'PurchaseOrderService' => new \SagaraBaja\Tests\Purchasing\PurchaseOrderTest(),
     'GoodsReceiptService'  => new \SagaraBaja\Tests\Purchasing\GoodsReceiptTest(),
     'SupplierPaymentService' => new \SagaraBaja\Tests\Purchasing\SupplierPaymentTest(),
+    'Gelombang2PurchasingHpp' => new \SagaraBaja\Tests\Purchasing\Gelombang2Test(),
     'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),
     'CashBankExpense'      => new \SagaraBaja\Tests\Accounting\CashBankExpenseTest(),

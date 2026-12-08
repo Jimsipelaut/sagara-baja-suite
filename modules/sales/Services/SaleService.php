@@ -7,6 +7,7 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
@@ -45,6 +46,7 @@ class SaleService {
 	private StockService $stock;
 	private ?JournalService $journal;
 	private ?ShiftService $shifts;
+	private ProductRepository $products;
 
 	private string $t_sales;
 	private string $t_items;
@@ -56,13 +58,15 @@ class SaleService {
 		NumberingService $numbering,
 		StockService $stock,
 		?JournalService $journal = null,
-		?ShiftService $shifts = null
+		?ShiftService $shifts = null,
+		?ProductRepository $products = null
 	) {
 		$this->wpdb       = $wpdb;
 		$this->numbering  = $numbering;
 		$this->stock      = $stock;
 		$this->journal    = $journal;
 		$this->shifts     = $shifts;
+		$this->products   = $products ?? new ProductRepository( $wpdb );
 		$this->t_sales    = $wpdb->prefix . 'sb_sales';
 		$this->t_items    = $wpdb->prefix . 'sb_sale_items';
 		$this->t_payments = $wpdb->prefix . 'sb_payments';
@@ -173,8 +177,9 @@ class SaleService {
 			}
 
 			$items = $this->getItems( $sale_id );
+			$cogs_lines = [];
 			foreach ( $items as $item ) {
-				$this->stock->deduct_stock(
+				$deducted = $this->stock->deduct_stock(
 					(int) $item['product_id'],
 					(int) $sale['warehouse_id'],
 					(float) $item['qty'],
@@ -185,6 +190,15 @@ class SaleService {
 					'Penjualan ' . $sale['invoice_type'],
 					(int) $sale['cashier_user_id']
 				);
+				// Kuantitas satuan dasar untuk HPP (qty baris bisa
+				// bersatuan lain — konversi sudah dilakukan StockService).
+				$base_qty = (float) ( $deducted['qty_deducted'] ?? $item['qty'] );
+				if ( $base_qty > 0 ) {
+					$cogs_lines[] = [
+						'product_id' => (int) $item['product_id'],
+						'base_qty'   => $base_qty,
+					];
+				}
 			}
 
 			// C-14: penjualan yang tertahan sampai Rp0 tidak punya sisa
@@ -195,9 +209,8 @@ class SaleService {
 			$this->wpdb->update( $this->t_sales, [ 'status' => $publish_status ], [ 'id' => $sale_id ] );
 
 			// Jurnal otomatis: piutang usaha timbul, penjualan diakui.
-			// Jurnal HPP (5101) TIDAK dibuat di sini — costing stok
-			// (C-07) belum diputuskan Owner. Kegagalan jurnal sengaja
-			// dibiarkan meledak — penerbitan ikut rollback.
+			// Kegagalan jurnal sengaja dibiarkan meledak — penerbitan
+			// ikut rollback.
 			if ( $this->journal !== null && (int) $sale['grand_total'] > 0 ) {
 				$this->journal->post(
 					'sale',
@@ -210,6 +223,35 @@ class SaleService {
 					'Penjualan ' . $sale['doc_number'],
 					(int) $sale['cashier_user_id']
 				);
+			}
+
+			// Jurnal HPP (0.17.11 Gel.2, S4/C-07): harga pokok rata-rata
+			// bergerak — Dr 5101 Harga Pokok Penjualan / Cr 1104
+			// Persediaan sebesar Σ qty (satuan dasar) × harga pokok
+			// rata-rata produk (lihat ProductRepository::
+			// unitCostForCogs). Diposting walau grand_total 0
+			// (penjualan gratis tetap menghabiskan persediaan) dan
+			// dilewati bila total HPP 0 (produk tanpa dasar biaya).
+			// Tanpa JournalService, perilaku lama berlaku (tanpa jurnal).
+			if ( $this->journal !== null ) {
+				$cogs_total = 0;
+				foreach ( $cogs_lines as $cogs_line ) {
+					$unit_cost   = $this->products->unitCostForCogs( $cogs_line['product_id'] );
+					$cogs_total += (int) round( $cogs_line['base_qty'] * $unit_cost );
+				}
+				if ( $cogs_total > 0 ) {
+					$this->journal->post(
+						'sale_cogs',
+						$sale_id,
+						substr( (string) $sale['sale_date'], 0, 10 ),
+						[
+							[ 'account_code' => '5101', 'debit' => $cogs_total, 'credit' => 0 ],
+							[ 'account_code' => '1104', 'debit' => 0, 'credit' => $cogs_total ],
+						],
+						'Harga pokok penjualan ' . $sale['doc_number'],
+						(int) $sale['cashier_user_id']
+					);
+				}
 			}
 
 			ChangeLog::note( 'sales', "Penjualan {$sale['doc_number']} diterbitkan — total " . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . ( $publish_status === 'lunas' ? ' dan langsung lunas.' : '.' ) );
@@ -529,6 +571,12 @@ class SaleService {
 				$sale_journal = $this->journal->findByRef( 'sale', $sale_id );
 				if ( $sale_journal !== null ) {
 					$this->journal->reverse( (int) $sale_journal['id'], $reversal_date, 'Pembatalan penjualan ' . $sale['doc_number'], $voided_by );
+				}
+				// 0.17.11 Gel.2 (S4): jurnal HPP ikut dibalik — bila tidak,
+				// beban pokok dan persediaan tetap salah setelah void.
+				$cogs_journal = $this->journal->findByRef( 'sale_cogs', $sale_id );
+				if ( $cogs_journal !== null ) {
+					$this->journal->reverse( (int) $cogs_journal['id'], $reversal_date, 'Pembatalan harga pokok penjualan ' . $sale['doc_number'], $voided_by );
 				}
 				foreach ( $this->getPayments( $sale_id ) as $payment_row ) {
 					$pay_journal = $this->journal->findByRef( 'sale_payment', (int) $payment_row['id'] );

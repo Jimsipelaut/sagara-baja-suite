@@ -233,6 +233,15 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Checkout POS kini atomik.** Pembuatan dokumen, potong stok, dan pembayaran terjadi dalam satu transaksi: bila pembayaran gagal, tidak ada dokumen yang tertinggal, stok tidak terpotong, dan nomor dokumen tidak terpakai — kasir cukup mengulang checkout dari keranjang.
 - **Faktur resmi menampilkan status kasbon dengan benar.** Dokumen kasbon penuh berlabel "BELUM BAYAR" dengan sisa penuh; "Sudah Dibayar" hanya menghitung uang nyata (kasbon diabaikan). Dokumen total Rp0 tetap berlabel "LUNAS".
 
+### Jurnal penerimaan bersih, bayar hutang dibatasi barang diterima & HPP rata-rata (sejak 0.17.11)
+
+- **Jurnal penerimaan kini memakai nilai bersih diskon.** Diskon baris dan diskon header dialokasikan ke tiap baris penerimaan, jadi jurnal penerimaan (Persediaan / Hutang Usaha) sama dengan total PO — bila barang diterima penuh, jumlah jurnal penerimaan sama persis dengan grand total PO.
+- **Hutang supplier hanya bisa dibayar sebesar barang yang sudah diterima.** Pembayaran yang melebihi nilai barang diterima ditolak dengan pesan yang menyebut nilai yang sudah diterima; PO baru bisa dibayar lunas setelah barangnya diterima penuh.
+- **Penyetuju PO harus berbeda dari pembuatnya.** Pembuat PO tidak bisa menyetujui PO buatannya sendiri — harus disetujui pengguna lain. PO lama yang pembuatnya tidak tercatat tetap bisa disetujui seperti biasa.
+- **Harga pokok kini rata-rata bergerak dan HPP dijurnal tiap penjualan.** Setiap penerimaan barang memperbarui harga pokok rata-rata produk dari nilai bersih penerimaan; saat penjualan terbit, dibuat jurnal HPP (Harga Pokok Penjualan / Persediaan) sebesar jumlah terjual × harga pokok rata-rata. Bila produk belum pernah diterima, dipakai harga beli terakhir, lalu harga pokok yang diisi di Master Barang. Membatalkan penjualan juga membatalkan jurnal HPP-nya.
+- **Laporan laba rugi menampilkan laba kotor.** Di bawah Total Pendapatan kini ada baris Harga Pokok Penjualan dan Laba Kotor, di wp-admin maupun halaman laporan front-end.
+- **Batasan yang perlu diketahui.** Penjualan lama sebelum perubahan ini tidak punya HPP dan tidak bisa dihitung mundur dari jurnal, jadi laba kotor historis tidak tersedia. Stok awal yang masuk tanpa nilai jurnal bisa membuat saldo Persediaan tampak negatif sampai ada jurnal penilaian stok awal (perlu keputusan Owner).
+
 ### Notifikasi pop-up POS + pelanggan Mitra + search (sejak 0.17.9)
 
 - **Notifikasi POS kini pop-up bergaya aplikasi, bukan `alert()` bawaan browser.** Komponen baru `SbNotify` (`assets/js/sb-notify.js` + `assets/css/sb-notify.css`, meniru pola `SbConfirm`): pop-up di tengah layar dengan ikon centang beranimasi (sukses, hijau) atau silang (gagal, merah), judul + baris pesan (mis. No. Dokumen, Total), tombol OK. Berlaku untuk semua 13 notifikasi POS (checkout sukses/gagal, buka/tutup shift, daftar cepat pelanggan, validasi). Urutan checkout tidak berubah: struk tetap dicetak dulu, baru pop-up muncul. Halaman lain tidak berubah (toast/notice tetap seperti semula).

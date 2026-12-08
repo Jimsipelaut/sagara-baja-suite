@@ -1498,6 +1498,19 @@ class MockWPDB extends wpdb {
             return 0;
         }
 
+        // Total stok satu produk di semua gudang (ProductRepository::
+        // applyReceiptCost — bobot rata-rata bergerak, 0.17.11 Gel.2).
+        if ( preg_match( "/SELECT COALESCE\(SUM\(qty\), 0\) FROM [`]?wp_sb_stock_balances[`]? WHERE product_id = (\d+)/i", $query, $m ) ) {
+            $pid = (int) $m[1];
+            $sum = 0.0;
+            foreach ( $this->tables['wp_sb_stock_balances'] as $row ) {
+                if ( (int) $row['product_id'] === $pid ) {
+                    $sum += (float) $row['qty'];
+                }
+            }
+            return $sum;
+        }
+
         // Stock moves sum
         if ( preg_match( "/SELECT COALESCE\(SUM\(qty_change\), 0\) FROM `wp_sb_stock_moves` WHERE product_id = (\d+) AND warehouse_id = (\d+)/i", $query, $m ) ) {
             $pid = (int) $m[1];
@@ -1551,6 +1564,20 @@ class MockWPDB extends wpdb {
             }
 
             return $vals;
+        }
+
+        // Total stok produk (semua gudang): SUM(qty) saldo
+        // (ProductRepository::applyReceiptCost — harga pokok rata-rata,
+        // 0.17.11 Gel.2).
+        if ( preg_match( "/SELECT COALESCE\(SUM\(qty\), 0\) FROM [`]?wp_sb_stock_balances[`]? WHERE product_id = (\\d+)/i", $query, $m ) ) {
+            $pid = (int) $m[1];
+            $sum = 0.0;
+            foreach ( $this->tables['wp_sb_stock_balances'] as $row ) {
+                if ( (int) ( $row['product_id'] ?? 0 ) === $pid ) {
+                    $sum += (float) ( $row['qty'] ?? 0 );
+                }
+            }
+            return $sum;
         }
 
         return [];
@@ -1763,6 +1790,20 @@ class MockWPDB extends wpdb {
                     $p = $this->tables['wp_sb_products'][ $item['product_id'] ] ?? [];
                     $item['product_name'] = $p['name'] ?? null;
                     $item['product_sku']  = $p['sku'] ?? null;
+                    $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
+                }
+            }
+            return $items;
+        }
+
+        // Baris tanda terima per baris PO (GoodsReceiptService::
+        // receivedNetForLine — nilai bersih yang sudah diterima,
+        // 0.17.11 Gel.2).
+        if ( preg_match( "/FROM [`]?wp_sb_goods_receipt_items[`]? WHERE po_item_id = (\d+)/i", $query, $m ) ) {
+            $pid = (int) $m[1];
+            $items = [];
+            foreach ( $this->tables['wp_sb_goods_receipt_items'] as $item ) {
+                if ( (int) $item['po_item_id'] === $pid ) {
                     $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
                 }
             }
