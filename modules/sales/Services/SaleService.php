@@ -10,6 +10,7 @@ use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 /**
@@ -50,6 +51,12 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  *    asal — tidak ada penjualan/stok/jurnal/pembayaran kedua. Ini
  *    menutup celah retry sesudah error jaringan yang dulu hanya
  *    dijaga di level pembayaran (C-13).
+ * 10. (0.17.16, T6 audit logika 8 Des 2026) Baris penjualan hanya
+ *    boleh memuat produk yang ada dan aktif, dan harga satuan
+ *    divalidasi terhadap harga master PER SATUAN YANG DIKIRIM
+ *    (harga tier × faktor konversi ke satuan dasar) — qty 1 ikat
+ *    berharga per batang terbaca override dan ditolak tanpa cap
+ *    sb_edit_pos_price.
  */
 class SaleService {
 
@@ -503,12 +510,24 @@ class SaleService {
 	 *  - dengan cap → diterima dan dikembalikan sebagai daftar override
 	 *    untuk dicatat di audit log oleh pemanggil.
 	 *
+	 * T6 (0.17.16, audit logika 8 Des 2026): harga master adalah harga
+	 * per SATUAN DASAR produk. Bila baris memakai satuan lain (mis.
+	 * ikat = 25 batang), harga yang sah adalah harga tier × faktor
+	 * konversi satuan itu ke satuan dasar — payload qty 1 ikat dengan
+	 * harga per batang (bayar 1, stok berkurang 25) kini terbaca
+	 * sebagai override dan ditolak tanpa cap. Satuan tanpa konversi
+	 * terdaftar ke satuan dasar ditolak untuk siapa pun (stok tidak
+	 * akan bisa dikurangi saat terbit). Produk nonaktif juga ditolak
+	 * di sini (dan di validateItems untuk jalur service langsung).
+	 *
 	 * @param array<int,array<string,mixed>> $items Item mentah dari klien.
 	 * @return array<int,array{product_id:int,sku:string,name:string,price_tier:?string,master_price:int,edited_price:int}>
-	 * @throws \InvalidArgumentException bila ada override tanpa capability.
+	 * @throws \InvalidArgumentException bila ada override tanpa capability,
+	 *         produk nonaktif, atau satuan tanpa konversi.
 	 */
 	public function validateItemPrices( array $items, bool $can_edit_price ): array {
-		$overrides = [];
+		$overrides  = [];
+		$conversion = null; // dibuat malas, hanya bila ada satuan non-dasar
 
 		foreach ( $items as $item ) {
 			$product_id = (int) ( $item['product_id'] ?? 0 );
@@ -520,7 +539,7 @@ class SaleService {
 
 			$product = $this->wpdb->get_row(
 				$this->wpdb->prepare(
-					"SELECT id, sku, name, sell_price_retail, sell_price_wholesale, sell_price_project FROM {$this->wpdb->prefix}sb_products WHERE id = %d",
+					"SELECT id, sku, name, base_unit_id, is_active, sell_price_retail, sell_price_wholesale, sell_price_project FROM {$this->wpdb->prefix}sb_products WHERE id = %d",
 					$product_id
 				),
 				ARRAY_A
@@ -528,11 +547,34 @@ class SaleService {
 			if ( ! $product ) {
 				continue;
 			}
+			if ( (int) ( $product['is_active'] ?? 1 ) !== 1 ) {
+				throw new \InvalidArgumentException(
+					'Produk "' . (string) ( $product['name'] ?? '' ) . '" sudah tidak aktif dan tidak bisa dijual.'
+				);
+			}
+
+			// Faktor satuan baris ke satuan dasar (1 satuan baris =
+			// faktor × satuan dasar). POS normal selalu mengirim
+			// satuan dasar → faktor 1, perilaku tidak berubah.
+			$unit_id      = (int) ( $item['unit_id'] ?? 0 );
+			$base_unit_id = (int) ( $product['base_unit_id'] ?? 0 );
+			$factor       = 1.0;
+			if ( $unit_id > 0 && $base_unit_id > 0 && $unit_id !== $base_unit_id ) {
+				$conversion ??= new UnitConversionService( $this->wpdb );
+				try {
+					$factor = $conversion->convert( 1, $unit_id, $base_unit_id, $product_id );
+				} catch ( \InvalidArgumentException $e ) {
+					throw new \InvalidArgumentException(
+						'Satuan untuk produk "' . (string) ( $product['name'] ?? '' )
+						. '" tidak punya konversi ke satuan dasarnya — daftarkan konversi satuan dulu atau jual dalam satuan dasar.'
+					);
+				}
+			}
 
 			$tiers = [
-				'retail'    => (int) ( $product['sell_price_retail'] ?? 0 ),
-				'wholesale' => (int) ( $product['sell_price_wholesale'] ?? 0 ),
-				'project'   => (int) ( $product['sell_price_project'] ?? 0 ),
+				'retail'    => (int) round( (int) ( $product['sell_price_retail'] ?? 0 ) * $factor ),
+				'wholesale' => (int) round( (int) ( $product['sell_price_wholesale'] ?? 0 ) * $factor ),
+				'project'   => (int) round( (int) ( $product['sell_price_project'] ?? 0 ) * $factor ),
 			];
 
 			$tier = isset( $item['price_tier'] ) && is_string( $item['price_tier'] ) ? $item['price_tier'] : null;
@@ -1035,10 +1077,35 @@ class SaleService {
 			throw new \InvalidArgumentException( 'Dokumen penjualan harus memiliki minimal 1 baris barang.' );
 		}
 		$clean = [];
+		$products = []; // cache lookup produk per panggilan
 		foreach ( $raw as $i => $row ) {
 			$line = $i + 1;
 			if ( empty( $row['product_id'] ) ) {
 				throw new \InvalidArgumentException( "Baris {$line}: produk wajib dipilih." );
+			}
+			// T6 (0.17.16, audit logika 8 Des 2026): produk harus
+			// ada dan AKTIF. Daftar POS memang hanya menampilkan
+			// produk aktif, tapi payload rakitan / jalur wp-admin /
+			// pemanggil service langsung dulu bisa menjual produk
+			// nonaktif (atau ID karangan) tanpa penolakan.
+			$product_id = (int) $row['product_id'];
+			if ( ! array_key_exists( $product_id, $products ) ) {
+				$products[ $product_id ] = $this->wpdb->get_row(
+					$this->wpdb->prepare(
+						"SELECT id, name, is_active, base_unit_id FROM {$this->wpdb->prefix}sb_products WHERE id = %d",
+						$product_id
+					),
+					ARRAY_A
+				);
+			}
+			$product = $products[ $product_id ];
+			if ( ! $product ) {
+				throw new \InvalidArgumentException( "Baris {$line}: produk ID {$product_id} tidak ditemukan." );
+			}
+			if ( (int) ( $product['is_active'] ?? 1 ) !== 1 ) {
+				throw new \InvalidArgumentException(
+					"Baris {$line}: produk \"" . (string) ( $product['name'] ?? '' ) . '" sudah tidak aktif dan tidak bisa dijual.'
+				);
 			}
 			if ( empty( $row['unit_id'] ) ) {
 				throw new \InvalidArgumentException( "Baris {$line}: satuan wajib dipilih." );

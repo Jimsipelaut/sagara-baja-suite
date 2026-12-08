@@ -382,6 +382,24 @@ class PurchasingFrontend {
 		// aksi lanjutan yang relevan yang tampil menonjol.
 		if ( $po['status'] !== 'batal' ) {
 			echo AppShell::stepper( [ 'Draft', 'Disetujui', 'Penerimaan Barang', 'Pembayaran', 'Selesai' ], self::po_stage( $po, $out ) );
+			// Formulir batal dipakai draft DAN PO disetujui yang belum
+			// ada penerimaan (T9, 0.17.16 — dulu tombolnya hanya tampil
+			// di draft, padahal service mengizinkan batal dari
+			// 'disetujui'; PO disetujui yang bermasalah terjebak).
+			$cancel_form = '';
+			if ( $can_manage && ( $is_draft || ( $po['status'] === 'disetujui' && count( $receipts ) === 0 ) ) ) {
+				ob_start();
+				?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan PO ini?" style="display:flex;gap:8px;">
+					<input type="hidden" name="action" value="sb_fe_po_cancel">
+					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_cancel' ) ); ?>">
+					<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
+					<input type="text" name="reason" placeholder="Alasan batal" required>
+					<button type="submit" class="sb-btn sb-btn-danger">Batalkan</button>
+				</form>
+				<?php
+				$cancel_form = (string) ob_get_clean();
+			}
 			if ( $can_manage && $is_draft ) {
 				ob_start();
 				?>
@@ -396,19 +414,13 @@ class PurchasingFrontend {
 				ob_start();
 				?>
 				<a class="sb-btn sb-btn-secondary" href="<?php echo esc_url( add_query_arg( [ 'view' => 'edit', 'po_id' => $po_id ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'edit', 'po_id' => $po_id, 'status' => '', 'supplier_edit' => 0 ] ); ?>>Ubah PO</a>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan PO ini?" style="display:flex;gap:8px;">
-					<input type="hidden" name="action" value="sb_fe_po_cancel">
-					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_cancel' ) ); ?>">
-					<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
-					<input type="text" name="reason" placeholder="Alasan batal" required>
-					<button type="submit" class="sb-btn sb-btn-danger">Batalkan</button>
-				</form>
+				<?php echo $cancel_form; ?>
 				<?php
 				$secondary = (string) ob_get_clean();
 				echo AppShell::next_action( 'Setujui PO ini, atau ubah dulu bila ada yang keliru', $primary, $secondary );
 			} elseif ( $can_receive ) {
 				$primary = '<a class="sb-btn sb-btn-primary" href="#sb-po-receive">' . ( $po['status'] === 'diterima_sebagian' ? 'Terima Lanjutan' : 'Terima Barang' ) . '</a>';
-				$secondary = $can_pay ? '<a class="sb-btn sb-btn-secondary" href="#sb-po-pay">Catat Pembayaran</a>' : '';
+				$secondary = ( $can_pay ? '<a class="sb-btn sb-btn-secondary" href="#sb-po-pay">Catat Pembayaran</a>' : '' ) . $cancel_form;
 				echo AppShell::next_action(
 					$po['status'] === 'diterima_sebagian' ? 'Terima sisa barang, atau catat pembayaran untuk yang sudah diterima' : 'Terima barang dari supplier lewat formulir penerimaan di bawah',
 					$primary,
