@@ -7,6 +7,7 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
@@ -33,9 +34,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * - Satu periode (YYYY-MM) satu proses: UNIQUE pada period di
  *   sb_payroll_periods. process() pada periode yang sama mengembalikan
  *   periode yang sudah ada (draft dihitung ulang, terkunci ditolak).
- * - Periode draft boleh dihitung ulang: potongan kasbon periode itu
- *   dibalik dulu (jejak di sb_payroll_item_advances), lalu dihitung
- *   dari nol. Penyesuaian manual (BPJS/PPh 21/lain-lain + komponen
+ * - Periode draft boleh dihitung ulang: rencana potongan kasbon
+ *   periode itu dibuang dulu (jejak di sb_payroll_item_advances),
+ *   lalu direncanakan ulang dari nol.
+ * - T12 (0.17.17): potongan kasbon direncanakan saat process()
+ *   (draft) tetapi BARU diterapkan ke kasbon (deducted_amount +
+ *   status dipotong/lunas) saat periode dikunci, dalam transaksi
+ *   kunci yang sama dengan baris periode + kasbon terkunci
+ *   FOR UPDATE. Draft yang tidak jadi dikunci tidak menghanguskan
+ *   potongan bulan berikutnya; kunci kedua atas rencana yang
+ *   sudah dikonsumsi periode lain ditolak (proses ulang draft). Penyesuaian manual (BPJS/PPh 21/lain-lain + komponen
  *   potongan 'manual') dipertahankan per karyawan saat hitung ulang;
  *   komponen 'tetap'/'persen_gaji' selalu dihitung ulang dari master
  *   saat itu.
@@ -260,12 +268,17 @@ class PayrollService {
 			throw new \RuntimeException( 'Pengajuan lembur sudah diputuskan sebelumnya.' );
 		}
 
-		$this->wpdb->update( $this->overtimes, [
-			'status'     => $decision,
-			'decided_by' => $decidedBy,
-			'decided_at' => $this->now(),
-			'updated_at' => $this->now(),
-		], [ 'id' => $overtimeId ] );
+		// 0.17.18: guard status atomik — keputusan kedua ditolak.
+		WriteGuard::mustAffect(
+			$this->wpdb->update( $this->overtimes, [
+				'status'     => $decision,
+				'decided_by' => $decidedBy,
+				'decided_at' => $this->now(),
+				'updated_at' => $this->now(),
+			], [ 'id' => $overtimeId, 'status' => 'diajukan' ] ),
+			$this->wpdb,
+			'Pengajuan lembur sudah diputuskan sebelumnya'
+		);
 		$ot_employee = ( new EmployeeRepository( $this->wpdb ) )->find( (int) ( $row['employee_id'] ?? 0 ) );
 		ChangeLog::note( 'payroll', 'Pengajuan lembur atas nama ' . (string) ( $ot_employee['name'] ?? 'karyawan' ) . " ({$row['work_date']}) {$decision}." );
 		DataVersion::bump( 'payroll' );
@@ -412,12 +425,24 @@ class PayrollService {
 		// putusan batal. Penolakan tidak menjurnal apa pun.
 		Transaction::begin( $this->wpdb );
 		try {
-			$this->wpdb->update( $this->advances, [
-				'status'     => $decision,
-				'decided_by' => $decidedBy,
-				'decided_at' => $this->now(),
-				'updated_at' => $this->now(),
-			], [ 'id' => $advanceId ] );
+			// Kasbon disetujui berjurnal hari ini — periode tertutup
+			// menolak sebelum status berubah (0.17.18).
+			if ( $decision === 'disetujui' ) {
+				$this->journal->assertPeriodOpen( substr( $this->now(), 0, 10 ) );
+			}
+			// 0.17.18: guard status atomik — jurnal kasbon hanya
+			// terposting bila keputusan INI yang menang; keputusan
+			// kedua ditolak dan tidak menjurnal.
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->advances, [
+					'status'     => $decision,
+					'decided_by' => $decidedBy,
+					'decided_at' => $this->now(),
+					'updated_at' => $this->now(),
+				], [ 'id' => $advanceId, 'status' => 'diajukan' ] ),
+				$this->wpdb,
+				'Pengajuan kasbon sudah diputuskan sebelumnya'
+			);
 
 			if ( $decision === 'disetujui' && $amount > 0 ) {
 				$this->journal->post(
@@ -472,6 +497,20 @@ class PayrollService {
 		$period = $this->normalizePeriod( $period );
 		$row    = $this->wpdb->get_row(
 			$this->wpdb->prepare( "SELECT * FROM {$this->periods} WHERE period = %s", $period ),
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
+	/**
+	 * Baris periode terkunci FOR UPDATE (T12) — dipakai process()
+	 * dan lock() agar dua proses/kunci bersamaan atas periode yang
+	 * sama tidak saling menimpa rencana/penerapan kasbon.
+	 */
+	private function findPeriodForUpdate( string $period ): ?array {
+		$period = $this->normalizePeriod( $period );
+		$row    = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->periods} WHERE period = %s FOR UPDATE", $period ),
 			ARRAY_A
 		);
 		return $row ?: null;
@@ -546,8 +585,10 @@ class PayrollService {
 
 	/**
 	 * Proses gaji satu periode menjadi draft. Idempoten: periode draft
-	 * yang sudah ada dihitung ulang (potongan kasbon dibalik dulu);
-	 * periode terkunci ditolak.
+	 * yang sudah ada dihitung ulang (rencana kasbon dibuang dulu);
+	 * periode terkunci ditolak. T12: process() hanya MERENCANAKAN
+	 * potongan kasbon (sb_payroll_item_advances) — status kasbon
+	 * baru berubah saat lock().
 	 *
 	 * @return array Baris periode ditambah kunci 'items'.
 	 * @throws \InvalidArgumentException
@@ -559,7 +600,7 @@ class PayrollService {
 
 		Transaction::begin( $this->wpdb );
 		try {
-			$existing = $this->findPeriod( $period );
+			$existing = $this->findPeriodForUpdate( $period );
 			if ( $existing !== null && (string) ( $existing['status'] ?? '' ) === 'terkunci' ) {
 				throw new \RuntimeException( "Periode {$period} sudah terkunci — tidak dapat diproses ulang." );
 			}
@@ -573,10 +614,14 @@ class PayrollService {
 						'other_deduction' => (int) ( $old['other_deduction'] ?? 0 ),
 						'components'      => $this->preservedManualComponents( (int) $old['id'] ),
 					];
-					$this->reverseItemAdvances( (int) $old['id'] );
+					$this->reverseItemAdvances( (int) $old['id'], $period );
 					$this->deleteItemComponents( (int) $old['id'] );
 				}
-				$this->wpdb->delete( $this->items, [ 'period_id' => (int) $existing['id'] ] );
+				WriteGuard::mustSucceed(
+					$this->wpdb->delete( $this->items, [ 'period_id' => (int) $existing['id'] ] ),
+					$this->wpdb,
+					'Gagal menghapus item gaji lama saat proses ulang'
+				);
 				$period_id = (int) $existing['id'];
 			} else {
 				$now    = $this->now();
@@ -606,7 +651,7 @@ class PayrollService {
 					$manual[ (int) $employee['id'] ] ?? []
 				);
 				$item_id  = $this->insertItem( $period_id, $computed );
-				$this->deductCashAdvances(
+				$this->planCashAdvances(
 					(int) $employee['id'],
 					(int) $computed['gross'] - (int) $computed['total_deductions'],
 					$period,
@@ -657,7 +702,9 @@ class PayrollService {
 
 		Transaction::begin( $this->wpdb );
 		try {
-			$row = $this->findPeriod( $period );
+			// T12: kunci baris periode — dua kunci bersamaan tidak
+			// bisa sama-sama menerapkan rencana kasbon yang sama.
+			$row = $this->findPeriodForUpdate( $period );
 			if ( $row === null ) {
 				throw new \InvalidArgumentException( "Periode gaji {$period} belum diproses." );
 			}
@@ -665,7 +712,15 @@ class PayrollService {
 				throw new \RuntimeException( "Periode gaji {$period} sudah terkunci." );
 			}
 			$period_id  = (int) $row['id'];
+			// Kunci bruto Rp0 tidak berjurnal — kunci periode
+			// akuntansi tetap berlaku untuk akhir periode gaji
+			// (0.17.18).
+			$this->journal->assertPeriodOpen( $to );
 			$items      = $this->listItems( $period_id );
+			// T12: terapkan rencana potongan kasbon SEKARANG (bukan
+			// saat draft) — dalam transaksi kunci yang sama; gagal
+			// di sini membatalkan seluruh penguncian.
+			$this->applyPlannedAdvances( $period_id, $period );
 			$total_gross = array_sum( array_column( $items, 'gross' ) );
 			$totals      = $this->deductionTotals( $items );
 
@@ -706,17 +761,25 @@ class PayrollService {
 			}
 
 			$now = $this->now();
-			$this->wpdb->update( $this->periods, [
-				'status'     => 'terkunci',
-				'journal_id' => $journal_id,
-				'locked_by'  => $lockedBy > 0 ? $lockedBy : null,
-				'locked_at'  => $now,
-				'updated_at' => $now,
-			], [ 'id' => $period_id ] );
-			$this->wpdb->update( $this->items, [
-				'status'     => 'terkunci',
-				'updated_at' => $now,
-			], [ 'period_id' => $period_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->periods, [
+					'status'     => 'terkunci',
+					'journal_id' => $journal_id,
+					'locked_by'  => $lockedBy > 0 ? $lockedBy : null,
+					'locked_at'  => $now,
+					'updated_at' => $now,
+				], [ 'id' => $period_id, 'status' => (string) ( $row['status'] ?? 'draft' ) ] ),
+				$this->wpdb,
+				'Gagal mengunci periode gaji — statusnya tidak berubah'
+			);
+			WriteGuard::mustSucceed(
+				$this->wpdb->update( $this->items, [
+					'status'     => 'terkunci',
+					'updated_at' => $now,
+				], [ 'period_id' => $period_id ] ),
+				$this->wpdb,
+				'Gagal mengunci item gaji'
+			);
 
 			$locked = $this->getPeriod( $period_id );
 			if ( $locked === null ) {
@@ -925,18 +988,26 @@ class PayrollService {
 				}
 				if ( $amount === 0 ) {
 					if ( $existing_row !== null ) {
-						$this->wpdb->delete( $this->item_components, [ 'item_id' => $itemId, 'component_id' => $cid ] );
+						WriteGuard::mustSucceed(
+							$this->wpdb->delete( $this->item_components, [ 'item_id' => $itemId, 'component_id' => $cid ] ),
+							$this->wpdb,
+							'Gagal menghapus nilai komponen gaji'
+						);
 					}
 				} elseif ( $existing_row !== null ) {
-					$this->wpdb->update( $this->item_components, [ 'amount' => $amount ], [ 'item_id' => $itemId, 'component_id' => $cid ] );
+					WriteGuard::mustSucceed(
+						$this->wpdb->update( $this->item_components, [ 'amount' => $amount ], [ 'item_id' => $itemId, 'component_id' => $cid ] ),
+						$this->wpdb,
+						'Gagal menyimpan nilai komponen gaji'
+					);
 				} else {
-					$this->wpdb->insert( $this->item_components, [
+					WriteGuard::mustSucceed( $this->wpdb->insert( $this->item_components, [
 						'item_id'        => $itemId,
 						'component_id'   => $cid,
 						'component_name' => (string) ( $component['name'] ?? '' ),
 						'component_kind' => 'potongan',
 						'amount'         => $amount,
-					] );
+					] ), $this->wpdb, 'Gagal menyimpan nilai komponen gaji' );
 				}
 			}
 
@@ -944,7 +1015,11 @@ class PayrollService {
 			$payload['net']              = $gross - $total;
 			$payload['updated_at']       = $this->now();
 
-			$this->wpdb->update( $this->items, $payload, [ 'id' => $itemId ] );
+			WriteGuard::mustSucceed(
+				$this->wpdb->update( $this->items, $payload, [ 'id' => $itemId ] ),
+				$this->wpdb,
+				'Gagal menyimpan perubahan item gaji'
+			);
 			$this->refreshPeriodTotals( (int) $item['period_id'] );
 
 			DataVersion::bump( 'payroll' );
@@ -1149,7 +1224,11 @@ class PayrollService {
 	}
 
 	private function deleteItemComponents( int $itemId ): void {
-		$this->wpdb->delete( $this->item_components, [ 'item_id' => $itemId ] );
+		WriteGuard::mustSucceed(
+			$this->wpdb->delete( $this->item_components, [ 'item_id' => $itemId ] ),
+			$this->wpdb,
+			'Gagal menghapus rincian komponen gaji lama'
+		);
 	}
 
 	/**
@@ -1214,19 +1293,28 @@ class PayrollService {
 	}
 
 	/**
-	 * Potong kasbon yang disetujui dari kapasitas gaji karyawan.
-	 * Urut pengajuan tertua dulu; sisa yang belum lunas dibawa ke
-	 * periode berikut (status tetap 'dipotong').
+	 * Rencanakan potongan kasbon satu item draft (T12, 0.17.17).
+	 * Urut pengajuan tertua dulu, dibatasi kapasitas gaji dan sisa
+	 * kasbon yang BELUM diterapkan (amount − deducted_amount).
+	 * Hanya menulis rencana di sb_payroll_item_advances — status
+	 * dan deducted_amount kasbon TIDAK berubah sampai periode
+	 * dikunci (applyPlannedAdvances). Rencana draft periode lain
+	 * tidak mengurangi sisa di sini: hanya periode terkunci yang
+	 * mengonsumsi kasbon, dan kunci menolak rencana yang sudah
+	 * dikonsumsi periode lain (proses ulang draft-nya).
 	 *
-	 * @return int Total yang dipotong pada item ini.
+	 * @return int Total yang direncanakan pada item ini.
 	 */
-	private function deductCashAdvances( int $employeeId, int $capacity, string $period, int $itemId ): int {
+	private function planCashAdvances( int $employeeId, int $capacity, string $period, int $itemId ): int {
 		if ( $capacity <= 0 ) {
 			return 0;
 		}
+		// Kunci baris kasbon karyawan ini agar rencana dua periode
+		// yang diproses bersamaan membaca sisa yang sama secara
+		// serial (penerapan tetap dijaga ulang saat kunci).
 		$rows = (array) $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT * FROM {$this->advances} WHERE employee_id = %d AND status IN ('disetujui','dipotong') ORDER BY request_date ASC, id ASC",
+				"SELECT * FROM {$this->advances} WHERE employee_id = %d AND status IN ('disetujui','dipotong') ORDER BY request_date ASC, id ASC FOR UPDATE",
 				$employeeId
 			),
 			ARRAY_A
@@ -1244,47 +1332,114 @@ class PayrollService {
 			$take      = min( $remaining, $capacity );
 			$capacity -= $take;
 			$total    += $take;
-			$deducted  = (int) ( $row['deducted_amount'] ?? 0 ) + $take;
 
-			$this->wpdb->update( $this->advances, [
-				'deducted_amount' => $deducted,
-				'status'          => $deducted >= (int) ( $row['amount'] ?? 0 ) ? 'lunas' : 'dipotong',
-				'deducted_period' => $period,
-				'updated_at'      => $this->now(),
-			], [ 'id' => (int) $row['id'] ] );
-
-			$this->wpdb->insert( $this->item_advances, [
-				'item_id'    => $itemId,
-				'advance_id' => (int) $row['id'],
-				'amount'     => $take,
-			] );
+			WriteGuard::mustSucceed(
+				$this->wpdb->insert( $this->item_advances, [
+					'item_id'    => $itemId,
+					'advance_id' => (int) $row['id'],
+					'amount'     => $take,
+				] ),
+				$this->wpdb,
+				'Gagal menyimpan rencana potongan kasbon'
+			);
 		}
 		return $total;
 	}
 
 	/**
-	 * Balikkan potongan kasbon satu item (hitung ulang periode draft):
-	 * kurangi deducted_amount dan kembalikan status kasbon.
+	 * Terapkan rencana potongan kasbon satu periode saat dikunci
+	 * (T12, 0.17.17): deducted_amount + status dipotong/lunas +
+	 * deducted_period baru berubah di sini, di transaksi kunci
+	 * yang sama, baris kasbon terkunci FOR UPDATE.
+	 *
+	 * Rencana yang melebihi sisa kasbon saat kunci (sudah
+	 * dikonsumsi periode lain yang dikunci lebih dulu) ditolak —
+	 * kunci batal seluruhnya dan draft harus diproses ulang.
+	 * Pengecualian transisi: rencana draft pra-0.17.17 sudah
+	 * diterapkan saat draft (deducted_period = periode ini);
+	 * baris seperti itu dilewati agar tidak terpotong dua kali.
 	 */
-	private function reverseItemAdvances( int $itemId ): void {
+	private function applyPlannedAdvances( int $periodId, string $period ): void {
+		$rows = [];
+		foreach ( $this->listItems( $periodId ) as $item ) {
+			foreach ( (array) $this->wpdb->get_results(
+				$this->wpdb->prepare( "SELECT * FROM {$this->item_advances} WHERE item_id = %d ORDER BY id ASC", (int) $item['id'] ),
+				ARRAY_A
+			) as $plan ) {
+				$rows[] = $plan;
+			}
+		}
+		foreach ( $rows as $row ) {
+			$advance = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->advances} WHERE id = %d FOR UPDATE", (int) $row['advance_id'] ),
+				ARRAY_A
+			);
+			if ( ! $advance ) {
+				throw new \RuntimeException( 'Kasbon pada rencana potongan tidak ditemukan — proses ulang periode ini sebelum dikunci.' );
+			}
+			if ( (string) ( $advance['deducted_period'] ?? '' ) === $period ) {
+				// Sudah diterapkan draft pra-0.17.17 — jangan dobel.
+				continue;
+			}
+			$amount    = (int) ( $row['amount'] ?? 0 );
+			$remaining = (int) ( $advance['amount'] ?? 0 ) - (int) ( $advance['deducted_amount'] ?? 0 );
+			if ( ! in_array( (string) ( $advance['status'] ?? '' ), [ 'disetujui', 'dipotong' ], true ) || $amount > $remaining ) {
+				throw new \RuntimeException(
+					"Rencana potongan kasbon periode {$period} sudah tidak berlaku (kasbon sudah dipotong periode lain) — proses ulang periode ini sebelum dikunci."
+				);
+			}
+			$deducted = (int) ( $advance['deducted_amount'] ?? 0 ) + $amount;
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->advances, [
+					'deducted_amount' => $deducted,
+					'status'          => $deducted >= (int) ( $advance['amount'] ?? 0 ) ? 'lunas' : 'dipotong',
+					'deducted_period' => $period,
+					'updated_at'      => $this->now(),
+				], [ 'id' => (int) $advance['id'] ] ),
+				$this->wpdb,
+				'Gagal menerapkan potongan kasbon saat kunci gaji'
+			);
+		}
+	}
+
+	/**
+	 * Buang rencana potongan kasbon satu item (hitung ulang draft).
+	 * Rencana pra-0.17.17 sudah diterapkan saat draft
+	 * (deducted_period = periode ini) — yang itu dibalik seperti
+	 * dulu; rencana baru belum menyentuh kasbon, cukup dihapus.
+	 */
+	private function reverseItemAdvances( int $itemId, string $period ): void {
 		$rows = (array) $this->wpdb->get_results(
 			$this->wpdb->prepare( "SELECT * FROM {$this->item_advances} WHERE item_id = %d ORDER BY id ASC", $itemId ),
 			ARRAY_A
 		);
 		foreach ( $rows as $row ) {
-			$advance = $this->findCashAdvance( (int) $row['advance_id'] );
+			$advance = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->advances} WHERE id = %d FOR UPDATE", (int) $row['advance_id'] ),
+				ARRAY_A
+			);
 			if ( ! $advance ) {
 				continue;
 			}
+			if ( (string) ( $advance['deducted_period'] ?? '' ) !== $period ) {
+				continue;
+			}
 			$deducted = max( 0, (int) ( $advance['deducted_amount'] ?? 0 ) - (int) ( $row['amount'] ?? 0 ) );
-			$this->wpdb->update( $this->advances, [
+			WriteGuard::mustSucceed( $this->wpdb->update( $this->advances, [
 				'deducted_amount' => $deducted,
 				'status'          => $deducted === 0 ? 'disetujui' : 'dipotong',
-				'deducted_period' => $deducted === 0 ? null : $advance['deducted_period'],
+				// Kosongkan penanda periode: rencana baru periode ini
+				// belum diterapkan, kunci harus menerapkannya (bukan
+				// dilewati sebagai legacy).
+				'deducted_period' => null,
 				'updated_at'      => $this->now(),
-			], [ 'id' => (int) $advance['id'] ] );
+			], [ 'id' => (int) $advance['id'] ] ), $this->wpdb, 'Gagal membalik potongan kasbon lama' );
 		}
-		$this->wpdb->delete( $this->item_advances, [ 'item_id' => $itemId ] );
+		WriteGuard::mustSucceed(
+			$this->wpdb->delete( $this->item_advances, [ 'item_id' => $itemId ] ),
+			$this->wpdb,
+			'Gagal menghapus rencana potongan kasbon lama'
+		);
 	}
 
 	/**
@@ -1317,22 +1472,26 @@ class PayrollService {
 			+ (int) ( $item['pph21_amount'] ?? 0 )
 			+ (int) ( $item['other_deduction'] ?? 0 )
 			+ $dynamic;
-		$this->wpdb->update( $this->items, [
-			'cash_advance_deduction' => $cash,
-			'total_deductions'       => $total,
-			'net'                    => $gross - $total,
-			'updated_at'             => $this->now(),
-		], [ 'id' => $itemId ] );
+		WriteGuard::mustSucceed(
+			$this->wpdb->update( $this->items, [
+				'cash_advance_deduction' => $cash,
+				'total_deductions'       => $total,
+				'net'                    => $gross - $total,
+				'updated_at'             => $this->now(),
+			], [ 'id' => $itemId ] ),
+			$this->wpdb,
+			'Gagal menyimpan total item gaji'
+		);
 	}
 
 	private function refreshPeriodTotals( int $periodId ): void {
 		$items = $this->listItems( $periodId );
-		$this->wpdb->update( $this->periods, [
+		WriteGuard::mustSucceed( $this->wpdb->update( $this->periods, [
 			'total_gross'      => array_sum( array_column( $items, 'gross' ) ),
 			'total_deductions' => array_sum( array_column( $items, 'total_deductions' ) ),
 			'total_net'        => array_sum( array_column( $items, 'net' ) ),
 			'updated_at'       => $this->now(),
-		], [ 'id' => $periodId ] );
+		], [ 'id' => $periodId ] ), $this->wpdb, 'Gagal menyimpan total periode gaji' );
 	}
 
 	/**

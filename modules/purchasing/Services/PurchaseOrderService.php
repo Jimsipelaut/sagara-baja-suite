@@ -5,9 +5,12 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -32,6 +35,18 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * 5. Semua operasi multi-langkah dibungkus database transaction.
  * 6. Hutang usaha = grand_total − paid_amount. paid_amount tetap 0 di Sprint 3;
  *    pembayaran hutang adalah Sprint 4 (Accounting) — tidak ada metode bayar di sini.
+ * 7. (0.17.16, T8 audit logika 8 Des 2026) Diskon header PO tidak
+ *    boleh negatif dan tidak boleh melebihi subtotal — DITOLAK,
+ *    bukan di-clamp (PO adalah dokumen komitmen ke supplier;
+ *    clamp senyap menyembunyikan kesalahan input, beda dengan
+ *    diskon kasir POS C-14). Diskon negatif dulu menggelembungkan
+ *    grand_total menjadi hutang fiktif yang tidak pernah bisa
+ *    dilunasi karena jurnal GR/batas bayar memakai nilai bersih.
+ * 8. (0.17.16, T9 audit logika 8 Des 2026) Satuan baris PO harus
+ *    sama dengan satuan dasar produk atau punya konversi terdaftar
+ *    ke satuan dasar — divalidasi sejak draft dibuat/diubah, bukan
+ *    baru gagal saat penerimaan barang (PO disetujui yang tidak
+ *    bisa diterima dan tidak bisa diubah = terjebak permanen).
  */
 class PurchaseOrderService {
 
@@ -70,6 +85,8 @@ class PurchaseOrderService {
 	 *   discount_amount?: int,
 	 *   notes?: string,
 	 *   created_by?: int,
+	 *   idempotency_key?: string — token per tampilan form (0.17.18);
+	 *                        kiriman ulang mengembalikan PO asal.
 	 *   items: array<array{product_id:int, unit_id:int, qty_ordered:float, unit_cost:int, discount_amount?:int}>
 	 * } $data
 	 * @return int ID PO baru
@@ -77,11 +94,21 @@ class PurchaseOrderService {
 	 * @throws \RuntimeException
 	 */
 	public function createDraft( array $data ): int {
+		$idem_key = IdempotencyRegistry::normalizeKey( $data['idempotency_key'] ?? null );
+		$registry = new IdempotencyRegistry( $this->wpdb );
+		// Replay sebelum validasi (pola K5): kiriman ulang transaksi
+		// yang sama mengembalikan PO asal apa adanya.
+		if ( $idem_key !== null ) {
+			$existing_id = $registry->findResult( 'purchase_order_create', $idem_key );
+			if ( $existing_id !== null ) {
+				return $existing_id;
+			}
+		}
 		$this->validateHeader( $data );
 		$items = $this->validateItems( $data['items'] ?? [] );
 
 		$subtotal        = $this->calcSubtotal( $items );
-		$discount_amount = (int) ( $data['discount_amount'] ?? 0 );
+		$discount_amount = $this->validateHeaderDiscount( $subtotal, $data );
 		$tax_amount      = 0; // Non-PKP — kolom siap, nilai 0
 		$grand_total     = $subtotal - $discount_amount + $tax_amount;
 
@@ -91,6 +118,13 @@ class PurchaseOrderService {
 
 		Transaction::begin( $this->wpdb );
 		try {
+			if ( $idem_key !== null ) {
+				$existing_id = $registry->claim( 'purchase_order_create', $idem_key, (int) ( $data['created_by'] ?? 0 ) );
+				if ( $existing_id !== null ) {
+					Transaction::commit( $this->wpdb );
+					return $existing_id;
+				}
+			}
 			$doc_no = $this->numbering->generate( 'purchase_order' );
 
 			$ok = $this->wpdb->insert( $this->t_pos, [
@@ -117,6 +151,9 @@ class PurchaseOrderService {
 
 			$po_id = (int) $this->wpdb->insert_id;
 			$this->insertItems( $po_id, $items );
+			if ( $idem_key !== null ) {
+				$registry->complete( 'purchase_order_create', $idem_key, $po_id );
+			}
 
 			ChangeLog::note( 'purchasing', "PO {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
 			DataVersion::bump( 'purchasing' );
@@ -143,7 +180,7 @@ class PurchaseOrderService {
 		$items = $this->validateItems( $data['items'] ?? [] );
 
 		$subtotal        = $this->calcSubtotal( $items );
-		$discount_amount = (int) ( $data['discount_amount'] ?? 0 );
+		$discount_amount = $this->validateHeaderDiscount( $subtotal, $data );
 		$tax_amount      = 0;
 		$grand_total     = $subtotal - $discount_amount + $tax_amount;
 
@@ -177,7 +214,11 @@ class PurchaseOrderService {
 				throw new \RuntimeException( 'Gagal mengubah draft PO: ' . $this->wpdb->last_error );
 			}
 
-			$this->wpdb->delete( $this->t_items, [ 'po_id' => $po_id ] );
+			WriteGuard::mustSucceed(
+				$this->wpdb->delete( $this->t_items, [ 'po_id' => $po_id ] ),
+				$this->wpdb,
+				'Gagal menghapus baris PO lama saat mengubah draft'
+			);
 			$this->insertItems( $po_id, $items );
 
 			AuditLogger::log(
@@ -230,7 +271,11 @@ class PurchaseOrderService {
 				throw new \RuntimeException( 'Penyetuju PO harus berbeda dari pembuat PO — pembuat tidak boleh menyetujui PO buatannya sendiri.' );
 			}
 
-			$this->wpdb->update( $this->t_pos, [ 'status' => 'disetujui', 'approved_by' => $approved_by ], [ 'id' => $po_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_pos, [ 'status' => 'disetujui', 'approved_by' => $approved_by ], [ 'id' => $po_id, 'status' => 'draft' ] ),
+				$this->wpdb,
+				'Gagal menyetujui PO — statusnya mungkin sudah berubah'
+			);
 
 			// C-05: jejak persetujuan PO di audit log (sebelumnya tidak ada
 			// entri khusus po_approve; persetujuan hanya terlihat dari
@@ -278,10 +323,14 @@ class PurchaseOrderService {
 				throw new \RuntimeException( 'PO yang sudah ada penerimaan barang tidak bisa dibatalkan.' );
 			}
 
-			$this->wpdb->update( $this->t_pos, [
-				'status'        => 'batal',
-				'cancel_reason' => $reason,
-			], [ 'id' => $po_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_pos, [
+					'status'        => 'batal',
+					'cancel_reason' => $reason,
+				], [ 'id' => $po_id, 'status' => (string) $po['status'] ] ),
+				$this->wpdb,
+				'Gagal membatalkan PO — statusnya mungkin sudah berubah'
+			);
 			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} dibatalkan — alasan: {$reason}." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
@@ -442,6 +491,32 @@ class PurchaseOrderService {
 		}
 	}
 
+	/**
+	 * Diskon header PO (T8, 0.17.16): tidak boleh negatif dan tidak
+	 * boleh melebihi subtotal. Keduanya DITOLAK dengan pesan jelas —
+	 * bukan di-clamp, karena PO adalah dokumen komitmen dan clamp
+	 * senyap menyembunyikan kesalahan input. Diskon negatif dulu
+	 * diterima dan menggelembungkan grand_total menjadi hutang
+	 * fiktif: jurnal penerimaan dan batas pembayaran memakai nilai
+	 * bersih, jadi sisanya tidak pernah bisa dilunasi dan PO tidak
+	 * pernah mencapai Selesai.
+	 *
+	 * @throws \InvalidArgumentException
+	 */
+	private function validateHeaderDiscount( int $subtotal, array $data ): int {
+		$discount = (int) ( $data['discount_amount'] ?? 0 );
+		if ( $discount < 0 ) {
+			throw new \InvalidArgumentException( 'Diskon total PO tidak boleh negatif.' );
+		}
+		if ( $discount > $subtotal ) {
+			throw new \InvalidArgumentException(
+				'Diskon total PO (Rp ' . number_format( $discount, 0, ',', '.' )
+				. ') melebihi subtotal (Rp ' . number_format( $subtotal, 0, ',', '.' ) . '). Periksa diskon.'
+			);
+		}
+		return $discount;
+	}
+
 	private function validateItems( array $raw ): array {
 		if ( count( $raw ) === 0 ) {
 			throw new \InvalidArgumentException( 'PO harus memiliki minimal 1 baris barang.' );
@@ -467,6 +542,22 @@ class PurchaseOrderService {
 			);
 			if ( ! $unit ) {
 				throw new \InvalidArgumentException( "Baris {$line}: satuan ID {$row['unit_id']} tidak ditemukan." );
+			}
+			// T9 (0.17.16, audit logika 8 Des 2026): satuan baris
+			// harus bisa dikonversi ke satuan dasar produk SEJAK
+			// draft. Dulu satuan tanpa konversi lolos, PO disetujui,
+			// lalu penerimaan barang selalu gagal konversi — dan PO
+			// disetujui tidak bisa diubah, jadi terjebak permanen.
+			if ( (int) $row['unit_id'] !== (int) $base_unit ) {
+				try {
+					( new UnitConversionService( $this->wpdb ) )
+						->convert( 1, (int) $row['unit_id'], (int) $base_unit, (int) $row['product_id'] );
+				} catch ( \InvalidArgumentException $e ) {
+					throw new \InvalidArgumentException(
+						"Baris {$line}: satuan '" . (string) ( $unit['name'] ?? $row['unit_id'] )
+						. "' tidak punya konversi ke satuan dasar produk — daftarkan konversi satuan dulu atau pesan dalam satuan dasar."
+					);
+				}
 			}
 			$qty = (float) ( $row['qty_ordered'] ?? 0 );
 			if ( $qty <= 0 ) {

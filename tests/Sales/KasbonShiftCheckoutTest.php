@@ -249,7 +249,7 @@ class KasbonShiftCheckoutTest {
 		}
 		assert( $thrown, 'Checkout kasir 1 dengan shift milik kasir 2 harus ditolak.' );
 		assert( $this->sales_count() === $before, 'Checkout shift kasir lain tidak boleh meninggalkan draft.' );
-		$this->shifts->close( $shift_kasir2, 0 );
+		$this->shifts->close( $shift_kasir2, 0, '', 2 ); // 0.17.18: hanya pemilik shift yang menutup
 		echo "  [PASS] test_checkout_shift_kasir_lain_ditolak\n";
 	}
 

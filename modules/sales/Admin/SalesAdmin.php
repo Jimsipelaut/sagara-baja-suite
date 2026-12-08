@@ -17,6 +17,7 @@ use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
@@ -202,6 +203,10 @@ class SalesAdmin {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		echo '<input type="hidden" name="action" value="sb_sale_draft">';
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
+		// K5 (0.17.15): satu token idempotensi per tampilan formulir —
+		// kirim ulang formulir yang sama (klik dobel / retry jaringan)
+		// mengembalikan draft asal, bukan membuat dokumen kedua.
+		echo '<input type="hidden" name="checkout_idempotency_key" value="' . esc_attr( wp_generate_uuid4() ) . '">';
 
 		// Jenis invoice
 		echo '<p><label><strong>Jenis Dokumen:</strong></label><br>';
@@ -268,6 +273,8 @@ class SalesAdmin {
 			? $this->customers->find( (int) $_GET['customer_edit'] )
 			: null;
 		$editing_special = $editing && ! empty( $editing['is_special'] );
+		// K4 (0.17.13): jenis Mitra/diskon hanya Owner/Admin.
+		$can_special = current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS );
 
 		echo '<div class="wrap"><h1>Master Pelanggan</h1>';
 		echo MoneyFormat::script();
@@ -281,8 +288,13 @@ class SalesAdmin {
 		echo '<p><label>Telepon:</label><br><input type="text" name="phone" value="' . esc_attr( (string) ( $editing['phone'] ?? '' ) ) . '"></p>';
 		echo '<p><label>Alamat:</label><br><textarea name="address" rows="2" style="width:400px">' . esc_textarea( (string) ( $editing['address'] ?? '' ) ) . '</textarea></p>';
 		echo '<p><label>Limit Kredit (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="' . esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : 'Rp 0' ) . '"></p>';
+		if ( $can_special ) {
 		echo '<p><label>Jenis Pelanggan:</label><br><select name="is_special"><option value="0"' . ( $editing_special ? '' : ' selected' ) . '>Biasa</option><option value="1"' . ( $editing_special ? ' selected' : '' ) . '>Mitra (diskon otomatis)</option></select></p>';
 		echo '<p><label>Diskon Mitra (%) — hanya berlaku bila jenis Mitra:</label><br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="' . esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ) . '"></p>';
+		} else {
+			echo '<input type="hidden" name="is_special" value="' . ( $editing_special ? '1' : '0' ) . '">';
+			echo '<input type="hidden" name="discount_pct" value="' . esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ) . '">';
+		}
 		echo '<button type="submit" class="button button-primary">Simpan</button>';
 		if ( $editing ) {
 			echo ' <a href="' . esc_url( admin_url( 'admin.php?page=sb-customers' ) ) . '" class="button">Batal ubah</a>';
@@ -298,7 +310,7 @@ class SalesAdmin {
 		echo '</form>';
 
 		// Satu tabel pelanggan (dipakai dua kali: Biasa + Khusus).
-		$render_table = function ( array $rows, string $type ) use ( $search ): void {
+		$render_table = function ( array $rows, string $type ) use ( $search, $can_special ): void {
 			$is_special = $type === 'special';
 			$title = $is_special ? 'Pelanggan Mitra — diskon otomatis saat dipilih di POS/penjualan' : 'Pelanggan Biasa';
 			echo '<h2>' . esc_html( $title ) . '</h2>';
@@ -320,12 +332,14 @@ class SalesAdmin {
 				echo '<td>' . ( (int) ( $c['is_active'] ?? 1 ) === 1 ? 'Aktif' : 'Nonaktif' ) . '</td>';
 				echo '<td style="white-space:nowrap">';
 				echo '<a href="' . esc_url( add_query_arg( 'customer_edit', (int) $c['id'], admin_url( 'admin.php?page=sb-customers' ) ) ) . '">Ubah</a>';
+				if ( $can_special ) {
 				echo ' | <form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline" data-sb-confirm="' . esc_attr( $move_confirm ) . '">';
 				echo '<input type="hidden" name="action" value="sb_move_customer">';
 				echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_move_customer' ) ) . '">';
 				echo '<input type="hidden" name="customer_id" value="' . esc_attr( (int) $c['id'] ) . '">';
 				echo '<input type="hidden" name="target" value="' . esc_attr( $target ) . '">';
 				echo '<button type="submit" class="button-link">' . esc_html( $move_label ) . '</button></form>';
+				}
 				if ( (int) ( $c['is_active'] ?? 1 ) === 1 ) {
 					echo ' | <form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline" data-sb-confirm="Nonaktifkan pelanggan ini?">';
 					echo '<input type="hidden" name="action" value="sb_deactivate_customer">';
@@ -584,16 +598,33 @@ class SalesAdmin {
 		}
 
 		try {
+			// T3 (0.17.13, audit logika 8 Des 2026): jalur wp-admin
+			// disamakan dengan POS — harga divalidasi ke harga master
+			// (override hanya sb_edit_pos_price, tercatat audit),
+			// atribusi kasir selalu user login (POST diabaikan), dan
+			// tanggal tidak bisa di-backdate bebas (koreksi tanggal
+			// hanya pemegang sb_edit_pos_price / Owner).
+			$can_override = current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' );
+			$price_overrides = $this->sale_service->validateItemPrices( $items, $can_override );
 			$sale_id = $this->sale_service->createDraft( [
 				'invoice_type'    => sanitize_text_field( $_POST['invoice_type'] ?? 'non_resmi' ),
-				'sale_date'       => sanitize_text_field( $_POST['sale_date'] ?? date( 'Y-m-d' ) ),
+				'sale_date'       => $can_override
+					? sanitize_text_field( $_POST['sale_date'] ?? date( 'Y-m-d' ) )
+					: date( 'Y-m-d' ),
 				'warehouse_id'    => (int) ( $_POST['warehouse_id'] ?? 0 ),
-				'cashier_user_id' => (int) ( $_POST['cashier_user_id'] ?? get_current_user_id() ),
+				'cashier_user_id' => get_current_user_id(),
 				'customer_id'     => (int) ( $_POST['customer_id'] ?? 0 ),
 				'discount_amount' => MoneyFormat::parse_post_money( $_POST['discount_amount'] ?? 0 ),
 				'notes'           => sanitize_textarea_field( $_POST['notes'] ?? '' ),
+				// K5 (0.17.15): token per tampilan formulir — kirim
+				// ulang mengembalikan draft asal.
+				'checkout_idempotency_key' => sanitize_text_field( $_POST['checkout_idempotency_key'] ?? '' ),
 				'items'           => $items,
 			] );
+			if ( ! empty( $price_overrides ) ) {
+				$sale = $this->sale_service->find( $sale_id );
+				$this->sale_service->recordPriceOverrides( $sale_id, (string) ( $sale['doc_number'] ?? '' ), $price_overrides );
+			}
 			$this->audit->log( 'sale_draft', 'sb_sales', $sale_id, null, [ 'created_by' => get_current_user_id() ] );
 			wp_redirect( admin_url( 'admin.php?page=sb-sales&created=' . $sale_id ) );
 		} catch ( \Throwable $e ) {
@@ -607,7 +638,14 @@ class SalesAdmin {
 		check_admin_referer( 'sb_sale_publish' );
 		$id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
-			$this->sale_service->publish( $id );
+			// T3 (0.17.13): menerbitkan dari wp-admin wajib shift
+			// terbuka milik penerbit, sama seperti POS. Pemegang
+			// sb_edit_pos_price (Owner) dikecualikan.
+			$this->sale_service->publish( $id, [
+				'require_shift' => true,
+				'actor_user_id' => get_current_user_id(),
+				'shift_exempt'  => current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' ),
+			] );
 			$this->audit->log( 'sale_publish', 'sb_sales', $id, null, [] );
 			wp_redirect( admin_url( 'admin.php?page=sb-sales&published=' . $id ) );
 		} catch ( \Throwable $e ) {
@@ -627,7 +665,9 @@ class SalesAdmin {
 		$id     = (int) ( $_POST['sale_id'] ?? 0 );
 		$reason = sanitize_textarea_field( $_POST['void_reason'] ?? '' );
 		try {
-			$this->sale_service->void( $id, $reason, get_current_user_id() );
+			// K4 (0.17.13): kasir hanya void penjualannya sendiri;
+			// void milik kasir lain butuh sb_void_transaction.
+			$this->sale_service->void( $id, $reason, get_current_user_id(), current_user_can( Capabilities::VOID_TRANSACTION ) );
 			$this->audit->log( 'sale_void', 'sb_sales', $id, null, [ 'reason' => $reason ] );
 			wp_redirect( admin_url( 'admin.php?page=sb-sales&voided=' . $id ) );
 		} catch ( \Throwable $e ) {
@@ -717,6 +757,15 @@ class SalesAdmin {
 				'is_special'   => ( ( $_POST['is_special'] ?? '' ) === '1' ) ? 1 : 0,
 				'discount_pct' => (float) str_replace( ',', '.', (string) ( $_POST['discount_pct'] ?? 0 ) ),
 			];
+			// K4 (0.17.13): jenis Mitra/persen diskon hanya Owner/Admin
+			// (sb_manage_special_customers) — kasir tidak bisa
+			// menjadikan pelanggan Mitra diskon 100% sendiri.
+			CustomerRepository::assertSpecialChangeAllowed(
+				$customer_id > 0 ? $this->customers->find( $customer_id ) : null,
+				(int) $data['is_special'],
+				(float) $data['discount_pct'],
+				current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS )
+			);
 			if ( $customer_id > 0 ) {
 				$this->customers->update( $customer_id, $data );
 				$this->audit->log( 'customer_updated', 'sb_customers', $customer_id, null, [] );
@@ -757,6 +806,14 @@ class SalesAdmin {
 			if ( ! $current ) {
 				throw new \InvalidArgumentException( 'Pelanggan tidak ditemukan.' );
 			}
+			// K4 (0.17.13): pindah jenis = mengubah jenis/diskon —
+			// hanya Owner/Admin.
+			CustomerRepository::assertSpecialChangeAllowed(
+				$current,
+				$to_special ? 1 : 0,
+				$to_special ? (float) ( $current['discount_pct'] ?? 0 ) : 0,
+				current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS )
+			);
 			$this->customers->update( $customer_id, [
 				'name'         => (string) $current['name'],
 				'is_special'   => $to_special ? 1 : 0,

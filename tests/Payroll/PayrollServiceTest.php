@@ -229,12 +229,14 @@ class PayrollServiceTest {
 		assert( (int) $result['total_deductions'] === 2500000, 'Total potongan periode harus 2500000.' );
 		assert( (int) $result['total_net'] === 2534682, 'Total neto periode harus 2534682.' );
 
+		// T12 (0.17.17): draft hanya MERENCANAKAN potongan — status
+		// dan deducted_amount kasbon belum berubah sampai dikunci.
 		$adv_a = $this->service->findCashAdvance( $this->advance_a );
-		assert( (string) ( $adv_a['status'] ?? '' ) === 'lunas', 'Kasbon A harus lunas setelah dipotong penuh.' );
-		assert( (int) ( $adv_a['deducted_amount'] ?? 0 ) === 500000, 'Kasbon A tercatat dipotong 500000.' );
+		assert( (string) ( $adv_a['status'] ?? '' ) === 'disetujui', 'Draft: kasbon A harus tetap disetujui (belum lunas).' );
+		assert( (int) ( $adv_a['deducted_amount'] ?? -1 ) === 0, 'Draft: kasbon A belum tercatat dipotong.' );
 		$adv_b = $this->service->findCashAdvance( $this->advance_b );
-		assert( (string) ( $adv_b['status'] ?? '' ) === 'dipotong', 'Kasbon B harus berstatus dipotong (sisa belum lunas).' );
-		assert( (int) ( $adv_b['deducted_amount'] ?? 0 ) === 2000000, 'Kasbon B tercatat dipotong 2000000.' );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'disetujui', 'Draft: kasbon B harus tetap disetujui.' );
+		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 0, 'Draft: kasbon B belum tercatat dipotong.' );
 		echo "  [PASS] test_process_december\n";
 	}
 
@@ -244,9 +246,12 @@ class PayrollServiceTest {
 		foreach ( $preview['items'] as $item ) {
 			$by_id[ (int) $item['employee_id'] ] = $item;
 		}
-		assert( (int) $by_id[ $this->a ]['cash_advance_deduction'] === 0, 'Pratinjau A: kasbon sudah lunas, tidak ada lagi potongan.' );
-		assert( (int) $by_id[ $this->b ]['cash_advance_deduction'] === 2000000, 'Pratinjau B: sisa kasbon 3000000, kapasitas bruto 2000000.' );
-		assert( (int) $preview['total_deductions'] === 2000000, 'Total potongan pratinjau harus 2000000.' );
+		// T12 (0.17.17): pratinjau murni terhadap kasbon yang sudah
+		// DITERAPKAN (terkunci); rencana draft bukan reservasi, jadi
+		// pratinjau sesudah draft menampilkan potongan yang sama lagi.
+		assert( (int) $by_id[ $this->a ]['cash_advance_deduction'] === 500000, 'Pratinjau A: draft belum mengunci, kasbon masih utuh 500000.' );
+		assert( (int) $by_id[ $this->b ]['cash_advance_deduction'] === 2000000, 'Pratinjau B: kasbon 5000000, kapasitas bruto 2000000.' );
+		assert( (int) $preview['total_deductions'] === 2500000, 'Total potongan pratinjau harus 2500000.' );
 
 		$stored = $this->service->findPeriod( '2026-12' );
 		assert( (int) ( $stored['total_deductions'] ?? -1 ) === 2500000, 'Pratinjau tidak boleh mengubah total tersimpan (tetap 2500000).' );
@@ -300,12 +305,14 @@ class PayrollServiceTest {
 		assert( (int) $by_id[ $this->a ]['cash_advance_deduction'] === 500000, 'Kasbon A harus dipotong lagi 500000 setelah dibalik.' );
 		assert( (int) $by_id[ $this->a ]['net'] === 2484682, 'Neto A setelah hitung ulang harus tetap 2484682.' );
 
+		// T12 (0.17.17): hitung ulang draft mengganti rencana saja;
+		// kasbon sendiri belum tersentuh sama sekali.
 		$adv_a = $this->service->findCashAdvance( $this->advance_a );
-		assert( (int) ( $adv_a['deducted_amount'] ?? -1 ) === 500000, 'Kasbon A tidak boleh terpotong ganda (tetap 500000).' );
-		assert( (string) ( $adv_a['status'] ?? '' ) === 'lunas', 'Kasbon A harus tetap lunas.' );
+		assert( (int) ( $adv_a['deducted_amount'] ?? -1 ) === 0, 'Kasbon A belum terpotong sebelum kunci.' );
+		assert( (string) ( $adv_a['status'] ?? '' ) === 'disetujui', 'Kasbon A harus tetap disetujui sebelum kunci.' );
 		$adv_b = $this->service->findCashAdvance( $this->advance_b );
-		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 2000000, 'Kasbon B tidak boleh terpotong ganda (tetap 2000000).' );
-		assert( (string) ( $adv_b['status'] ?? '' ) === 'dipotong', 'Kasbon B harus tetap dipotong.' );
+		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 0, 'Kasbon B belum terpotong sebelum kunci.' );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'disetujui', 'Kasbon B harus tetap disetujui sebelum kunci.' );
 		echo "  [PASS] test_reprocess_draft_reverses_advances\n";
 	}
 
@@ -314,6 +321,14 @@ class PayrollServiceTest {
 		assert( (string) ( $locked['status'] ?? '' ) === 'terkunci', 'Periode harus terkunci.' );
 		assert( ! empty( $locked['journal_id'] ), 'Periode terkunci harus punya jurnal.' );
 		assert( (int) $locked['total_gross'] === 5034682, 'Total bruto terkunci harus 5034682.' );
+
+		// T12 (0.17.17): rencana kasbon baru diterapkan saat kunci.
+		$adv_a = $this->service->findCashAdvance( $this->advance_a );
+		assert( (string) ( $adv_a['status'] ?? '' ) === 'lunas', 'Setelah kunci kasbon A harus lunas.' );
+		assert( (int) ( $adv_a['deducted_amount'] ?? 0 ) === 500000, 'Setelah kunci kasbon A tercatat dipotong 500000.' );
+		$adv_b = $this->service->findCashAdvance( $this->advance_b );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'dipotong', 'Setelah kunci kasbon B harus dipotong (sisa belum lunas).' );
+		assert( (int) ( $adv_b['deducted_amount'] ?? 0 ) === 2000000, 'Setelah kunci kasbon B tercatat dipotong 2000000.' );
 
 		$journal = $this->journal->findByRef( 'payroll', $this->period_id_2026_12 );
 		assert( $journal !== null, 'Jurnal gaji harus ditemukan lewat ref payroll.' );
@@ -402,8 +417,14 @@ class PayrollServiceTest {
 		assert( (int) $by_id[ $this->a ]['bpjs_amount'] === 0, 'BPJS manual Desember tidak boleh terbawa ke Januari.' );
 		assert( (int) $by_id[ $this->a ]['net'] === 3000000, 'Neto A Januari harus 3000000 (tanpa lembur/kasbon).' );
 
+		// T12 (0.17.17): draft Januari belum menerapkan apa pun —
+		// kasbon B masih tercatat potongan Desember saja sampai
+		// Januari dikunci.
 		$adv_b = $this->service->findCashAdvance( $this->advance_b );
-		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 4000000, 'Kasbon B total dipotong harus 4000000 setelah Januari.' );
+		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 2000000, 'Draft Januari: kasbon B masih tercatat 2000000 (Desember).' );
+		$this->service->lock( '2027-01', 1 );
+		$adv_b = $this->service->findCashAdvance( $this->advance_b );
+		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 4000000, 'Kasbon B total dipotong harus 4000000 setelah Januari dikunci.' );
 		assert( (string) ( $adv_b['status'] ?? '' ) === 'dipotong', 'Kasbon B masih dipotong (sisa 1000000).' );
 
 		$feb = $this->service->process( '2027-02', 1 );
@@ -414,7 +435,10 @@ class PayrollServiceTest {
 		assert( (int) $by_id[ $this->b ]['cash_advance_deduction'] === 1000000, 'Sisa kasbon B 1000000 lunas di Februari.' );
 		assert( (int) $by_id[ $this->b ]['net'] === 1000000, 'Neto B Februari harus 2000000 - 1000000.' );
 		$adv_b = $this->service->findCashAdvance( $this->advance_b );
-		assert( (string) ( $adv_b['status'] ?? '' ) === 'lunas', 'Kasbon B harus lunas setelah Februari.' );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'dipotong', 'Draft Februari: kasbon B belum lunas sebelum kunci.' );
+		$this->service->lock( '2027-02', 1 );
+		$adv_b = $this->service->findCashAdvance( $this->advance_b );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'lunas', 'Kasbon B harus lunas setelah Februari dikunci.' );
 		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 5000000, 'Kasbon B total dipotong harus 5000000.' );
 		echo "  [PASS] test_inactive_employee_excluded_and_advance_carryover\n";
 	}

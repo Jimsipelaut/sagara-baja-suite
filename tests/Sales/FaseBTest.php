@@ -179,6 +179,8 @@ class FaseBTest {
 	}
 
 	private function test_move_customer_type(): void {
+		// K4 (0.17.13): pindah jenis butuh sb_manage_special_customers.
+		$GLOBALS['_mock_caps'] = [ 'sb_process_sale' => true, 'sb_manage_special_customers' => true ];
 		// Biasa → Khusus (persentase lama dipertahankan), lalu kembali.
 		$res = SalesFrontend::processCustomerMove( [ 'customer_id' => $this->regular_id, 'target' => 'special' ] );
 		assert( str_contains( $res['message'], 'Mitra' ), 'Pindah ke Mitra harus mengembalikan pesan yang sesuai.' );
@@ -194,6 +196,8 @@ class FaseBTest {
 	}
 
 	private function test_customer_save_accepts_special_fields(): void {
+		// K4 (0.17.13): simpan pelanggan khusus butuh sb_manage_special_customers.
+		$GLOBALS['_mock_caps'] = [ 'sb_process_sale' => true, 'sb_manage_special_customers' => true ];
 		// Simpan pelanggan khusus baru lewat proses form.
 		// (processCustomerSave memakai sanitize_* — tersedia di bootstrap tes.)
 		$result = SalesFrontend::processCustomerSave( [

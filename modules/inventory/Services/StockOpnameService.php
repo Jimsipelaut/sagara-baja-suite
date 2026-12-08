@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Inventory\Services;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 
@@ -48,7 +49,7 @@ class StockOpnameService {
         Transaction::begin( $this->wpdb );
 
         try {
-            $this->wpdb->insert(
+            WriteGuard::mustSucceed( $this->wpdb->insert(
                 $this->table_opnames,
                 [
                     'opname_number' => $opname_number,
@@ -59,7 +60,7 @@ class StockOpnameService {
                     'created_at'    => current_time( 'mysql', true ),
                 ],
                 [ '%s', '%d', '%s', '%s', '%d', '%s' ]
-            );
+            ), $this->wpdb, 'Gagal menyimpan draf opname' );
 
             $opname_id = (int) $this->wpdb->insert_id;
 
@@ -69,7 +70,7 @@ class StockOpnameService {
                 $physical_qty = (float) $item['physical_qty'];
                 $diff_qty     = round( $physical_qty - $system_qty, 4 );
 
-                $this->wpdb->insert(
+                WriteGuard::mustSucceed( $this->wpdb->insert(
                     $this->table_items,
                     [
                         'opname_id'    => $opname_id,
@@ -80,7 +81,7 @@ class StockOpnameService {
                         'notes'        => $item['notes'] ?? null,
                     ],
                     [ '%d', '%d', '%f', '%f', '%f', '%s' ]
-                );
+                ), $this->wpdb, 'Gagal menyimpan baris opname' );
             }
 
             AuditLogger::log(
@@ -132,48 +133,56 @@ class StockOpnameService {
                 $product_id = (int) $item['product_id'];
                 $warehouse_id = (int) $opname['warehouse_id'];
 
+                // T7 (0.17.17): selisih opname adalah penyesuaian
+                // stok — lewat adjust_stock() agar berjurnal selisih
+                // terhadap Persediaan (5107 vs 1104) dan alasannya
+                // tercatat audit, sama seperti penyesuaian manual.
                 if ( $diff > 0 ) {
                     // Selisih fisik lebih banyak -> tambah stok
-                    $this->stock_service->add_stock(
+                    $this->stock_service->adjust_stock(
                         $product_id,
                         $warehouse_id,
+                        'in',
                         $diff,
-                        'opname_adjustment',
-                        $opname['opname_number'],
-                        null,
-                        0,
                         "Penyesuaian lebih hasil opname " . $opname['opname_number'],
-                        $approver_id
+                        $approver_id,
+                        null,
+                        false,
+                        'opname_adjustment',
+                        (string) $opname['opname_number'],
+                        'opname-' . $opname_id . '-' . $product_id
                     );
                 } elseif ( $diff < 0 ) {
                     // Selisih fisik kurang -> kurangi stok
-                    $this->stock_service->deduct_stock(
+                    $this->stock_service->adjust_stock(
                         $product_id,
                         $warehouse_id,
+                        'out',
                         abs( $diff ),
-                        'opname_adjustment',
-                        $opname['opname_number'],
-                        null,
-                        0,
                         "Penyesuaian kurang hasil opname " . $opname['opname_number'],
                         $approver_id,
-                        true // penyesuaian opname diizinkan menyamakan fisik
+                        null,
+                        true, // penyesuaian opname diizinkan menyamakan fisik
+                        'opname_adjustment',
+                        (string) $opname['opname_number'],
+                        'opname-' . $opname_id . '-' . $product_id
                     );
                 }
             }
 
-            // Update status opname menjadi approved
-            $this->wpdb->update(
+            // Update status opname menjadi approved — guard status
+            // agar approve kedua tidak memposting selisih lagi.
+            WriteGuard::mustAffect( $this->wpdb->update(
                 $this->table_opnames,
                 [
                     'status'      => 'approved',
                     'approved_by' => $approver_id,
                     'approved_at' => current_time( 'mysql', true ),
                 ],
-                [ 'id' => $opname_id ],
+                [ 'id' => $opname_id, 'status' => 'draft' ],
                 [ '%s', '%d', '%s' ],
-                [ '%d' ]
-            );
+                [ '%d', '%s' ]
+            ), $this->wpdb, 'Gagal menyetujui opname — statusnya mungkin sudah berubah' );
 
             AuditLogger::log(
                 'approve_opname',

@@ -175,7 +175,8 @@ class Fase31ShellTest {
 	}
 
 	private function test_po_detail_stepper_draft_then_approved(): void {
-		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_manage_purchasing' ] );
+		// T11 (0.17.17): dilihat pemegang semua cap pembelian (Admin).
+		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_manage_purchasing', 'sb_receive_goods', 'sb_pay_supplier' ] );
 
 		$draft = PurchasingFrontend::render_fragment( [ 'view' => '', 'po_id' => $this->po_id, 'status' => '', 'supplier_edit' => 0 ] );
 		assert( str_contains( $draft, 'sb-stepper' ), 'Detail PO harus memuat stepper tahapan.' );

@@ -55,6 +55,12 @@ class AccessControl {
 
 	/**
 	 * Peran operasional yang dikunci dari wp-admin.
+	 *
+	 * 0.17.14 (T2 audit logika): sb_driver + sb_kenek (0.17.7) ikut
+	 * dikunci — sebelumnya Driver bisa masuk wp-admin dan mencatat
+	 * absensi manual backdate. Peran kustom master Jabatan
+	 * (sb_positions.role_key, mis. sb_mandor) juga dikunci: jabatan
+	 * adalah peran operasional, bukan pengelola situs.
 	 */
 	public static function locked_roles(): array {
 		if ( defined( 'SB_LOCKED_ADMIN_ROLES' ) ) {
@@ -72,7 +78,11 @@ class AccessControl {
 			Roles::ROLE_FINANCE,
 			Roles::ROLE_EMPLOYEE,
 			Roles::ROLE_MARKETING,
+			Roles::ROLE_DRIVER,
+			Roles::ROLE_KENEK,
 		];
+
+		$defaults = array_values( array_unique( array_merge( $defaults, self::position_role_keys() ) ) );
 
 		if ( function_exists( 'apply_filters' ) ) {
 			$filtered = apply_filters( self::FILTER_LOCKED_ROLES, $defaults );
@@ -82,6 +92,40 @@ class AccessControl {
 		}
 
 		return $defaults;
+	}
+
+	/**
+	 * role_key semua jabatan master (peran kustom Jabatan), kecuali
+	 * peran istimewa. Tabel sb_positions mungkin belum ada sebelum
+	 * migrasi 023 jalan — keadaan itu bukan alasan membuka kunci
+	 * peran bawaan, jadi kegagalan baca menghasilkan daftar kosong.
+	 *
+	 * @return string[]
+	 */
+	private static function position_role_keys(): array {
+		if ( ! isset( $GLOBALS['wpdb'] ) || ! is_object( $GLOBALS['wpdb'] ) ) {
+			return [];
+		}
+		$wpdb  = $GLOBALS['wpdb'];
+		$table = $wpdb->prefix . 'sb_positions';
+		try {
+			$check = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+			if ( ! $check ) {
+				return [];
+			}
+			$keys = $wpdb->get_col(
+				"SELECT DISTINCT role_key FROM `{$table}` WHERE role_key IS NOT NULL AND role_key <> ''"
+			);
+		} catch ( \Throwable $e ) {
+			return [];
+		}
+		if ( ! is_array( $keys ) ) {
+			return [];
+		}
+		return array_values( array_filter(
+			array_map( static fn( $k ): string => trim( (string) $k ), $keys ),
+			static fn( string $k ): bool => $k !== '' && ! in_array( $k, self::PRIVILEGED_ROLES, true )
+		) );
 	}
 
 	/**

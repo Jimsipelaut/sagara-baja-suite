@@ -5,6 +5,7 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
@@ -25,15 +26,23 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    (status 'terbit' atau 'lunas' di sb_sales). Draft dan dokumen
  *    batal ditolak — barang belum resmi keluar untuk draft, dan
  *    dokumen batal tidak pernah dikirim.
- * 2. (0.17.11 Gel.4) Gerbang kirim sebelum lunas: penjualan 'terbit'
- *    yang belum dibayar penuh hanya boleh dibuatkan surat jalan bila
- *    penjualannya Kasbon (ada baris pembayaran metode 'kasbon' di
- *    sb_payments) ATAU pelanggannya Mitra (is_special = 1). Selain
- *    itu ditolak — lunasi dulu, atau catat Kasbon dulu. Penjualan
- *    'lunas' selalu boleh. Kasbon dikenali dari baris pembayaran
- *    Gel.1: checkout POS kasbon kini mencatat baris kasbon sebesar
+ * 2. (0.17.11 Gel.4, diperketat 0.17.16 T4 audit logika 8 Des
+ *    2026) Gerbang kirim sebelum lunas: penjualan 'terbit' yang
+ *    belum dibayar penuh hanya boleh dibuatkan surat jalan bila
+ *    SISA tagihan (grand_total − paid_amount; paid_amount hanya
+ *    uang nyata) tertutup oleh kasbon tercatat (jumlah baris
+ *    pembayaran metode 'kasbon' di sb_payments) ditambah batas
+ *    kredit pelanggan (sb_customers.credit_limit). Kasbon Rp1
+ *    untuk tagihan besar TIDAK lagi membuka gerbang. Pelanggan
+ *    Mitra (is_special = 1) yang batas kreditnya belum diatur
+ *    (0) tetap boleh kirim sebelum lunas — kepercayaan eksplisit
+ *    Owner (penetapan Mitra digerbangi sb_manage_special_customers
+ *    sejak 0.17.13); bila batas kredit Mitra DIATUR (> 0), batas
+ *    itu berlaku seperti pelanggan lain. Penjualan 'lunas'
+ *    selalu boleh. Kasbon dikenali dari baris pembayaran Gel.1:
+ *    checkout POS kasbon mencatat baris kasbon sebesar
  *    grand_total (SaleService::checkout), jadi kasbon POS maupun
- *    back-office sama-sama punya jejaknya.
+ *    back-office sama-sama punya jejaknya dan menutup sisa penuh.
  * 3. (0.17.11 Gel.4) Pengiriman sebagian: satu penjualan boleh
  *    punya BANYAK surat jalan aktif (status 'issued') — tiap SJ
  *    memuat sebagian item/qty penjualan di sb_delivery_note_items
@@ -52,6 +61,13 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    stok terpotong saat penjualan diterbitkan, jurnal mengikuti
  *    penjualan/pembayarannya.
  * 7. Pembuatan dan pembatalan tercatat di audit log.
+ * 8. (0.17.15, T5 audit logika 8 Des 2026) Qty yang boleh dikirim
+ *    adalah sisa BERSIH per baris: terjual − sudah terkirim SJ
+ *    aktif − sudah diretur (retur 'selesai'). Barang yang sudah
+ *    diretur (dan di-refund) tidak bisa dikirim lagi lewat SJ.
+ *    Retur atas barang yang sudah terkirim tetap boleh dicatat di
+ *    SaleReturnService; yang dijaga di sini adalah SJ berikutnya
+ *    tidak melebihi sisa bersih itu.
  */
 class DeliveryNoteService {
 
@@ -94,8 +110,10 @@ class DeliveryNoteService {
 	 *        (tidak diisi) berarti seluruh isi penjualan.
 	 * @return array Baris surat jalan yang baru dibuat.
 	 * @throws \RuntimeException jika penjualan tidak ada, belum terbit,
-	 *                           belum lunas dan bukan Kasbon/Mitra,
-	 *                           atau qty kumulatif melebihi terjual.
+	 *                           belum lunas dan sisa tagihan tidak
+	 *                           tertutup kasbon tercatat + batas
+	 *                           kredit (T4, 0.17.16), atau qty
+	 *                           kumulatif melebihi sisa bersih.
 	 */
 	public function create( int $sale_id, array $data, int $created_by ): array {
 		Transaction::begin( $this->wpdb );
@@ -111,8 +129,10 @@ class DeliveryNoteService {
 				throw new \RuntimeException( "Surat jalan hanya bisa dibuat dari penjualan yang sudah terbit. Status penjualan saat ini: {$sale['status']}." );
 			}
 
-			// 0.17.11 Gel.4 (keputusan user butir 7): kirim sebelum
-			// lunas hanya untuk Kasbon atau pelanggan Mitra.
+			// 0.17.11 Gel.4 (keputusan user butir 7), diperketat
+			// 0.17.16 T4: kirim sebelum lunas hanya bila sisa
+			// tagihan tertutup kasbon tercatat + batas kredit
+			// (Mitra tanpa batas kredit diatur tetap lolos).
 			if ( $sale['status'] === 'terbit' ) {
 				$this->assertShippableBeforePayment( $sale );
 			}
@@ -229,13 +249,17 @@ class DeliveryNoteService {
 			}
 
 			$now = current_time( 'mysql' );
-			$this->wpdb->update( $this->t_notes, [
-				'status'      => 'void',
-				'void_reason' => trim( $reason ),
-				'voided_by'   => $voided_by,
-				'voided_at'   => $now,
-				'updated_at'  => $now,
-			], [ 'id' => $note_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_notes, [
+					'status'      => 'void',
+					'void_reason' => trim( $reason ),
+					'voided_by'   => $voided_by,
+					'voided_at'   => $now,
+					'updated_at'  => $now,
+				], [ 'id' => $note_id, 'status' => (string) $note['status'] ] ),
+				$this->wpdb,
+				'Gagal membatalkan surat jalan — statusnya tidak berubah'
+			);
 
 			AuditLogger::log(
 				'delivery_note_voided',
@@ -347,16 +371,60 @@ class DeliveryNoteService {
 	}
 
 	/**
-	 * Sisa qty yang masih bisa dikirim per baris penjualan
-	 * (terjual − sudah terkirim SJ aktif).
+	 * Qty yang sudah diretur per baris penjualan (hanya retur
+	 * 'selesai' yang dihitung — retur batal tidak mengurangi sisa
+	 * kirim). T5 (0.17.15): surat jalan memperhitungkan retur.
+	 *
+	 * @return array<int, float> sale_item_id => qty sudah diretur
+	 */
+	public function returnedQtyBySaleItem( int $sale_id ): array {
+		$out = [];
+		$returns = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare( "SELECT * FROM {$this->wpdb->prefix}sb_sale_returns WHERE sale_id = %d ORDER BY id DESC", $sale_id ),
+			ARRAY_A
+		);
+		foreach ( $returns as $retur ) {
+			if ( ( $retur['status'] ?? '' ) !== 'selesai' ) {
+				continue;
+			}
+			$lines = (array) $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					"SELECT i.*, p.name AS product_name, p.sku AS product_sku, p.thickness_mm AS product_thickness_mm, u.name AS unit_name
+					 FROM {$this->wpdb->prefix}sb_sale_return_items i
+					 LEFT JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id
+					 LEFT JOIN {$this->wpdb->prefix}sb_units u ON u.id = i.unit_id
+					 WHERE i.return_id = %d",
+					(int) $retur['id']
+				),
+				ARRAY_A
+			);
+			foreach ( $lines as $line ) {
+				$key = (int) $line['sale_item_id'];
+				$out[ $key ] = round( ( $out[ $key ] ?? 0.0 ) + (float) $line['qty'], 4 );
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Sisa qty yang masih bisa dikirim per baris penjualan — sisa
+	 * BERSIH (T5, 0.17.15): terjual − sudah terkirim SJ aktif −
+	 * sudah diretur. Tidak pernah negatif (retur sesudah kirim
+	 * penuh membuat sisa 0, bukan minus).
 	 *
 	 * @return array<int, float> sale_item_id => sisa qty
 	 */
 	public function remainingQtyBySaleItem( int $sale_id ): array {
-		$shipped = $this->shippedQtyBySaleItem( $sale_id );
+		$shipped  = $this->shippedQtyBySaleItem( $sale_id );
+		$returned = $this->returnedQtyBySaleItem( $sale_id );
 		$out = [];
 		foreach ( $this->getSaleItems( $sale_id ) as $row ) {
-			$out[ (int) $row['id'] ] = round( (float) $row['qty'] - ( $shipped[ (int) $row['id'] ] ?? 0.0 ), 4 );
+			$out[ (int) $row['id'] ] = max( 0.0, round(
+				(float) $row['qty']
+				- ( $shipped[ (int) $row['id'] ] ?? 0.0 )
+				- ( $returned[ (int) $row['id'] ] ?? 0.0 ),
+				4
+			) );
 		}
 		return $out;
 	}
@@ -398,54 +466,95 @@ class DeliveryNoteService {
 	// ── Helper Privat ─────────────────────────────────────────────────────────
 
 	/**
-	 * Gerbang kirim sebelum lunas (Gel.4, keputusan user butir 7).
-	 * Penjualan 'terbit' hanya boleh dikirim bila Kasbon atau Mitra.
+	 * Gerbang kirim sebelum lunas (Gel.4 keputusan user butir 7,
+	 * diperketat T4 audit logika 8 Des 2026 / 0.17.16).
 	 *
-	 * Kasbon dikenali dari baris pembayaran metode 'kasbon' di
-	 * sb_payments (aturan Gel.1: kasbon dicatat sebagai baris
-	 * pembayaran, bukan uang masuk). Mitra dikenali dari
-	 * sb_customers.is_special = 1.
+	 * Aturan: sisa tagihan = grand_total − paid_amount (paid_amount
+	 * hanya uang nyata; baris kasbon tidak menambahnya). SJ sebelum
+	 * lunas lolos bila sisa ≤ kasbon tercatat + batas kredit
+	 * pelanggan (credit_limit; 0 = belum diatur, tidak memberi
+	 * kelonggaran). Dulu gerbang hanya memeriksa ADA baris kasbon —
+	 * kasbon Rp1 membuka pengiriman tagihan berapa pun dan
+	 * credit_limit tidak pernah dibaca.
 	 *
-	 * @throws \RuntimeException bila bukan Kasbon dan bukan Mitra.
+	 * Pelanggan Mitra (is_special = 1) dengan batas kredit belum
+	 * diatur (0) tetap lolos — perilaku lama dipertahankan karena
+	 * status Mitra adalah kepercayaan eksplisit Owner (sejak
+	 * 0.17.13 penetapannya digerbangi sb_manage_special_customers).
+	 * Bila batas kredit Mitra diatur (> 0), batas itu berlaku.
+	 *
+	 * @throws \RuntimeException bila sisa tidak tertutup.
 	 */
 	private function assertShippableBeforePayment( array $sale ): void {
 		$sale_id = (int) $sale['id'];
-		if ( $this->hasKasbonPayment( $sale_id ) ) {
+		$sisa    = (int) $sale['grand_total'] - (int) $sale['paid_amount'];
+		if ( $sisa <= 0 ) {
 			return;
 		}
-		if ( $this->isSpecialCustomer( (int) ( $sale['customer_id'] ?? 0 ) ) ) {
+
+		$kasbon   = $this->kasbonRecordedAmount( $sale_id );
+		$customer = $this->customerCreditInfo( (int) ( $sale['customer_id'] ?? 0 ) );
+		$limit    = $customer['credit_limit'];
+
+		if ( $sisa <= $kasbon + $limit ) {
 			return;
 		}
-		$sisa = (int) $sale['grand_total'] - (int) $sale['paid_amount'];
+		if ( $customer['is_special'] && $limit <= 0 ) {
+			return;
+		}
+
 		throw new \RuntimeException(
 			"Penjualan {$sale['doc_number']} belum lunas (sisa Rp " . number_format( $sisa, 0, ',', '.' )
-			. '). Surat jalan sebelum lunas hanya untuk penjualan Kasbon atau pelanggan Mitra — '
-			. 'catat Kasbon dulu lewat Catat Pembayaran, atau lunasi dulu.'
+			. '). Surat jalan sebelum lunas hanya untuk penjualan Kasbon yang menutup sisa tagihan '
+			. 'atau pelanggan Mitra dalam batas kredit — kasbon tercatat Rp ' . number_format( $kasbon, 0, ',', '.' )
+			. ', batas kredit pelanggan Rp ' . number_format( $limit, 0, ',', '.' )
+			. '. Catat Kasbon sebesar sisa tagihan lewat Catat Pembayaran, naikkan batas kredit pelanggan, atau lunasi dulu.'
 		);
 	}
 
-	private function hasKasbonPayment( int $sale_id ): bool {
+	/**
+	 * Jumlah kasbon yang tercatat untuk penjualan ini (baris
+	 * pembayaran metode 'kasbon' di sb_payments). Kasbon adalah
+	 * janji bayar yang diakui toko — bukan uang masuk, jadi tidak
+	 * mengurangi sisa tagihan; ia hanya menutup gerbang kirim
+	 * sebesar nominalnya.
+	 */
+	private function kasbonRecordedAmount( int $sale_id ): int {
 		$rows = (array) $this->wpdb->get_results(
-			$this->wpdb->prepare( "SELECT method FROM {$this->t_payments} WHERE sale_id = %d", $sale_id ),
+			$this->wpdb->prepare( "SELECT method, amount FROM {$this->t_payments} WHERE sale_id = %d", $sale_id ),
 			ARRAY_A
 		);
+		$total = 0;
 		foreach ( $rows as $row ) {
 			if ( ( $row['method'] ?? '' ) === 'kasbon' ) {
-				return true;
+				$total += (int) ( $row['amount'] ?? 0 );
 			}
 		}
-		return false;
+		return $total;
 	}
 
-	private function isSpecialCustomer( int $customer_id ): bool {
+	/**
+	 * Status Mitra + batas kredit pelanggan untuk gerbang kirim.
+	 * Pelanggan tidak ditemukan / historis tanpa pelanggan →
+	 * bukan Mitra, batas 0 (paling ketat).
+	 *
+	 * @return array{is_special:bool, credit_limit:int}
+	 */
+	private function customerCreditInfo( int $customer_id ): array {
 		if ( $customer_id <= 0 ) {
-			return false;
+			return [ 'is_special' => false, 'credit_limit' => 0 ];
 		}
 		$row = $this->wpdb->get_row(
-			$this->wpdb->prepare( "SELECT is_special FROM {$this->t_customers} WHERE id = %d", $customer_id ),
+			$this->wpdb->prepare( "SELECT is_special, credit_limit FROM {$this->t_customers} WHERE id = %d", $customer_id ),
 			ARRAY_A
 		);
-		return $row !== null && (int) ( $row['is_special'] ?? 0 ) === 1;
+		if ( ! $row ) {
+			return [ 'is_special' => false, 'credit_limit' => 0 ];
+		}
+		return [
+			'is_special'   => (int) ( $row['is_special'] ?? 0 ) === 1,
+			'credit_limit' => max( 0, (int) ( $row['credit_limit'] ?? 0 ) ),
+		];
 	}
 
 	/**
@@ -483,17 +592,27 @@ class DeliveryNoteService {
 	 * @throws \InvalidArgumentException bila items kosong / baris tidak dikenal / qty tidak sah / melebihi sisa.
 	 */
 	private function resolveLines( ?array $requested, array $sale_items, array $sale ): array {
-		// items null (tidak diisi) → seluruh baris penjualan, qty
-		// penuh (perilaku lama) — tetap lewat cek kumulatif yang
-		// sama di bawah, supaya SJ penuh kedua atas penjualan yang
-		// sudah terkirim penuh juga ditolak.
+		// items null (tidak diisi) → seluruh SISA BERSIH penjualan
+		// (T5, 0.17.15: terjual − terkirim − diretur per baris).
+		// Dulu qty penuh baris asal, yang sesudah pengiriman
+		// sebagian / retur sebagian selalu ditolak cek kumulatif;
+		// kini SJ tanpa items mengirim tepat sisa yang masih boleh
+		// dikirim. Tetap lewat cek kumulatif yang sama di bawah.
 		if ( $requested === null ) {
+			$remaining_net = $this->remainingQtyBySaleItem( (int) $sale['id'] );
 			$requested = [];
 			foreach ( $sale_items as $origin ) {
+				$qty = $remaining_net[ (int) $origin['id'] ] ?? 0.0;
+				if ( $qty <= 0 ) {
+					continue;
+				}
 				$requested[] = [
 					'sale_item_id' => (int) $origin['id'],
-					'qty'          => (float) $origin['qty'],
+					'qty'          => $qty,
 				];
+			}
+			if ( count( $requested ) === 0 ) {
+				throw new \InvalidArgumentException( 'Tidak ada sisa barang yang bisa dikirim untuk penjualan ini — semua qty sudah terkirim atau diretur.' );
 			}
 		}
 
@@ -516,7 +635,8 @@ class DeliveryNoteService {
 			$merged[ $sale_item_id ] = round( ( $merged[ $sale_item_id ] ?? 0.0 ) + $qty, 4 );
 		}
 
-		$shipped = $this->shippedQtyBySaleItem( (int) $sale['id'] );
+		$shipped  = $this->shippedQtyBySaleItem( (int) $sale['id'] );
+		$returned = $this->returnedQtyBySaleItem( (int) $sale['id'] );
 		$lines = [];
 		foreach ( $merged as $sale_item_id => $qty ) {
 			$origin = $sale_items[ $sale_item_id ] ?? null;
@@ -525,11 +645,15 @@ class DeliveryNoteService {
 			}
 			$sold_qty  = (float) $origin['qty'];
 			$already   = $shipped[ $sale_item_id ] ?? 0.0;
-			$remaining = round( $sold_qty - $already, 4 );
+			// T5 (0.17.15): sisa bersih mengurangi qty yang sudah
+			// diretur — barang yang sudah di-refund tidak dikirim lagi.
+			$ret_qty   = $returned[ $sale_item_id ] ?? 0.0;
+			$remaining = max( 0.0, round( $sold_qty - $already - $ret_qty, 4 ) );
 			if ( $qty > $remaining ) {
 				throw new \InvalidArgumentException(
 					"Qty kirim melebihi sisa yang bisa dikirim untuk '" . ( $origin['product_name'] ?? "Produk #{$origin['product_id']}" ) . "' — terjual " . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $sold_qty )
 					. ', sudah terkirim ' . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $already )
+					. ', sudah diretur ' . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $ret_qty )
 					. ', sisa ' . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $remaining ) . '.'
 				);
 			}

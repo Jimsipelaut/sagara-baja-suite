@@ -73,8 +73,13 @@ class JournalService {
 	 */
 	public function post( string $ref_type, int $ref_id, string $date, array $lines, string $description = '', int $created_by = 0 ): array {
 		// Validasi + resolve akun SEBELUM transaksi: kegagalan di sini belum
-		// menyentuh database sama sekali.
-		$resolved = $this->resolveLines( $lines );
+		// menyentuh database sama sekali. Pengecualian akun nonaktif
+		// HANYA untuk jurnal penutup periode (0.17.18): akun beban/
+		// pendapatan yang dinonaktifkan sesudah beraktivitas tetap
+		// harus bisa ditutup ke laba ditahan, kalau tidak saldonya
+		// menggantung permanen. Transaksi biasa tetap menolak akun
+		// nonaktif.
+		$resolved = $this->resolveLines( $lines, $ref_type === 'period_close' );
 
 		Transaction::begin( $this->wpdb );
 		try {
@@ -281,7 +286,7 @@ class JournalService {
 	 * @return array<int, array{account_id:int, debit:int, credit:int}>
 	 * @throws \InvalidArgumentException
 	 */
-	private function resolveLines( array $lines ): array {
+	private function resolveLines( array $lines, bool $allow_inactive = false ): array {
 		if ( count( $lines ) < 2 ) {
 			throw new \InvalidArgumentException( 'Jurnal harus memiliki minimal 2 baris.' );
 		}
@@ -313,7 +318,7 @@ class JournalService {
 			if ( $account === null ) {
 				throw new \InvalidArgumentException( "Baris {$no}: akun '{$code}' tidak dikenal." );
 			}
-			if ( (int) ( $account['is_active'] ?? 1 ) !== 1 ) {
+			if ( ! $allow_inactive && (int) ( $account['is_active'] ?? 1 ) !== 1 ) {
 				throw new \InvalidArgumentException( "Baris {$no}: akun '{$code}' tidak aktif." );
 			}
 
@@ -399,6 +404,20 @@ class JournalService {
 			"SELECT MAX(period_end) FROM {$this->t_period_closes}"
 		);
 		return $val !== null && $val !== '' ? substr( (string) $val, 0, 10 ) : null;
+	}
+
+	/**
+	 * Tolak transaksi bertanggal di periode terkunci — termasuk
+	 * transaksi Rp0/tanpa jurnal (0.17.18). Service sumber yang
+	 * jurnalnya kondisional (penjualan Rp0, GR Rp0, penyesuaian
+	 * stok bernilai 0, kunci payroll bruto 0, kasbon) memanggil
+	 * guard ini eksplisit agar kunci periode tidak bisa dilewati
+	 * hanya karena tidak ada jurnal yang diposting.
+	 *
+	 * @throws \RuntimeException Bila tanggal <= tanggal tutup terakhir.
+	 */
+	public function assertPeriodOpen( string $date ): void {
+		$this->assertDateNotLocked( $date, 'transaction' );
 	}
 
 	/**

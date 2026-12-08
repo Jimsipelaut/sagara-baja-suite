@@ -5,8 +5,13 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -18,14 +23,20 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * dan rekonsiliasi kartu stok sesuai SOUL.md.
  */
 class StockService {
+    /** Akun Persediaan Barang (COA Migration_008). */
+    public const INVENTORY_ACCOUNT = '1104';
+    /** Akun Beban Selisih Stok (COA Migration_029, T7). */
+    public const ADJUSTMENT_ACCOUNT = '5107';
+
     private \wpdb $wpdb;
     private string $table_balances;
     private string $table_moves;
     private string $table_products;
     private string $table_warehouses;
     private UnitConversionService $conversion_service;
+    private ?JournalService $journal;
 
-    public function __construct( ?\wpdb $wpdb = null, ?UnitConversionService $conversion_service = null ) {
+    public function __construct( ?\wpdb $wpdb = null, ?UnitConversionService $conversion_service = null, ?JournalService $journal = null ) {
         global $wpdb;
         $this->wpdb = $wpdb ?? $GLOBALS['wpdb'];
         $prefix = $this->wpdb->prefix . SB_TABLE_PREFIX;
@@ -34,6 +45,11 @@ class StockService {
         $this->table_products   = $prefix . 'products';
         $this->table_warehouses = $prefix . 'warehouses';
         $this->conversion_service = $conversion_service ?? new UnitConversionService( $this->wpdb );
+        $this->journal = $journal;
+    }
+
+    private function journal(): JournalService {
+        return $this->journal ??= new JournalService( $this->wpdb, new NumberingService( $this->wpdb ) );
     }
 
     /**
@@ -211,8 +227,10 @@ class StockService {
         float $qty,
         ?int $unit_id = null,
         ?string $notes = null,
-        ?int $user_id = null
+        ?int $user_id = null,
+        ?string $idempotency_key = null
     ): array {
+        $idem_key = IdempotencyRegistry::normalizeKey( $idempotency_key );
         if ( $from_warehouse_id === $to_warehouse_id ) {
             throw new \InvalidArgumentException( "Gudang asal dan tujuan tidak boleh sama." );
         }
@@ -220,6 +238,19 @@ class StockService {
         Transaction::begin( $this->wpdb );
 
         try {
+            // 0.17.18: submit dobel transfer tidak memindahkan stok
+            // dua kali; transaksi bertanggal periode tertutup ditolak
+            // walau transfer tidak berjurnal.
+            $registry = new IdempotencyRegistry( $this->wpdb );
+            if ( $idem_key !== null ) {
+                $existing_move = $registry->claim( 'stock_transfer', $idem_key, (int) $user_id );
+                if ( $existing_move !== null ) {
+                    Transaction::commit( $this->wpdb );
+                    return [ 'success' => true, 'duplicate' => true, 'move_id' => $existing_move ];
+                }
+            }
+            $this->journal()->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+
             $transfer_ref = 'TRF-' . uniqid();
 
             // 1. Kurangi dari gudang asal
@@ -248,6 +279,9 @@ class StockService {
                 $user_id
             );
 
+            if ( $idem_key !== null ) {
+                $registry->complete( 'stock_transfer', $idem_key, (int) $out['move_id'] );
+            }
             DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
@@ -261,6 +295,214 @@ class StockService {
             Transaction::rollback( $this->wpdb );
             throw $e;
         }
+    }
+
+    /**
+     * Penyesuaian stok manual berjurnal (T7 audit logika 8 Des 2026).
+     *
+     * Sebelumnya adjust mengubah saldo tanpa jurnal selisih, sehingga
+     * akun 1104 Persediaan tidak pernah sama dengan valuasi stok
+     * sesudah satu penyesuaian, dan stok awal lewat adjust-in tidak
+     * masuk GL lalu dinilai ulang penuh pada harga GR pertama.
+     *
+     * Aturan kini:
+     * - Alasan WAJIB diisi (form + service) dan tercatat di audit
+     *   log + catatan kartu stok.
+     * - Nilai penyesuaian = qty satuan dasar × harga pokok per
+     *   satuan dasar yang berlaku (ProductRepository::
+     *   unitCostForCogs — avg_cost rata-rata bergerak, cadangan
+     *   last_purchase_cost, lalu cost_price master). Dasar nilai
+     *   yang sama dengan jurnal HPP penjualan/retur.
+     * - Jurnal selisih seimbang terhadap 1104 dengan akun lawan
+     *   5107 Beban Selisih Stok (Migration_029): keluar
+     *   Dr 5107 / Cr 1104, masuk Dr 1104 / Cr 5107. Satu jurnal
+     *   per mutasi stok (ref 'stock_adjustment', ref_id = move_id),
+     *   di transaksi yang sama — jurnal gagal membatalkan mutasi.
+     * - Produk tanpa dasar biaya sama sekali (nilai 0): jurnal
+     *   dilewati (JournalService menolak jurnal 0), mutasi tetap
+     *   tercatat dan audit menyebut nilainya 0.
+     * - Adjust-in saat avg_cost masih NULL (stok awal): avg_cost
+     *   diisi harga pokok yang dipakai, supaya penerimaan pertama
+     *   sesudahnya merata-rata dengan benar dan stok awal tidak
+     *   dinilai ulang penuh pada harga GR pertama.
+     *
+     * Capability pemanggil dijaga handler (sb_manage_inventory —
+     * Gudang/Admin/Owner); service ini menegakkan alasan + jurnal
+     * untuk semua jalur (front-end, opname, langsung).
+     *
+     * @param string $direction 'in' (masuk) atau 'out' (keluar)
+     * @return array Hasil add/deduct ditambah 'journal_id',
+     *               'adjustment_value', 'unit_cost'.
+     */
+    public function adjust_stock(
+        int $product_id,
+        int $warehouse_id,
+        string $direction,
+        float $qty,
+        string $reason,
+        ?int $user_id = null,
+        ?int $unit_id = null,
+        bool $allow_negative = false,
+        string $ref_type = 'manual_adjustment',
+        ?string $ref_id = null,
+        ?string $idempotency_key = null
+    ): array {
+        $idem_key = IdempotencyRegistry::normalizeKey( $idempotency_key );
+        $reason = trim( $reason );
+        if ( $reason === '' ) {
+            throw new \InvalidArgumentException( 'Alasan penyesuaian stok wajib diisi.' );
+        }
+        if ( $direction !== 'in' && $direction !== 'out' ) {
+            throw new \InvalidArgumentException( "Arah penyesuaian stok harus 'in' atau 'out'." );
+        }
+        if ( $qty <= 0 ) {
+            throw new \InvalidArgumentException( 'Kuantitas penyesuaian harus lebih besar dari 0.' );
+        }
+
+        $products  = new ProductRepository( $this->wpdb );
+        $unit_cost = $products->unitCostForCogs( $product_id );
+
+        Transaction::begin( $this->wpdb );
+        try {
+            // 0.17.18: submit dobel penyesuaian tidak mengubah stok/
+            // jurnal dua kali; penyesuaian bernilai Rp0 (tanpa jurnal)
+            // tetap ditolak di periode tertutup.
+            $registry = new IdempotencyRegistry( $this->wpdb );
+            if ( $idem_key !== null ) {
+                $existing_move = $registry->claim( 'stock_adjustment', $idem_key, (int) $user_id );
+                if ( $existing_move !== null ) {
+                    Transaction::commit( $this->wpdb );
+                    return [
+                        'success'          => true,
+                        'duplicate'        => true,
+                        'move_id'          => $existing_move,
+                        'journal_id'       => null,
+                        'adjustment_value' => 0,
+                        'unit_cost'        => $unit_cost,
+                    ];
+                }
+            }
+            $this->journal()->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+
+            if ( $direction === 'out' ) {
+                $result = $this->deduct_stock(
+                    $product_id,
+                    $warehouse_id,
+                    $qty,
+                    $ref_type,
+                    $ref_id,
+                    $unit_id,
+                    (int) round( $unit_cost ),
+                    $reason,
+                    $user_id,
+                    $allow_negative
+                );
+                $base_qty = (float) $result['qty_deducted'];
+            } else {
+                $result = $this->add_stock(
+                    $product_id,
+                    $warehouse_id,
+                    $qty,
+                    $ref_type,
+                    $ref_id,
+                    $unit_id,
+                    (int) round( $unit_cost ),
+                    $reason,
+                    $user_id
+                );
+                $base_qty = (float) $result['qty_added'];
+                $this->seed_average_cost_if_missing( $product_id, $unit_cost );
+            }
+
+            $value      = (int) round( $base_qty * $unit_cost );
+            $journal_id = null;
+            if ( $value > 0 ) {
+                $lines = $direction === 'out'
+                    ? [
+                        [ 'account_code' => self::ADJUSTMENT_ACCOUNT, 'debit' => $value, 'credit' => 0 ],
+                        [ 'account_code' => self::INVENTORY_ACCOUNT, 'debit' => 0, 'credit' => $value ],
+                    ]
+                    : [
+                        [ 'account_code' => self::INVENTORY_ACCOUNT, 'debit' => $value, 'credit' => 0 ],
+                        [ 'account_code' => self::ADJUSTMENT_ACCOUNT, 'debit' => 0, 'credit' => $value ],
+                    ];
+                $journal = $this->journal()->post(
+                    'stock_adjustment',
+                    (int) $result['move_id'],
+                    substr( (string) current_time( 'mysql' ), 0, 10 ),
+                    $lines,
+                    'Penyesuaian stok ' . ( $direction === 'out' ? 'keluar' : 'masuk' ) . ' '
+                        . $this->get_product_label( $product_id ) . ' — ' . $reason,
+                    $user_id ?? get_current_user_id()
+                );
+                $journal_id = (int) $journal['id'];
+                DataVersion::bump( 'accounting' );
+            }
+
+            AuditLogger::log(
+                'stock_adjustment',
+                'stock',
+                "PROD-{$product_id}-WH-{$warehouse_id}",
+                [ 'qty' => $result['balance_before'] ],
+                [
+                    'qty'              => $result['balance_after'],
+                    'direction'        => $direction,
+                    'delta'            => $direction === 'out' ? -$base_qty : $base_qty,
+                    'reason'           => $reason,
+                    'unit_cost'        => $unit_cost,
+                    'adjustment_value' => $value,
+                    'journal_id'       => $journal_id,
+                    'move_id'          => (int) $result['move_id'],
+                    'ref_type'         => $ref_type,
+                    'ref_id'           => $ref_id,
+                ]
+            );
+
+            if ( $idem_key !== null ) {
+                $registry->complete( 'stock_adjustment', $idem_key, (int) $result['move_id'] );
+            }
+            Transaction::commit( $this->wpdb );
+
+            $result['journal_id']       = $journal_id;
+            $result['adjustment_value'] = $value;
+            $result['unit_cost']        = $unit_cost;
+            return $result;
+        } catch ( \Throwable $e ) {
+            Transaction::rollback( $this->wpdb );
+            throw $e;
+        }
+    }
+
+    /**
+     * Stok awal lewat adjust-in: bila avg_cost belum pernah terisi
+     * (belum ada penerimaan) dan ada dasar biaya, jadikan harga
+     * pokok yang dipakai sebagai avg_cost awal — penerimaan pertama
+     * sesudahnya merata-rata terhadap stok awal ini, bukan menilai
+     * ulang seluruhnya pada harga GR pertama (T7).
+     */
+    private function seed_average_cost_if_missing( int $product_id, float $unit_cost ): void {
+        if ( $unit_cost <= 0 ) {
+            return;
+        }
+        $avg = $this->wpdb->get_var( $this->wpdb->prepare(
+            "SELECT avg_cost FROM `{$this->table_products}` WHERE id = %d",
+            $product_id
+        ) );
+        if ( $avg !== null && $avg !== '' ) {
+            return;
+        }
+        WriteGuard::mustSucceed(
+            $this->wpdb->update(
+                $this->table_products,
+                [
+                    'avg_cost'   => round( $unit_cost, 4 ),
+                    'updated_at' => current_time( 'mysql', true ),
+                ],
+                [ 'id' => $product_id ]
+            ),
+            $this->wpdb,
+            'Gagal menyimpan harga pokok awal produk'
+        );
     }
 
     /**
@@ -306,26 +548,31 @@ class StockService {
      * Kunci baris saldo dengan SELECT ... FOR UPDATE.
      */
     private function lock_balance( int $product_id, int $warehouse_id ): float {
+        // 0.17.18: baris saldo pertama dibuat dengan upsert atomik
+        // SEBELUM dibaca FOR UPDATE. Pola lama (SELECT, lalu INSERT
+        // 0 bila kosong, hasil insert diabaikan) balapan: dua
+        // transaksi bersamaan sama-sama melihat kosong, satu insert
+        // kena UNIQUE (product_id, warehouse_id) dan ditelan, lalu
+        // keduanya menyimpan saldo absolut dari basis 0 — stok
+        // transaksi pertama hilang. Upsert membuat tepat satu baris;
+        // transaksi kedua menunggu lock baris itu dan membaca saldo
+        // terbaru sesudah transaksi pertama commit.
+        $upsert = $this->wpdb->query( $this->wpdb->prepare(
+            "INSERT INTO `{$this->table_balances}` (product_id, warehouse_id, qty, updated_at) VALUES (%d, %d, %f, %s) ON DUPLICATE KEY UPDATE id = id",
+            $product_id,
+            $warehouse_id,
+            0,
+            current_time( 'mysql', true )
+        ) );
+        WriteGuard::mustSucceed( $upsert, $this->wpdb, 'Gagal menyiapkan baris saldo stok' );
+
         $row = $this->wpdb->get_row( $this->wpdb->prepare(
             "SELECT id, qty FROM `{$this->table_balances}` WHERE product_id = %d AND warehouse_id = %d FOR UPDATE",
             $product_id, $warehouse_id
         ), \ARRAY_A );
-
         if ( ! $row ) {
-            // Belum ada baris, inisialisasi awal 0
-            $this->wpdb->insert(
-                $this->table_balances,
-                [
-                    'product_id'   => $product_id,
-                    'warehouse_id' => $warehouse_id,
-                    'qty'          => 0,
-                    'updated_at'   => current_time( 'mysql', true ),
-                ],
-                [ '%d', '%d', '%f', '%s' ]
-            );
-            return 0.0;
+            throw new \RuntimeException( 'Baris saldo stok tidak ditemukan sesudah disiapkan.' );
         }
-
         return (float) $row['qty'];
     }
 
@@ -333,7 +580,7 @@ class StockService {
      * Simpan saldo baru ke tabel sb_stock_balances.
      */
     private function save_balance( int $product_id, int $warehouse_id, float $new_balance ): void {
-        $this->wpdb->update(
+        WriteGuard::mustSucceed( $this->wpdb->update(
             $this->table_balances,
             [
                 'qty'        => $new_balance,
@@ -345,7 +592,7 @@ class StockService {
             ],
             [ '%f', '%s' ],
             [ '%d', '%d' ]
-        );
+        ), $this->wpdb, 'Gagal menyimpan saldo stok' );
     }
 
     /**
@@ -363,7 +610,7 @@ class StockService {
         ?string $notes,
         ?int $user_id
     ): int {
-        $this->wpdb->insert(
+        WriteGuard::mustSucceed( $this->wpdb->insert(
             $this->table_moves,
             [
                 'move_date'     => current_time( 'mysql', true ),
@@ -380,7 +627,7 @@ class StockService {
                 'created_at'    => current_time( 'mysql', true ),
             ],
             [ '%s', '%s', '%s', '%d', '%d', '%f', '%d', '%d', '%f', '%s', '%d', '%s' ]
-        );
+        ), $this->wpdb, 'Gagal mencatat kartu stok' );
 
         return (int) $this->wpdb->insert_id;
     }

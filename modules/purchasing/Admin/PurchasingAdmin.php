@@ -22,7 +22,7 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  *
  * Setiap aksi POST diperiksa:
  *   1. current_user_can() dengan capability yang tepat
- *      (lihat = sb_view_purchasing, catat pembayaran = sb_manage_purchasing).
+ *      (lihat = sb_view_purchasing, catat pembayaran = sb_pay_supplier — T11 0.17.17: segregasi tugas PO/GR/bayar).
  *   2. nonce WordPress.
  *   3. Validasi diserahkan ke Service layer.
  *
@@ -160,7 +160,7 @@ class PurchasingAdmin {
 		$receipts  = $this->po_service->getReceipts( $po_id );
 		$payments  = $this->payment_service->getPaymentsByPo( $po_id );
 		$out       = $this->payment_service->getOutstanding( $po_id );
-		$can_pay   = current_user_can( 'sb_manage_purchasing' )
+		$can_pay   = current_user_can( 'sb_pay_supplier' )
 			&& in_array( $po['status'], [ 'disetujui', 'diterima_sebagian', 'diterima' ], true )
 			&& count( $receipts ) > 0
 			&& $out['outstanding'] > 0;
@@ -265,8 +265,8 @@ class PurchasingAdmin {
 			echo '</form>';
 		} elseif ( $out['outstanding'] <= 0 ) {
 			echo '<p><strong>PO ini sudah lunas.</strong></p>';
-		} elseif ( ! current_user_can( 'sb_manage_purchasing' ) ) {
-			echo '<p>Anda hanya bisa melihat — pencatatan pembayaran butuh hak kelola pembelian.</p>';
+		} elseif ( ! current_user_can( 'sb_pay_supplier' ) ) {
+			echo '<p>Anda hanya bisa melihat — pencatatan pembayaran hutang supplier adalah tugas Keuangan.</p>';
 		} elseif ( empty( $receipts ) ) {
 			echo '<p>Pembayaran baru bisa dicatat setelah ada penerimaan barang.</p>';
 		}
@@ -347,7 +347,7 @@ class PurchasingAdmin {
 	// ── Handler POST ──────────────────────────────────────────────────────────
 
 	public function handleRecordPayment(): void {
-		if ( ! current_user_can( 'sb_manage_purchasing' ) ) {
+		if ( ! current_user_can( 'sb_pay_supplier' ) ) {
 			wp_die( 'Akses ditolak.', 403 );
 		}
 		check_admin_referer( 'sb_supplier_payment' );

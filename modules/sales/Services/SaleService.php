@@ -1,14 +1,17 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 /**
@@ -40,6 +43,21 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  *    pernah melebihi subtotal + pajak, jadi grand_total tidak pernah
  *    negatif — bila diskon kasir sudah memenuhi subtotal, komponen
  *    khusus yang tersimpan adalah sisanya (bisa 0).
+ * 9. (0.17.15, K5 audit logika 8 Des 2026) Idempotensi level
+ *    checkout: pemanggil boleh menyertakan
+ *    'checkout_idempotency_key' (satu token per transaksi/keranjang,
+ *    dipakai ulang pada setiap percobaan kirim). Kunci disimpan di
+ *    sb_sales.checkout_idempotency_key (Migration_028, UNIQUE).
+ *    Pengiriman ulang dengan kunci yang sama mengembalikan dokumen
+ *    asal — tidak ada penjualan/stok/jurnal/pembayaran kedua. Ini
+ *    menutup celah retry sesudah error jaringan yang dulu hanya
+ *    dijaga di level pembayaran (C-13).
+ * 10. (0.17.16, T6 audit logika 8 Des 2026) Baris penjualan hanya
+ *    boleh memuat produk yang ada dan aktif, dan harga satuan
+ *    divalidasi terhadap harga master PER SATUAN YANG DIKIRIM
+ *    (harga tier × faktor konversi ke satuan dasar) — qty 1 ikat
+ *    berharga per batang terbaca override dan ditolak tanpa cap
+ *    sb_edit_pos_price.
  */
 class SaleService {
 
@@ -89,13 +107,28 @@ class SaleService {
 	 *   shift_id?: int,
 	 *   discount_amount?: int,
 	 *   notes?: string,
+	 *   checkout_idempotency_key?: string,
 	 *   items: array<array{product_id:int, unit_id:int, qty:float, unit_price:int, discount_amount?:int}>
 	 * } $data
-	 * @return int ID sale baru
+	 * @return int ID sale baru (atau ID dokumen asal bila
+	 *         checkout_idempotency_key sudah tercatat — K5)
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
 	public function createDraft( array $data ): int {
+		$checkout_key = self::normalizeIdempotencyKey( $data['checkout_idempotency_key'] ?? null );
+
+		// K5 (0.17.15): replay dicek sebelum validasi — pengiriman
+		// ulang transaksi yang sama mengembalikan dokumen asal apa
+		// adanya, walau payload ulangan tidak lagi lolos validasi
+		// (mis. pelanggan dinonaktifkan sesudah transaksi pertama).
+		if ( $checkout_key !== null ) {
+			$existing = $this->findByCheckoutKey( $checkout_key );
+			if ( $existing !== null ) {
+				return (int) $existing['id'];
+			}
+		}
+
 		$this->validateHeader( $data );
 		$items = $this->validateItems( $data['items'] ?? [] );
 
@@ -119,7 +152,7 @@ class SaleService {
 			$doc_type = $data['invoice_type'] === 'resmi' ? 'invoice_resmi' : 'nota_non_resmi';
 			$doc_no   = $this->numbering->generate( $doc_type );
 
-			$ok = $this->wpdb->insert( $this->t_sales, [
+			$sale_row = [
 				'doc_number'      => $doc_no,
 				'invoice_type'    => $data['invoice_type'],
 				'sale_date'       => $data['sale_date'],
@@ -135,9 +168,28 @@ class SaleService {
 				'paid_amount'     => 0,
 				'status'          => 'draft',
 				'notes'           => $data['notes'] ?? null,
-			] );
+			];
+			// Kolom kunci hanya ditulis bila ada kunci — jalur tanpa
+			// kunci tetap jalan di DB yang belum menjalankan
+			// Migration_028 (banner penjaga skema T10 yang menegur).
+			if ( $checkout_key !== null ) {
+				$sale_row['checkout_idempotency_key'] = $checkout_key;
+			}
+			$ok = $this->wpdb->insert( $this->t_sales, $sale_row );
 
 			if ( $ok === false ) {
+				// K5: dua pengiriman bersamaan dengan kunci yang sama —
+				// yang kalah balapan kena UNIQUE KEY. Dokumen pemenang
+				// adalah dokumen transaksi ini; kembalikan itu, jangan
+				// buat yang kedua. Rollback membatalkan nomor dokumen
+				// yang sempat diambil percobaan ini.
+				if ( $checkout_key !== null && stripos( (string) $this->wpdb->last_error, 'Duplicate' ) !== false ) {
+					$existing = $this->findByCheckoutKey( $checkout_key );
+					if ( $existing !== null ) {
+						Transaction::rollback( $this->wpdb );
+						return (int) $existing['id'];
+					}
+				}
 				throw new \RuntimeException( 'Gagal membuat draft penjualan: ' . $this->wpdb->last_error );
 			}
 
@@ -162,9 +214,24 @@ class SaleService {
 	/**
 	 * Terbitkan draft: status → 'terbit', stok dikurangi.
 	 *
-	 * @throws \RuntimeException jika status bukan 'draft' atau stok tidak cukup.
+	 * Opsi (0.17.13, T3 audit logika 8 Des 2026) — jalur wp-admin
+	 * disamakan dengan POS:
+	 *   require_shift: penerbit wajib punya shift terbuka di gudang
+	 *     dokumen; shift_id dokumen diisi shift itu dan atribusi
+	 *     kasir menjadi penerbit (yang menerbitkan yang bertanggung
+	 *     jawab — tanda tangan mengikuti shift penerbit).
+	 *   actor_user_id: user yang menerbitkan (wajib bila require_shift).
+	 *   shift_exempt: pemegang sb_edit_pos_price (Owner) boleh
+	 *     menerbitkan tanpa shift — tingkat kepercayaan yang sama
+	 *     dengan override harga.
+	 * Tanpa opsi, perilaku lama berlaku (checkout POS sudah digerbang
+	 * assertOpenShift di checkout()).
+	 *
+	 * @param array{require_shift?:bool, actor_user_id?:int, shift_exempt?:bool} $options
+	 * @throws \RuntimeException jika status bukan 'draft', stok tidak
+	 *         cukup, atau gerbang shift menolak.
 	 */
-	public function publish( int $sale_id ): void {
+	public function publish( int $sale_id, array $options = [] ): void {
 		Transaction::begin( $this->wpdb );
 		try {
 			$sale = $this->wpdb->get_row(
@@ -176,6 +243,36 @@ class SaleService {
 			}
 			if ( $sale['status'] !== 'draft' ) {
 				throw new \RuntimeException( "Hanya draft yang bisa diterbitkan. Status saat ini: {$sale['status']}." );
+			}
+			// 0.17.18: penjualan Rp0/HPP 0 tidak berjurnal — kunci
+			// periode tetap berlaku untuk tanggal dokumennya.
+			if ( $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( substr( (string) $sale['sale_date'], 0, 10 ) );
+			}
+
+			// T3 (0.17.13): gerbang shift jalur wp-admin — sama seperti
+			// POS. Dulu draft+publish dari wp-admin bisa tanpa shift,
+			// harga bebas, dan atribusi kasir dari POST.
+			if ( ! empty( $options['require_shift'] ) && empty( $options['shift_exempt'] ) ) {
+				$actor_id = (int) ( $options['actor_user_id'] ?? 0 );
+				if ( $actor_id <= 0 ) {
+					throw new \RuntimeException( 'Penerbit penjualan tidak dikenal — masuk ulang lalu coba lagi.' );
+				}
+				$shifts = $this->shifts ??= new ShiftService( $this->wpdb );
+				$open   = $shifts->getOpenShift( $actor_id, (int) $sale['warehouse_id'] );
+				if ( $open === null ) {
+					throw new \RuntimeException( 'Tidak ada shift terbuka untuk Anda di gudang ini. Buka shift dulu sebelum menerbitkan penjualan.' );
+				}
+				$sale['shift_id']        = (int) $open['id'];
+				$sale['cashier_user_id'] = $actor_id;
+				WriteGuard::mustSucceed(
+					$this->wpdb->update( $this->t_sales, [
+						'shift_id'        => (int) $open['id'],
+						'cashier_user_id' => $actor_id,
+					], [ 'id' => $sale_id ] ),
+					$this->wpdb,
+					'Gagal mencatat atribusi shift penerbit penjualan'
+				);
 			}
 
 			$items = $this->getItems( $sale_id );
@@ -208,7 +305,14 @@ class SaleService {
 			// tidak menggantung sebagai piutang. Dokumen Rp0 tetap tidak
 			// bisa di-void langsung, sama seperti dokumen lunas lain.
 			$publish_status = (int) $sale['grand_total'] === 0 ? 'lunas' : 'terbit';
-			$this->wpdb->update( $this->t_sales, [ 'status' => $publish_status ], [ 'id' => $sale_id ] );
+			// 0.17.18: update status yang gagal tidak boleh ditelan —
+			// dokumen yang tetap 'draft' akan memotong stok lagi pada
+			// publish ulang.
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_sales, [ 'status' => $publish_status ], [ 'id' => $sale_id, 'status' => 'draft' ] ),
+				$this->wpdb,
+				'Gagal menerbitkan penjualan — status dokumen tidak berubah'
+			);
 
 			// Jurnal otomatis: piutang usaha timbul, penjualan diakui.
 			// Kegagalan jurnal sengaja dibiarkan meledak — penerbitan
@@ -256,6 +360,34 @@ class SaleService {
 				}
 			}
 
+			// K4 (0.17.13, keputusan user 8 Des 2026): diskon kasir
+			// TANPA batas dan tanpa cap khusus, TAPI setiap penjualan
+			// terbit berdiskon kasir > 0 wajib tercatat di audit log —
+			// di service agar semua jalur (POS/front-end/wp-admin)
+			// kena. Komponen diskon Mitra dicatat terpisah; penjualan
+			// yang hanya berdiskon Mitra (diskon kasir 0) tidak
+			// menghasilkan entri ini.
+			$cashier_discount = (int) $sale['discount_amount'] - (int) ( $sale['special_discount_amount'] ?? 0 );
+			if ( $cashier_discount > 0 ) {
+				$subtotal = (int) $sale['subtotal'];
+				( new AuditLogger( $this->wpdb ) )->record(
+					'sale_discount',
+					'sale',
+					(string) $sale_id,
+					null,
+					[
+						'doc_number'              => (string) $sale['doc_number'],
+						'cashier_user_id'         => (int) $sale['cashier_user_id'],
+						'subtotal'                => $subtotal,
+						'cashier_discount_amount' => $cashier_discount,
+						'cashier_discount_pct'    => $subtotal > 0 ? round( $cashier_discount * 100 / $subtotal, 2 ) : 0,
+						'special_discount_amount' => (int) ( $sale['special_discount_amount'] ?? 0 ),
+						'line_discount_amount'    => (int) array_sum( array_column( $items, 'discount_amount' ) ),
+						'grand_total'             => (int) $sale['grand_total'],
+					]
+				);
+			}
+
 			ChangeLog::note( 'sales', "Penjualan {$sale['doc_number']} diterbitkan — total " . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . ( $publish_status === 'lunas' ? ' dan langsung lunas.' : '.' ) );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
@@ -279,13 +411,36 @@ class SaleService {
 	 * true — jalur back-office wp-admin (handleSalePublish) tidak
 	 * memakai shift dan tidak boleh ikut terjegal.
 	 *
+	 * K5 (0.17.15): kunci idempotensi level checkout diambil dari
+	 * $data['checkout_idempotency_key'] (atau kunci pembayaran C-13
+	 * bila hanya itu yang dikirim — POS mengirim token yang sama
+	 * untuk keduanya). Bila kunci sudah tercatat dan dokumennya
+	 * bukan draft, dokumen asal dikembalikan apa adanya TANPA
+	 * penjualan/stok/jurnal/pembayaran kedua — inilah yang membuat
+	 * retry sesudah error jaringan aman. Replay dicek sebelum
+	 * gerbang shift: transaksi yang sudah commit tetap sah
+	 * dikembalikan walau shift kasir sudah ditutup sesudahnya.
+	 * Dokumen asal yang masih draft (mis. dibuat lewat wp-admin
+	 * dengan kunci yang sama) dilanjutkan diterbitkan + dibayar.
+	 *
 	 * @param array $data Data dokumen seperti createDraft(), ditambah
 	 *                    'pos_checkout'?: bool untuk gerbang shift POS.
 	 * @param array $payment Pembayaran seperti addPayment(); amount 0
 	 *                    berarti tanpa pembayaran (mis. kasbon penuh).
-	 * @return int ID sale baru
+	 * @return int ID sale baru (atau ID dokumen asal pada replay K5)
 	 */
 	public function checkout( array $data, array $payment ): int {
+		$checkout_key = self::normalizeIdempotencyKey(
+			$data['checkout_idempotency_key'] ?? ( $payment['idempotency_key'] ?? null )
+		);
+		if ( $checkout_key !== null ) {
+			$data['checkout_idempotency_key'] = $checkout_key;
+			$existing = $this->findByCheckoutKey( $checkout_key );
+			if ( $existing !== null && ( $existing['status'] ?? '' ) !== 'draft' ) {
+				return (int) $existing['id'];
+			}
+		}
+
 		Transaction::begin( $this->wpdb );
 		try {
 			if ( ! empty( $data['pos_checkout'] ) ) {
@@ -296,6 +451,13 @@ class SaleService {
 				);
 			}
 			$sale_id = $this->createDraft( $data );
+			// Balapan dua pengiriman kunci sama: createDraft bisa
+			// mengembalikan dokumen pemenang yang sudah terbit —
+			// jangan terbitkan/bayar lagi.
+			if ( ( $this->find( $sale_id )['status'] ?? '' ) !== 'draft' ) {
+				Transaction::commit( $this->wpdb );
+				return $sale_id;
+			}
 			$this->publish( $sale_id );
 			$amount = (int) ( $payment['amount'] ?? 0 );
 			$method = $payment['method'] ?? 'tunai';
@@ -348,6 +510,158 @@ class SaleService {
 		}
 		if ( (int) ( $open['warehouse_id'] ?? 0 ) !== $warehouse_id ) {
 			throw new \RuntimeException( 'Gudang shift tidak cocok dengan gudang penjualan.' );
+		}
+	}
+
+	/**
+	 * Validasi harga satuan kiriman terhadap harga master produk
+	 * (dipindah dari PosFrontend 0.17.13 agar jalur wp-admin memakai
+	 * aturan yang sama — T3: dulu harga dari wp-admin bebas).
+	 *
+	 * Harga master sebuah baris adalah harga tier yang dipilih kasir
+	 * (retail/wholesale/project dari master produk). Harga kiriman yang
+	 * sama dengan harga tier-nya — atau, untuk payload lama tanpa tier,
+	 * sama dengan salah satu dari tiga harga tier — BUKAN override.
+	 * Selisih apa pun adalah override harga:
+	 *  - tanpa cap EDIT_POS_PRICE → ditolak (InvalidArgumentException);
+	 *  - dengan cap → diterima dan dikembalikan sebagai daftar override
+	 *    untuk dicatat di audit log oleh pemanggil.
+	 *
+	 * T6 (0.17.16, audit logika 8 Des 2026): harga master adalah harga
+	 * per SATUAN DASAR produk. Bila baris memakai satuan lain (mis.
+	 * ikat = 25 batang), harga yang sah adalah harga tier × faktor
+	 * konversi satuan itu ke satuan dasar — payload qty 1 ikat dengan
+	 * harga per batang (bayar 1, stok berkurang 25) kini terbaca
+	 * sebagai override dan ditolak tanpa cap. Satuan tanpa konversi
+	 * terdaftar ke satuan dasar ditolak untuk siapa pun (stok tidak
+	 * akan bisa dikurangi saat terbit). Produk nonaktif juga ditolak
+	 * di sini (dan di validateItems untuk jalur service langsung).
+	 *
+	 * @param array<int,array<string,mixed>> $items Item mentah dari klien.
+	 * @return array<int,array{product_id:int,sku:string,name:string,price_tier:?string,master_price:int,edited_price:int}>
+	 * @throws \InvalidArgumentException bila ada override tanpa capability,
+	 *         produk nonaktif, atau satuan tanpa konversi.
+	 */
+	public function validateItemPrices( array $items, bool $can_edit_price ): array {
+		$overrides  = [];
+		$conversion = null; // dibuat malas, hanya bila ada satuan non-dasar
+
+		foreach ( $items as $item ) {
+			$product_id = (int) ( $item['product_id'] ?? 0 );
+			$submitted  = (int) ( $item['unit_price'] ?? 0 );
+			if ( $product_id <= 0 || $submitted <= 0 ) {
+				// Baris cacat dibiarkan ke validasi SaleService.
+				continue;
+			}
+
+			$product = $this->wpdb->get_row(
+				$this->wpdb->prepare(
+					"SELECT id, sku, name, base_unit_id, is_active, sell_price_retail, sell_price_wholesale, sell_price_project FROM {$this->wpdb->prefix}sb_products WHERE id = %d",
+					$product_id
+				),
+				ARRAY_A
+			);
+			if ( ! $product ) {
+				continue;
+			}
+			if ( (int) ( $product['is_active'] ?? 1 ) !== 1 ) {
+				throw new \InvalidArgumentException(
+					'Produk "' . (string) ( $product['name'] ?? '' ) . '" sudah tidak aktif dan tidak bisa dijual.'
+				);
+			}
+
+			// Faktor satuan baris ke satuan dasar (1 satuan baris =
+			// faktor × satuan dasar). POS normal selalu mengirim
+			// satuan dasar → faktor 1, perilaku tidak berubah.
+			$unit_id      = (int) ( $item['unit_id'] ?? 0 );
+			$base_unit_id = (int) ( $product['base_unit_id'] ?? 0 );
+			$factor       = 1.0;
+			if ( $unit_id > 0 && $base_unit_id > 0 && $unit_id !== $base_unit_id ) {
+				$conversion ??= new UnitConversionService( $this->wpdb );
+				try {
+					$factor = $conversion->convert( 1, $unit_id, $base_unit_id, $product_id );
+				} catch ( \InvalidArgumentException $e ) {
+					throw new \InvalidArgumentException(
+						'Satuan untuk produk "' . (string) ( $product['name'] ?? '' )
+						. '" tidak punya konversi ke satuan dasarnya — daftarkan konversi satuan dulu atau jual dalam satuan dasar.'
+					);
+				}
+			}
+
+			$tiers = [
+				'retail'    => (int) round( (int) ( $product['sell_price_retail'] ?? 0 ) * $factor ),
+				'wholesale' => (int) round( (int) ( $product['sell_price_wholesale'] ?? 0 ) * $factor ),
+				'project'   => (int) round( (int) ( $product['sell_price_project'] ?? 0 ) * $factor ),
+			];
+
+			$tier = isset( $item['price_tier'] ) && is_string( $item['price_tier'] ) ? $item['price_tier'] : null;
+			if ( $tier !== null && isset( $tiers[ $tier ] ) && $tiers[ $tier ] > 0 ) {
+				$master = $tiers[ $tier ];
+			} elseif ( in_array( $submitted, array_filter( $tiers ), true ) ) {
+				// Payload tanpa tier yang sah: harga cocok dengan salah
+				// satu harga master → bukan override.
+				continue;
+			} else {
+				// Rujukan audit/penolakan: harga eceran master.
+				$master = $tiers['retail'];
+				$tier   = $tier !== null && isset( $tiers[ $tier ] ) ? $tier : null;
+			}
+
+			if ( $submitted === $master ) {
+				continue;
+			}
+
+			if ( ! $can_edit_price ) {
+				throw new \InvalidArgumentException(
+					'Harga satuan "' . (string) ( $product['name'] ?? '' ) . '" diubah dari harga master Rp '
+					. number_format( $master, 0, ',', '.' ) . ' menjadi Rp ' . number_format( $submitted, 0, ',', '.' )
+					. '. Hanya Super Admin yang boleh mengedit harga di kasir — transaksi ditolak. '
+					. 'Kembalikan harga ke harga master atau minta Super Admin memproses transaksi ini.'
+				);
+			}
+
+			$overrides[] = [
+				'product_id'   => $product_id,
+				'sku'          => (string) ( $product['sku'] ?? '' ),
+				'name'         => (string) ( $product['name'] ?? '' ),
+				'price_tier'   => $tier,
+				'master_price' => $master,
+				'edited_price' => $submitted,
+			];
+		}
+
+		return $overrides;
+	}
+
+	/**
+	 * Catat override harga ke audit log (satu baris per item yang diubah).
+	 * Dipanggil setelah penjualan dibuat agar log terikat ke dokumennya.
+	 *
+	 * @param array<int,array{product_id:int,sku:string,name:string,price_tier:?string,master_price:int,edited_price:int}> $overrides
+	 */
+	public function recordPriceOverrides( int $sale_id, string $doc_number, array $overrides ): void {
+		$audit = new AuditLogger( $this->wpdb );
+		foreach ( $overrides as $ov ) {
+			$audit->record(
+				'price_override',
+				'sale',
+				(string) $sale_id,
+				[
+					'product_id' => $ov['product_id'],
+					'sku'        => $ov['sku'],
+					'name'       => $ov['name'],
+					'price_tier' => $ov['price_tier'],
+					'unit_price' => $ov['master_price'],
+				],
+				[
+					'product_id' => $ov['product_id'],
+					'sku'        => $ov['sku'],
+					'name'       => $ov['name'],
+					'price_tier' => $ov['price_tier'],
+					'unit_price' => $ov['edited_price'],
+					'doc_number' => $doc_number,
+				]
+			);
 		}
 	}
 
@@ -418,6 +732,11 @@ class SaleService {
 			if ( $sale['status'] !== 'terbit' ) {
 				throw new \RuntimeException( "Pembayaran hanya bisa ditambahkan ke dokumen berstatus 'terbit'. Status: {$sale['status']}." );
 			}
+			// Pembayaran kasbon tidak berjurnal — guard periode
+			// eksplisit untuk tanggal pembayaran hari ini (0.17.18).
+			if ( $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+			}
 
 			// 0.17.11 (S1, S6): sisa tagihan = grand_total − paid_amount.
 			// Transfer/QRIS/kasbon yang melebihi sisa DITOLAK; tunai
@@ -482,10 +801,14 @@ class SaleService {
 
 			$new_paid = (int) $sale['paid_amount'] + $applied;
 			$new_status = $new_paid >= (int) $sale['grand_total'] ? 'lunas' : 'terbit';
-			$this->wpdb->update( $this->t_sales, [
-				'paid_amount' => $new_paid,
-				'status'      => $new_status,
-			], [ 'id' => $sale_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_sales, [
+					'paid_amount' => $new_paid,
+					'status'      => $new_status,
+				], [ 'id' => $sale_id ] ),
+				$this->wpdb,
+				'Gagal memperbarui jumlah terbayar penjualan'
+			);
 
 			// Jurnal otomatis: kas/bank masuk, piutang berkurang.
 			// Pemetaan metode → akun: 'tunai' → 1101 Kas; 'transfer' dan
@@ -527,10 +850,18 @@ class SaleService {
 	 * Surat jalan aktif penjualan ini ikut batal dengan alasan yang
 	 * sama (0.17.11 Gel.4, S8).
 	 *
+	 * Otorisasi (0.17.13, K4): kasir hanya boleh void penjualannya
+	 * sendiri. Void penjualan kasir lain butuh $can_void_others —
+	 * pemanggil mengisinya dari capability sb_void_transaction
+	 * (Owner/Admin).
+	 *
 	 * @throws \InvalidArgumentException jika alasan kosong.
-	 * @throws \RuntimeException jika status sudah 'batal', 'lunas', atau 'diretur'.
+	 * @throws \RuntimeException jika status sudah 'batal', 'lunas', atau
+	 *         'diretur', penjualan sudah punya nota retur selesai
+	 *         (retur sebagian — K2 audit 8 Des 2026), atau void milik
+	 *         kasir lain tanpa hak.
 	 */
-	public function void( int $sale_id, string $reason, int $voided_by ): void {
+	public function void( int $sale_id, string $reason, int $voided_by, bool $can_void_others = false ): void {
 		if ( trim( $reason ) === '' ) {
 			throw new \InvalidArgumentException( 'Alasan pembatalan wajib diisi.' );
 		}
@@ -544,6 +875,9 @@ class SaleService {
 			if ( ! $sale ) {
 				throw new \RuntimeException( "Dokumen ID {$sale_id} tidak ditemukan." );
 			}
+			if ( ! $can_void_others && $voided_by !== (int) $sale['cashier_user_id'] ) {
+				throw new \RuntimeException( 'Penjualan ini milik kasir lain — hanya kasir pemiliknya (atau Owner/Admin) yang bisa membatalkannya.' );
+			}
 			if ( $sale['status'] === 'batal' ) {
 				throw new \RuntimeException( 'Dokumen sudah dibatalkan sebelumnya.' );
 			}
@@ -556,8 +890,31 @@ class SaleService {
 			if ( $sale['status'] === 'diretur' ) {
 				throw new \RuntimeException( 'Dokumen sudah diretur penuh. Batalkan nota retur-nya bila retur ini salah.' );
 			}
+			// K2 (audit 8 Des 2026): penjualan 'terbit' yang sudah punya
+			// retur SEBAGIAN juga tidak bisa di-void. Void membalik stok
+			// SELURUH qty dan jurnal penjualan+HPP PENUH, padahal retur
+			// sudah mengembalikan sebagian stok dan jurnal retur tetap
+			// berdiri — stok jadi berlebih dan pendapatan negatif.
+			// Koreksinya: retur sisa barangnya, atau batalkan nota
+			// retur dulu (SaleReturnService::void) baru void penjualan.
+			$completed_returns = (int) $this->wpdb->get_var(
+				$this->wpdb->prepare(
+					"SELECT COUNT(*) FROM {$this->wpdb->prefix}sb_sale_returns WHERE sale_id = %d AND status = 'selesai'",
+					$sale_id
+				)
+			);
+			if ( $completed_returns > 0 ) {
+				throw new \RuntimeException( 'Dokumen sudah punya nota retur selesai (retur sebagian) sehingga tidak bisa dibatalkan langsung. Retur sisa barangnya, atau batalkan nota retur-nya dulu bila retur itu salah.' );
+			}
 
 			$was_terbit = $sale['status'] === 'terbit';
+			// Void dokumen terbit membalik stok/jurnal bertanggal hari
+			// ini — ditolak bila hari ini sudah masuk periode tertutup,
+			// termasuk dokumen Rp0 tanpa jurnal (0.17.18). Void draft
+			// tidak menyentuh stok/jurnal dan tetap boleh.
+			if ( $was_terbit && $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+			}
 
 			// Balik stok hanya jika sudah diterbitkan (stok sudah berkurang)
 			if ( $was_terbit ) {
@@ -577,10 +934,14 @@ class SaleService {
 				}
 			}
 
-			$this->wpdb->update( $this->t_sales, [
-				'status'      => 'batal',
-				'void_reason' => $reason,
-			], [ 'id' => $sale_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_sales, [
+					'status'      => 'batal',
+					'void_reason' => $reason,
+				], [ 'id' => $sale_id, 'status' => (string) $sale['status'] ] ),
+				$this->wpdb,
+				'Gagal membatalkan penjualan — status dokumen tidak berubah'
+			);
 
 			// 0.17.11 Gel.4 (S8, keputusan user butir 7): surat jalan
 			// AKTIF penjualan ini ikut batal dengan alasan yang sama —
@@ -664,6 +1025,22 @@ class SaleService {
 	}
 
 	/**
+	 * Cari dokumen penjualan berdasarkan kunci idempotensi checkout
+	 * (K5, 0.17.15). Mengembalikan null bila kunci kosong/tidak
+	 * pernah tercatat.
+	 */
+	public function findByCheckoutKey( ?string $key ): ?array {
+		$key = self::normalizeIdempotencyKey( $key );
+		if ( $key === null ) {
+			return null;
+		}
+		return $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE checkout_idempotency_key = %s", $key ),
+			ARRAY_A
+		) ?: null;
+	}
+
+	/**
 	 * Cari pembayaran atas dokumen ini berdasarkan kunci idempotensi.
 	 * Dipakai C-13 (pengiriman ulang) dan handler admin (hindari audit
 	 * ganda). Mengembalikan null bila kunci tidak pernah tercatat.
@@ -737,10 +1114,35 @@ class SaleService {
 			throw new \InvalidArgumentException( 'Dokumen penjualan harus memiliki minimal 1 baris barang.' );
 		}
 		$clean = [];
+		$products = []; // cache lookup produk per panggilan
 		foreach ( $raw as $i => $row ) {
 			$line = $i + 1;
 			if ( empty( $row['product_id'] ) ) {
 				throw new \InvalidArgumentException( "Baris {$line}: produk wajib dipilih." );
+			}
+			// T6 (0.17.16, audit logika 8 Des 2026): produk harus
+			// ada dan AKTIF. Daftar POS memang hanya menampilkan
+			// produk aktif, tapi payload rakitan / jalur wp-admin /
+			// pemanggil service langsung dulu bisa menjual produk
+			// nonaktif (atau ID karangan) tanpa penolakan.
+			$product_id = (int) $row['product_id'];
+			if ( ! array_key_exists( $product_id, $products ) ) {
+				$products[ $product_id ] = $this->wpdb->get_row(
+					$this->wpdb->prepare(
+						"SELECT id, name, is_active, base_unit_id FROM {$this->wpdb->prefix}sb_products WHERE id = %d",
+						$product_id
+					),
+					ARRAY_A
+				);
+			}
+			$product = $products[ $product_id ];
+			if ( ! $product ) {
+				throw new \InvalidArgumentException( "Baris {$line}: produk ID {$product_id} tidak ditemukan." );
+			}
+			if ( (int) ( $product['is_active'] ?? 1 ) !== 1 ) {
+				throw new \InvalidArgumentException(
+					"Baris {$line}: produk \"" . (string) ( $product['name'] ?? '' ) . '" sudah tidak aktif dan tidak bisa dijual.'
+				);
 			}
 			if ( empty( $row['unit_id'] ) ) {
 				throw new \InvalidArgumentException( "Baris {$line}: satuan wajib dipilih." );

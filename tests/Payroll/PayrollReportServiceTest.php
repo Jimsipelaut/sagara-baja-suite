@@ -192,6 +192,9 @@ class PayrollReportServiceTest {
 	}
 
 	public function test_outstanding_empty_after_february(): void {
+		// T12 (0.17.17): Januari harus dikunci dulu agar rencana
+		// kasbonnya diterapkan; Februari lalu hanya memotong sisa.
+		$this->service->lock( '2027-01', 1 );
 		$feb = $this->service->process( '2027-02', 1 );
 
 		$summary = $this->reports->periodSummary( '2027-02' );
@@ -199,8 +202,9 @@ class PayrollReportServiceTest {
 		assert( (int) $summary['total_deductions'] === 1000000, 'Total potongan Februari harus 1000000 (sisa kasbon B).' );
 		assert( (int) $summary['total_net'] === 4000000, 'Total neto Februari harus 4000000.' );
 
+		$this->service->lock( '2027-02', 1 );
 		$adv_b = $this->service->findCashAdvance( $this->advance_b );
-		assert( (string) ( $adv_b['status'] ?? '' ) === 'lunas', 'Kasbon B harus lunas setelah Februari.' );
+		assert( (string) ( $adv_b['status'] ?? '' ) === 'lunas', 'Kasbon B harus lunas setelah Februari dikunci.' );
 		assert( (int) ( $adv_b['deducted_amount'] ?? -1 ) === 5000000, 'Kasbon B total dipotong harus 5000000.' );
 
 		$outstanding = $this->reports->outstandingAdvances();

@@ -62,7 +62,10 @@ class PeriodCloseTest {
 
 		$this->numbering = new NumberingService( $wpdb );
 		$this->journal   = new JournalService( $wpdb, $this->numbering );
-		$this->periods   = new PeriodService( $wpdb, $this->journal );
+		// 0.17.18: period_end masa depan ditolak terhadap hari ini —
+		// skenario tes ini menutup Des 2026–Mar 2027, jadi tanggal
+		// acuan diinjeksi sesudah rentang itu.
+		$this->periods   = new PeriodService( $wpdb, $this->journal, static fn(): string => '2027-04-01' );
 		$this->expenses  = new ExpenseService( $wpdb, $this->journal );
 		$this->stock     = new StockService( $wpdb );
 		$this->sale_svc  = new SaleService( $wpdb, $this->numbering, $this->stock, $this->journal );

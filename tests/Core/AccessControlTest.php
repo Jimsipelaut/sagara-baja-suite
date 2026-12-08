@@ -38,7 +38,9 @@ class AccessControlTest {
 
 	private function test_default_locked_roles(): void {
 		$locked = AccessControl::locked_roles();
-		assert( $locked === [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ], 'Daftar kunci bawaan harus 6 peran operasional (0.17.3: + sb_marketing). Dapat: ' . implode( ',', $locked ) );
+		foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ] as $role ) {
+			assert( in_array( $role, $locked, true ), "Daftar kunci bawaan harus memuat {$role} (0.17.14: + sb_driver, sb_kenek, peran jabatan). Dapat: " . implode( ',', $locked ) );
+		}
 		assert( ! in_array( Roles::ROLE_OWNER, $locked, true ), 'sb_owner TIDAK boleh ada di daftar kunci.' );
 		assert( ! in_array( 'administrator', $locked, true ), 'administrator TIDAK boleh ada di daftar kunci.' );
 		assert( in_array( Roles::ROLE_MARKETING, $locked, true ), 'sb_marketing HARUS ada di daftar kunci (peran operasional).' );
@@ -46,7 +48,7 @@ class AccessControlTest {
 	}
 
 	private function test_operational_roles_locked(): void {
-		foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
+		foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ] as $role ) {
 			assert( AccessControl::user_is_locked( [ $role ] ), "Peran {$role} harus terkunci dari wp-admin." );
 		}
 		echo "  [PASS] test_operational_roles_locked\n";

@@ -22,6 +22,10 @@ require_once __DIR__ . '/Core/MoneyFormatTest.php';
 require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
 require_once __DIR__ . '/Core/AccessControlTest.php';
 
+// 0.17.14 Perbaikan T10+T2+T1 audit logika (migrasi gagal keras,
+// kunci wp-admin Driver/Kenek/jabatan, bayar hutang gaji & titipan)
+require_once __DIR__ . '/Core/AuditT10T2T1Test.php';
+
 // Sprint 1 Inventory Test Suites
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
 require_once __DIR__ . '/Inventory/StockServiceTest.php';
@@ -61,6 +65,26 @@ require_once __DIR__ . '/Sales/Gelombang3Test.php';
 
 // 0.17.11 Gelombang 4 (Pengiriman & dokumen — S8/S9)
 require_once __DIR__ . '/Sales/Gelombang4Test.php';
+
+// 0.17.12 Perbaikan K1+K2 audit logika (retur vs diskon header, void ber-retur)
+require_once __DIR__ . '/Sales/ReturDiskonVoidTest.php';
+
+// 0.17.13 Perbaikan T3+K4 audit logika (gerbang shift admin, cap Mitra, void sendiri, audit diskon)
+require_once __DIR__ . '/Sales/OtorisasiT3K4Test.php';
+
+// 0.17.15 Perbaikan K5+K3+T5 audit logika (idempotensi checkout, duplikat retur, SJ vs retur)
+require_once __DIR__ . '/Sales/IdempotensiReturSjTest.php';
+
+// 0.17.16 Perbaikan T4+T6+T8+T9 audit logika (gerbang SJ kasbon/kredit,
+// harga per satuan, diskon PO, konversi satuan PO + tombol batal)
+require_once __DIR__ . '/Core/AuditT4T6T8T9Test.php';
+
+// 0.17.17 Perbaikan T7+T11+T12 audit logika (adjust stok berjurnal,
+// segregasi tugas pembelian, kasbon dipotong saat kunci)
+require_once __DIR__ . '/Core/AuditT7T11T12Test.php';
+// 0.17.18 Kelompok SEDANG batch A (tulis DB kritis, idempotensi submit,
+// penutupan periode, race keputusan/shift)
+require_once __DIR__ . '/Core/AuditSedangATest.php';
 
 // 0.17.11 Gelombang 5 (Payroll — M26)
 require_once __DIR__ . '/Payroll/Gelombang5Test.php';
@@ -155,6 +179,12 @@ $tests = [
     'Gelombang2PurchasingHpp' => new \SagaraBaja\Tests\Purchasing\Gelombang2Test(),
     'Gelombang3SaleReturns' => new \SagaraBaja\Tests\Sales\Gelombang3Test(),
     'Gelombang4Delivery' => new \SagaraBaja\Tests\Sales\Gelombang4Test(),
+    'ReturDiskonVoidK1K2' => new \SagaraBaja\Tests\Sales\ReturDiskonVoidTest(),
+    'OtorisasiT3K4' => new \SagaraBaja\Tests\Sales\OtorisasiT3K4Test(),
+    'IdempotensiReturSjK5K3T5' => new \SagaraBaja\Tests\Sales\IdempotensiReturSjTest(),
+    'AuditT4T6T8T9' => new \SagaraBaja\Tests\Core\AuditT4T6T8T9Test(),
+    'AuditT7T11T12' => new \SagaraBaja\Tests\Core\AuditT7T11T12Test(),
+    'AuditSedangA' => new \SagaraBaja\Tests\Core\AuditSedangATest(),
     'Gelombang5Payroll' => new \SagaraBaja\Tests\Payroll\Gelombang5Test(),
     'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),
@@ -174,6 +204,7 @@ $tests = [
     'PayrollComponent'     => new \SagaraBaja\Tests\Payroll\PayrollComponentTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
+    'AuditT10T2T1'         => new \SagaraBaja\Tests\Core\AuditT10T2T1Test(),
     'DashboardFrontend'    => new \SagaraBaja\Tests\Frontend\DashboardFrontendTest(),
     'SalesFrontend'        => new \SagaraBaja\Tests\Frontend\SalesFrontendTest(),
     'StockFrontend'        => new \SagaraBaja\Tests\Frontend\StockFrontendTest(),
