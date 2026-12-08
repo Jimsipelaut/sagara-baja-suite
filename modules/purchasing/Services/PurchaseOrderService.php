@@ -12,6 +12,7 @@ use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -146,7 +147,7 @@ class PurchaseOrderService {
 			] );
 
 			if ( $ok === false ) {
-				throw new \RuntimeException( 'Gagal membuat draft PO: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal membuat draft PO.' );
 			}
 
 			$po_id = (int) $this->wpdb->insert_id;
@@ -211,7 +212,7 @@ class PurchaseOrderService {
 			], [ 'id' => $po_id ] );
 
 			if ( $ok === false ) {
-				throw new \RuntimeException( 'Gagal mengubah draft PO: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal mengubah draft PO.' );
 			}
 
 			WriteGuard::mustSucceed(
@@ -596,7 +597,7 @@ class PurchaseOrderService {
 		foreach ( $items as $item ) {
 			$ok = $this->wpdb->insert( $this->t_items, array_merge( [ 'po_id' => $po_id ], $item ) );
 			if ( $ok === false ) {
-				throw new \RuntimeException( 'Gagal menyimpan baris PO: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan baris PO.' );
 			}
 		}
 	}

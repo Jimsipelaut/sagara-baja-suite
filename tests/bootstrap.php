@@ -2423,6 +2423,22 @@ class MockWPDB extends wpdb {
             return $rows;
         }
 
+        // Lembur satu karyawan pada satu tanggal, semua status
+        // (PayrollService::overtimeMinutesForDay, batas kumulatif
+        // harian 0.17.19 — filter status dilakukan di PHP).
+        if ( preg_match( "/FROM [`]?wp_sb_overtime_requests[`]? WHERE employee_id = (\d+) AND work_date = '([^']+)'/i", $query, $m ) ) {
+            $eid  = (int) $m[1];
+            $date = $m[2];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_overtime_requests'] as $row ) {
+                if ( (int) $row['employee_id'] === $eid && (string) $row['work_date'] === $date ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $rows;
+        }
+
         // Daftar pengajuan lembur per status (PayrollService::listOvertimeRequests).
         if ( preg_match( "/FROM [`]?wp_sb_overtime_requests[`]? WHERE status = '([^']+)'/i", $query, $m ) ) {
             $status = $m[1];

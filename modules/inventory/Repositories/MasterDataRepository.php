@@ -2,8 +2,10 @@
 namespace SagaraBaja\Modules\Inventory\Repositories;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -26,6 +28,11 @@ class MasterDataRepository {
     private string $table_products;
     private string $table_balances;
     private string $table_stock_moves;
+    private string $table_purchase_orders;
+    private string $table_sales;
+    private string $table_stock_opnames;
+    private string $table_cashier_shifts;
+    private string $table_goods_receipts;
 
     public function __construct( ?\wpdb $wpdb = null ) {
         global $wpdb;
@@ -38,6 +45,11 @@ class MasterDataRepository {
         $this->table_products    = $prefix . 'products';
         $this->table_balances    = $prefix . 'stock_balances';
         $this->table_stock_moves = $prefix . 'stock_moves';
+        $this->table_purchase_orders = $prefix . 'purchase_orders';
+        $this->table_sales           = $prefix . 'sales';
+        $this->table_stock_opnames   = $prefix . 'stock_opnames';
+        $this->table_cashier_shifts  = $prefix . 'cashier_shifts';
+        $this->table_goods_receipts  = $prefix . 'goods_receipts';
     }
 
     // ── Kategori ────────────────────────────────────────────────────────────
@@ -66,7 +78,7 @@ class MasterDataRepository {
             'parent_id' => $parent_id !== null && $parent_id > 0 ? $parent_id : null,
         ] );
         if ( $ok === false ) {
-            throw new \RuntimeException( 'Gagal menyimpan kategori: ' . $this->wpdb->last_error );
+            throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan kategori.' );
         }
         $id = (int) $this->wpdb->insert_id;
         AuditLogger::log( 'create_category', 'category', (string) $id, null, [ 'name' => $name, 'slug' => $slug ] );
@@ -96,7 +108,7 @@ class MasterDataRepository {
             'parent_id' => $parent_id !== null && $parent_id > 0 ? $parent_id : null,
         ], [ 'id' => $id ] );
         if ( $ok === false ) {
-            throw new \RuntimeException( 'Gagal mengubah kategori: ' . $this->wpdb->last_error );
+            throw SafeError::dbException( $this->wpdb, 'Gagal mengubah kategori.' );
         }
         AuditLogger::log( 'update_category', 'category', (string) $id, [ 'name' => $existing['name'] ], [ 'name' => $name ] );
         ChangeLog::note( 'stock', "Kategori barang '{$name}' diubah." );
@@ -116,7 +128,7 @@ class MasterDataRepository {
         if ( $children > 0 ) {
             throw new \RuntimeException( 'Kategori masih memiliki sub-kategori — hapus atau pindahkan sub-kategorinya dulu.' );
         }
-        $this->wpdb->delete( $this->table_categories, [ 'id' => $id ] );
+        WriteGuard::mustAffect( $this->wpdb->delete( $this->table_categories, [ 'id' => $id ] ), $this->wpdb, 'Gagal menghapus data master' );
         AuditLogger::log( 'delete_category', 'category', (string) $id, [ 'name' => $existing['name'] ], null );
         ChangeLog::note( 'stock', "Kategori barang '{$existing['name']}' dihapus." );
         DataVersion::bump( 'stock' );
@@ -161,7 +173,7 @@ class MasterDataRepository {
         }
         $ok = $this->wpdb->insert( $this->table_units, [ 'code' => $code, 'name' => $name ] );
         if ( $ok === false ) {
-            throw new \RuntimeException( 'Gagal menyimpan satuan: ' . $this->wpdb->last_error );
+            throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan satuan.' );
         }
         $id = (int) $this->wpdb->insert_id;
         AuditLogger::log( 'create_unit', 'unit', (string) $id, null, [ 'code' => $code, 'name' => $name ] );
@@ -186,7 +198,7 @@ class MasterDataRepository {
         }
         $ok = $this->wpdb->update( $this->table_units, [ 'code' => $code, 'name' => $name ], [ 'id' => $id ] );
         if ( $ok === false ) {
-            throw new \RuntimeException( 'Gagal mengubah satuan: ' . $this->wpdb->last_error );
+            throw SafeError::dbException( $this->wpdb, 'Gagal mengubah satuan.' );
         }
         AuditLogger::log( 'update_unit', 'unit', (string) $id, [ 'code' => $existing['code'] ], [ 'code' => $code, 'name' => $name ] );
         ChangeLog::note( 'stock', "Satuan '{$name}' ({$code}) diubah." );
@@ -206,7 +218,7 @@ class MasterDataRepository {
         if ( $used_conv > 0 ) {
             throw new \RuntimeException( 'Satuan masih dipakai aturan konversi — hapus konversinya dulu.' );
         }
-        $this->wpdb->delete( $this->table_units, [ 'id' => $id ] );
+        WriteGuard::mustAffect( $this->wpdb->delete( $this->table_units, [ 'id' => $id ] ), $this->wpdb, 'Gagal menghapus data master' );
         AuditLogger::log( 'delete_unit', 'unit', (string) $id, [ 'code' => $existing['code'] ], null );
         ChangeLog::note( 'stock', "Satuan '{$existing['code']}' dihapus." );
         DataVersion::bump( 'stock' );
@@ -238,6 +250,22 @@ class MasterDataRepository {
             throw new \InvalidArgumentException( 'Pengali konversi harus lebih dari nol.' );
         }
         $product_id = $product_id !== null && $product_id > 0 ? $product_id : null;
+        // Duplikat (produk + satuan asal + satuan tujuan sama, termasuk
+        // konversi global product_id NULL) ditolak deterministik: dua
+        // aturan untuk pasangan yang sama membuat rasio yang dipakai
+        // convert() bergantung urutan baris. Ubah aturan yang sudah ada.
+        foreach ( $this->list_conversions() as $row ) {
+            $row_product = ! empty( $row['product_id'] ) ? (int) $row['product_id'] : null;
+            if ( (int) $row['id'] !== $id
+                && $row_product === $product_id
+                && (int) $row['from_unit_id'] === $from_unit_id
+                && (int) $row['to_unit_id'] === $to_unit_id ) {
+                throw new \InvalidArgumentException(
+                    'Aturan konversi untuk ' . ( $product_id !== null ? "produk #{$product_id}" : 'konversi global' )
+                    . ' dengan pasangan satuan yang sama sudah ada (pengali ' . $row['multiplier'] . ') — ubah aturan itu, jangan buat duplikat.'
+                );
+            }
+        }
         if ( $id > 0 ) {
             if ( ! $this->find_conversion( $id ) ) {
                 throw new \InvalidArgumentException( 'Aturan konversi tidak ditemukan.' );
@@ -249,7 +277,7 @@ class MasterDataRepository {
                 'multiplier'   => $multiplier,
             ], [ 'id' => $id ] );
             if ( $ok === false ) {
-                throw new \RuntimeException( 'Gagal mengubah konversi: ' . $this->wpdb->last_error );
+                throw SafeError::dbException( $this->wpdb, 'Gagal mengubah konversi.' );
             }
             AuditLogger::log( 'update_conversion', 'unit_conversion', (string) $id, null, [ 'multiplier' => $multiplier ] );
             ChangeLog::note( 'stock', 'Aturan konversi satuan diubah.' );
@@ -263,7 +291,7 @@ class MasterDataRepository {
             'multiplier'   => $multiplier,
         ] );
         if ( $ok === false ) {
-            throw new \RuntimeException( 'Gagal menyimpan konversi: ' . $this->wpdb->last_error );
+            throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan konversi.' );
         }
         $new_id = (int) $this->wpdb->insert_id;
         AuditLogger::log( 'create_conversion', 'unit_conversion', (string) $new_id, null, [ 'from' => $from_unit_id, 'to' => $to_unit_id, 'multiplier' => $multiplier ] );
@@ -276,7 +304,7 @@ class MasterDataRepository {
         if ( ! $this->find_conversion( $id ) ) {
             throw new \InvalidArgumentException( 'Aturan konversi tidak ditemukan.' );
         }
-        $this->wpdb->delete( $this->table_conversions, [ 'id' => $id ] );
+        WriteGuard::mustAffect( $this->wpdb->delete( $this->table_conversions, [ 'id' => $id ] ), $this->wpdb, 'Gagal menghapus data master' );
         AuditLogger::log( 'delete_conversion', 'unit_conversion', (string) $id, null, null );
         ChangeLog::note( 'stock', 'Aturan konversi satuan dihapus.' );
         DataVersion::bump( 'stock' );
@@ -314,7 +342,7 @@ class MasterDataRepository {
             'is_active' => 1,
         ] );
         if ( $ok === false ) {
-            throw new \RuntimeException( 'Gagal menyimpan gudang: ' . $this->wpdb->last_error );
+            throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan gudang.' );
         }
         $id = (int) $this->wpdb->insert_id;
         AuditLogger::log( 'create_warehouse', 'warehouse', (string) $id, null, [ 'code' => $code, 'name' => $name ] );
@@ -337,6 +365,19 @@ class MasterDataRepository {
         if ( $dupe && (int) $dupe !== $id ) {
             throw new \InvalidArgumentException( "Kode gudang '{$code}' sudah dipakai gudang lain." );
         }
+        // Menonaktifkan gudang yang masih dirujuk dokumen berjalan
+        // (draft PO tujuan gudang ini, PO menunggu penerimaan, draft
+        // penjualan/opname, shift terbuka) membuat dokumen itu tidak
+        // bisa dilanjutkan — gudang nonaktif hilang dari semua pemilih.
+        if ( ! $is_active && (int) ( $existing['is_active'] ?? 1 ) === 1 ) {
+            $running = $this->warehouse_running_references( $id );
+            if ( $running !== [] ) {
+                throw new \RuntimeException(
+                    "Gudang '{$existing['name']}' masih dirujuk dokumen berjalan (" . implode( ', ', $running )
+                    . ') — selesaikan atau batalkan dokumen itu dulu sebelum menonaktifkan gudang.'
+                );
+            }
+        }
         $ok = $this->wpdb->update( $this->table_warehouses, [
             'code'      => $code,
             'name'      => $name,
@@ -344,7 +385,7 @@ class MasterDataRepository {
             'is_active' => $is_active ? 1 : 0,
         ], [ 'id' => $id ] );
         if ( $ok === false ) {
-            throw new \RuntimeException( 'Gagal mengubah gudang: ' . $this->wpdb->last_error );
+            throw SafeError::dbException( $this->wpdb, 'Gagal mengubah gudang.' );
         }
         AuditLogger::log( 'update_warehouse', 'warehouse', (string) $id, [ 'code' => $existing['code'] ], [ 'code' => $code, 'name' => $name, 'is_active' => $is_active ? 1 : 0 ] );
         ChangeLog::note( 'stock', "Gudang '{$name}' ({$code}) diubah." );
@@ -361,9 +402,74 @@ class MasterDataRepository {
         if ( $balances > 0 || $moves > 0 ) {
             throw new \RuntimeException( 'Gudang sudah memiliki saldo/mutasi stok — nonaktifkan saja, jangan dihapus.' );
         }
+        // Dokumen yang merujuk gudang ini (termasuk draft PO yang belum
+        // menimbulkan saldo/mutasi apa pun) tidak boleh kehilangan
+        // gudangnya — hapus ditolak selama ada rujukan apa pun.
+        $refs = [];
+        foreach ( [
+            [ $this->table_purchase_orders, 'PO' ],
+            [ $this->table_sales, 'penjualan' ],
+            [ $this->table_stock_opnames, 'opname stok' ],
+            [ $this->table_cashier_shifts, 'shift kasir' ],
+            [ $this->table_goods_receipts, 'tanda terima barang' ],
+        ] as [ $table, $label ] ) {
+            $n = $this->count_warehouse_refs( $table, $id );
+            if ( $n > 0 ) {
+                $refs[] = "{$n} {$label}";
+            }
+        }
+        if ( $refs !== [] ) {
+            throw new \RuntimeException(
+                "Gudang '{$existing['name']}' masih dirujuk " . implode( ', ', $refs )
+                . ' — gudang tidak bisa dihapus; selesaikan/batalkan dokumennya, lalu nonaktifkan gudang bila tidak dipakai lagi.'
+            );
+        }
         $this->wpdb->delete( $this->table_warehouses, [ 'id' => $id ] );
         AuditLogger::log( 'delete_warehouse', 'warehouse', (string) $id, [ 'code' => $existing['code'] ], null );
         ChangeLog::note( 'stock', "Gudang '{$existing['code']}' dihapus." );
         DataVersion::bump( 'stock' );
+    }
+
+    private function count_warehouse_refs( string $table, int $warehouse_id, ?string $status = null ): int {
+        if ( $status === null ) {
+            return (int) $this->wpdb->get_var( $this->wpdb->prepare(
+                "SELECT COUNT(*) FROM {$table} WHERE warehouse_id = %d",
+                $warehouse_id
+            ) );
+        }
+        return (int) $this->wpdb->get_var( $this->wpdb->prepare(
+            "SELECT COUNT(*) FROM {$table} WHERE warehouse_id = %d AND status = %s",
+            $warehouse_id,
+            $status
+        ) );
+    }
+
+    /**
+     * Rujukan dokumen BERJALAN ke gudang ini, sebagai daftar label
+     * berjumlah untuk pesan penolakan. Kosong = aman dinonaktifkan.
+     *
+     * @return string[]
+     */
+    private function warehouse_running_references( int $warehouse_id ): array {
+        $refs = [];
+        $po_running = $this->count_warehouse_refs( $this->table_purchase_orders, $warehouse_id, 'draft' )
+            + $this->count_warehouse_refs( $this->table_purchase_orders, $warehouse_id, 'disetujui' )
+            + $this->count_warehouse_refs( $this->table_purchase_orders, $warehouse_id, 'diterima_sebagian' );
+        if ( $po_running > 0 ) {
+            $refs[] = "{$po_running} PO belum selesai";
+        }
+        $sale_draft = $this->count_warehouse_refs( $this->table_sales, $warehouse_id, 'draft' );
+        if ( $sale_draft > 0 ) {
+            $refs[] = "{$sale_draft} draft penjualan";
+        }
+        $opname_draft = $this->count_warehouse_refs( $this->table_stock_opnames, $warehouse_id, 'draft' );
+        if ( $opname_draft > 0 ) {
+            $refs[] = "{$opname_draft} draft opname stok";
+        }
+        $shift_open = $this->count_warehouse_refs( $this->table_cashier_shifts, $warehouse_id, 'open' );
+        if ( $shift_open > 0 ) {
+            $refs[] = "{$shift_open} shift kasir terbuka";
+        }
+        return $refs;
     }
 }

@@ -89,8 +89,20 @@ class SettingsRepository {
             'store_logo' => esc_url_raw( $data['store_logo'] ?? $current['store_logo'] ),
         ];
 
-        DataVersion::bump( 'settings' );
-        return update_option( self::OPTION_KEY, $clean );
+        // Bump SESUDAH tulis berhasil (sebelumnya bump mendahului
+        // update_option, jadi kegagalan tulis tetap memicu
+        // notifikasi palsu). Nilai yang tidak berubah bukan
+        // peristiwa: tidak ditulis, tidak bump.
+        // Perbandingan longgar: tipe bawaan (mis. vat_rate_pct int 11)
+        // vs hasil sanitasi (float 11.0) bukan perubahan nyata.
+        if ( $clean == $current ) {
+            return false;
+        }
+        $saved = update_option( self::OPTION_KEY, $clean );
+        if ( $saved ) {
+            DataVersion::bump( 'settings' );
+        }
+        return $saved;
     }
 
     private static function clean_time( mixed $value, string $fallback ): string {

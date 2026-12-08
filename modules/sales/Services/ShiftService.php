@@ -4,6 +4,9 @@ namespace SagaraBaja\Modules\Sales\Services;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\SafeError;
 
 /**
  * ShiftService
@@ -72,10 +75,13 @@ class ShiftService {
 			] );
 
 			if ( $result === false ) {
-				throw new \RuntimeException( 'Gagal membuka shift: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal membuka shift.' );
 			}
 
-			return (int) $this->wpdb->insert_id;
+			$shift_id = (int) $this->wpdb->insert_id;
+			ChangeLog::note( 'sales', 'Shift kasir dibuka.' );
+			DataVersion::bump( 'sales' );
+			return $shift_id;
 		} finally {
 			$this->wpdb->get_var(
 				$this->wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name )
@@ -156,6 +162,9 @@ class ShiftService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
+		// Sesudah commit: penutupan yang gagal/rollback tidak bump.
+		ChangeLog::note( 'sales', 'Shift kasir ditutup.' );
+		DataVersion::bump( 'sales' );
 	}
 
 	/**

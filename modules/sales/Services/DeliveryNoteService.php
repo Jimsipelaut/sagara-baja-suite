@@ -10,6 +10,7 @@ use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -170,7 +171,7 @@ class DeliveryNoteService {
 				'updated_at'         => $issued_at,
 			] );
 			if ( $ok === false ) {
-				throw new \RuntimeException( 'Gagal menerbitkan surat jalan: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal menerbitkan surat jalan.' );
 			}
 			$note_id = (int) $this->wpdb->insert_id;
 
@@ -183,7 +184,7 @@ class DeliveryNoteService {
 					'qty'              => $line['qty'],
 				] );
 				if ( $ok === false ) {
-					throw new \RuntimeException( 'Gagal menyimpan baris surat jalan: ' . $this->wpdb->last_error );
+					throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan baris surat jalan.' );
 				}
 			}
 

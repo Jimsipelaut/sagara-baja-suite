@@ -17,6 +17,9 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *
  * - Disimpan sebagai ring-buffer dalam satu option `sb_change_events`
  *   (maks 100 peristiwa terakhir, terpotong otomatis), id naik monoton.
+ *   Penulisan ring-buffer berjalan di bawah advisory lock bersama
+ *   DataVersion::with_store_lock() agar peristiwa bersamaan tidak
+ *   saling menimpa.
  * - `message` menyebut APA yang berubah + angka kunci; nama pelaku
  *   ditempelkan otomatis oleh record() sebagai "(oleh Nama)" agar semua
  *   peristiwa seragam menyebut SIAPA yang mengubah.
@@ -44,7 +47,7 @@ class ChangeLog {
 	public const META_LAST_READ = 'sb_notif_last_read';
 	public const MAX_EVENTS     = 100;
 
-	/** @var array<string,string> Pesan spesifik menunggu bump (per request). */
+	/** @var array<string,string[]> Pesan spesifik menunggu bump (per request). */
 	private static array $pending = [];
 
 	/** @var array<string,bool> Modul yang sudah punya peristiwa pada request ini. */
@@ -76,22 +79,65 @@ class ChangeLog {
 	/**
 	 * Capability yang memberi hak melihat peristiwa satu modul (salah
 	 * satu cukup) — selaras tile Dashboard di DashboardFrontend.
-	 * Modul 'dashboard' tidak dibatasi (semua user login).
+	 * Modul 'dashboard' dibatasi ke akun staf sinkron (sync_caps()).
 	 *
 	 * @return string[]
 	 */
 	public static function module_caps( string $module ): array {
 		$map = [
-			'sales'      => [ 'sb_view_sales', 'sb_process_sale', 'sb_access_pos' ],
-			'stock'      => [ 'sb_view_inventory' ],
-			'purchasing' => [ 'sb_view_purchasing' ],
-			'hr'         => [ 'sb_view_employees', 'sb_record_attendance' ],
-			'payroll'    => [ 'sb_view_payroll' ],
-			'accounting' => [ 'sb_view_accounting', 'sb_view_financial_reports' ],
+			'sales'      => [ 'sb_view_sales', 'sb_process_sale', 'sb_access_pos', 'sb_manage_shifts' ],
+			'stock'      => [ 'sb_view_inventory', 'sb_manage_inventory', 'sb_manage_products' ],
+			'purchasing' => [ 'sb_view_purchasing', 'sb_manage_purchasing', 'sb_receive_goods', 'sb_pay_supplier' ],
+			// Peristiwa HR (karyawan, izin/cuti, dokumen) hanya untuk
+			// peran yang berhak atas data karyawan. sb_record_attendance
+			// SENGAJA tidak termasuk: semua peran operasional memegangnya
+			// untuk absen, jadi memasukkannya membocorkan peristiwa HR
+			// ke kasir/gudang/driver/dll (batch SEDANG B). Halaman
+			// Absensi & Izin sendiri tetap bisa dibuka pemegang
+			// sb_record_attendance — itu gerbang fragmen, bukan peristiwa.
+			'hr'         => [ 'sb_view_employees', 'sb_manage_employees', 'sb_approve_leave' ],
+			'payroll'    => [ 'sb_view_payroll', 'sb_process_payroll', 'sb_lock_payroll' ],
+			'accounting' => [ 'sb_view_accounting', 'sb_view_financial_reports', 'sb_manage_journal', 'sb_close_period' ],
 			'settings'   => [ 'sb_manage_settings' ],
-			'dashboard'  => [],
+			'dashboard'  => self::sync_caps(),
 		];
 		return $map[ $module ] ?? [];
+	}
+
+	/**
+	 * Capability yang menandai akun staf Sagara Baja yang boleh memakai
+	 * mesin sinkron (polling versi, fragmen, lonceng). Akun WordPress
+	 * tanpa satu pun capability ini (mis. subscriber) tidak berhak
+	 * atas endpoint sinkron mana pun. sb_record_attendance termasuk di
+	 * sini karena halaman Karyawan & Absensi memang untuk pemegangnya
+	 * — tetapi ia tidak memberi hak peristiwa HR (lihat module_caps).
+	 *
+	 * @return string[]
+	 */
+	public static function sync_caps(): array {
+		return [
+			'sb_access_dashboard',
+			'sb_view_sales', 'sb_process_sale', 'sb_access_pos', 'sb_manage_shifts',
+			'sb_view_inventory', 'sb_manage_inventory', 'sb_manage_products',
+			'sb_view_purchasing', 'sb_manage_purchasing', 'sb_receive_goods', 'sb_pay_supplier',
+			'sb_view_employees', 'sb_manage_employees', 'sb_approve_leave', 'sb_record_attendance',
+			'sb_view_payroll', 'sb_process_payroll', 'sb_lock_payroll',
+			'sb_view_accounting', 'sb_view_financial_reports', 'sb_manage_journal', 'sb_close_period',
+			'sb_manage_settings',
+		];
+	}
+
+	/** Apakah user semasa memegang salah satu capability sinkron. */
+	public static function current_user_can_sync(): bool {
+		if ( ! function_exists( 'is_user_logged_in' ) || ! is_user_logged_in() || ! function_exists( 'current_user_can' ) ) {
+			return false;
+		}
+		foreach ( self::sync_caps() as $cap ) {
+			if ( current_user_can( $cap ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Apakah user semasa boleh menerima peristiwa modul ini. */
@@ -101,7 +147,7 @@ class ChangeLog {
 		}
 		$caps = self::module_caps( $module );
 		if ( $caps === [] ) {
-			return true;
+			return false;
 		}
 		if ( ! function_exists( 'current_user_can' ) ) {
 			return false;
@@ -123,8 +169,26 @@ class ChangeLog {
 	 */
 	public static function note( string $module, string $message ): void {
 		if ( in_array( $module, DataVersion::modules(), true ) && trim( $message ) !== '' ) {
-			self::$pending[ $module ] = $message;
+			self::$pending[ $module ][] = $message;
 		}
+	}
+
+	/**
+	 * Ambil (dan kosongkan) pesan spesifik yang menunggu bump modul
+	 * ini. Dipanggil DataVersion::bump() agar pesan ikut antrean
+	 * transaksi bump-nya.
+	 *
+	 * @return string[]
+	 */
+	public static function take_pending_notes( string $module ): array {
+		$notes = self::$pending[ $module ] ?? [];
+		unset( self::$pending[ $module ] );
+		return $notes;
+	}
+
+	/** Buang semua pesan spesifik yang belum terkonsumsi (rollback). */
+	public static function discard_pending_notes(): void {
+		self::$pending = [];
 	}
 
 	/**
@@ -153,37 +217,49 @@ class ChangeLog {
 			$text .= ' (oleh ' . $actor_name . ')';
 		}
 
-		$store = self::store();
-		$id    = $store['next_id'];
-		$store['events'][] = [
-			'id'         => $id,
-			'module'     => $module,
-			'message'    => $text,
-			'actor_id'   => $actor_id,
-			'actor_name' => $actor_name,
-			'client_id'  => $client_id,
-			'time'       => function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' ),
-			'ts'         => time(),
-		];
-		$store['next_id'] = $id + 1;
-		if ( count( $store['events'] ) > self::MAX_EVENTS ) {
-			$store['events'] = array_values( array_slice( $store['events'], -self::MAX_EVENTS ) );
-		}
-		update_option( self::OPTION_KEY, $store, false );
-		self::$recorded[ $module ] = true;
-		return $id;
+		// Read-modify-write ring-buffer di bawah lock bersama yang
+		// sama dengan penerbitan versi (DataVersion::with_store_lock)
+		// dan membaca option melewati cache: dua request bersamaan
+		// tidak saling menimpa peristiwa / memakai next_id yang sama.
+		return DataVersion::with_store_lock( static function () use ( $module, $text, $actor_id, $actor_name, $client_id ): int {
+			$store = self::normalize_store( DataVersion::fresh_option( self::OPTION_KEY, [] ) );
+			$id    = $store['next_id'];
+			$store['events'][] = [
+				'id'         => $id,
+				'module'     => $module,
+				'message'    => $text,
+				'actor_id'   => $actor_id,
+				'actor_name' => $actor_name,
+				'client_id'  => $client_id,
+				'time'       => function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' ),
+				'ts'         => time(),
+			];
+			$store['next_id'] = $id + 1;
+			if ( count( $store['events'] ) > self::MAX_EVENTS ) {
+				$store['events'] = array_values( array_slice( $store['events'], -self::MAX_EVENTS ) );
+			}
+			update_option( self::OPTION_KEY, $store, false );
+			self::$recorded[ $module ] = true;
+			return $id;
+		} );
 	}
 
 	/**
-	 * Dipanggil DataVersion::bump() untuk setiap modul yang dinaikkan:
-	 * konsumsi pesan spesifik yang menunggu; bila tidak ada dan modul ini
-	 * belum punya peristiwa pada request ini, catat pesan generik.
+	 * Dipanggil penerbitan DataVersion untuk setiap modul yang
+	 * dinaikkan: catat semua pesan spesifik paket bump ini; bila
+	 * tidak ada dan modul ini belum punya peristiwa pada request
+	 * ini, catat satu pesan generik.
+	 *
+	 * @param string[] $notes Pesan spesifik dari note() untuk bump ini.
 	 */
-	public static function record_for_bump( string $module ): void {
-		if ( isset( self::$pending[ $module ] ) ) {
-			$message = self::$pending[ $module ];
-			unset( self::$pending[ $module ] );
-			self::record( $module, $message );
+	public static function record_for_bump( string $module, array $notes = [] ): void {
+		if ( $notes === [] ) {
+			$notes = self::take_pending_notes( $module );
+		}
+		if ( $notes !== [] ) {
+			foreach ( $notes as $message ) {
+				self::record( $module, (string) $message );
+			}
 			return;
 		}
 		if ( ! empty( self::$recorded[ $module ] ) ) {
@@ -247,6 +323,13 @@ class ChangeLog {
 	 */
 	public static function store(): array {
 		$stored = function_exists( 'get_option' ) ? get_option( self::OPTION_KEY, [] ) : [];
+		return self::normalize_store( $stored );
+	}
+
+	/**
+	 * @return array{next_id:int, events:array<int,array<string,mixed>>}
+	 */
+	private static function normalize_store( mixed $stored ): array {
 		if ( ! is_array( $stored ) || ! isset( $stored['events'] ) || ! is_array( $stored['events'] ) ) {
 			return [ 'next_id' => 1, 'events' => [] ];
 		}
@@ -364,5 +447,6 @@ class ChangeLog {
 	public static function reset_request_state(): void {
 		self::$pending  = [];
 		self::$recorded = [];
+		DataVersion::discard_pending();
 	}
 }

@@ -7,6 +7,7 @@ use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -161,7 +162,7 @@ class PeriodService {
 				'closed_by'          => $closed_by,
 			] );
 			if ( $ok === false ) {
-				throw new \RuntimeException( 'Gagal mencatat penutupan periode: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal mencatat penutupan periode.' );
 			}
 			$close_id = (int) $this->wpdb->insert_id;
 

@@ -48,7 +48,8 @@ class PayrollReportServiceTest {
 		( new Migration_027_PayrollDeductionAccounts( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
 
 		$journal       = new JournalService( $wpdb, new NumberingService( $wpdb ) );
-		$this->service = new PayrollService( $wpdb, $journal );
+		// Skenario memakai periode 2027-01/02: injeksi 'hari ini' sesudahnya (0.17.19 menolak proses/kunci periode masa depan).
+		$this->service = new PayrollService( $wpdb, $journal, null, static fn(): string => '2027-03-01' );
 		$this->reports = new PayrollReportService( $this->service );
 		$this->employees = new EmployeeRepository( $wpdb );
 

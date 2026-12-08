@@ -1,19 +1,28 @@
 <?php
 namespace SagaraBaja\Core\Audit;
 
+use SagaraBaja\Core\Helpers\SafeError;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
 }
 
 /**
  * Append-only Audit Logger untuk melacak setiap perubahan kritis (uang, stok, penggajian, penomoran).
+ *
+ * Kegagalan insert audit TIDAK mengubah hasil operasi utama
+ * (return false), tetapi tidak lagi senyap: detailnya (aksi, objek,
+ * last_error) dicatat ke error_log — batch error mentah 0.17.19.
+ * Nilai old/new TIDAK ikut dicatat ke log (bisa berisi data sensitif).
  */
 class AuditLogger {
     private \wpdb $wpdb;
     private string $table_name;
 
     public function __construct( ?\wpdb $wpdb = null ) {
-        global $wpdb;
+        // Tanpa `global $wpdb;` — pernyataan itu menimpa parameter
+        // injeksi dengan global, sehingga wpdb yang diberikan
+        // pemanggil/tes diam-diam diabaikan.
         $this->wpdb = $wpdb ?? $GLOBALS['wpdb'];
         $this->table_name = $this->wpdb->prefix . SB_TABLE_PREFIX . 'audit_logs';
     }
@@ -64,9 +73,31 @@ class AuditLogger {
             '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s'
         ];
 
-        $inserted = $this->wpdb->insert( $this->table_name, $data, $format );
+        try {
+            $inserted = $this->wpdb->insert( $this->table_name, $data, $format );
+        } catch ( \Throwable $e ) {
+            SafeError::logThrowable(
+                $e,
+                "Gagal mencatat audit log (aksi {$data['action']}, objek {$data['object_type']}"
+                . ( $data['object_id'] !== null ? " {$data['object_id']}" : '' ) . ')'
+            );
+            return false;
+        }
 
-        return $inserted ? (int) $this->wpdb->insert_id : false;
+        if ( ! $inserted ) {
+            $context = "Gagal mencatat audit log (aksi {$data['action']}, objek {$data['object_type']}"
+                . ( $data['object_id'] !== null ? " {$data['object_id']}" : '' ) . ')';
+            if ( trim( (string) ( $this->wpdb->last_error ?? '' ) ) !== '' ) {
+                SafeError::logDbError( $this->wpdb, $context );
+            } else {
+                // Insert ditolak tanpa pesan SQL: kegagalannya tetap
+                // harus terlihat di log, tidak senyap.
+                error_log( '[SagaraBaja] ' . $context . ': insert mengembalikan false tanpa pesan SQL.' );
+            }
+            return false;
+        }
+
+        return (int) $this->wpdb->insert_id;
     }
 
     /**

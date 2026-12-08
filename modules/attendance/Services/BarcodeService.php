@@ -1,5 +1,10 @@
 <?php
 namespace SagaraBaja\Modules\Attendance\Services;
+use SagaraBaja\Core\Helpers\SafeError;
+
+use SagaraBaja\Core\Database\WriteGuard;
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -49,9 +54,12 @@ class BarcodeService {
 			'updated_at' => $now,
 		] );
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal menyimpan barcode: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan barcode.' );
 		}
-		return (int) $this->wpdb->insert_id;
+		$id = (int) $this->wpdb->insert_id;
+		ChangeLog::note( 'hr', "Titik absen barcode '{$data['name']}' ditambahkan." );
+		DataVersion::bump( 'hr' );
+		return $id;
 	}
 
 	/**
@@ -76,7 +84,15 @@ class BarcodeService {
 			throw new \InvalidArgumentException( "Nilai barcode '{$clean['value']}' sudah digunakan." );
 		}
 		$clean['updated_at'] = $this->now();
-		$this->wpdb->update( $this->table, $clean, [ 'id' => $id ] );
+		$result = WriteGuard::mustSucceed(
+			$this->wpdb->update( $this->table, $clean, [ 'id' => $id ] ),
+			$this->wpdb,
+			'Gagal mengubah barcode'
+		);
+		if ( $result > 0 ) {
+			ChangeLog::note( 'hr', "Titik absen barcode '{$clean['name']}' diubah." );
+			DataVersion::bump( 'hr' );
+		}
 	}
 
 	/**
@@ -94,7 +110,13 @@ class BarcodeService {
 		if ( $used > 0 ) {
 			throw new \RuntimeException( "Barcode masih dipakai {$used} baris absensi dan tidak dapat dihapus." );
 		}
-		$this->wpdb->delete( $this->table, [ 'id' => $id ] );
+		WriteGuard::mustAffect(
+			$this->wpdb->delete( $this->table, [ 'id' => $id ] ),
+			$this->wpdb,
+			'Gagal menghapus barcode'
+		);
+		ChangeLog::note( 'hr', "Titik absen barcode '{$existing['name']}' dihapus." );
+		DataVersion::bump( 'hr' );
 	}
 
 	public function find( int $id ): ?array {

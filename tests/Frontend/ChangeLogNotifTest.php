@@ -185,6 +185,7 @@ class ChangeLogNotifTest {
 		$hooks = array_column( $GLOBALS['_mock_hooks'], 1 );
 		assert( in_array( 'wp_ajax_sb_notif_mark_read', $hooks, true ), 'Endpoint sb_notif_mark_read harus terdaftar.' );
 
+		$_POST['_ajax_nonce'] = wp_create_nonce( SyncEngine::NONCE_ACTION );
 		try {
 			SyncEngine::ajax_notif_mark_read();
 			assert( false, 'ajax_notif_mark_read harus menjawab JSON (pengecualian tes).' );

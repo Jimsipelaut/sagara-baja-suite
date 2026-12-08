@@ -5,6 +5,7 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -34,6 +35,19 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * - Jenis (kind), cara hitung (calc_type), dan kode TIDAK boleh diubah
  *   bila komponen sudah dipakai — mengubahnya akan mengubah arti nilai
  *   riwayat yang tersimpan. Nama, nilai, dan status aktif boleh diubah.
+ * - Kode 'bpjs' dan 'pph21' adalah kode TERLARANG diubah/dihapus
+ *   (0.17.19): klasifikasi jurnal potongan di PayrollService
+ *   (Hutang BPJS 2103 / Hutang PPh 21 2104 vs Beban Gaji 5102)
+ *   bergantung persis pada kedua kode itu. Mengganti kode 'bpjs'
+ *   menjadi mis. 'bpjs_kesehatan' sebelum komponen dipakai akan
+ *   memindahkan potongannya diam-diam dari hutang titipan ke
+ *   beban gaji; sebaliknya komponen lain tidak boleh mengambil
+ *   kode itu. Komponen berkode terlarang juga tidak boleh diubah
+ *   jenisnya menjadi lembur atau dihapus — nonaktifkan saja bila
+ *   tidak dipakai. Nama, cara hitung, nilai, dan status aktif
+ *   tetap boleh diubah. Membuat ulang kode terlarang sebagai
+ *   potongan tetap boleh (memulihkan seed yang hilang), membuat
+ *   sebagai lembur ditolak.
  * - Kasbon BUKAN komponen: kasbon tetap modul sendiri (tabel +
  *   alur pengajuan/persetujuan/pemotongan) karena itu data transaksional
  *   per karyawan, bukan definisi komponen.
@@ -44,6 +58,13 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 class PayrollComponentService {
 
 	public const KINDS = [ 'potongan', 'lembur' ];
+
+	/**
+	 * Kode komponen yang mengikat klasifikasi jurnal potongan
+	 * (PayrollService::classifyDeductionComponent): 'bpjs' ->
+	 * Hutang BPJS 2103, 'pph21' -> Hutang PPh 21 2104.
+	 */
+	public const RESERVED_DEDUCTION_CODES = [ 'bpjs', 'pph21' ];
 
 	public const CALC_TYPES_BY_KIND = [
 		'potongan' => [ 'manual', 'tetap', 'persen_gaji' ],
@@ -125,6 +146,9 @@ class PayrollComponentService {
 		if ( $this->getComponentByCode( $code ) !== null ) {
 			throw new \InvalidArgumentException( "Kode komponen '{$code}' sudah dipakai." );
 		}
+		if ( in_array( $code, self::RESERVED_DEDUCTION_CODES, true ) && $kind !== 'potongan' ) {
+			throw new \InvalidArgumentException( "Kode komponen '{$code}' adalah kode potongan terlarang diubah (klasifikasi jurnal BPJS/PPh 21) — komponen berkode itu harus berjenis potongan." );
+		}
 
 		$now    = $this->now();
 		$result = $this->wpdb->insert( $this->components, [
@@ -138,7 +162,7 @@ class PayrollComponentService {
 			'updated_at' => $now,
 		] );
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal menyimpan komponen gaji: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan komponen gaji.' );
 		}
 		$id = (int) $this->wpdb->insert_id;
 
@@ -171,10 +195,18 @@ class PayrollComponentService {
 
 		$payload = [];
 		if ( array_key_exists( 'code', $data ) ) {
-			if ( $used ) {
+			$code = $this->normalizeCode( $data['code'] );
+			// 0.17.19: kode terlarang tidak boleh diganti DAN tidak
+			// boleh diambil komponen lain, walau komponen belum
+			// dipakai — klasifikasi jurnal BPJS/PPh 21 bergantung
+			// persis pada kode ini.
+			$old_code = strtolower( trim( (string) ( $row['code'] ?? '' ) ) );
+			if ( $code !== $old_code && ( in_array( $old_code, self::RESERVED_DEDUCTION_CODES, true ) || in_array( $code, self::RESERVED_DEDUCTION_CODES, true ) ) ) {
+				throw new \RuntimeException( "Kode komponen '{$old_code}' tidak dapat diubah menjadi '{$code}': kode 'bpjs' dan 'pph21' terkunci karena menentukan klasifikasi jurnal potongan (Hutang BPJS/PPh 21). Ubah nama atau nonaktifkan komponennya bila tidak dipakai." );
+			}
+			if ( $used && $code !== $old_code ) {
 				throw new \RuntimeException( 'Kode komponen tidak dapat diubah karena komponen sudah dipakai di gaji.' );
 			}
-			$code = $this->normalizeCode( $data['code'] );
 			$same = $this->getComponentByCode( $code );
 			if ( $same !== null && (int) $same['id'] !== $id ) {
 				throw new \InvalidArgumentException( "Kode komponen '{$code}' sudah dipakai." );
@@ -188,17 +220,23 @@ class PayrollComponentService {
 		$kind      = (string) ( $row['kind'] ?? '' );
 		$calc_type = (string) ( $row['calc_type'] ?? '' );
 		if ( array_key_exists( 'kind', $data ) ) {
-			if ( $used ) {
+			$kind = $this->normalizeKind( $data['kind'] );
+			if ( $kind !== (string) ( $row['kind'] ?? '' ) && in_array( strtolower( trim( (string) ( $row['code'] ?? '' ) ) ), self::RESERVED_DEDUCTION_CODES, true ) ) {
+				throw new \RuntimeException( "Jenis komponen '" . (string) ( $row['code'] ?? '' ) . "' tidak dapat diubah: kode itu terkunci sebagai potongan untuk klasifikasi jurnal BPJS/PPh 21." );
+			}
+			if ( $used && $kind !== (string) ( $row['kind'] ?? '' ) ) {
 				throw new \RuntimeException( 'Jenis komponen tidak dapat diubah karena komponen sudah dipakai di gaji.' );
 			}
-			$kind = $this->normalizeKind( $data['kind'] );
 			$payload['kind'] = $kind;
 		}
 		if ( array_key_exists( 'calc_type', $data ) ) {
-			if ( $used ) {
+			$calc_type = $this->normalizeCalcType( $kind, $data['calc_type'] );
+			// Nilai yang sama bukan perubahan (form handler selalu
+			// mengirim kind + calc_type penuh) — hanya perubahan
+			// sungguhan yang ditolak untuk komponen terpakai.
+			if ( $used && $calc_type !== (string) ( $row['calc_type'] ?? '' ) ) {
 				throw new \RuntimeException( 'Cara hitung komponen tidak dapat diubah karena komponen sudah dipakai di gaji.' );
 			}
-			$calc_type = $this->normalizeCalcType( $kind, $data['calc_type'] );
 			$payload['calc_type'] = $calc_type;
 		}
 		if ( array_key_exists( 'calc_value', $data ) ) {
@@ -279,6 +317,9 @@ class PayrollComponentService {
 		$row = $this->getComponent( $id );
 		if ( ! $row ) {
 			throw new \InvalidArgumentException( 'Komponen gaji tidak ditemukan.' );
+		}
+		if ( in_array( strtolower( trim( (string) ( $row['code'] ?? '' ) ) ), self::RESERVED_DEDUCTION_CODES, true ) ) {
+			throw new \RuntimeException( "Komponen '{$row['name']}' berkode '" . (string) ( $row['code'] ?? '' ) . "' tidak dapat dihapus: kode itu terkunci untuk klasifikasi jurnal BPJS/PPh 21. Nonaktifkan saja bila tidak dipakai lagi." );
 		}
 		if ( $this->isComponentUsed( $id ) ) {
 			throw new \RuntimeException( "Komponen '{$row['name']}' sudah dipakai di gaji sehingga tidak dapat dihapus. Nonaktifkan saja bila tidak dipakai lagi." );

@@ -1,8 +1,10 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Repositories;
 
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\SafeError;
 
 /**
  * CustomerRepository
@@ -60,7 +62,7 @@ class CustomerRepository {
 		] );
 
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal menyimpan pelanggan: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan pelanggan.' );
 		}
 
 		// Tangkap insert_id SEKARANG: ChangeLog/DataVersion di bawah
@@ -122,7 +124,7 @@ class CustomerRepository {
 
 		// Kode otomatis; bila balapan dengan pendaftaran lain sampai
 		// kode bentrok, coba lagi dengan kode berikutnya (maks 3 kali).
-		$last_error = null;
+		$last_exception = null;
 		for ( $attempt = 0; $attempt < 3; $attempt++ ) {
 			try {
 				return $this->create( [
@@ -132,13 +134,13 @@ class CustomerRepository {
 					'phone'   => $phone,
 				] );
 			} catch ( \InvalidArgumentException $e ) {
-				$last_error = $e;
+				$last_exception = $e;
 				if ( stripos( $e->getMessage(), 'sudah digunakan' ) === false ) {
 					throw $e;
 				}
 			}
 		}
-		throw $last_error ?? new \RuntimeException( 'Gagal membuat kode pelanggan otomatis.' );
+		throw $last_exception ?? new \RuntimeException( 'Gagal membuat kode pelanggan otomatis.' );
 	}
 
 	/**
@@ -240,7 +242,7 @@ class CustomerRepository {
 		// false = error SQL; 0 = tidak ada baris berubah (bukan error).
 		$result = $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal mengubah data pelanggan: ' . ( $this->wpdb->last_error ?? '' ) );
+			throw SafeError::dbException( $this->wpdb, 'Gagal mengubah data pelanggan.' );
 		}
 
 		ChangeLog::note( 'sales', "Data pelanggan {$name} diubah." );
@@ -305,8 +307,14 @@ class CustomerRepository {
 	 */
 	public function deactivate( int $id ): void {
 		$current = $this->find( $id );
-		$this->wpdb->update( $this->table, [ 'is_active' => 0 ], [ 'id' => $id ] );
-		ChangeLog::note( 'sales', 'Pelanggan ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
-		DataVersion::bump( 'sales' );
+		$result = WriteGuard::mustSucceed(
+			$this->wpdb->update( $this->table, [ 'is_active' => 0 ], [ 'id' => $id ] ),
+			$this->wpdb,
+			'Gagal menonaktifkan pelanggan'
+		);
+		if ( $result > 0 ) {
+			ChangeLog::note( 'sales', 'Pelanggan ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
+			DataVersion::bump( 'sales' );
+		}
 	}
 }

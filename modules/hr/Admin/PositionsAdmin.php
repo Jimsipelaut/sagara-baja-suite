@@ -4,6 +4,8 @@ namespace SagaraBaja\Modules\Hr\Admin;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Auth\Roles;
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Modules\Hr\Repositories\PositionRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -96,6 +98,10 @@ class PositionsAdmin {
 					if ( ! $created ) {
 						throw new \RuntimeException( 'Gagal membuat peran WordPress untuk jabatan ini.' );
 					}
+					// Peran WP baru benar-benar terbuat: bump settings
+					// sekarang (bump 'hr' menyusul dari repository).
+					ChangeLog::note( 'settings', "Peran jabatan '{$name}' dibuat." );
+					DataVersion::bump( 'settings' );
 				}
 
 				$new_id = $repo->create( $name, $plan['role_key'], false );
@@ -123,6 +129,10 @@ class PositionsAdmin {
 					}
 
 					self::sync_position_role( $slug, $name, $plan['caps'] );
+					// Capability peran jabatan sudah tersinkron:
+					// bump settings (bump 'hr' dari repository).
+					ChangeLog::note( 'settings', "Hak akses peran jabatan '{$name}' diubah." );
+					DataVersion::bump( 'settings' );
 				}
 
 				$repo->update( $position_id, $name, $plan['role_key'] );

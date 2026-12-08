@@ -1,6 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Inventory\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
 }
@@ -77,24 +80,47 @@ class UnitConversionService {
             return true;
         }
 
-        // Cek apakah sudah ada
-        $existing = $this->wpdb->get_var( $this->wpdb->prepare(
-            "SELECT id FROM `{$this->table_conversions}` 
-             WHERE from_unit_id = %d AND to_unit_id = %d AND (product_id = %d OR (product_id IS NULL AND %d IS NULL))",
-            $from_id, $to_id, $product_id, $product_id
-        ) );
+        // Cek apakah sudah ada — pencocokan product_id NULL-safe di PHP.
+        // Query lama "(product_id = %d OR (product_id IS NULL AND %d IS
+        // NULL))" tidak pernah cocok untuk konversi global karena
+        // wpdb::prepare mengubah NULL %d menjadi 0, sehingga registrasi
+        // ulang konversi global selalu menyisipkan duplikat dan rasio
+        // yang dipakai convert() tidak deterministik.
+        $product_id = $product_id !== null && $product_id > 0 ? $product_id : null;
+        $existing = null;
+        $rows = $this->wpdb->get_results(
+            "SELECT * FROM `{$this->table_conversions}` ORDER BY id ASC",
+            \ARRAY_A
+        ) ?: [];
+        foreach ( $rows as $row ) {
+            $row_product = ! empty( $row['product_id'] ) ? (int) $row['product_id'] : null;
+            if ( $row_product === $product_id
+                && (int) $row['from_unit_id'] === $from_id
+                && (int) $row['to_unit_id'] === $to_id ) {
+                // Baris tertua yang menang — sama dengan urutan baca
+                // get_ratio(), jadi duplikat lama (bila ada) tidak
+                // membuat hasil berubah-ubah.
+                $existing = (int) $row['id'];
+                break;
+            }
+        }
 
         if ( $existing ) {
-            return (bool) $this->wpdb->update(
+            $updated = (bool) $this->wpdb->update(
                 $this->table_conversions,
                 [ 'multiplier' => $multiplier ],
                 [ 'id' => $existing ],
                 [ '%f' ],
                 [ '%d' ]
             );
+            if ( $updated ) {
+                ChangeLog::note( 'stock', 'Aturan konversi satuan diubah.' );
+                DataVersion::bump( 'stock' );
+            }
+            return $updated;
         }
 
-        return (bool) $this->wpdb->insert(
+        $inserted = (bool) $this->wpdb->insert(
             $this->table_conversions,
             [
                 'product_id'   => $product_id,
@@ -105,17 +131,25 @@ class UnitConversionService {
             ],
             [ '%d', '%d', '%d', '%f', '%s' ]
         );
+        if ( $inserted ) {
+            ChangeLog::note( 'stock', 'Aturan konversi satuan ditambahkan.' );
+            DataVersion::bump( 'stock' );
+        }
+        return $inserted;
     }
 
     /**
      * Dapatkan rasio pengali langsung (1 from_unit = ratio * to_unit).
+     * ORDER BY id ASC: bila duplikat lama masih ada di database, baris
+     * tertua selalu yang dipakai (deterministik); duplikat baru ditolak
+     * MasterDataRepository::save_conversion().
      */
     private function get_ratio( int $from_id, int $to_id, ?int $product_id ): ?float {
         // Prioritas 1: Rasio spesifik barang
         if ( $product_id !== null ) {
             $ratio = $this->wpdb->get_var( $this->wpdb->prepare(
                 "SELECT multiplier FROM `{$this->table_conversions}` 
-                 WHERE product_id = %d AND from_unit_id = %d AND to_unit_id = %d",
+                 WHERE product_id = %d AND from_unit_id = %d AND to_unit_id = %d ORDER BY id ASC LIMIT 1",
                 $product_id, $from_id, $to_id
             ) );
             if ( $ratio !== null ) {
@@ -126,7 +160,7 @@ class UnitConversionService {
         // Prioritas 2: Rasio global standar (product_id IS NULL)
         $ratio = $this->wpdb->get_var( $this->wpdb->prepare(
             "SELECT multiplier FROM `{$this->table_conversions}` 
-             WHERE product_id IS NULL AND from_unit_id = %d AND to_unit_id = %d",
+             WHERE product_id IS NULL AND from_unit_id = %d AND to_unit_id = %d ORDER BY id ASC LIMIT 1",
             $from_id, $to_id
         ) );
 

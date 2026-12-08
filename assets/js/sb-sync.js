@@ -19,6 +19,7 @@
     'use strict';
     var cfg = window.SB_SYNC || {};
     var ajaxUrl = cfg.ajaxUrl || '/wp-admin/admin-ajax.php';
+    var syncNonce = cfg.nonce || '';
     var interval = parseInt(cfg.interval, 10) || 20000;
     var knownVersions = cfg.versions || {};
     var myUserId = parseInt(cfg.userId, 10) || 0;
@@ -59,9 +60,16 @@
         return Object.keys(mods);
     }
 
+    // post() hanya untuk tiga endpoint sinkron (sb_data_versions,
+    // sb_fe_fragment, sb_notif_mark_read) yang wajib nonce sb_sync.
+    // Pengiriman form data-sb-form TIDAK lewat sini dan tidak boleh
+    // ditambahi nonce ini: check_ajax_referer() membaca _ajax_nonce
+    // lebih dulu daripada _wpnonce form, jadi nonce sinkron akan
+    // menimpa nonce form yang sebenarnya.
     function post(data) {
         var fd = new FormData();
         Object.keys(data).forEach(function (k) { fd.append(k, data[k]); });
+        fd.append('_ajax_nonce', syncNonce);
         fd.append('sb_client_id', clientId);
         fd.append('sb_since_event', String(lastEventId));
         return fetch(ajaxUrl, { method: 'POST', body: fd, credentials: 'same-origin' })

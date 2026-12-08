@@ -167,7 +167,7 @@ class PayrollAdmin {
 		$service     = new PayrollService();
 
 		try {
-			$id = $service->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id );
+			$id = $service->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id() );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'overtime' ] );
 		}
@@ -213,7 +213,7 @@ class PayrollAdmin {
 		$service      = new PayrollService();
 
 		try {
-			$id = $service->requestCashAdvance( $employee_id, $amount, $request_date, $reason );
+			$id = $service->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id() );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'advances' ] );
 		}

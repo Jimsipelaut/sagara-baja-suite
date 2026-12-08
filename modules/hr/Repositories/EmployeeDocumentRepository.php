@@ -1,7 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Hr\Repositories;
 
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -90,7 +92,7 @@ class EmployeeDocumentRepository {
 		] );
 
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal menyimpan dokumen karyawan: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan dokumen karyawan.' );
 		}
 
 		$id = (int) $this->wpdb->insert_id;
@@ -143,7 +145,11 @@ class EmployeeDocumentRepository {
 			return null;
 		}
 
-		$this->wpdb->delete( $this->table, [ 'id' => $id ] );
+		WriteGuard::mustAffect(
+			$this->wpdb->delete( $this->table, [ 'id' => $id ] ),
+			$this->wpdb,
+			'Gagal menghapus dokumen karyawan'
+		);
 
 		( new EmployeeHistoryRepository( $this->wpdb ) )->record(
 			(int) $doc['employee_id'],

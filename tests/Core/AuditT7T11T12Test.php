@@ -50,7 +50,8 @@ class AuditT7T11T12Test {
 
 		$this->journal   = new JournalService( $wpdb, new NumberingService( $wpdb ) );
 		$this->stock     = new StockService( $wpdb );
-		$this->payroll   = new PayrollService( $wpdb, $this->journal );
+		// Skenario memakai periode 2027-01/02: injeksi 'hari ini' sesudahnya (0.17.19 menolak proses/kunci periode masa depan).
+		$this->payroll   = new PayrollService( $wpdb, $this->journal, null, static fn(): string => '2027-03-01' );
 		$this->employees = new EmployeeRepository( $wpdb );
 
 		// Stok awal produk 1: 100 batang (mutasi seed, bukan adjust).

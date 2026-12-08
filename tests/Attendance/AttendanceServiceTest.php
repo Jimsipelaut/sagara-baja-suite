@@ -290,7 +290,13 @@ class AttendanceServiceTest {
 		assert( (int) $c['hadir'] === 3, "Karyawan C harus hadir 3 hari. Didapat: {$c['hadir']}" );
 		assert( (int) $c['terlambat'] === 0, "Karyawan C masuk tepat 08:00, tidak boleh dihitung terlambat. Didapat: {$c['terlambat']}" );
 
-		assert( ! isset( $by_id[ $this->b ] ), 'Karyawan B yang nonaktif tidak boleh muncul di rekap.' );
+		// 0.17.19 batch B: B dinonaktifkan di tengah bulan rekap
+		// ini (tanggal nonaktif = hari ini), jadi hari aktifnya
+		// tetap ter-rekap — sebelumnya ia hilang dari rekap.
+		// Karyawan yang nonaktif SEBELUM bulan rekap tetap tidak
+		// muncul (lihat AuditSedangBJabatanHrTest).
+		assert( isset( $by_id[ $this->b ] ), 'Karyawan B yang nonaktif tengah bulan harus tetap muncul di rekap.' );
+		assert( (int) $by_id[ $this->b ]['is_active'] === 0, 'Baris rekap B harus menandai status nonaktif.' );
 
 		try {
 			$this->service->monthlyRecap( 2026, 13 );

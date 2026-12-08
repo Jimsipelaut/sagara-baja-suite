@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Inventory\Admin;
 
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
@@ -67,8 +68,20 @@ class InventoryAdmin {
 
         check_admin_referer( 'sb_seed_dummy_action', 'sb_seed_dummy_nonce' );
 
-        $seeder = new DummyDataSeeder();
-        $seeder->run();
+        // Kegagalan seeder (termasuk TypeError) tidak boleh menjadi
+        // halaman error WordPress: kembali ke daftar dengan pesan
+        // bersih (notice ?error= sudah dirender halaman ini), detail
+        // teknisnya ke error_log (batch error mentah).
+        try {
+            ( new DummyDataSeeder() )->run();
+        } catch ( \Throwable $e ) {
+            SafeError::logThrowable( $e, 'Gagal memuat data dummy material bangunan' );
+            wp_safe_redirect( add_query_arg(
+                [ 'page' => 'sb-products', 'error' => SafeError::publicMessage( $e, 'Gagal memuat data dummy material bangunan. Coba lagi; bila berulang, hubungi pengelola.' ) ],
+                admin_url( 'admin.php' )
+            ) );
+            exit;
+        }
 
         wp_safe_redirect( add_query_arg( [ 'page' => 'sb-products', 'seeded' => '1' ], admin_url( 'admin.php' ) ) );
         exit;

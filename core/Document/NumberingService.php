@@ -4,6 +4,7 @@ namespace SagaraBaja\Core\Document;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -112,7 +113,18 @@ class NumberingService {
 
         } catch ( \Throwable $e ) {
             Transaction::rollback( $this->wpdb );
-            throw new \RuntimeException( "Gagal menerbitkan nomor dokumen: " . $e->getMessage(), 0, $e );
+            // Jangan meneruskan pesan mentah Throwable non-domain
+            // (TypeError dsb) ke user lewat RuntimeException baru:
+            // detailnya ke error_log, pesannya bersih (error mentah).
+            SafeError::logThrowable( $e, 'Gagal menerbitkan nomor dokumen' );
+            $known = $e instanceof \InvalidArgumentException || $e instanceof \RuntimeException;
+            throw new \RuntimeException(
+                $known
+                    ? 'Gagal menerbitkan nomor dokumen: ' . $e->getMessage()
+                    : 'Gagal menerbitkan nomor dokumen. Coba lagi; bila berulang, hubungi pengelola.',
+                0,
+                $e
+            );
         }
     }
 
