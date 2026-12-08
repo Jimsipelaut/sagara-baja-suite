@@ -26,7 +26,6 @@ class EmployeeRepository {
 	private string $table;
 
 	public function __construct( ?\wpdb $wpdb = null ) {
-		global $wpdb;
 		$this->wpdb  = $wpdb ?? $GLOBALS['wpdb'];
 		$this->table = $this->wpdb->prefix . 'sb_employees';
 	}
@@ -293,7 +292,15 @@ class EmployeeRepository {
 			$changes['base_salary'] = [ (string) (int) ( $current['base_salary'] ?? 0 ), (string) (int) $payload['base_salary'] ];
 		}
 
-		$affected = (int) $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
+		// 0.17.14 (T10): kegagalan tulis tidak boleh senyap — tanpa
+		// ini update yang gagal SQL tetap mengirim notifikasi
+		// "berhasil" (skema tertinggal adalah pemicu khasnya).
+		// false = error SQL; 0 = tidak ada baris berubah (bukan error).
+		$result = $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
+		if ( $result === false ) {
+			throw new \RuntimeException( 'Gagal mengubah data karyawan: ' . ( $this->wpdb->last_error ?? '' ) );
+		}
+		$affected = (int) $result;
 
 		if ( $affected > 0 && $changes !== [] ) {
 			$history = new EmployeeHistoryRepository( $this->wpdb );

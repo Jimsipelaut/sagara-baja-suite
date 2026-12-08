@@ -22,6 +22,10 @@ require_once __DIR__ . '/Core/MoneyFormatTest.php';
 require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
 require_once __DIR__ . '/Core/AccessControlTest.php';
 
+// 0.17.14 Perbaikan T10+T2+T1 audit logika (migrasi gagal keras,
+// kunci wp-admin Driver/Kenek/jabatan, bayar hutang gaji & titipan)
+require_once __DIR__ . '/Core/AuditT10T2T1Test.php';
+
 // Sprint 1 Inventory Test Suites
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
 require_once __DIR__ . '/Inventory/StockServiceTest.php';
@@ -182,6 +186,7 @@ $tests = [
     'PayrollComponent'     => new \SagaraBaja\Tests\Payroll\PayrollComponentTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
+    'AuditT10T2T1'         => new \SagaraBaja\Tests\Core\AuditT10T2T1Test(),
     'DashboardFrontend'    => new \SagaraBaja\Tests\Frontend\DashboardFrontendTest(),
     'SalesFrontend'        => new \SagaraBaja\Tests\Frontend\SalesFrontendTest(),
     'StockFrontend'        => new \SagaraBaja\Tests\Frontend\StockFrontendTest(),

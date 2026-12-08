@@ -234,9 +234,18 @@ class CustomerRepository {
 			$payload['discount_pct'] = $discount_pct;
 		}
 
+		// 0.17.14 (T10): kegagalan tulis tidak boleh senyap — tanpa
+		// ini update yang gagal SQL tetap mengirim notifikasi
+		// "berhasil" (skema tertinggal adalah pemicu khasnya).
+		// false = error SQL; 0 = tidak ada baris berubah (bukan error).
+		$result = $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
+		if ( $result === false ) {
+			throw new \RuntimeException( 'Gagal mengubah data pelanggan: ' . ( $this->wpdb->last_error ?? '' ) );
+		}
+
 		ChangeLog::note( 'sales', "Data pelanggan {$name} diubah." );
 		DataVersion::bump( 'sales' );
-		return (int) $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
+		return (int) $result;
 	}
 
 	/**

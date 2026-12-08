@@ -6,6 +6,7 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Accounting\Services\CashBankService;
 use SagaraBaja\Modules\Accounting\Services\ExpenseService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Modules\Accounting\Services\PayablePaymentService;
 use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
 
@@ -35,6 +36,7 @@ class AccountingAdmin {
 
 	private CashBankService $cash_bank;
 	private ExpenseService $expense_service;
+	private PayablePaymentService $payable_service;
 	private JournalService $journal;
 	private ReportService $reports;
 	private PeriodService $periods;
@@ -44,19 +46,23 @@ class AccountingAdmin {
 		ExpenseService $expense_service,
 		JournalService $journal,
 		?ReportService $reports = null,
-		?PeriodService $periods = null
+		?PeriodService $periods = null,
+		?PayablePaymentService $payable_service = null
 	) {
 		$this->cash_bank       = $cash_bank;
 		$this->expense_service = $expense_service;
 		$this->journal         = $journal;
 		$this->reports         = $reports;
 		$this->periods         = $periods;
+		$this->payable_service = $payable_service
+			?? new PayablePaymentService( $GLOBALS['wpdb'], $journal );
 	}
 
 	public static function register(): void {
 		$instance = self::boot();
 		add_action( 'admin_menu', [ $instance, 'addMenus' ] );
 		add_action( 'admin_post_sb_record_expense', [ $instance, 'handleRecordExpense' ] );
+		add_action( 'admin_post_sb_pay_payable', [ $instance, 'handlePayPayable' ] );
 		add_action( 'admin_post_sb_close_period', [ $instance, 'handleClosePeriod' ] );
 	}
 
@@ -66,9 +72,10 @@ class AccountingAdmin {
 		$journal   = new JournalService( $wpdb, $numbering );
 		$cash_bank = new CashBankService( $wpdb, $journal );
 		$expenses  = new ExpenseService( $wpdb, $journal );
+		$payables  = new PayablePaymentService( $wpdb, $journal );
 		$periods   = new PeriodService( $wpdb, $journal );
 		$reports   = new ReportService( $wpdb, $journal, $periods );
-		return new self( $cash_bank, $expenses, $journal, $reports, $periods );
+		return new self( $cash_bank, $expenses, $journal, $reports, $periods, $payables );
 	}
 
 	// ── Menu ─────────────────────────────────────────────────────────────────
@@ -109,6 +116,7 @@ class AccountingAdmin {
 		}
 
 		$just_recorded = isset( $_GET['expense'] ) && $_GET['expense'] === '1';
+		$just_paid     = isset( $_GET['payable'] ) && $_GET['payable'] === '1';
 		$error         = isset( $_GET['expense_error'] ) ? sanitize_text_field( wp_unslash( $_GET['expense_error'] ) ) : '';
 
 		echo '<div class="wrap"><h1>Kas &amp; Bank</h1>';
@@ -116,6 +124,9 @@ class AccountingAdmin {
 
 		if ( $just_recorded ) {
 			echo '<div class="notice notice-success is-dismissible"><p>Biaya operasional berhasil dicatat.</p></div>';
+		}
+		if ( $just_paid ) {
+			echo '<div class="notice notice-success is-dismissible"><p>Pembayaran hutang berhasil dicatat.</p></div>';
 		}
 		if ( $error !== '' ) {
 			echo '<div class="notice notice-error is-dismissible"><p>' . esc_html( $error ) . '</p></div>';
@@ -194,6 +205,40 @@ class AccountingAdmin {
 			echo '</form>';
 		} else {
 			echo '<p>Anda hanya bisa melihat — pencatatan biaya butuh hak kelola jurnal.</p>';
+		}
+
+		// Formulir bayar hutang gaji & titipan (0.17.14, T1 audit
+		// logika) — hanya hak kelola jurnal, sama seperti biaya.
+		if ( current_user_can( 'sb_manage_journal' ) ) {
+			$payable_balances = $this->payable_service->payableBalances();
+			echo '<h2>Bayar Hutang Gaji &amp; Titipan</h2>';
+			echo '<p class="description">Pelunasan Hutang Gaji (2102), Hutang BPJS (2103), dan Hutang PPh 21 (2104) dari Kas/Bank. Sisa hutang adalah saldo jurnal saat ini; pembayaran melebihi sisa ditolak.</p>';
+			echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>Akun Hutang</th><th>Sisa Hutang</th></tr></thead><tbody>';
+			if ( empty( $payable_balances ) ) {
+				echo '<tr><td colspan="2">Akun hutang gaji/titipan belum ada di bagan akun.</td></tr>';
+			}
+			foreach ( $payable_balances as $entry ) {
+				echo '<tr>';
+				echo '<td>' . esc_html( $entry['account']['code'] . ' — ' . $entry['account']['name'] ) . '</td>';
+				echo '<td><strong>Rp ' . esc_html( number_format( (int) $entry['outstanding'], 0, ',', '.' ) ) . '</strong></td>';
+				echo '</tr>';
+			}
+			echo '</tbody></table>';
+			$nonce = wp_create_nonce( 'sb_pay_payable' );
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:600px;margin-top:12px">';
+			echo '<input type="hidden" name="action" value="sb_pay_payable">';
+			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
+			echo '<p><label>Tanggal:</label><br><input type="date" name="date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
+			echo '<p><label>Akun Hutang:</label><br><select name="account_code" required>';
+			foreach ( $payable_balances as $entry ) {
+				echo '<option value="' . esc_attr( $entry['account']['code'] ) . '">' . esc_html( $entry['account']['code'] . ' — ' . $entry['account']['name'] . ' (sisa Rp ' . number_format( (int) $entry['outstanding'], 0, ',', '.' ) . ')' ) . '</option>';
+			}
+			echo '</select></p>';
+			echo '<p><label>Jumlah (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" placeholder="Rp 0" required></p>';
+			echo '<p><label>Sumber Dana:</label><br><select name="source"><option value="bank">Bank</option><option value="kas">Kas</option></select></p>';
+			echo '<p><label>Keterangan:</label><br><input type="text" name="description" style="width:400px" required></p>';
+			echo '<button type="submit" class="button button-primary">Catat Pembayaran Hutang</button>';
+			echo '</form>';
 		}
 
 		echo '</div>';
@@ -544,6 +589,28 @@ class AccountingAdmin {
 			] );
 			// Audit log jurnal sudah dicatat di dalam JournalService::post() — tidak diulang di sini.
 			wp_redirect( admin_url( 'admin.php?page=sb-cash-bank&expense=1' ) );
+		} catch ( \Throwable $e ) {
+			wp_redirect( admin_url( 'admin.php?page=sb-cash-bank&expense_error=' . urlencode( $e->getMessage() ) ) );
+		}
+		exit;
+	}
+
+	public function handlePayPayable(): void {
+		if ( ! current_user_can( 'sb_manage_journal' ) ) {
+			wp_die( 'Akses ditolak.', 403 );
+		}
+		check_admin_referer( 'sb_pay_payable' );
+
+		try {
+			$this->payable_service->recordPayment( [
+				'date'         => sanitize_text_field( $_POST['date'] ?? '' ),
+				'account_code' => sanitize_text_field( $_POST['account_code'] ?? '' ),
+				'amount'       => MoneyFormat::parse_post_money( $_POST['amount'] ?? 0 ),
+				'source'       => sanitize_text_field( $_POST['source'] ?? '' ),
+				'description'  => sanitize_text_field( $_POST['description'] ?? '' ),
+				'created_by'   => get_current_user_id(),
+			] );
+			wp_redirect( admin_url( 'admin.php?page=sb-cash-bank&payable=1' ) );
 		} catch ( \Throwable $e ) {
 			wp_redirect( admin_url( 'admin.php?page=sb-cash-bank&expense_error=' . urlencode( $e->getMessage() ) ) );
 		}

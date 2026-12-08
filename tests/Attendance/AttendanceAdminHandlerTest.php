@@ -16,9 +16,10 @@ use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
  * employee_id POST (identitas selalu dari akun login); scan tanpa
  * redirect_to menolak akun belum tertaut; scan wp-admin oleh pemegang
  * MANAGE_EMPLOYEES atas nama karyawan lain tetap jalan; alur scan
- * front-end normal tetap jalan; check-in/out manual atas nama orang
- * lain ditolak untuk non-manajer (diri sendiri boleh, akun belum
- * tertaut ditolak, manajer boleh); ekspor CSV ditolak tanpa
+ * front-end normal tetap jalan; check-in/out manual (0.17.14, T2)
+ * hanya pemegang MANAGE_EMPLOYEES — non-manajer ditolak walau untuk
+ * diri sendiri (jalur backdate), manajer boleh untuk siapa pun;
+ * ekspor CSV ditolak tanpa
  * sb_view_employees; pengajuan izin/cuti atas nama rekan ditolak
  * untuk non-manajer (diri sendiri boleh, manajer dan penyetuju
  * boleh).
@@ -60,12 +61,10 @@ class AttendanceAdminHandlerTest {
 		$this->test_scan_tanpa_redirect_menolak_akun_belum_tertaut();
 		$this->test_scan_wp_admin_manajer_boleh_untuk_orang_lain();
 		$this->test_scan_frontend_normal_tetap_jalan();
-		$this->test_checkin_manual_untuk_orang_lain_ditolak();
-		$this->test_checkin_manual_diri_sendiri_boleh();
-		$this->test_checkout_manual_untuk_orang_lain_ditolak();
-		$this->test_checkout_manual_diri_sendiri_boleh();
-		$this->test_checkin_manual_manajer_untuk_orang_lain_boleh();
-		$this->test_checkin_manual_akun_belum_tertaut_ditolak();
+		$this->test_checkin_manual_nonmanajer_ditolak();
+		$this->test_checkin_manual_manajer_boleh();
+		$this->test_checkout_manual_nonmanajer_ditolak();
+		$this->test_checkout_manual_manajer_boleh();
 		$this->test_export_ditolak_tanpa_sb_view_employees();
 		$this->test_izin_untuk_rekan_ditolak();
 		$this->test_izin_diri_sendiri_boleh();
@@ -235,82 +234,69 @@ class AttendanceAdminHandlerTest {
 		echo "  [PASS] test_scan_frontend_normal_tetap_jalan\n";
 	}
 
-	public function test_checkin_manual_untuk_orang_lain_ditolak(): void {
-		// F5: non-manajer check-in manual atas nama Sari ditolak.
+	public function test_checkin_manual_nonmanajer_ditolak(): void {
+		// T2 (0.17.14): check-in manual hanya manajer/HR. Non-manajer
+		// ditolak wp_die — untuk orang lain MAUPUN diri sendiri
+		// (checkin_at bebas = absensi backdate).
 		$this->resetRequest();
 		$this->loginAsEmployee();
 		$out = $this->post_checkin( [ 'employee_id' => $this->other_id, 'checkin_at' => '2026-12-10T07:30' ] );
-		assert( isset( $out['redirect'] ), 'Penolakan harus redirect dengan pesan error, bukan wp_die.' );
-		$params = $this->redirect_params( $out['redirect'] );
-		assert( str_contains( (string) ( $params['error'] ?? '' ), 'diri sendiri' ), 'Pesan penolakan harus menyebut hanya untuk diri sendiri. Didapat: ' . $out['redirect'] );
+		assert( isset( $out['die'] ), 'Check-in manual non-manajer atas nama orang lain harus wp_die.' );
 		assert( $this->service->getDay( $this->other_id, '2026-12-10' ) === null, 'Sari tidak boleh punya baris absen 2026-12-10 dari percobaan ini.' );
-		echo "  [PASS] test_checkin_manual_untuk_orang_lain_ditolak\n";
-	}
 
-	public function test_checkin_manual_diri_sendiri_boleh(): void {
 		$this->resetRequest();
 		$this->loginAsEmployee();
 		$out = $this->post_checkin( [ 'checkin_at' => '2026-12-10T07:30' ] );
-		assert( isset( $out['redirect'] ), 'Check-in diri sendiri harus redirect, bukan wp_die.' );
+		assert( isset( $out['die'] ), 'Check-in manual non-manajer untuk diri sendiri juga harus wp_die (backdate).' );
+		assert( str_contains( (string) $out['die'], 'wewenang' ), 'Pesan wp_die harus menyebut wewenang. Didapat: ' . ( $out['die'] ?? '' ) );
+		assert( $this->service->getDay( $this->linked_id, '2026-12-10' ) === null, 'Budi tidak boleh punya baris absen manual 2026-12-10.' );
+		echo "  [PASS] test_checkin_manual_nonmanajer_ditolak\n";
+	}
+
+	public function test_checkin_manual_manajer_boleh(): void {
+		// Manajer mencatat manual untuk Budi (2026-12-10) dan Sari
+		// (2026-12-11) — jam bebas memang hak manajer/HR.
+		$this->resetRequest();
+		$this->loginAsManager();
+		$out = $this->post_checkin( [ 'checkin_at' => '2026-12-10T07:30' ] );
+		assert( isset( $out['redirect'] ), 'Check-in manajer harus redirect, bukan wp_die.' );
 		$params = $this->redirect_params( $out['redirect'] );
 		assert( ( $params['notice'] ?? '' ) === 'checkedin', 'Check-in harus notice=checkedin. Didapat: ' . $out['redirect'] );
-
 		$day = $this->service->getDay( $this->linked_id, '2026-12-10' );
 		assert( $day !== null && $day['check_in'] === '2026-12-10 07:30:00', 'Jam masuk Budi 2026-12-10 harus tersimpan.' );
 		assert( $day['method'] === 'manual', "Method harus 'manual'." );
-		echo "  [PASS] test_checkin_manual_diri_sendiri_boleh\n";
-	}
 
-	public function test_checkout_manual_untuk_orang_lain_ditolak(): void {
-		// F5: non-manajer check-out manual atas nama Sari ditolak.
-		$this->resetRequest();
-		$this->loginAsEmployee();
-		$out = $this->post_checkout( [ 'employee_id' => $this->other_id, 'checkout_at' => '2026-12-10T17:00' ] );
-		assert( isset( $out['redirect'] ), 'Penolakan harus redirect dengan pesan error, bukan wp_die.' );
-		$params = $this->redirect_params( $out['redirect'] );
-		assert( str_contains( (string) ( $params['error'] ?? '' ), 'diri sendiri' ), 'Pesan penolakan harus menyebut hanya untuk diri sendiri. Didapat: ' . $out['redirect'] );
-		assert( $this->service->getDay( $this->other_id, '2026-12-10' ) === null, 'Sari tidak boleh punya baris absen 2026-12-10 dari percobaan ini.' );
-		echo "  [PASS] test_checkout_manual_untuk_orang_lain_ditolak\n";
-	}
-
-	public function test_checkout_manual_diri_sendiri_boleh(): void {
-		$this->resetRequest();
-		$this->loginAsEmployee();
-		$out = $this->post_checkout( [ 'checkout_at' => '2026-12-10T17:00' ] );
-		assert( isset( $out['redirect'] ), 'Check-out diri sendiri harus redirect, bukan wp_die.' );
-		$params = $this->redirect_params( $out['redirect'] );
-		assert( ( $params['notice'] ?? '' ) === 'checkedout', 'Check-out harus notice=checkedout. Didapat: ' . $out['redirect'] );
-
-		$day = $this->service->getDay( $this->linked_id, '2026-12-10' );
-		assert( $day !== null && $day['check_out'] === '2026-12-10 17:00:00', 'Jam pulang Budi 2026-12-10 harus tersimpan.' );
-		echo "  [PASS] test_checkout_manual_diri_sendiri_boleh\n";
-	}
-
-	public function test_checkin_manual_manajer_untuk_orang_lain_boleh(): void {
 		$this->resetRequest();
 		$this->loginAsManager();
 		$out = $this->post_checkin( [ 'employee_id' => $this->other_id, 'checkin_at' => '2026-12-11T07:30' ] );
-		assert( isset( $out['redirect'] ), 'Check-in manajer harus redirect, bukan wp_die.' );
+		assert( isset( $out['redirect'] ), 'Check-in manajer untuk orang lain harus redirect, bukan wp_die.' );
 		$params = $this->redirect_params( $out['redirect'] );
 		assert( ( $params['notice'] ?? '' ) === 'checkedin', 'Check-in Sari oleh manajer harus notice=checkedin. Didapat: ' . $out['redirect'] );
-
 		$day = $this->service->getDay( $this->other_id, '2026-12-11' );
 		assert( $day !== null && $day['check_in'] === '2026-12-11 07:30:00', 'Jam masuk Sari 2026-12-11 harus tersimpan.' );
-		echo "  [PASS] test_checkin_manual_manajer_untuk_orang_lain_boleh\n";
+		echo "  [PASS] test_checkin_manual_manajer_boleh\n";
 	}
 
-	public function test_checkin_manual_akun_belum_tertaut_ditolak(): void {
-		$this->employees->update( $this->linked_id, [ 'user_id' => null ] );
-
+	public function test_checkout_manual_nonmanajer_ditolak(): void {
 		$this->resetRequest();
 		$this->loginAsEmployee();
-		$out = $this->post_checkin( [ 'checkin_at' => '2026-12-10T07:30' ] );
-		assert( isset( $out['redirect'] ), 'Penolakan akun belum tertaut harus redirect, bukan wp_die.' );
-		$params = $this->redirect_params( $out['redirect'] );
-		assert( str_contains( (string) ( $params['error'] ?? '' ), 'ditautkan' ), 'Pesan penolakan harus menyebut akun belum ditautkan. Didapat: ' . $out['redirect'] );
+		$out = $this->post_checkout( [ 'checkout_at' => '2026-12-10T17:00' ] );
+		assert( isset( $out['die'] ), 'Check-out manual non-manajer harus wp_die.' );
+		$day = $this->service->getDay( $this->linked_id, '2026-12-10' );
+		assert( $day !== null && empty( $day['check_out'] ), 'Jam pulang Budi tidak boleh terisi dari percobaan non-manajer.' );
+		echo "  [PASS] test_checkout_manual_nonmanajer_ditolak\n";
+	}
 
-		$this->employees->update( $this->linked_id, [ 'user_id' => 1 ] );
-		echo "  [PASS] test_checkin_manual_akun_belum_tertaut_ditolak\n";
+	public function test_checkout_manual_manajer_boleh(): void {
+		$this->resetRequest();
+		$this->loginAsManager();
+		$out = $this->post_checkout( [ 'checkout_at' => '2026-12-10T17:00' ] );
+		assert( isset( $out['redirect'] ), 'Check-out manajer harus redirect, bukan wp_die.' );
+		$params = $this->redirect_params( $out['redirect'] );
+		assert( ( $params['notice'] ?? '' ) === 'checkedout', 'Check-out harus notice=checkedout. Didapat: ' . $out['redirect'] );
+		$day = $this->service->getDay( $this->linked_id, '2026-12-10' );
+		assert( $day !== null && $day['check_out'] === '2026-12-10 17:00:00', 'Jam pulang Budi 2026-12-10 harus tersimpan.' );
+		echo "  [PASS] test_checkout_manual_manajer_boleh\n";
 	}
 
 	public function test_export_ditolak_tanpa_sb_view_employees(): void {

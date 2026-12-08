@@ -7,44 +7,106 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 
 /**
  * Migration runner otomatis untuk tabel-tabel Sagara Baja Suite berawalan prefix `sb_`.
+ *
+ * 0.17.14 (T10 audit logika 8 Des 2026): migrasi yang gagal SQL kini
+ * GAGAL KERAS — sesudah tiap up() last_error diperiksa; bila ada error,
+ * migrasi TIDAK dicatat terpasang dan run() berhenti dengan
+ * RuntimeException (nama migrasi + pesan SQL), sehingga aktivasi
+ * berikutnya mencoba lagi. Sebelumnya migrasi gagal tetap dicatat
+ * sukses dan tidak pernah dicoba lagi (akar kelas error
+ * "Unknown column 'created_by'").
+ *
+ * pending_migrations() dipakai penjaga versi skema runtime
+ * (Plugin::schema_guard_notice): kode lebih baru dari skema DB
+ * menampilkan banner admin, bukan gagal senyap.
  */
 class Migrator {
     private \wpdb $wpdb;
     private string $prefix;
+    private string $migrations_dir;
 
-    public function __construct( ?\wpdb $wpdb = null ) {
-        global $wpdb;
+    /**
+     * @param string|null $migrations_dir Direktori file migrasi
+     *        (bawaan: core/Database/Migrations di plugin). Parameter
+     *        ini ada agar tes bisa memakai direktori sementara.
+     */
+    public function __construct( ?\wpdb $wpdb = null, ?string $migrations_dir = null ) {
         $this->wpdb = $wpdb ?? $GLOBALS['wpdb'];
         $this->prefix = $this->wpdb->prefix . SB_TABLE_PREFIX;
+        $this->migrations_dir = $migrations_dir !== null
+            ? rtrim( $migrations_dir, '/' ) . '/'
+            : SB_PLUGIN_DIR . 'core/Database/Migrations/';
+    }
+
+    /**
+     * Nama kelas semua file migrasi yang ada, terurut.
+     *
+     * @return string[]
+     */
+    public function available_migrations(): array {
+        $files = glob( $this->migrations_dir . '*.php' );
+        if ( ! is_array( $files ) ) {
+            return [];
+        }
+        sort( $files );
+        return array_map(
+            static fn( string $file ): string => pathinfo( $file, PATHINFO_FILENAME ),
+            $files
+        );
+    }
+
+    /**
+     * Migrasi yang ada di kode tapi belum tercatat terpasang di DB.
+     * Tidak membuat tabel apa pun — aman dipanggil di runtime untuk
+     * penjaga versi skema. Bila tabel pelacak belum ada, semua
+     * migrasi dianggap tertunda.
+     *
+     * @return string[]
+     */
+    public function pending_migrations(): array {
+        $applied = $this->get_applied_migrations();
+        return array_values( array_diff( $this->available_migrations(), $applied ) );
     }
 
     /**
      * Jalankan migrasi yang belum terpasang.
+     *
+     * @return string[] Nama migrasi yang baru dijalankan.
+     * @throws \RuntimeException Bila satu migrasi gagal SQL — migrasi
+     *         itu tidak dicatat terpasang dan migrasi berikutnya
+     *         tidak dijalankan.
      */
     public function run(): array {
         $this->ensure_versions_table();
 
-        $applied = $this->get_applied_migrations();
-        $migration_files = glob( SB_PLUGIN_DIR . 'core/Database/Migrations/*.php' );
-        sort( $migration_files );
-
         $executed = [];
 
-        foreach ( $migration_files as $file ) {
-            $class_name = pathinfo( $file, PATHINFO_FILENAME );
-            if ( in_array( $class_name, $applied, true ) ) {
-                continue;
-            }
-
-            require_once $file;
+        foreach ( $this->pending_migrations() as $class_name ) {
+            require_once $this->migrations_dir . $class_name . '.php';
             $full_class = "SagaraBaja\\Core\\Database\\Migrations\\{$class_name}";
-            if ( class_exists( $full_class ) ) {
-                $migration = new $full_class( $this->wpdb, $this->prefix );
-                $migration->up();
-
-                $this->record_applied( $class_name );
-                $executed[] = $class_name;
+            if ( ! class_exists( $full_class ) ) {
+                throw new \RuntimeException(
+                    "Migrasi {$class_name} gagal: kelas {$full_class} tidak ditemukan di file migrasi."
+                );
             }
+
+            $migration = new $full_class( $this->wpdb, $this->prefix );
+            $migration->up();
+
+            // T10: periksa error SQL SEBELUM mencatat terpasang.
+            // wpdb mengosongkan last_error di awal tiap query, jadi
+            // nilai di sini adalah error query terakhir up() — atau
+            // kosong bila up() bersih.
+            $error = trim( (string) ( $this->wpdb->last_error ?? '' ) );
+            if ( $error !== '' ) {
+                throw new \RuntimeException(
+                    "Migrasi {$class_name} gagal dan TIDAK dicatat terpasang: {$error} "
+                    . 'Perbaiki penyebabnya lalu nonaktifkan dan aktifkan lagi plugin untuk mencoba ulang.'
+                );
+            }
+
+            $this->record_applied( $class_name );
+            $executed[] = $class_name;
         }
 
         return $executed;
@@ -52,6 +114,8 @@ class Migrator {
 
     /**
      * Pastikan tabel pelacak versi schema ada.
+     *
+     * @throws \RuntimeException Bila tabel pelacak gagal dibuat.
      */
     private function ensure_versions_table(): void {
         $table_name = $this->prefix . 'schema_versions';
@@ -65,8 +129,23 @@ class Migrator {
             UNIQUE KEY `uq_version` (`version`)
         ) {$charset_collate};";
 
-        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
-        dbDelta( $sql );
+        if ( ! function_exists( 'dbDelta' ) && defined( 'ABSPATH' ) && file_exists( ABSPATH . 'wp-admin/includes/upgrade.php' ) ) {
+            require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        }
+        if ( function_exists( 'dbDelta' ) ) {
+            dbDelta( $sql );
+        } else {
+            // Di luar WordPress (suite tes): CREATE TABLE IF NOT
+            // EXISTS yang sama lewat query langsung.
+            $this->wpdb->query( $sql );
+        }
+
+        $error = trim( (string) ( $this->wpdb->last_error ?? '' ) );
+        if ( $error !== '' ) {
+            throw new \RuntimeException(
+                "Gagal membuat tabel pelacak migrasi {$table_name}: {$error}"
+            );
+        }
     }
 
     /**
@@ -86,10 +165,15 @@ class Migrator {
 
     /**
      * Catat migrasi yang sukses dijalankan.
+     *
+     * @throws \RuntimeException Bila pencatatan gagal — migrasi yang
+     *         sudah jalan tapi tidak tercatat akan dicoba lagi pada
+     *         aktivasi berikutnya (migrasi idempoten), tapi kegagalan
+     *         pencatatan tidak boleh senyap.
      */
     private function record_applied( string $version ): void {
         $table_name = $this->prefix . 'schema_versions';
-        $this->wpdb->insert(
+        $result = $this->wpdb->insert(
             $table_name,
             [
                 'version'    => $version,
@@ -97,5 +181,12 @@ class Migrator {
             ],
             [ '%s', '%s' ]
         );
+        if ( $result === false ) {
+            $error = trim( (string) ( $this->wpdb->last_error ?? '' ) );
+            throw new \RuntimeException(
+                "Migrasi {$version} sudah dijalankan tetapi gagal dicatat terpasang"
+                . ( $error !== '' ? ": {$error}" : '.' )
+            );
+        }
     }
 }

@@ -632,6 +632,7 @@ if ( ! class_exists( 'wpdb' ) ) {
     class wpdb {
         public string $prefix = 'wp_';
         public int $insert_id = 0;
+        public string $last_error = '';
     }
 }
 
@@ -808,6 +809,7 @@ class MockWPDB extends wpdb {
             'wp_sb_sale_returns' => [],
             'wp_sb_sale_return_items' => [],
             'wp_sb_positions' => [],
+            'wp_sb_schema_versions' => [],
         ];
         $this->sequences =& $this->tables['wp_sb_document_sequences'];
         $this->insert_id = 10;
@@ -1194,6 +1196,12 @@ class MockWPDB extends wpdb {
 
     public function get_var( string $query ) {
         $this->queries[] = $query;
+
+        // SHOW TABLES LIKE '...' (Migrator/AccessControl 0.17.14):
+        // nama tabel bila ada di mock, null bila tidak.
+        if ( preg_match( "/SHOW TABLES LIKE '([^']+)'/i", $query, $m ) ) {
+            return isset( $this->tables[ $m[1] ] ) ? $m[1] : null;
+        }
 
         // COUNT(*) generik dengan syarat kesetaraan sederhana (Fase 3 —
         // pagar MasterDataRepository: produk per satuan, konversi per satuan).
@@ -1592,6 +1600,18 @@ class MockWPDB extends wpdb {
                 }
             }
             return $sum;
+        }
+
+        // Satu kolom tanpa syarat (Migrator: SELECT version FROM
+        // wp_sb_schema_versions ORDER BY id ASC, 0.17.14).
+        if ( preg_match( "/SELECT ([a-z_]+) FROM [`]?wp_(sb_[a-z_]+)[`]?/i", $query, $m ) ) {
+            $col = $m[1];
+            $tbl = 'wp_' . $m[2];
+            $vals = [];
+            foreach ( $this->tables[ $tbl ] ?? [] as $row ) {
+                $vals[] = $row[ $col ] ?? null;
+            }
+            return $vals;
         }
 
         return [];
