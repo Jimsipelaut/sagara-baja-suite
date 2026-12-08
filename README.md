@@ -266,6 +266,14 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Faktur resmi penjualan batal menampilkan cap BATAL.** Seperti nota yang sudah menampilkan badge BATAL, faktur resmi kini menampilkan cap BATAL merah beserta alasan pembatalan; cap status bayar (LUNAS/BELUM BAYAR) tetap dihitung dari uang nyata.
 - **Batasan yang perlu diketahui.** Penjualan Kasbon dari POS yang dibuat sebelum perubahan ini tidak punya baris pembayaran Kasbon tercatat, jadi gerbang menolak surat jalannya sampai Kasbon dicatat sekali lewat Catat Pembayaran di back-office. Retur penuh tidak membatalkan surat jalan — barangnya memang sudah dikirim, retur adalah koreksi tersendiri; surat jalan baru juga tidak bisa dibuat dari penjualan yang sudah diretur penuh.
 
+### Anti submit dobel + penutupan periode + shift (sejak 0.17.18)
+
+- **Klik ganda tidak lagi menggandakan dokumen.** Penerimaan barang, transfer stok, penyesuaian stok, buat PO, dan biaya operasional membawa token tersembunyi per form: submit yang sama (klik ganda, retry jaringan, kirim ulang tanpa JavaScript) mengembalikan dokumen asal — stok, hutang, dan jurnal tidak dobel. Form yang dimuat ulang mendapat token baru untuk transaksi berikutnya yang sah.
+- **Penutupan periode lebih benar.** Akun beban/pendapatan yang sudah dinonaktifkan tapi masih bersaldo ikut ditutup ke laba ditahan; tanggal akhir periode di masa depan ditolak; transaksi bertanggal di periode yang sudah ditutup ditolak walau nilainya Rp0. Membuka kembali periode yang sudah ditutup **belum bisa** dari aplikasi.
+- **Shift lebih aman.** Satu kasir tidak bisa punya dua shift terbuka di gudang yang sama, dan shift hanya bisa ditutup oleh kasir pemiliknya (atau Owner/Admin) — uang penutup tercatat di audit.
+- **Keputusan tidak bisa dobel.** Izin, lembur, dan kasbon yang sudah diputuskan tidak bisa diputuskan lagi; jurnal kasbon hanya terposting untuk keputusan yang pertama.
+- **Update ke 0.17.18 wajib deaktivasi-reaktivasi plugin sekali** agar migrasi baru (tabel kunci idempotensi + nomor urut biaya) terpasang.
+
 ### Notifikasi pop-up POS + pelanggan Mitra + search (sejak 0.17.9)
 
 - **Notifikasi POS kini pop-up bergaya aplikasi, bukan `alert()` bawaan browser.** Komponen baru `SbNotify` (`assets/js/sb-notify.js` + `assets/css/sb-notify.css`, meniru pola `SbConfirm`): pop-up di tengah layar dengan ikon centang beranimasi (sukses, hijau) atau silang (gagal, merah), judul + baris pesan (mis. No. Dokumen, Total), tombol OK. Berlaku untuk semua 13 notifikasi POS (checkout sukses/gagal, buka/tutup shift, daftar cepat pelanggan, validasi). Urutan checkout tidak berubah: struk tetap dicetak dulu, baru pop-up muncul. Halaman lain tidak berubah (toast/notice tetap seperti semula).

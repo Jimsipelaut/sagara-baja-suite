@@ -5,7 +5,9 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
@@ -83,6 +85,8 @@ class PurchaseOrderService {
 	 *   discount_amount?: int,
 	 *   notes?: string,
 	 *   created_by?: int,
+	 *   idempotency_key?: string — token per tampilan form (0.17.18);
+	 *                        kiriman ulang mengembalikan PO asal.
 	 *   items: array<array{product_id:int, unit_id:int, qty_ordered:float, unit_cost:int, discount_amount?:int}>
 	 * } $data
 	 * @return int ID PO baru
@@ -90,6 +94,16 @@ class PurchaseOrderService {
 	 * @throws \RuntimeException
 	 */
 	public function createDraft( array $data ): int {
+		$idem_key = IdempotencyRegistry::normalizeKey( $data['idempotency_key'] ?? null );
+		$registry = new IdempotencyRegistry( $this->wpdb );
+		// Replay sebelum validasi (pola K5): kiriman ulang transaksi
+		// yang sama mengembalikan PO asal apa adanya.
+		if ( $idem_key !== null ) {
+			$existing_id = $registry->findResult( 'purchase_order_create', $idem_key );
+			if ( $existing_id !== null ) {
+				return $existing_id;
+			}
+		}
 		$this->validateHeader( $data );
 		$items = $this->validateItems( $data['items'] ?? [] );
 
@@ -104,6 +118,13 @@ class PurchaseOrderService {
 
 		Transaction::begin( $this->wpdb );
 		try {
+			if ( $idem_key !== null ) {
+				$existing_id = $registry->claim( 'purchase_order_create', $idem_key, (int) ( $data['created_by'] ?? 0 ) );
+				if ( $existing_id !== null ) {
+					Transaction::commit( $this->wpdb );
+					return $existing_id;
+				}
+			}
 			$doc_no = $this->numbering->generate( 'purchase_order' );
 
 			$ok = $this->wpdb->insert( $this->t_pos, [
@@ -130,6 +151,9 @@ class PurchaseOrderService {
 
 			$po_id = (int) $this->wpdb->insert_id;
 			$this->insertItems( $po_id, $items );
+			if ( $idem_key !== null ) {
+				$registry->complete( 'purchase_order_create', $idem_key, $po_id );
+			}
 
 			ChangeLog::note( 'purchasing', "PO {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
 			DataVersion::bump( 'purchasing' );
@@ -190,7 +214,11 @@ class PurchaseOrderService {
 				throw new \RuntimeException( 'Gagal mengubah draft PO: ' . $this->wpdb->last_error );
 			}
 
-			$this->wpdb->delete( $this->t_items, [ 'po_id' => $po_id ] );
+			WriteGuard::mustSucceed(
+				$this->wpdb->delete( $this->t_items, [ 'po_id' => $po_id ] ),
+				$this->wpdb,
+				'Gagal menghapus baris PO lama saat mengubah draft'
+			);
 			$this->insertItems( $po_id, $items );
 
 			AuditLogger::log(
@@ -243,7 +271,11 @@ class PurchaseOrderService {
 				throw new \RuntimeException( 'Penyetuju PO harus berbeda dari pembuat PO — pembuat tidak boleh menyetujui PO buatannya sendiri.' );
 			}
 
-			$this->wpdb->update( $this->t_pos, [ 'status' => 'disetujui', 'approved_by' => $approved_by ], [ 'id' => $po_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_pos, [ 'status' => 'disetujui', 'approved_by' => $approved_by ], [ 'id' => $po_id, 'status' => 'draft' ] ),
+				$this->wpdb,
+				'Gagal menyetujui PO — statusnya mungkin sudah berubah'
+			);
 
 			// C-05: jejak persetujuan PO di audit log (sebelumnya tidak ada
 			// entri khusus po_approve; persetujuan hanya terlihat dari
@@ -291,10 +323,14 @@ class PurchaseOrderService {
 				throw new \RuntimeException( 'PO yang sudah ada penerimaan barang tidak bisa dibatalkan.' );
 			}
 
-			$this->wpdb->update( $this->t_pos, [
-				'status'        => 'batal',
-				'cancel_reason' => $reason,
-			], [ 'id' => $po_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_pos, [
+					'status'        => 'batal',
+					'cancel_reason' => $reason,
+				], [ 'id' => $po_id, 'status' => (string) $po['status'] ] ),
+				$this->wpdb,
+				'Gagal membatalkan PO — statusnya mungkin sudah berubah'
+			);
 			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} dibatalkan — alasan: {$reason}." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );

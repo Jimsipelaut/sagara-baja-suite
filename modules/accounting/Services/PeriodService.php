@@ -5,6 +5,7 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -19,7 +20,10 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    JournalService menolak jurnal apa pun bertanggal <= period_end
  *    (kecuali jurnal penutup itu sendiri) — periode terkunci.
  * 2. Saldo periode (prev_locked, period_end] semua akun revenue dan
- *    expense yang aktif dipindahkan ke Laba Ditahan (3102) lewat SATU
+ *    expense — TERMASUK yang sudah dinonaktifkan (0.17.18; akun
+ *    nonaktif yang beraktivitas dulu tidak pernah ditutup sehingga
+ *    laba ditahan kurang saji permanen) — dipindahkan ke Laba
+ *    Ditahan (3102) lewat SATU
  *    jurnal penutup bertanggal period_end (ref_type 'period_close',
  *    ref_id = id baris penutupan). Setelah itu saldo periode akun-akun
  *    tersebut nol — laporan periode berikutnya mulai bersih.
@@ -49,9 +53,13 @@ class PeriodService {
 	private string $t_lines;
 	private string $t_closes;
 
-	public function __construct( \wpdb $wpdb, JournalService $journal ) {
+	/** @var callable(): string Penyedia tanggal hari ini (Y-m-d); bisa diinjeksi tes. */
+	private $today_provider;
+
+	public function __construct( \wpdb $wpdb, JournalService $journal, ?callable $today_provider = null ) {
 		$this->wpdb    = $wpdb;
 		$this->journal = $journal;
+		$this->today_provider = $today_provider ?? static fn(): string => substr( (string) current_time( 'mysql' ), 0, 10 );
 		$this->t_accounts = $wpdb->prefix . 'sb_accounts';
 		$this->t_journals = $wpdb->prefix . 'sb_journals';
 		$this->t_lines    = $wpdb->prefix . 'sb_journal_lines';
@@ -130,6 +138,13 @@ class PeriodService {
 		if ( $closed_by <= 0 ) {
 			throw new \InvalidArgumentException( 'Penutup periode wajib diisi.' );
 		}
+		// 0.17.18: period_end masa depan ditolak — menutup periode
+		// yang belum berakhir mengunci transaksi yang belum terjadi
+		// dan tidak ada fitur reopen untuk membatalkannya.
+		$today = (string) ( $this->today_provider )();
+		if ( $period_end > $today ) {
+			throw new \InvalidArgumentException( "Tanggal akhir periode {$period_end} masih di masa depan (hari ini {$today}) — periode yang belum berakhir tidak bisa ditutup." );
+		}
 
 		$prev_locked = $this->lockedThrough();
 		if ( $prev_locked !== null && $period_end <= $prev_locked ) {
@@ -205,14 +220,15 @@ class PeriodService {
 				);
 				$closing_journal_id = (int) $closing_journal['id'];
 
-				$ok = $this->wpdb->update(
-					$this->t_closes,
-					[ 'closing_journal_id' => $closing_journal_id ],
-					[ 'id' => $close_id ]
+				WriteGuard::mustAffect(
+					$this->wpdb->update(
+						$this->t_closes,
+						[ 'closing_journal_id' => $closing_journal_id ],
+						[ 'id' => $close_id ]
+					),
+					$this->wpdb,
+					'Gagal menautkan jurnal penutup'
 				);
-				if ( $ok === false ) {
-					throw new \RuntimeException( 'Gagal menautkan jurnal penutup: ' . $this->wpdb->last_error );
-				}
 			}
 
 			// d) Audit.
@@ -248,12 +264,14 @@ class PeriodService {
 	// ── Helper Privat ─────────────────────────────────────────────────────────
 
 	/**
-	 * Akun revenue dan expense yang aktif — akun-akun yang saldonya
-	 * dipindahkan jurnal penutup.
+	 * Semua akun revenue dan expense, aktif maupun nonaktif
+	 * (0.17.18) — saldo akun nonaktif yang beraktivitas tetap harus
+	 * dipindahkan jurnal penutup ke laba ditahan. JournalService
+	 * memberi pengecualian akun nonaktif khusus ref period_close.
 	 */
 	private function closableAccounts(): array {
 		return (array) $this->wpdb->get_results(
-			"SELECT * FROM {$this->t_accounts} WHERE is_active = 1 AND type IN ('revenue', 'expense') ORDER BY code ASC",
+			"SELECT * FROM {$this->t_accounts} WHERE type IN ('revenue', 'expense') ORDER BY code ASC",
 			ARRAY_A
 		);
 	}

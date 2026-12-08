@@ -82,6 +82,9 @@ require_once __DIR__ . '/Core/AuditT4T6T8T9Test.php';
 // 0.17.17 Perbaikan T7+T11+T12 audit logika (adjust stok berjurnal,
 // segregasi tugas pembelian, kasbon dipotong saat kunci)
 require_once __DIR__ . '/Core/AuditT7T11T12Test.php';
+// 0.17.18 Kelompok SEDANG batch A (tulis DB kritis, idempotensi submit,
+// penutupan periode, race keputusan/shift)
+require_once __DIR__ . '/Core/AuditSedangATest.php';
 
 // 0.17.11 Gelombang 5 (Payroll — M26)
 require_once __DIR__ . '/Payroll/Gelombang5Test.php';
@@ -181,6 +184,7 @@ $tests = [
     'IdempotensiReturSjK5K3T5' => new \SagaraBaja\Tests\Sales\IdempotensiReturSjTest(),
     'AuditT4T6T8T9' => new \SagaraBaja\Tests\Core\AuditT4T6T8T9Test(),
     'AuditT7T11T12' => new \SagaraBaja\Tests\Core\AuditT7T11T12Test(),
+    'AuditSedangA' => new \SagaraBaja\Tests\Core\AuditSedangATest(),
     'Gelombang5Payroll' => new \SagaraBaja\Tests\Payroll\Gelombang5Test(),
     'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),

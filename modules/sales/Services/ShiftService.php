@@ -1,6 +1,10 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Services;
 
+use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
+
 /**
  * ShiftService
  *
@@ -8,8 +12,14 @@ namespace SagaraBaja\Modules\Sales\Services;
  *
  * Invariant:
  * - Seorang kasir hanya boleh punya satu shift 'open' per gudang di satu waktu.
+ *   Ditegakkan advisory lock MySQL per kasir+gudang di sekitar
+ *   cek+insert (0.17.18) — pola check-then-insert lama balapan dan
+ *   bisa menghasilkan dua shift terbuka.
  * - Shift yang sudah ditutup tidak dapat dibuka ulang.
  * - closing_cash dicatat saat tutup shift; bisa nol (kasir menyerahkan semua ke brankas).
+ * - Hanya pemilik shift (atau Owner/Admin lewat $can_close_others)
+ *   yang bisa menutup shift; closing_cash tercatat di audit log
+ *   dalam transaksi yang sama (0.17.18).
  */
 class ShiftService {
 
@@ -27,58 +37,125 @@ class ShiftService {
 	 * @throws \RuntimeException
 	 */
 	public function open( int $cashier_user_id, int $warehouse_id, int $opening_cash = 0, string $notes = '' ): int {
-		$existing = $this->wpdb->get_var(
-			$this->wpdb->prepare(
-				"SELECT id FROM {$this->table}
-				 WHERE cashier_user_id = %d AND warehouse_id = %d AND status = 'open'
-				 LIMIT 1",
-				$cashier_user_id, $warehouse_id
-			)
+		// Advisory lock per kasir+gudang: cek shift terbuka + insert
+		// berjalan serial terhadap pembukaan bersamaan untuk pasangan
+		// yang sama, tanpa mengubah skema (MySQL tidak punya partial
+		// unique index untuk status='open'). Lock lepas otomatis bila
+		// koneksi mati; RELEASE_LOCK eksplisit di finally.
+		$lock_name = 'sb_shift_' . $cashier_user_id . '_' . $warehouse_id;
+		$locked = $this->wpdb->get_var(
+			$this->wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $lock_name, 10 )
 		);
-		if ( $existing ) {
-			throw new \RuntimeException( "Kasir masih memiliki shift terbuka (ID: {$existing}). Tutup shift sebelumnya terlebih dahulu." );
+		if ( (int) $locked !== 1 ) {
+			throw new \RuntimeException( 'Shift sedang dibuka oleh proses lain — coba lagi sebentar.' );
 		}
+		try {
+			$existing = $this->wpdb->get_var(
+				$this->wpdb->prepare(
+					"SELECT id FROM {$this->table}
+					 WHERE cashier_user_id = %d AND warehouse_id = %d AND status = 'open'
+					 LIMIT 1",
+					$cashier_user_id, $warehouse_id
+				)
+			);
+			if ( $existing ) {
+				throw new \RuntimeException( "Kasir masih memiliki shift terbuka (ID: {$existing}). Tutup shift sebelumnya terlebih dahulu." );
+			}
 
-		$result = $this->wpdb->insert( $this->table, [
-			'cashier_user_id' => $cashier_user_id,
-			'warehouse_id'    => $warehouse_id,
-			'opened_at'       => current_time( 'mysql' ),
-			'opening_cash'    => $opening_cash,
-			'notes'           => $notes ?: null,
-			'status'          => 'open',
-		] );
+			$result = $this->wpdb->insert( $this->table, [
+				'cashier_user_id' => $cashier_user_id,
+				'warehouse_id'    => $warehouse_id,
+				'opened_at'       => current_time( 'mysql' ),
+				'opening_cash'    => $opening_cash,
+				'notes'           => $notes ?: null,
+				'status'          => 'open',
+			] );
 
-		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal membuka shift: ' . $this->wpdb->last_error );
+			if ( $result === false ) {
+				throw new \RuntimeException( 'Gagal membuka shift: ' . $this->wpdb->last_error );
+			}
+
+			return (int) $this->wpdb->insert_id;
+		} finally {
+			$this->wpdb->get_var(
+				$this->wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name )
+			);
 		}
-
-		return (int) $this->wpdb->insert_id;
 	}
 
 	/**
 	 * Tutup shift. Catat uang fisik akhir (closing_cash).
 	 *
-	 * @throws \RuntimeException jika shift tidak ditemukan atau sudah ditutup.
+	 * @param int $actor_user_id User yang menutup (0 = user login saat ini).
+	 * @param bool $can_close_others True hanya untuk Owner/Admin.
+	 * @throws \RuntimeException jika shift tidak ditemukan, sudah
+	 *         ditutup, atau penutup bukan pemilik shift.
 	 */
-	public function close( int $shift_id, int $closing_cash, string $notes = '' ): void {
-		$shift = $this->wpdb->get_row(
-			$this->wpdb->prepare( "SELECT * FROM {$this->table} WHERE id = %d", $shift_id ),
-			ARRAY_A
-		);
-
-		if ( ! $shift ) {
-			throw new \RuntimeException( "Shift ID {$shift_id} tidak ditemukan." );
+	public function close( int $shift_id, int $closing_cash, string $notes = '', int $actor_user_id = 0, bool $can_close_others = false ): void {
+		if ( $actor_user_id <= 0 && function_exists( 'get_current_user_id' ) ) {
+			$actor_user_id = (int) get_current_user_id();
 		}
-		if ( $shift['status'] === 'closed' ) {
-			throw new \RuntimeException( 'Shift sudah ditutup sebelumnya.' );
-		}
+		Transaction::begin( $this->wpdb );
+		try {
+			$shift = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->table} WHERE id = %d FOR UPDATE", $shift_id ),
+				ARRAY_A
+			);
 
-		$this->wpdb->update( $this->table, [
-			'status'       => 'closed',
-			'closed_at'    => current_time( 'mysql' ),
-			'closing_cash' => $closing_cash,
-			'notes'        => $notes ?: $shift['notes'],
-		], [ 'id' => $shift_id ] );
+			if ( ! $shift ) {
+				throw new \RuntimeException( "Shift ID {$shift_id} tidak ditemukan." );
+			}
+			if ( $shift['status'] === 'closed' ) {
+				throw new \RuntimeException( 'Shift sudah ditutup sebelumnya.' );
+			}
+			// 0.17.18: kasir lain tidak bisa menutup shift ini dengan
+			// closing_cash karangan — hanya pemiliknya, atau
+			// Owner/Admin ($can_close_others dari capability pemanggil).
+			if ( ! $can_close_others && $actor_user_id !== (int) $shift['cashier_user_id'] ) {
+				throw new \RuntimeException( 'Shift ini milik kasir lain — hanya kasir pemiliknya (atau Owner/Admin) yang bisa menutupnya.' );
+			}
+
+			$closed_at = current_time( 'mysql' );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->table, [
+					'status'       => 'closed',
+					'closed_at'    => $closed_at,
+					'closing_cash' => $closing_cash,
+					'notes'        => $notes ?: $shift['notes'],
+				], [ 'id' => $shift_id, 'status' => 'open' ] ),
+				$this->wpdb,
+				'Gagal menutup shift — statusnya tidak berubah'
+			);
+
+			// closing_cash wajib tercatat audit (siapa menutup, berapa
+			// uang fisik akhir, selisih terhadap kas awal) — gagal
+			// audit membatalkan penutupan.
+			$audit_id = ( new AuditLogger( $this->wpdb ) )->record(
+				'shift_closed',
+				'cashier_shift',
+				(string) $shift_id,
+				[
+					'cashier_user_id' => (int) $shift['cashier_user_id'],
+					'warehouse_id'    => (int) $shift['warehouse_id'],
+					'opening_cash'    => (int) ( $shift['opening_cash'] ?? 0 ),
+					'status'          => 'open',
+				],
+				[
+					'closed_by'    => $actor_user_id,
+					'closing_cash' => $closing_cash,
+					'closed_at'    => $closed_at,
+					'status'       => 'closed',
+				]
+			);
+			if ( $audit_id === false ) {
+				throw new \RuntimeException( 'Gagal mencatat audit penutupan shift.' );
+			}
+
+			Transaction::commit( $this->wpdb );
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
 	}
 
 	/**

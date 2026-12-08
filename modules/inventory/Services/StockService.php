@@ -5,7 +5,9 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
@@ -225,8 +227,10 @@ class StockService {
         float $qty,
         ?int $unit_id = null,
         ?string $notes = null,
-        ?int $user_id = null
+        ?int $user_id = null,
+        ?string $idempotency_key = null
     ): array {
+        $idem_key = IdempotencyRegistry::normalizeKey( $idempotency_key );
         if ( $from_warehouse_id === $to_warehouse_id ) {
             throw new \InvalidArgumentException( "Gudang asal dan tujuan tidak boleh sama." );
         }
@@ -234,6 +238,19 @@ class StockService {
         Transaction::begin( $this->wpdb );
 
         try {
+            // 0.17.18: submit dobel transfer tidak memindahkan stok
+            // dua kali; transaksi bertanggal periode tertutup ditolak
+            // walau transfer tidak berjurnal.
+            $registry = new IdempotencyRegistry( $this->wpdb );
+            if ( $idem_key !== null ) {
+                $existing_move = $registry->claim( 'stock_transfer', $idem_key, (int) $user_id );
+                if ( $existing_move !== null ) {
+                    Transaction::commit( $this->wpdb );
+                    return [ 'success' => true, 'duplicate' => true, 'move_id' => $existing_move ];
+                }
+            }
+            $this->journal()->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+
             $transfer_ref = 'TRF-' . uniqid();
 
             // 1. Kurangi dari gudang asal
@@ -262,6 +279,9 @@ class StockService {
                 $user_id
             );
 
+            if ( $idem_key !== null ) {
+                $registry->complete( 'stock_transfer', $idem_key, (int) $out['move_id'] );
+            }
             DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
@@ -324,8 +344,10 @@ class StockService {
         ?int $unit_id = null,
         bool $allow_negative = false,
         string $ref_type = 'manual_adjustment',
-        ?string $ref_id = null
+        ?string $ref_id = null,
+        ?string $idempotency_key = null
     ): array {
+        $idem_key = IdempotencyRegistry::normalizeKey( $idempotency_key );
         $reason = trim( $reason );
         if ( $reason === '' ) {
             throw new \InvalidArgumentException( 'Alasan penyesuaian stok wajib diisi.' );
@@ -342,6 +364,26 @@ class StockService {
 
         Transaction::begin( $this->wpdb );
         try {
+            // 0.17.18: submit dobel penyesuaian tidak mengubah stok/
+            // jurnal dua kali; penyesuaian bernilai Rp0 (tanpa jurnal)
+            // tetap ditolak di periode tertutup.
+            $registry = new IdempotencyRegistry( $this->wpdb );
+            if ( $idem_key !== null ) {
+                $existing_move = $registry->claim( 'stock_adjustment', $idem_key, (int) $user_id );
+                if ( $existing_move !== null ) {
+                    Transaction::commit( $this->wpdb );
+                    return [
+                        'success'          => true,
+                        'duplicate'        => true,
+                        'move_id'          => $existing_move,
+                        'journal_id'       => null,
+                        'adjustment_value' => 0,
+                        'unit_cost'        => $unit_cost,
+                    ];
+                }
+            }
+            $this->journal()->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+
             if ( $direction === 'out' ) {
                 $result = $this->deduct_stock(
                     $product_id,
@@ -416,6 +458,9 @@ class StockService {
                 ]
             );
 
+            if ( $idem_key !== null ) {
+                $registry->complete( 'stock_adjustment', $idem_key, (int) $result['move_id'] );
+            }
             Transaction::commit( $this->wpdb );
 
             $result['journal_id']       = $journal_id;
@@ -446,13 +491,17 @@ class StockService {
         if ( $avg !== null && $avg !== '' ) {
             return;
         }
-        $this->wpdb->update(
-            $this->table_products,
-            [
-                'avg_cost'   => round( $unit_cost, 4 ),
-                'updated_at' => current_time( 'mysql', true ),
-            ],
-            [ 'id' => $product_id ]
+        WriteGuard::mustSucceed(
+            $this->wpdb->update(
+                $this->table_products,
+                [
+                    'avg_cost'   => round( $unit_cost, 4 ),
+                    'updated_at' => current_time( 'mysql', true ),
+                ],
+                [ 'id' => $product_id ]
+            ),
+            $this->wpdb,
+            'Gagal menyimpan harga pokok awal produk'
         );
     }
 
@@ -499,26 +548,31 @@ class StockService {
      * Kunci baris saldo dengan SELECT ... FOR UPDATE.
      */
     private function lock_balance( int $product_id, int $warehouse_id ): float {
+        // 0.17.18: baris saldo pertama dibuat dengan upsert atomik
+        // SEBELUM dibaca FOR UPDATE. Pola lama (SELECT, lalu INSERT
+        // 0 bila kosong, hasil insert diabaikan) balapan: dua
+        // transaksi bersamaan sama-sama melihat kosong, satu insert
+        // kena UNIQUE (product_id, warehouse_id) dan ditelan, lalu
+        // keduanya menyimpan saldo absolut dari basis 0 — stok
+        // transaksi pertama hilang. Upsert membuat tepat satu baris;
+        // transaksi kedua menunggu lock baris itu dan membaca saldo
+        // terbaru sesudah transaksi pertama commit.
+        $upsert = $this->wpdb->query( $this->wpdb->prepare(
+            "INSERT INTO `{$this->table_balances}` (product_id, warehouse_id, qty, updated_at) VALUES (%d, %d, %f, %s) ON DUPLICATE KEY UPDATE id = id",
+            $product_id,
+            $warehouse_id,
+            0,
+            current_time( 'mysql', true )
+        ) );
+        WriteGuard::mustSucceed( $upsert, $this->wpdb, 'Gagal menyiapkan baris saldo stok' );
+
         $row = $this->wpdb->get_row( $this->wpdb->prepare(
             "SELECT id, qty FROM `{$this->table_balances}` WHERE product_id = %d AND warehouse_id = %d FOR UPDATE",
             $product_id, $warehouse_id
         ), \ARRAY_A );
-
         if ( ! $row ) {
-            // Belum ada baris, inisialisasi awal 0
-            $this->wpdb->insert(
-                $this->table_balances,
-                [
-                    'product_id'   => $product_id,
-                    'warehouse_id' => $warehouse_id,
-                    'qty'          => 0,
-                    'updated_at'   => current_time( 'mysql', true ),
-                ],
-                [ '%d', '%d', '%f', '%s' ]
-            );
-            return 0.0;
+            throw new \RuntimeException( 'Baris saldo stok tidak ditemukan sesudah disiapkan.' );
         }
-
         return (float) $row['qty'];
     }
 
@@ -526,7 +580,7 @@ class StockService {
      * Simpan saldo baru ke tabel sb_stock_balances.
      */
     private function save_balance( int $product_id, int $warehouse_id, float $new_balance ): void {
-        $this->wpdb->update(
+        WriteGuard::mustSucceed( $this->wpdb->update(
             $this->table_balances,
             [
                 'qty'        => $new_balance,
@@ -538,7 +592,7 @@ class StockService {
             ],
             [ '%f', '%s' ],
             [ '%d', '%d' ]
-        );
+        ), $this->wpdb, 'Gagal menyimpan saldo stok' );
     }
 
     /**
@@ -556,7 +610,7 @@ class StockService {
         ?string $notes,
         ?int $user_id
     ): int {
-        $this->wpdb->insert(
+        WriteGuard::mustSucceed( $this->wpdb->insert(
             $this->table_moves,
             [
                 'move_date'     => current_time( 'mysql', true ),
@@ -573,7 +627,7 @@ class StockService {
                 'created_at'    => current_time( 'mysql', true ),
             ],
             [ '%s', '%s', '%s', '%d', '%d', '%f', '%d', '%d', '%f', '%s', '%d', '%s' ]
-        );
+        ), $this->wpdb, 'Gagal mencatat kartu stok' );
 
         return (int) $this->wpdb->insert_id;
     }

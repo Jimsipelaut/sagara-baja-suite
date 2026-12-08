@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Inventory\Services;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 
@@ -48,7 +49,7 @@ class StockOpnameService {
         Transaction::begin( $this->wpdb );
 
         try {
-            $this->wpdb->insert(
+            WriteGuard::mustSucceed( $this->wpdb->insert(
                 $this->table_opnames,
                 [
                     'opname_number' => $opname_number,
@@ -59,7 +60,7 @@ class StockOpnameService {
                     'created_at'    => current_time( 'mysql', true ),
                 ],
                 [ '%s', '%d', '%s', '%s', '%d', '%s' ]
-            );
+            ), $this->wpdb, 'Gagal menyimpan draf opname' );
 
             $opname_id = (int) $this->wpdb->insert_id;
 
@@ -69,7 +70,7 @@ class StockOpnameService {
                 $physical_qty = (float) $item['physical_qty'];
                 $diff_qty     = round( $physical_qty - $system_qty, 4 );
 
-                $this->wpdb->insert(
+                WriteGuard::mustSucceed( $this->wpdb->insert(
                     $this->table_items,
                     [
                         'opname_id'    => $opname_id,
@@ -80,7 +81,7 @@ class StockOpnameService {
                         'notes'        => $item['notes'] ?? null,
                     ],
                     [ '%d', '%d', '%f', '%f', '%f', '%s' ]
-                );
+                ), $this->wpdb, 'Gagal menyimpan baris opname' );
             }
 
             AuditLogger::log(
@@ -148,7 +149,8 @@ class StockOpnameService {
                         null,
                         false,
                         'opname_adjustment',
-                        (string) $opname['opname_number']
+                        (string) $opname['opname_number'],
+                        'opname-' . $opname_id . '-' . $product_id
                     );
                 } elseif ( $diff < 0 ) {
                     // Selisih fisik kurang -> kurangi stok
@@ -162,23 +164,25 @@ class StockOpnameService {
                         null,
                         true, // penyesuaian opname diizinkan menyamakan fisik
                         'opname_adjustment',
-                        (string) $opname['opname_number']
+                        (string) $opname['opname_number'],
+                        'opname-' . $opname_id . '-' . $product_id
                     );
                 }
             }
 
-            // Update status opname menjadi approved
-            $this->wpdb->update(
+            // Update status opname menjadi approved — guard status
+            // agar approve kedua tidak memposting selisih lagi.
+            WriteGuard::mustAffect( $this->wpdb->update(
                 $this->table_opnames,
                 [
                     'status'      => 'approved',
                     'approved_by' => $approver_id,
                     'approved_at' => current_time( 'mysql', true ),
                 ],
-                [ 'id' => $opname_id ],
+                [ 'id' => $opname_id, 'status' => 'draft' ],
                 [ '%s', '%d', '%s' ],
-                [ '%d' ]
-            );
+                [ '%d', '%s' ]
+            ), $this->wpdb, 'Gagal menyetujui opname — statusnya mungkin sudah berubah' );
 
             AuditLogger::log(
                 'approve_opname',

@@ -7,6 +7,7 @@ use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
@@ -243,6 +244,11 @@ class SaleService {
 			if ( $sale['status'] !== 'draft' ) {
 				throw new \RuntimeException( "Hanya draft yang bisa diterbitkan. Status saat ini: {$sale['status']}." );
 			}
+			// 0.17.18: penjualan Rp0/HPP 0 tidak berjurnal — kunci
+			// periode tetap berlaku untuk tanggal dokumennya.
+			if ( $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( substr( (string) $sale['sale_date'], 0, 10 ) );
+			}
 
 			// T3 (0.17.13): gerbang shift jalur wp-admin — sama seperti
 			// POS. Dulu draft+publish dari wp-admin bisa tanpa shift,
@@ -259,10 +265,14 @@ class SaleService {
 				}
 				$sale['shift_id']        = (int) $open['id'];
 				$sale['cashier_user_id'] = $actor_id;
-				$this->wpdb->update( $this->t_sales, [
-					'shift_id'        => (int) $open['id'],
-					'cashier_user_id' => $actor_id,
-				], [ 'id' => $sale_id ] );
+				WriteGuard::mustSucceed(
+					$this->wpdb->update( $this->t_sales, [
+						'shift_id'        => (int) $open['id'],
+						'cashier_user_id' => $actor_id,
+					], [ 'id' => $sale_id ] ),
+					$this->wpdb,
+					'Gagal mencatat atribusi shift penerbit penjualan'
+				);
 			}
 
 			$items = $this->getItems( $sale_id );
@@ -295,7 +305,14 @@ class SaleService {
 			// tidak menggantung sebagai piutang. Dokumen Rp0 tetap tidak
 			// bisa di-void langsung, sama seperti dokumen lunas lain.
 			$publish_status = (int) $sale['grand_total'] === 0 ? 'lunas' : 'terbit';
-			$this->wpdb->update( $this->t_sales, [ 'status' => $publish_status ], [ 'id' => $sale_id ] );
+			// 0.17.18: update status yang gagal tidak boleh ditelan —
+			// dokumen yang tetap 'draft' akan memotong stok lagi pada
+			// publish ulang.
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_sales, [ 'status' => $publish_status ], [ 'id' => $sale_id, 'status' => 'draft' ] ),
+				$this->wpdb,
+				'Gagal menerbitkan penjualan — status dokumen tidak berubah'
+			);
 
 			// Jurnal otomatis: piutang usaha timbul, penjualan diakui.
 			// Kegagalan jurnal sengaja dibiarkan meledak — penerbitan
@@ -715,6 +732,11 @@ class SaleService {
 			if ( $sale['status'] !== 'terbit' ) {
 				throw new \RuntimeException( "Pembayaran hanya bisa ditambahkan ke dokumen berstatus 'terbit'. Status: {$sale['status']}." );
 			}
+			// Pembayaran kasbon tidak berjurnal — guard periode
+			// eksplisit untuk tanggal pembayaran hari ini (0.17.18).
+			if ( $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+			}
 
 			// 0.17.11 (S1, S6): sisa tagihan = grand_total − paid_amount.
 			// Transfer/QRIS/kasbon yang melebihi sisa DITOLAK; tunai
@@ -779,10 +801,14 @@ class SaleService {
 
 			$new_paid = (int) $sale['paid_amount'] + $applied;
 			$new_status = $new_paid >= (int) $sale['grand_total'] ? 'lunas' : 'terbit';
-			$this->wpdb->update( $this->t_sales, [
-				'paid_amount' => $new_paid,
-				'status'      => $new_status,
-			], [ 'id' => $sale_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_sales, [
+					'paid_amount' => $new_paid,
+					'status'      => $new_status,
+				], [ 'id' => $sale_id ] ),
+				$this->wpdb,
+				'Gagal memperbarui jumlah terbayar penjualan'
+			);
 
 			// Jurnal otomatis: kas/bank masuk, piutang berkurang.
 			// Pemetaan metode → akun: 'tunai' → 1101 Kas; 'transfer' dan
@@ -882,6 +908,13 @@ class SaleService {
 			}
 
 			$was_terbit = $sale['status'] === 'terbit';
+			// Void dokumen terbit membalik stok/jurnal bertanggal hari
+			// ini — ditolak bila hari ini sudah masuk periode tertutup,
+			// termasuk dokumen Rp0 tanpa jurnal (0.17.18). Void draft
+			// tidak menyentuh stok/jurnal dan tetap boleh.
+			if ( $was_terbit && $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+			}
 
 			// Balik stok hanya jika sudah diterbitkan (stok sudah berkurang)
 			if ( $was_terbit ) {
@@ -901,10 +934,14 @@ class SaleService {
 				}
 			}
 
-			$this->wpdb->update( $this->t_sales, [
-				'status'      => 'batal',
-				'void_reason' => $reason,
-			], [ 'id' => $sale_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_sales, [
+					'status'      => 'batal',
+					'void_reason' => $reason,
+				], [ 'id' => $sale_id, 'status' => (string) $sale['status'] ] ),
+				$this->wpdb,
+				'Gagal membatalkan penjualan — status dokumen tidak berubah'
+			);
 
 			// 0.17.11 Gel.4 (S8, keputusan user butir 7): surat jalan
 			// AKTIF penjualan ini ikut batal dengan alasan yang sama —

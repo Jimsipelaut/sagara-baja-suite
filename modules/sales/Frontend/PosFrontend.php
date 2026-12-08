@@ -1288,7 +1288,13 @@ class PosFrontend {
 		// wp_send_json_success() di dalam try akan ditangkap catch dan
 		// dibungkus lagi jadi respons error di harness tes.
 		try {
-			$shift_service->close( $shift_id, $closing_cash, $notes );
+			$shift_service->close(
+				$shift_id,
+				$closing_cash,
+				$notes,
+				get_current_user_id(),
+				current_user_can( 'manage_options' ) || current_user_can( 'sb_edit_pos_price' )
+			);
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}

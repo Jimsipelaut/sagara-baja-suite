@@ -475,6 +475,7 @@ class PurchasingFrontend {
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 				<input type="hidden" name="action" value="sb_fe_goods_receipt">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_goods_receipt' ) ); ?>">
+				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
 				<table style="margin-bottom:12px;">
 					<thead><tr><th>Produk</th><th>Sisa Belum Diterima</th><th>Qty Diterima Sekarang</th></tr></thead>
@@ -582,6 +583,7 @@ class PurchasingFrontend {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card">
 			<input type="hidden" name="action" value="sb_fe_po_save">
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_save' ) ); ?>">
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<input type="hidden" name="po_id" value="<?php echo esc_attr( $is_edit ? (int) $po['id'] : 0 ); ?>">
 			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px;">
 				<label style="font-size:13px;">Supplier<br>
@@ -751,7 +753,7 @@ class PurchasingFrontend {
 				$items[] = [ 'po_item_id' => (int) $po_item_id, 'qty_received' => $qty ];
 			}
 		}
-		self::gr_service()->receive( $po_id, $items, get_current_user_id(), sanitize_text_field( $post['notes'] ?? '' ) ?: null );
+		self::gr_service()->receive( $po_id, $items, get_current_user_id(), sanitize_text_field( $post['notes'] ?? '' ) ?: null, sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null );
 		return [ 'message' => 'Penerimaan barang berhasil dicatat.' ];
 	}
 
@@ -821,6 +823,7 @@ class PurchasingFrontend {
 		}
 		// 0.17.3: pembuat dicatat (kolom created_by, Migration_021).
 		$data['created_by'] = get_current_user_id();
+		$data['idempotency_key'] = sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null;
 		$new_id = self::po_service()->createDraft( $data );
 		return [
 			'message'     => 'Draft PO baru berhasil dibuat.',

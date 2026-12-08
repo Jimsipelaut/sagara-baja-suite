@@ -5,6 +5,7 @@ use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -32,8 +33,10 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * sama-sama lolos melewati saldo. Periode terkunci ditolak oleh
  * gerbang JournalService::post() seperti jurnal lain.
  *
- * ref_id dialokasikan berurutan per ref_type di dalam transaksi,
- * pola yang sama dengan ExpenseService.
+ * ref_id dialokasikan dari sequence dokumen 'payable_payment'
+ * (Migration_030) lewat NumberingService terkunci — pola yang sama
+ * dengan ExpenseService sejak 0.17.18 (dulu MAX(ref_id)+1 tanpa
+ * kunci, bisa tertelan idempotensi jurnal saat bersamaan).
  */
 class PayablePaymentService {
 
@@ -50,13 +53,15 @@ class PayablePaymentService {
 
 	private \wpdb $wpdb;
 	private JournalService $journal;
+	private NumberingService $numbering;
 
 	private string $t_accounts;
 	private string $t_journals;
 
-	public function __construct( \wpdb $wpdb, JournalService $journal ) {
+	public function __construct( \wpdb $wpdb, JournalService $journal, ?NumberingService $numbering = null ) {
 		$this->wpdb       = $wpdb;
 		$this->journal    = $journal;
+		$this->numbering  = $numbering ?? new NumberingService( $wpdb );
 		$this->t_accounts = $wpdb->prefix . 'sb_accounts';
 		$this->t_journals = $wpdb->prefix . 'sb_journals';
 	}
@@ -176,13 +181,10 @@ class PayablePaymentService {
 				);
 			}
 
-			$max = $this->wpdb->get_var(
-				$this->wpdb->prepare(
-					"SELECT COALESCE(MAX(ref_id), 0) FROM {$this->t_journals} WHERE ref_type = %s",
-					self::REF_TYPE
-				)
-			);
-			$ref_id = ( $max !== null ? (int) $max : 0 ) + 1;
+			$ref_id = (int) preg_replace( '/\D+/', '', $this->numbering->generate( 'payable_payment' ) );
+			if ( $ref_id <= 0 ) {
+				throw new \RuntimeException( 'Gagal mengalokasikan nomor referensi pembayaran hutang.' );
+			}
 
 			$journal = $this->journal->post( self::REF_TYPE, $ref_id, $date, [
 				[ 'account_code' => $code, 'debit' => $amount, 'credit' => 0 ],

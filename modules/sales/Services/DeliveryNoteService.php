@@ -5,6 +5,7 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
@@ -248,13 +249,17 @@ class DeliveryNoteService {
 			}
 
 			$now = current_time( 'mysql' );
-			$this->wpdb->update( $this->t_notes, [
-				'status'      => 'void',
-				'void_reason' => trim( $reason ),
-				'voided_by'   => $voided_by,
-				'voided_at'   => $now,
-				'updated_at'  => $now,
-			], [ 'id' => $note_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_notes, [
+					'status'      => 'void',
+					'void_reason' => trim( $reason ),
+					'voided_by'   => $voided_by,
+					'voided_at'   => $now,
+					'updated_at'  => $now,
+				], [ 'id' => $note_id, 'status' => (string) $note['status'] ] ),
+				$this->wpdb,
+				'Gagal membatalkan surat jalan — statusnya tidak berubah'
+			);
 
 			AuditLogger::log(
 				'delivery_note_voided',

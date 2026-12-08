@@ -5,7 +5,9 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Document\NumberingService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -24,11 +26,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * sumber dana — tidak ada pengurang saldo manual (inti perbaikan C-11).
  *
  * Jurnal manual tidak punya dokumen sumber, jadi ref_id untuk
- * ref_type 'manual_expense' dialokasikan berurutan di dalam transaksi:
- * (MAX(ref_id) yang sudah ada untuk ref_type ini) + 1. Alokasi di dalam
- * transaksi menjaga UNIQUE KEY (ref_type, ref_id) di sb_journals tetap
- * terpenuhi dan idempotensi JournalService::post() tidak menelan
- * pencatatan berikutnya.
+ * ref_type 'manual_expense' dialokasikan dari sequence dokumen
+ * 'manual_expense' (Migration_030) lewat NumberingService yang
+ * mengunci baris sequence FOR UPDATE. Sebelum 0.17.18 alokasinya
+ * MAX(ref_id)+1 tanpa kunci: dua biaya bersamaan bisa mendapat
+ * ref_id yang sama dan biaya kedua tertelan idempotensi
+ * JournalService::post() — hilang diam-diam, UI bilang sukses.
+ *
+ * Submit dobel dicegah kunci idempotensi form (registry generik
+ * 0.17.18): pengiriman ulang dengan token yang sama mengembalikan
+ * jurnal asal tanpa jurnal biaya kedua.
  */
 class ExpenseService {
 
@@ -42,12 +49,14 @@ class ExpenseService {
 
 	private \wpdb $wpdb;
 	private JournalService $journal;
+	private NumberingService $numbering;
 
 	private string $t_journals;
 
-	public function __construct( \wpdb $wpdb, JournalService $journal ) {
+	public function __construct( \wpdb $wpdb, JournalService $journal, ?NumberingService $numbering = null ) {
 		$this->wpdb    = $wpdb;
 		$this->journal = $journal;
+		$this->numbering = $numbering ?? new NumberingService( $wpdb );
 		$this->t_journals = $wpdb->prefix . 'sb_journals';
 	}
 
@@ -61,6 +70,8 @@ class ExpenseService {
 	 *     source: 'kas'|'bank',
 	 *     description: string non-kosong,
 	 *     created_by: int > 0,
+	 *     idempotency_key?: string — token per tampilan form; kiriman
+	 *                        ulang mengembalikan jurnal asal.
 	 * }
 	 * @return array Baris jurnal (sb_journals) ditambah kunci 'lines'.
 	 * @throws \InvalidArgumentException Bila data tidak valid (sebelum ada tulisan apa pun).
@@ -108,26 +119,40 @@ class ExpenseService {
 		if ( $created_by <= 0 ) {
 			throw new \InvalidArgumentException( 'Pencatat biaya wajib diisi.' );
 		}
+		$idem_key = IdempotencyRegistry::normalizeKey( $data['idempotency_key'] ?? null );
 
-		// ── Tulis dalam transaksi: alokasi ref_id + posting jurnal atomik. ──
+		// ── Tulis dalam transaksi: klaim idempotensi + alokasi ref_id
+		// + posting jurnal atomik. ──
 		Transaction::begin( $this->wpdb );
 		try {
-			// Jurnal manual tidak punya dokumen sumber, jadi ref_id
-			// dialokasikan berurutan per ref_type di dalam transaksi ini
-			// agar UNIQUE (ref_type, ref_id) tetap terjaga.
-			$max = $this->wpdb->get_var(
-				$this->wpdb->prepare(
-					"SELECT COALESCE(MAX(ref_id), 0) FROM {$this->t_journals} WHERE ref_type = %s",
-					self::REF_TYPE
-				)
-			);
-			$ref_id = ( $max !== null ? (int) $max : 0 ) + 1;
+			$registry = new IdempotencyRegistry( $this->wpdb );
+			if ( $idem_key !== null ) {
+				$existing_id = $registry->claim( 'manual_expense', $idem_key, $created_by );
+				if ( $existing_id !== null ) {
+					$existing = $this->journal->getJournal( $existing_id );
+					if ( $existing === null ) {
+						throw new \RuntimeException( 'Jurnal biaya asal tidak ditemukan untuk pengiriman ulang ini.' );
+					}
+					Transaction::commit( $this->wpdb );
+					return $existing;
+				}
+			}
+
+			// ref_id dari sequence terkunci (bukan MAX+1): dua biaya
+			// bersamaan tidak bisa lagi berbagi ref_id.
+			$ref_id = (int) preg_replace( '/\D+/', '', $this->numbering->generate( 'manual_expense' ) );
+			if ( $ref_id <= 0 ) {
+				throw new \RuntimeException( 'Gagal mengalokasikan nomor referensi biaya.' );
+			}
 
 			$journal = $this->journal->post( self::REF_TYPE, $ref_id, $date, [
 				[ 'account_code' => $code, 'debit' => $amount, 'credit' => 0 ],
 				[ 'account_code' => self::SOURCE_ACCOUNTS[ $source ], 'debit' => 0, 'credit' => $amount ],
 			], $description, $created_by );
 
+			if ( $idem_key !== null ) {
+				$registry->complete( 'manual_expense', $idem_key, (int) $journal['id'] );
+			}
 			ChangeLog::note( 'accounting', "Biaya operasional dicatat: {$description} — " . MoneyFormat::rupiah( $amount ) . '.' );
 			DataVersion::bump( 'accounting' );
 			Transaction::commit( $this->wpdb );

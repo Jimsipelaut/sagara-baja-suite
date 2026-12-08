@@ -5,6 +5,7 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
@@ -178,6 +179,11 @@ class SaleReturnService {
 				}
 			}
 
+			// Retur Rp0/HPP 0 tidak berjurnal — kunci periode tetap
+			// berlaku untuk tanggal retur (0.17.18).
+			if ( $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( $return_date );
+			}
 			if ( ! in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
 				if ( $sale['status'] === 'batal' ) {
 					throw new \RuntimeException( 'Penjualan yang sudah dibatalkan tidak bisa diretur.' );
@@ -354,7 +360,11 @@ class SaleReturnService {
 				}
 			}
 			if ( $cogs_total > 0 ) {
-				$this->wpdb->update( $this->t_returns, [ 'cogs_amount' => $cogs_total ], [ 'id' => $return_id ] );
+				WriteGuard::mustAffect(
+					$this->wpdb->update( $this->t_returns, [ 'cogs_amount' => $cogs_total ], [ 'id' => $return_id ] ),
+					$this->wpdb,
+					'Gagal mencatat nilai HPP retur'
+				);
 			}
 
 			// Jurnal balik penjualan (bila ada nilai) + balik HPP.
@@ -405,14 +415,14 @@ class SaleReturnService {
 			$new_status = $new_grand === 0
 				? 'diretur'
 				: ( $new_paid >= $new_grand ? 'lunas' : 'terbit' );
-			$this->wpdb->update( $this->wpdb->prefix . 'sb_sales', [
+			WriteGuard::mustSucceed( $this->wpdb->update( $this->wpdb->prefix . 'sb_sales', [
 				'subtotal'                => max( 0, $doc_subtotal - $gross_total ),
 				'discount_amount'         => max( 0, $doc_discount - $share_total ),
 				'special_discount_amount' => $doc_special - $special_share,
 				'grand_total'             => $new_grand,
 				'paid_amount'             => $new_paid,
 				'status'                  => $new_status,
-			], [ 'id' => $sale_id ] );
+			], [ 'id' => $sale_id ] ), $this->wpdb, 'Gagal menyesuaikan penjualan asal sesudah retur' );
 
 			ChangeLog::note( 'sales', "Retur {$doc_no} atas penjualan {$sale['doc_number']} — nilai " . MoneyFormat::rupiah( $total ) . ( $refund_cash > 0 ? ' (refund ' . ( $refund_method === 'tunai' ? 'tunai' : 'transfer' ) . ' ' . MoneyFormat::rupiah( $refund_cash ) . ')' : ' (mengurangi piutang)' ) . ( $new_status === 'diretur' ? ' — penjualan DIREtur penuh.' : '.' ) );
 			DataVersion::bump( 'sales' );
@@ -555,12 +565,20 @@ class SaleReturnService {
 				$sale_update['discount_amount']         = $doc_discount + $share_total;
 				$sale_update['special_discount_amount'] = $doc_special + $special_restore;
 			}
-			$this->wpdb->update( $this->wpdb->prefix . 'sb_sales', $sale_update, [ 'id' => (int) $retur['sale_id'] ] );
+			WriteGuard::mustSucceed(
+				$this->wpdb->update( $this->wpdb->prefix . 'sb_sales', $sale_update, [ 'id' => (int) $retur['sale_id'] ] ),
+				$this->wpdb,
+				'Gagal memulihkan penjualan asal sesudah pembatalan retur'
+			);
 
-			$this->wpdb->update( $this->t_returns, [
-				'status'      => 'batal',
-				'void_reason' => $reason,
-			], [ 'id' => $return_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_returns, [
+					'status'      => 'batal',
+					'void_reason' => $reason,
+				], [ 'id' => $return_id, 'status' => 'selesai' ] ),
+				$this->wpdb,
+				'Gagal membatalkan retur — statusnya tidak berubah'
+			);
 
 			ChangeLog::note( 'sales', "Retur {$retur['doc_number']} dibatalkan — alasan: {$reason}. Penjualan asal kembali {$new_status}." );
 			DataVersion::bump( 'sales' );

@@ -119,7 +119,7 @@ class OtorisasiT3K4Test {
 		assert( $sale['status'] === 'terbit', 'T3: publish dengan shift terbuka berhasil' );
 		assert( (int) $sale['shift_id'] === $shift_id, 'T3: shift_id dokumen = shift penerbit' );
 		assert( (int) $sale['cashier_user_id'] === 7, 'T3: atribusi kasir = penerbit' );
-		$this->shifts->close( $shift_id, 0 );
+		$this->shifts->close( $shift_id, 0, '', 7 ); // 0.17.18: hanya pemilik shift yang menutup
 	}
 
 	private function test_t3_publish_shift_exempt_owner(): void {
