@@ -160,10 +160,13 @@ class PurchasingAdmin {
 		$receipts  = $this->po_service->getReceipts( $po_id );
 		$payments  = $this->payment_service->getPaymentsByPo( $po_id );
 		$out       = $this->payment_service->getOutstanding( $po_id );
+		// Nilai awal form = max_payable (batas barang diterima), bukan
+		// sisa hutang penuh yang pasti ditolak server pada PO diterima
+		// sebagian; form disembunyikan bila belum ada yang bisa dibayar.
 		$can_pay   = current_user_can( 'sb_pay_supplier' )
 			&& in_array( $po['status'], [ 'disetujui', 'diterima_sebagian', 'diterima' ], true )
 			&& count( $receipts ) > 0
-			&& $out['outstanding'] > 0;
+			&& (int) $out['max_payable'] > 0;
 		$just_paid = isset( $_GET['paid'] ) && $_GET['paid'] === '1';
 
 		$back_url = esc_url( admin_url( 'admin.php?page=sb-purchasing' ) );
@@ -255,8 +258,8 @@ class PurchasingAdmin {
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
 			echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( $idem_key ) . '">';
 			echo '<input type="hidden" name="po_id" value="' . esc_attr( $po_id ) . '">';
-			echo '<p><label>Jumlah Bayar (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="' . esc_attr( MoneyFormat::rupiah( (int) $out['outstanding'] ) ) . '" required></p>';
-			echo '<p class="description">Sisa hutang: Rp ' . esc_html( number_format( $out['outstanding'], 0, ',', '.' ) ) . '. Jumlah bayar tidak boleh melebihi sisa hutang.</p>';
+			echo '<p><label>Jumlah Bayar (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="' . esc_attr( MoneyFormat::rupiah( (int) $out['max_payable'] ) ) . '" required></p>';
+			echo '<p class="description">Sisa hutang: Rp ' . esc_html( number_format( $out['outstanding'], 0, ',', '.' ) ) . ( (int) $out['max_payable'] < (int) $out['outstanding'] ? '. Yang bisa dibayar sekarang maks. Rp ' . esc_html( number_format( $out['max_payable'], 0, ',', '.' ) ) . ' (nilai barang yang sudah diterima dan belum dibayar; sisanya dibayar setelah barang diterima).' : '. Jumlah bayar tidak boleh melebihi sisa hutang.' ) . '</p>';
 			echo '<p><label>Metode:</label><br><select name="method"><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select></p>';
 			echo '<p><label>Tanggal Bayar:</label><br><input type="date" name="payment_date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
 			echo '<p><label>Referensi (no. bukti transfer / kuitansi):</label><br><input type="text" name="reference" style="width:400px"></p>';
@@ -269,6 +272,8 @@ class PurchasingAdmin {
 			echo '<p>Anda hanya bisa melihat — pencatatan pembayaran hutang supplier adalah tugas Keuangan.</p>';
 		} elseif ( empty( $receipts ) ) {
 			echo '<p>Pembayaran baru bisa dicatat setelah ada penerimaan barang.</p>';
+		} elseif ( (int) $out['outstanding'] > 0 ) {
+			echo '<p>Nilai barang yang sudah diterima sudah terbayar penuh — sisa hutang Rp ' . esc_html( number_format( $out['outstanding'], 0, ',', '.' ) ) . ' baru bisa dibayar setelah sisa barang diterima.</p>';
 		}
 
 		echo '</div>';

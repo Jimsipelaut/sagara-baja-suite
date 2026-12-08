@@ -12,6 +12,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -175,7 +176,7 @@ class GoodsReceiptService {
 				'notes'          => $notes,
 			] );
 			if ( $ok === false ) {
-				throw new \RuntimeException( 'Gagal mencatat tanda terima: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal mencatat tanda terima.' );
 			}
 			$receipt_id = (int) $this->wpdb->insert_id;
 
@@ -191,7 +192,7 @@ class GoodsReceiptService {
 					'net_amount'  => $nets[ $line['po_item_id'] ],
 				] );
 				if ( $ok === false ) {
-					throw new \RuntimeException( 'Gagal mencatat baris tanda terima: ' . $this->wpdb->last_error );
+					throw SafeError::dbException( $this->wpdb, 'Gagal mencatat baris tanda terima.' );
 				}
 
 				// Stok bertambah tepat satu kali per baris, lewat StockService.

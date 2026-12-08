@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Core\Database;
 
+use SagaraBaja\Core\Helpers\SafeError;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
 }
@@ -23,6 +25,9 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   wajib mengubah tepat baris sasaran (guard status keputusan,
  *   publish, tutup shift, kunci payroll): 0 berarti baris sudah
  *   berubah oleh pihak lain atau tidak ada.
+ *
+ * Pesan exception bersih untuk user; $wpdb->last_error mentah hanya
+ * masuk error_log lewat SafeError (batch error mentah 0.17.19).
  */
 class WriteGuard {
 
@@ -32,7 +37,7 @@ class WriteGuard {
 	 */
 	public static function mustSucceed( $result, \wpdb $wpdb, string $message ): int {
 		if ( $result === false ) {
-			throw new \RuntimeException( $message . self::errorSuffix( $wpdb ) );
+			throw SafeError::dbException( $wpdb, $message );
 		}
 		return (int) $result;
 	}
@@ -42,14 +47,14 @@ class WriteGuard {
 	 * @throws \RuntimeException Bila $result === false atau 0.
 	 */
 	public static function mustAffect( $result, \wpdb $wpdb, string $message ): int {
-		if ( $result === false || (int) $result === 0 ) {
-			throw new \RuntimeException( $message . self::errorSuffix( $wpdb ) );
+		if ( $result === false ) {
+			throw SafeError::dbException( $wpdb, $message );
+		}
+		if ( (int) $result === 0 ) {
+			// 0 baris = race/sudah berubah, bukan error SQL: pesan
+			// bersih tanpa mencatat last_error (yang mungkin basi).
+			throw new \RuntimeException( rtrim( trim( $message ), " \t:" ) . '.' );
 		}
 		return (int) $result;
-	}
-
-	private static function errorSuffix( \wpdb $wpdb ): string {
-		$error = trim( (string) ( $wpdb->last_error ?? '' ) );
-		return $error !== '' ? ': ' . $error : '.';
 	}
 }

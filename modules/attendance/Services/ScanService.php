@@ -1,6 +1,9 @@
 <?php
 namespace SagaraBaja\Modules\Attendance\Services;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 
@@ -25,6 +28,12 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   5. jam buka mesin; 6. satu absen masuk per hari.
  * Scan KEDUA di hari yang sama = pulang (check-out) — keputusan
  * koordinator, karena referensi tidak punya alur check-out.
+ * Scan pulang lintas tengah malam: check-in hari D, scan lagi
+ * D+1 dini hari (sebelum jam buka mesin) menutup baris hari D —
+ * jam buka hanya menggerbangi check-IN, bukan pulang. Sesudah
+ * jam buka, scan pertama hari baru adalah check-in hari itu
+ * (baris kemarin yang lupa pulang dikoreksi admin manual),
+ * supaya scan masuk pagi tidak tertelan jadi pulang kemarin.
  *
  * Penyimpanan baris absensi didelegasikan ke AttendanceService
  * (satu sumber kebenaran penulisan sb_attendances); service ini
@@ -119,18 +128,36 @@ class ScanService {
 
 		$when = $this->normalizeDateTime( $dateTime );
 		$open = $this->openTime();
-		if ( $when->format( 'H:i' ) < $open ) {
-			throw new \RuntimeException( "Mesin absen baru buka pukul {$open}." );
-		}
 
 		$service   = new AttendanceService( $this->wpdb );
 		$work_date = $when->format( 'Y-m-d' );
 		$day       = $service->getDay( $employeeId, $work_date );
 
+		// Pulang lintas tengah malam: belum ada check-in hari ini,
+		// tetapi baris kemarin masih terbuka dan scan masih dini
+		// hari (sebelum jam buka) -> scan ini pulang kemarin.
+		$yesterday_open = null;
+		if ( ! $day || empty( $day['check_in'] ) ) {
+			$yesterday_open = $service->openCheckInRow(
+				$employeeId,
+				$when->modify( '-1 day' )->format( 'Y-m-d' )
+			);
+		}
+		$is_checkout = ( $day && ! empty( $day['check_in'] ) && empty( $day['check_out'] ) )
+			|| ( $yesterday_open !== null && $when->format( 'H:i' ) < $open );
+
+		// Jam buka menggerbangi check-in saja; pulang (termasuk
+		// dini hari sesudah shift malam) tidak ditolak jam buka.
+		if ( ! $is_checkout && $when->format( 'H:i' ) < $open ) {
+			throw new \RuntimeException( "Mesin absen baru buka pukul {$open}." );
+		}
+
 		if ( $day && ! empty( $day['check_in'] ) && ! empty( $day['check_out'] ) ) {
 			throw new \RuntimeException( "Karyawan sudah tercatat pulang pada tanggal {$work_date}." );
 		}
-		if ( $day && ! empty( $day['check_in'] ) ) {
+		if ( $is_checkout ) {
+			// checkOut() menutup baris hari ini yang terbuka, atau
+			// baris kemarin untuk pulang lintas tengah malam.
 			$row = $service->checkOut( $employeeId, $when->format( 'Y-m-d H:i:s' ) );
 			return [
 				'action'     => 'check_out',
@@ -186,7 +213,12 @@ class ScanService {
 	 * Lepas ikatan perangkat (karyawan ganti HP). Dipakai admin.
 	 */
 	public function resetDevice( int $employeeId ): int {
-		return (int) $this->wpdb->delete( $this->devices, [ 'employee_id' => $employeeId ] );
+		$deleted = (int) $this->wpdb->delete( $this->devices, [ 'employee_id' => $employeeId ] );
+		if ( $deleted > 0 ) {
+			ChangeLog::note( 'hr', 'Ikatan perangkat absensi karyawan dilepas.' );
+			DataVersion::bump( 'hr' );
+		}
+		return $deleted;
 	}
 
 	private function checkDeviceBinding( int $employeeId, ?string $deviceToken ): void {
@@ -197,12 +229,17 @@ class ScanService {
 		$current = $this->findDevice( $employeeId );
 		$now     = $this->now();
 		if ( ! $current ) {
-			$this->wpdb->insert( $this->devices, [
+			$result = $this->wpdb->insert( $this->devices, [
 				'employee_id'       => $employeeId,
 				'device_token_hash' => $hash,
 				'created_at'        => $now,
 				'last_seen_at'      => $now,
 			] );
+			if ( $result === false ) {
+				throw SafeError::dbException( $this->wpdb, 'Gagal mengikat perangkat absensi.' );
+			}
+			ChangeLog::note( 'hr', 'Perangkat absensi karyawan terikat.' );
+			DataVersion::bump( 'hr' );
 			return;
 		}
 		if ( ! hash_equals( (string) $current['device_token_hash'], $hash ) ) {

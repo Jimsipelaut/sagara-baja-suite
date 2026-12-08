@@ -11,6 +11,7 @@ use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -165,7 +166,7 @@ class SupplierPaymentService {
 			if ( $idem_key !== null ) {
 				$existing = $this->findByIdempotencyKey( $po_id, $idem_key );
 				if ( $existing !== null ) {
-					DataVersion::bump( 'purchasing', 'accounting' );
+					// Replay: tidak ada tulisan baru, tidak ada bump.
 					Transaction::commit( $this->wpdb );
 					return $this->buildResultFromRow( $existing, $po );
 				}
@@ -217,12 +218,11 @@ class SupplierPaymentService {
 				if ( $idem_key !== null && stripos( (string) $this->wpdb->last_error, 'Duplicate' ) !== false ) {
 					$existing = $this->findByIdempotencyKey( $po_id, $idem_key );
 					if ( $existing !== null ) {
-						DataVersion::bump( 'purchasing', 'accounting' );
 						Transaction::commit( $this->wpdb );
 						return $this->buildResultFromRow( $existing, $po );
 					}
 				}
-				throw new \RuntimeException( 'Gagal mencatat pembayaran hutang: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal mencatat pembayaran hutang.' );
 			}
 			$payment_id = (int) $this->wpdb->insert_id;
 
@@ -374,7 +374,13 @@ class SupplierPaymentService {
 	 * Status: 'lunas' bila sisa 0, 'sebagian' bila sudah ada pembayaran,
 	 * 'belum_bayar' bila belum ada pembayaran sama sekali.
 	 *
-	 * @return array{po:array, grand_total:int, paid_amount:int, outstanding:int, status:string}
+	 * max_payable adalah nominal terbesar yang BENAR-BENAR bisa dibayar
+	 * sekarang: min(sisa hutang, nilai barang diterima bersih yang belum
+	 * dibayar) — batas yang sama yang ditegakkan recordPayment (S3/M7).
+	 * Form pembayaran memakai ini sebagai nilai awal; menyodorkan sisa
+	 * hutang penuh pada PO diterima sebagian pasti ditolak server.
+	 *
+	 * @return array{po:array, grand_total:int, paid_amount:int, outstanding:int, received_net_value:int, received_unpaid:int, max_payable:int, status:string}
 	 */
 	public function getOutstanding( int $po_id ): array {
 		$po = $this->po_service->find( $po_id );
@@ -385,12 +391,17 @@ class SupplierPaymentService {
 		$paid_amount = (int) $po['paid_amount'];
 		$outstanding = $grand_total - $paid_amount;
 		$status = $outstanding === 0 ? 'lunas' : ( $paid_amount > 0 ? 'sebagian' : 'belum_bayar' );
+		$received_net_value = $this->po_service->getReceivedNetValue( $po_id );
+		$received_unpaid    = max( 0, $received_net_value - $paid_amount );
 		return [
-			'po'          => $po,
-			'grand_total' => $grand_total,
-			'paid_amount' => $paid_amount,
-			'outstanding' => $outstanding,
-			'status'      => $status,
+			'po'                 => $po,
+			'grand_total'        => $grand_total,
+			'paid_amount'        => $paid_amount,
+			'outstanding'        => $outstanding,
+			'received_net_value' => $received_net_value,
+			'received_unpaid'    => $received_unpaid,
+			'max_payable'        => max( 0, min( $outstanding, $received_unpaid ) ),
+			'status'             => $status,
 		];
 	}
 
@@ -418,13 +429,16 @@ class SupplierPaymentService {
 				continue;
 			}
 			$supplier = $this->suppliers->find( (int) $po['supplier_id'] );
+			$received_unpaid = max( 0, $this->po_service->getReceivedNetValue( (int) $po['id'] ) - (int) $po['paid_amount'] );
 			$list[] = [
-				'po'            => $po,
-				'supplier_name' => $supplier['name'] ?? null,
-				'grand_total'   => (int) $po['grand_total'],
-				'paid_amount'   => (int) $po['paid_amount'],
-				'outstanding'   => $outstanding,
-				'status'        => (int) $po['paid_amount'] > 0 ? 'sebagian' : 'belum_bayar',
+				'po'              => $po,
+				'supplier_name'   => $supplier['name'] ?? null,
+				'grand_total'     => (int) $po['grand_total'],
+				'paid_amount'     => (int) $po['paid_amount'],
+				'outstanding'     => $outstanding,
+				'received_unpaid' => $received_unpaid,
+				'max_payable'     => max( 0, min( $outstanding, $received_unpaid ) ),
+				'status'          => (int) $po['paid_amount'] > 0 ? 'sebagian' : 'belum_bayar',
 			];
 		}
 		return $list;

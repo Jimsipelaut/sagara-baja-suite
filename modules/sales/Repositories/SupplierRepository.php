@@ -1,8 +1,10 @@
 <?php
 namespace SagaraBaja\Modules\Sales\Repositories;
 
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\SafeError;
 
 /**
  * SupplierRepository
@@ -52,7 +54,7 @@ class SupplierRepository {
 		] );
 
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal menyimpan supplier: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan supplier.' );
 		}
 
 		ChangeLog::note( 'purchasing', "Supplier baru ditambahkan: {$name}." );
@@ -110,15 +112,30 @@ class SupplierRepository {
 		if ( isset( $data['notes'] ) )     $payload['notes']     = $data['notes'];
 		if ( isset( $data['is_active'] ) ) $payload['is_active'] = (int) $data['is_active'];
 
-		ChangeLog::note( 'purchasing', "Data supplier {$name} diubah." );
-		DataVersion::bump( 'purchasing' );
-		return (int) $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
+		// Tulis dulu, bump sesudahnya berhasil (sebelumnya bump
+		// mendahului update).
+		$result = WriteGuard::mustSucceed(
+			$this->wpdb->update( $this->table, $payload, [ 'id' => $id ] ),
+			$this->wpdb,
+			'Gagal mengubah supplier'
+		);
+		if ( $result > 0 ) {
+			ChangeLog::note( 'purchasing', "Data supplier {$name} diubah." );
+			DataVersion::bump( 'purchasing' );
+		}
+		return $result;
 	}
 
 	public function deactivate( int $id ): void {
 		$current = $this->find( $id );
-		$this->wpdb->update( $this->table, [ 'is_active' => 0 ], [ 'id' => $id ] );
-		ChangeLog::note( 'purchasing', 'Supplier ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
-		DataVersion::bump( 'purchasing' );
+		$result = WriteGuard::mustSucceed(
+			$this->wpdb->update( $this->table, [ 'is_active' => 0 ], [ 'id' => $id ] ),
+			$this->wpdb,
+			'Gagal menonaktifkan supplier'
+		);
+		if ( $result > 0 ) {
+			ChangeLog::note( 'purchasing', 'Supplier ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
+			DataVersion::bump( 'purchasing' );
+		}
 	}
 }

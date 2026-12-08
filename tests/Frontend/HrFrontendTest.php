@@ -151,8 +151,10 @@ class HrFrontendTest {
 
 	private function test_leave_decision_flow(): void {
 		// Alur yang sama dengan HrFrontend::handleLeaveDecide.
+		// Penilai user 2 (bukan Budi/user 1): sejak 0.17.19 pemilik
+		// pengajuan tidak boleh memutuskan pengajuannya sendiri.
 		$service = new AttendanceService();
-		$service->decideLeave( $this->leave_id, 'disetujui', 1 );
+		$service->decideLeave( $this->leave_id, 'disetujui', 2 );
 		$leave = $service->findLeave( $this->leave_id );
 		assert( $leave !== null && $leave['status'] === 'disetujui', 'Pengajuan harus berstatus disetujui setelah diputuskan.' );
 

@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Core\Database;
 
+use SagaraBaja\Core\Frontend\DataVersion;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
 }
@@ -25,6 +27,11 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Semua service yang membuka transaksi WAJIB memakai helper ini, bukan
  * query mentah, supaya kedalamannya konsisten. Pemanggilan begin() /
  * commit() / rollback() di luar transaksi aktif adalah no-op yang aman.
+ *
+ * Bump DataVersion di dalam transaksi diantrekan (lihat DataVersion):
+ * commit terluar menerbitkannya SETELAH COMMIT database, rollback
+ * membuangnya — notifikasi tidak pernah mendahului tulisan yang
+ * berhasil dan tidak terbit untuk tulisan yang batal.
  *
  * Catatan: kedalaman disimpan statis per proses PHP. Semua jalur service
  * memanggil rollback() di blok catch, jadi kedalaman kembali ke 0 setiap
@@ -57,6 +64,7 @@ class Transaction {
 		self::$depths[ $id ] = $depth;
 		if ( $depth === 0 ) {
 			$wpdb->query( 'COMMIT' );
+			DataVersion::flush_pending();
 		}
 	}
 
@@ -68,6 +76,7 @@ class Transaction {
 		}
 		self::$depths[ $id ] = 0;
 		$wpdb->query( 'ROLLBACK' );
+		DataVersion::discard_pending();
 	}
 
 	/**

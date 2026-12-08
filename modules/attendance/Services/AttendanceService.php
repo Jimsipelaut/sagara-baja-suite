@@ -8,6 +8,7 @@ use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -23,8 +24,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Invariant:
  * - Satu karyawan satu baris absensi per tanggal (UNIQUE
  *   employee_id + work_date di Migration_011).
- * - Check-out hanya bila sudah ada check-in hari itu dan check-out
- *   masih kosong; jam pulang harus setelah jam masuk.
+ * - Check-out hanya bila sudah ada check-in dan check-out masih
+ *   kosong; jam pulang harus setelah jam masuk. Check-out lintas
+ *   tengah malam bisa: check-in hari D, pulang D+1 dini hari
+ *   tercatat pada baris hari D (work_date = tanggal masuk),
+ *   selama dalam 24 jam sejak check-in — tidak membuat baris
+ *   hari baru. Di luar jendela itu ditolak jelas (admin
+ *   mengoreksi manual), bukan menutup baris lama sembarangan.
+ * - Rentang satu pengajuan izin/cuti/sakit maks 366 hari
+ *   (MAX_LEAVE_DAYS): satu baris absensi dibuat per hari, jadi
+ *   rentang tanpa batas bisa meledakkan tabel dari satu submit.
  * - Status baris absensi (Migration_013): check-in mengisi
  *   present/late dari jam mulai konfigurasi; baris tanpa check-in
  *   berstatus absent, kecuali baris izin/cuti (pending_excused /
@@ -42,6 +51,11 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   HANYA berlaku di ScanService — checkIn di sini tetap seperti
  *   semula (karyawan aktif, tidak ganda, tidak bentrok cuti) supaya
  *   admin boleh mencatat susulan di luar jam mesin.
+ * - Persetujuan (0.17.19): pembuat pengajuan izin/cuti
+ *   (requested_by, Migration_031) dan pemiliknya (karyawan tertaut
+ *   akun login lewat sb_employees.user_id) tidak boleh memutuskan
+ *   pengajuannya sendiri — penilai harus orang lain, tanpa
+ *   pengecualian Owner (Admin memegang sb_approve_leave).
  * - Rekap bulanan menghitung dari catatan yang ada saja; "alpa" tidak
  *   dihitung (butuh kalender hari kerja — belum diputuskan Owner).
  *   Izin/cuti/sakit dihitung dari STATUS baris absensi (excused /
@@ -62,6 +76,10 @@ class AttendanceService {
 	public const LEAVE_STATUSES     = [ 'diajukan', 'disetujui', 'ditolak' ];
 	public const ATTENDANCE_STATUSES = [ 'present', 'late', 'excused', 'sick', 'absent', 'pending_excused', 'pending_sick' ];
 	public const LEAVE_ATTACHMENT_EXTENSIONS = [ 'jpg', 'jpeg', 'png', 'pdf' ];
+	/** Maks hari (inklusif) satu pengajuan izin/cuti/sakit. */
+	public const MAX_LEAVE_DAYS = 366;
+	/** Jendela check-out lintas tengah malam sejak check-in (jam). */
+	public const MAX_CHECKOUT_WINDOW_HOURS = 24;
 
 	private \wpdb $wpdb;
 	private string $attendances;
@@ -122,13 +140,17 @@ class AttendanceService {
 		$status = $when->format( 'H:i:s' ) > $this->startTime() . ':00' ? 'late' : 'present';
 
 		if ( $existing ) {
-			$this->wpdb->update( $this->attendances, [
-				'check_in'   => $when->format( 'Y-m-d H:i:s' ),
-				'check_out'  => null,
-				'method'     => $method,
-				'status'     => $status,
-				'updated_at' => $now,
-			], [ 'id' => (int) $existing['id'] ] );
+			WriteGuard::mustSucceed(
+				$this->wpdb->update( $this->attendances, [
+					'check_in'   => $when->format( 'Y-m-d H:i:s' ),
+					'check_out'  => null,
+					'method'     => $method,
+					'status'     => $status,
+					'updated_at' => $now,
+				], [ 'id' => (int) $existing['id'] ] ),
+				$this->wpdb,
+				'Gagal menyimpan absensi masuk'
+			);
 		} else {
 			$result = $this->wpdb->insert( $this->attendances, [
 				'employee_id' => $employeeId,
@@ -148,7 +170,7 @@ class AttendanceService {
 			] );
 
 			if ( $result === false ) {
-				throw new \RuntimeException( 'Gagal menyimpan absensi masuk: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan absensi masuk.' );
 			}
 		}
 
@@ -163,29 +185,60 @@ class AttendanceService {
 	/**
 	 * Catat jam pulang. $dateTime null berarti sekarang.
 	 *
+	 * Lintas tengah malam: bila hari ini belum ada check-in
+	 * terbuka tetapi kemarin ada check-in yang belum pulang dan
+	 * jam pulang dalam MAX_CHECKOUT_WINDOW_HOURS sejak check-in,
+	 * pulang dicatat pada baris KEMARIN (work_date = tanggal
+	 * masuk) — shift malam tidak membuat baris hari baru yang
+	 * salah. Baris hari ini yang terbuka selalu didahulukan.
+	 *
+	 * Karyawan yang baru dinonaktifkan sesudah check-in tetap
+	 * boleh dicatat pulangnya (menutup baris yang sudah ada,
+	 * bukan absensi baru); karyawan tidak dikenal tetap ditolak.
+	 *
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
 	public function checkOut( int $employeeId, ?string $dateTime = null ): array {
-		$this->requireActiveEmployee( $employeeId );
+		$this->requireEmployee( $employeeId );
 		$when      = $this->normalizeDateTime( $dateTime );
 		$work_date = $when->format( 'Y-m-d' );
 
-		$row = $this->getDay( $employeeId, $work_date );
-		if ( ! $row || empty( $row['check_in'] ) ) {
-			throw new \RuntimeException( "Karyawan belum tercatat masuk pada tanggal {$work_date}." );
+		$row = $this->openCheckInRow( $employeeId, $work_date );
+		if ( $row === null ) {
+			$yesterday = $when->modify( '-1 day' )->format( 'Y-m-d' );
+			$prev      = $this->getDay( $employeeId, $yesterday );
+			if ( $prev && ! empty( $prev['check_in'] ) && empty( $prev['check_out'] ) ) {
+				$check_in = new \DateTimeImmutable( (string) $prev['check_in'], new \DateTimeZone( 'Asia/Jakarta' ) );
+				if ( $when > $check_in
+					&& $when <= $check_in->modify( '+' . self::MAX_CHECKOUT_WINDOW_HOURS . ' hours' )
+				) {
+					$row       = $prev;
+					$work_date = $yesterday;
+				} elseif ( $when > $check_in ) {
+					throw new \RuntimeException( "Jam pulang lebih dari " . self::MAX_CHECKOUT_WINDOW_HOURS . " jam sejak masuk tanggal {$yesterday} — koreksi manual oleh admin." );
+				}
+			}
 		}
-		if ( ! empty( $row['check_out'] ) ) {
-			throw new \RuntimeException( "Karyawan sudah tercatat pulang pada tanggal {$work_date}." );
+		if ( $row === null ) {
+			$today = $this->getDay( $employeeId, $work_date );
+			if ( $today && ! empty( $today['check_in'] ) && ! empty( $today['check_out'] ) ) {
+				throw new \RuntimeException( "Karyawan sudah tercatat pulang pada tanggal {$work_date}." );
+			}
+			throw new \RuntimeException( "Karyawan belum tercatat masuk pada tanggal {$work_date}." );
 		}
 		if ( $when->format( 'Y-m-d H:i:s' ) <= (string) $row['check_in'] ) {
 			throw new \RuntimeException( 'Jam pulang harus setelah jam masuk.' );
 		}
 
-		$this->wpdb->update( $this->attendances, [
-			'check_out'  => $when->format( 'Y-m-d H:i:s' ),
-			'updated_at' => $this->now(),
-		], [ 'id' => (int) $row['id'] ] );
+		WriteGuard::mustSucceed(
+			$this->wpdb->update( $this->attendances, [
+				'check_out'  => $when->format( 'Y-m-d H:i:s' ),
+				'updated_at' => $this->now(),
+			], [ 'id' => (int) $row['id'] ] ),
+			$this->wpdb,
+			'Gagal menyimpan absensi pulang'
+		);
 
 		$updated = $this->getDay( $employeeId, $work_date );
 		if ( ! $updated ) {
@@ -193,6 +246,20 @@ class AttendanceService {
 		}
 		DataVersion::bump( 'hr' );
 		return $updated;
+	}
+
+	/**
+	 * Baris check-in terbuka (sudah masuk, belum pulang) satu
+	 * karyawan pada satu tanggal, null bila tidak ada. Dipakai
+	 * checkOut() dan ScanService untuk mengenali scan pulang
+	 * lintas tengah malam.
+	 */
+	public function openCheckInRow( int $employeeId, string $date ): ?array {
+		$row = $this->getDay( $employeeId, $date );
+		if ( $row && ! empty( $row['check_in'] ) && empty( $row['check_out'] ) ) {
+			return $row;
+		}
+		return null;
 	}
 
 	/**
@@ -207,7 +274,7 @@ class AttendanceService {
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
-	public function recordLeave( int $employeeId, string $type, string $startDate, string $endDate, ?string $reason = null, ?string $attachmentPath = null ): int {
+	public function recordLeave( int $employeeId, string $type, string $startDate, string $endDate, ?string $reason = null, ?string $attachmentPath = null, ?int $requestedBy = null ): int {
 		if ( ! in_array( $type, self::LEAVE_TYPES, true ) ) {
 			throw new \InvalidArgumentException( 'Jenis izin/cuti tidak dikenal.' );
 		}
@@ -216,6 +283,16 @@ class AttendanceService {
 		$end   = $this->normalizeDate( $endDate );
 		if ( $end < $start ) {
 			throw new \InvalidArgumentException( 'Tanggal selesai tidak boleh sebelum tanggal mulai.' );
+		}
+		// Satu baris absensi dibuat per hari dalam rentang, jadi
+		// rentang dibatasi wajar (maks satu tahun kabisat) —
+		// pengajuan lebih panjang diajukan bertahap, bukan satu
+		// submit yang membuat ribuan baris.
+		$tz    = new \DateTimeZone( 'Asia/Jakarta' );
+		$days  = (int) ( new \DateTimeImmutable( $start, $tz ) )
+			->diff( new \DateTimeImmutable( $end, $tz ) )->days + 1;
+		if ( $days > self::MAX_LEAVE_DAYS ) {
+			throw new \InvalidArgumentException( 'Rentang izin/cuti maks ' . self::MAX_LEAVE_DAYS . ' hari dalam satu pengajuan.' );
 		}
 		$reason = $reason !== null ? trim( $reason ) : '';
 		if ( $reason === '' ) {
@@ -241,7 +318,7 @@ class AttendanceService {
 
 		Transaction::begin( $this->wpdb );
 		try {
-			$result = $this->wpdb->insert( $this->leaves, [
+			$data = [
 				'employee_id' => $employeeId,
 				'type'        => $type,
 				'start_date'  => $start,
@@ -252,10 +329,14 @@ class AttendanceService {
 				'decided_at'  => null,
 				'created_at'  => $now,
 				'updated_at'  => $now,
-			] );
+			];
+			if ( $requestedBy !== null && $requestedBy > 0 ) {
+				$data['requested_by'] = $requestedBy;
+			}
+			$result = $this->wpdb->insert( $this->leaves, $data );
 
 			if ( $result === false ) {
-				throw new \RuntimeException( 'Gagal menyimpan pengajuan izin/cuti: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan pengajuan izin/cuti.' );
 			}
 
 			$leave_id = (int) $this->wpdb->insert_id;
@@ -278,21 +359,22 @@ class AttendanceService {
 					'updated_at'  => $now,
 				] );
 				if ( $ok === false ) {
-					throw new \RuntimeException( "Gagal menyimpan baris pengajuan untuk tanggal {$day}: " . $this->wpdb->last_error );
+					throw SafeError::dbException( $this->wpdb, "Gagal menyimpan baris pengajuan untuk tanggal {$day}." );
 				}
 			}
 
 			Transaction::commit( $this->wpdb );
-			// Notifikasi langsung (0.16.0): bump 'hr' di bawah blok ini
-			// tidak terjangkau karena return di dalam try, jadi peristiwa
-			// pengajuan dicatat eksplisit di sini.
-			ChangeLog::record( 'hr', "Pengajuan {$type} atas nama " . (string) ( $employee['name'] ?? 'karyawan' ) . " ({$start} s.d. {$end}) diajukan." );
+			// Sesudah commit: bump 'hr' + peristiwa spesifik.
+			// (Sebelumnya bump di bawah try tidak terjangkau karena
+			// return di dalam try, jadi versi hr tidak pernah naik
+			// untuk pengajuan izin/cuti.)
+			ChangeLog::note( 'hr', "Pengajuan {$type} atas nama " . (string) ( $employee['name'] ?? 'karyawan' ) . " ({$start} s.d. {$end}) diajukan." );
+			DataVersion::bump( 'hr' );
 			return $leave_id;
 		} catch ( \Throwable $e ) {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
-		DataVersion::bump( 'hr' );
 	}
 
 	/**
@@ -314,6 +396,7 @@ class AttendanceService {
 		if ( (string) ( $leave['status'] ?? '' ) !== 'diajukan' ) {
 			throw new \RuntimeException( 'Pengajuan sudah diputuskan sebelumnya.' );
 		}
+		$this->assertNotSelfDecision( $leave, $decidedBy );
 		$rows = $this->listMonthAttendances( (int) $leave['employee_id'], (string) $leave['start_date'], (string) $leave['end_date'] );
 		if ( $decision === 'disetujui' ) {
 			foreach ( $rows as $row ) {
@@ -453,13 +536,21 @@ class AttendanceService {
 	}
 
 	/**
-	 * Rekap bulanan per karyawan aktif: hadir, terlambat, izin, cuti,
+	 * Rekap bulanan per karyawan: hadir, terlambat, izin, cuti,
 	 * sakit. Terlambat = check-in setelah jam mulai konfigurasi.
 	 * Izin/cuti/sakit dihitung dari STATUS baris absensi (excused /
 	 * sick; jenis izin vs cuti dibedakan dari sb_leaves), dengan
 	 * fallback ke cuti disetujui yang belum punya baris (data lama).
 	 *
-	 * @return array<int, array{employee_id:int, employee_code:string, name:string, hadir:int, terlambat:int, izin:int, cuti:int, sakit:int}>
+	 * Peserta: karyawan aktif + karyawan yang dinonaktifkan
+	 * tengah/sesudah bulan ini (hari aktifnya tetap ter-rekap,
+	 * hitungan dibatasi sampai tanggal nonaktifnya). Karyawan
+	 * yang nonaktif sebelum bulan ini tidak muncul. Karyawan
+	 * nonaktif lama tanpa tanggal nonaktif (data sebelum
+	 * Migration_032 dan tanpa riwayat) hanya muncul bila ada
+	 * bukti absensi/izin disetujui di bulan ini.
+	 *
+	 * @return array<int, array{employee_id:int, employee_code:string, name:string, is_active:int, deactivated_date:string|null, hadir:int, terlambat:int, izin:int, cuti:int, sakit:int}>
 	 * @throws \InvalidArgumentException
 	 */
 	public function monthlyRecap( int $year, int $month ): array {
@@ -474,7 +565,7 @@ class AttendanceService {
 
 		$start_time = $this->startTime();
 		$repo       = new EmployeeRepository( $this->wpdb );
-		$employees  = $repo->list( '', 1000, 0 );
+		$employees  = $repo->listForPeriod( $from );
 
 		$rows = [];
 		foreach ( $employees as $emp ) {
@@ -484,7 +575,14 @@ class AttendanceService {
 			$counts    = [ 'izin' => 0, 'cuti' => 0, 'sakit' => 0 ];
 			$covered   = [];
 			$by_date   = [];
-			$attendances = $this->listMonthAttendances( $eid, $from, $to );
+			// Hari aktif terakhir di bulan ini: sesudah tanggal
+			// nonaktif tidak dihitung (baris sesudahnya, bila ada,
+			// bukan hari aktif karyawan itu).
+			$deactivated_date = $emp['deactivated_date'] ?? null;
+			$effective_to     = $deactivated_date !== null && $deactivated_date < $to
+				? $deactivated_date
+				: $to;
+			$attendances = $this->listMonthAttendances( $eid, $from, $effective_to );
 			foreach ( $attendances as $att ) {
 				$by_date[ (string) $att['work_date'] ] = $att;
 				if ( empty( $att['check_in'] ) ) {
@@ -508,7 +606,7 @@ class AttendanceService {
 			}
 			foreach ( $leaves as $leave ) {
 				$overlap_start = max( (string) $leave['start_date'], $from );
-				$overlap_end   = min( (string) $leave['end_date'], $to );
+				$overlap_end   = min( (string) $leave['end_date'], $effective_to );
 				foreach ( self::eachDateInRange( $overlap_start, $overlap_end ) as $day ) {
 					if ( isset( $covered[ $day ] ) ) {
 						continue;
@@ -520,15 +618,28 @@ class AttendanceService {
 					$counts[ (string) $leave['type'] ]++;
 				}
 			}
+			// Karyawan nonaktif lama tanpa tanggal nonaktif yang
+			// diketahui hanya masuk rekap bila ada bukti aktivitas
+			// bulan ini; tanpa bukti ia dianggap nonaktif sebelum
+			// periode dan tidak dimunculkan lagi.
+			if ( (int) ( $emp['is_active'] ?? 1 ) !== 1
+				&& $deactivated_date === null
+				&& $attendances === []
+				&& $leaves === []
+			) {
+				continue;
+			}
 			$rows[] = [
-				'employee_id'   => $eid,
-				'employee_code' => (string) ( $emp['employee_code'] ?? '' ),
-				'name'          => (string) ( $emp['name'] ?? '' ),
-				'hadir'         => $hadir,
-				'terlambat'     => $terlambat,
-				'izin'          => $counts['izin'],
-				'cuti'          => $counts['cuti'],
-				'sakit'         => $counts['sakit'],
+				'employee_id'      => $eid,
+				'employee_code'    => (string) ( $emp['employee_code'] ?? '' ),
+				'name'             => (string) ( $emp['name'] ?? '' ),
+				'is_active'        => (int) ( $emp['is_active'] ?? 1 ),
+				'deactivated_date' => $deactivated_date,
+				'hadir'            => $hadir,
+				'terlambat'        => $terlambat,
+				'izin'             => $counts['izin'],
+				'cuti'             => $counts['cuti'],
+				'sakit'            => $counts['sakit'],
 			];
 		}
 		return $rows;
@@ -587,14 +698,22 @@ class AttendanceService {
 	}
 
 	/**
-	 * Daftar tanggal Y-m-d dalam rentang inklusif.
+	 * Daftar tanggal Y-m-d dalam rentang inklusif. Rentang di
+	 * atas MAX_LEAVE_DAYS ditolak supaya tidak ada jalur yang
+	 * membuat baris/loop per hari tanpa batas (pemanggil rekap
+	 * hanya memakai rentang sebulan, pengajuan izin sudah
+	 * dibatasi di recordLeave()).
 	 *
 	 * @return string[]
+	 * @throws \InvalidArgumentException Rentang terlalu panjang.
 	 */
 	public static function eachDateInRange( string $from, string $to ): array {
 		$tz    = new \DateTimeZone( 'Asia/Jakarta' );
 		$start = ( new \DateTimeImmutable( $from, $tz ) )->setTime( 0, 0, 0 );
 		$end   = ( new \DateTimeImmutable( $to, $tz ) )->setTime( 0, 0, 0 );
+		if ( $end >= $start && (int) $start->diff( $end )->days + 1 > self::MAX_LEAVE_DAYS ) {
+			throw new \InvalidArgumentException( 'Rentang tanggal maks ' . self::MAX_LEAVE_DAYS . ' hari.' );
+		}
 		$days  = [];
 		for ( $day = $start; $day <= $end; $day = $day->modify( '+1 day' ) ) {
 			$days[] = $day->format( 'Y-m-d' );
@@ -602,7 +721,34 @@ class AttendanceService {
 		return $days;
 	}
 
-	private function requireActiveEmployee( int $employeeId ): array {
+	/**
+	 * 0.17.19: pembuat pengajuan (requested_by, Migration_031) dan
+	 * pemilik pengajuan (karyawan tertaut akun login lewat
+	 * sb_employees.user_id — penanda pemilik untuk pengajuan lama
+	 * tanpa requested_by) tidak boleh memutuskan pengajuan
+	 * izin/cuti sendiri, disetujui maupun ditolak. Tanpa
+	 * pengecualian Owner (Admin memegang sb_approve_leave).
+	 * Penilai 0 tidak bisa dibuktikan sebagai pembuat/pemilik
+	 * (pola PO M7) — handler selalu mengirim
+	 * get_current_user_id() sesudah cek capability.
+	 *
+	 * @throws \RuntimeException
+	 */
+	private function assertNotSelfDecision( array $leave, int $decidedBy ): void {
+		if ( $decidedBy <= 0 ) {
+			return;
+		}
+		$requested_by = (int) ( $leave['requested_by'] ?? 0 );
+		if ( $requested_by > 0 && $decidedBy === $requested_by ) {
+			throw new \RuntimeException( 'Pengajuan izin/cuti harus diputuskan orang lain — pembuat pengajuan tidak boleh memutuskan pengajuannya sendiri.' );
+		}
+		$employee = ( new EmployeeRepository( $this->wpdb ) )->find( (int) ( $leave['employee_id'] ?? 0 ) );
+		if ( $employee && (int) ( $employee['user_id'] ?? 0 ) === $decidedBy ) {
+			throw new \RuntimeException( 'Pengajuan izin/cuti harus diputuskan orang lain — karyawan pemilik pengajuan tidak boleh memutuskan pengajuannya sendiri.' );
+		}
+	}
+
+	private function requireEmployee( int $employeeId ): array {
 		if ( $employeeId <= 0 ) {
 			throw new \InvalidArgumentException( 'Karyawan tidak ditemukan.' );
 		}
@@ -611,6 +757,11 @@ class AttendanceService {
 		if ( ! $employee ) {
 			throw new \InvalidArgumentException( 'Karyawan tidak ditemukan.' );
 		}
+		return $employee;
+	}
+
+	private function requireActiveEmployee( int $employeeId ): array {
+		$employee = $this->requireEmployee( $employeeId );
 		if ( (int) ( $employee['is_active'] ?? 0 ) !== 1 ) {
 			throw new \InvalidArgumentException( 'Karyawan sudah tidak aktif, absensi tidak dapat dicatat.' );
 		}

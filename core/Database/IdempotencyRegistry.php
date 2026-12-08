@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Core\Database;
 
+use SagaraBaja\Core\Helpers\SafeError;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
 }
@@ -101,7 +103,7 @@ class IdempotencyRegistry {
 					return $this->resultOf( $winner );
 				}
 			}
-			throw new \RuntimeException( 'Gagal mencatat kunci idempotensi: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal mencatat kunci idempotensi.' );
 		}
 		return null;
 	}

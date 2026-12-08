@@ -1,10 +1,12 @@
 <?php
 namespace SagaraBaja\Modules\Hr\Repositories;
 
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -100,7 +102,7 @@ class EmployeeRepository {
 		] );
 
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal menyimpan karyawan: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan karyawan.' );
 		}
 
 		$id = (int) $this->wpdb->insert_id;
@@ -179,6 +181,161 @@ class EmployeeRepository {
 			),
 			ARRAY_A
 		);
+	}
+
+	/**
+	 * Semua karyawan (aktif + nonaktif), urut nama. Dipakai jalur
+	 * yang memang harus melihat karyawan nonaktif: propagasi rename
+	 * jabatan, pemeriksaan jabatan terpakai, dan penentuan peserta
+	 * rekap/payroll satu periode (listForPeriod). Daftar tampil
+	 * sehari-hari tetap list() yang hanya aktif.
+	 *
+	 * @return array<int, array>
+	 */
+	public function listAll( int $limit = 1000 ): array {
+		$rows = (array) $this->wpdb->get_results(
+			"SELECT * FROM {$this->table} ORDER BY name ASC",
+			ARRAY_A
+		);
+		return $limit > 0 ? array_slice( $rows, 0, $limit ) : $rows;
+	}
+
+	/**
+	 * Tanggal nonaktif (Y-m-d) dari kolom deactivated_at
+	 * (Migration_032), null bila karyawan aktif / kolom belum
+	 * terisi (data lama sebelum migrasi) / nilainya tidak valid.
+	 * Tanggal ini adalah hari TERAKHIR karyawan dianggap aktif
+	 * (dinonaktifkan pada hari itu), jadi rekap/payroll periode
+	 * yang memuat tanggal ini tetap memuat karyawan tersebut.
+	 */
+	public static function deactivatedDate( array $employee ): ?string {
+		$value = trim( (string) ( $employee['deactivated_at'] ?? '' ) );
+		if ( $value === '' ) {
+			return null;
+		}
+		$date = substr( $value, 0, 10 );
+		return preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ? $date : null;
+	}
+
+	/**
+	 * Kandidat peserta rekap absensi / payroll untuk periode yang
+	 * dimulai $from (Y-m-d):
+	 * - karyawan aktif: selalu masuk;
+	 * - karyawan nonaktif dengan tanggal nonaktif >= $from: masuk
+	 *   (dinonaktifkan tengah/sesudah periode — hari aktifnya di
+	 *   periode ini tidak boleh hilang dari rekap/gaji);
+	 * - karyawan nonaktif yang tanggal nonaktifnya SEBELUM $from:
+	 *   TIDAK masuk (karyawan lama tidak muncul lagi);
+	 * - karyawan nonaktif tanpa tanggal nonaktif (data lama
+	 *   sebelum Migration_032): tanggal dicari dulu di riwayat
+	 *   status (sb_employee_history); bila tetap tidak ketemu,
+	 *   barisnya dikembalikan dengan 'deactivated_date' => null
+	 *   dan PEMANGGIL yang memutuskan dari bukti aktivitas di
+	 *   periode itu (absensi/lembur) — tanpa bukti, jangan
+	 *   dimasukkan.
+	 *
+	 * Tiap baris hasil ditambah kunci 'deactivated_date'
+	 * (Y-m-d|null) hasil resolusi kolom/riwayat.
+	 *
+	 * @return array<int, array>
+	 */
+	public function listForPeriod( string $from ): array {
+		$history = new EmployeeHistoryRepository( $this->wpdb );
+		$rows    = [];
+		foreach ( $this->listAll( 1000 ) as $employee ) {
+			if ( (int) ( $employee['is_active'] ?? 1 ) === 1 ) {
+				$employee['deactivated_date'] = null;
+				$rows[] = $employee;
+				continue;
+			}
+			$date = self::deactivatedDate( $employee );
+			if ( $date === null ) {
+				$date = $this->deactivatedDateFromHistory( $history, (int) $employee['id'] );
+			}
+			if ( $date !== null && $date < $from ) {
+				continue;
+			}
+			$employee['deactivated_date'] = $date;
+			$rows[] = $employee;
+		}
+		return $rows;
+	}
+
+	/**
+	 * Tanggal nonaktif terakhir menurut riwayat status, null bila
+	 * tidak ada catatan 'status_diubah' ke Nonaktif. Hanya
+	 * fallback data lama; sumber utama adalah kolom
+	 * deactivated_at (di-backfill dari riwayat ini oleh
+	 * Migration_032).
+	 */
+	private function deactivatedDateFromHistory( EmployeeHistoryRepository $history, int $employee_id ): ?string {
+		foreach ( $history->listByEmployee( $employee_id, 100 ) as $row ) {
+			if ( (string) ( $row['event'] ?? '' ) !== EmployeeHistoryRepository::EVENT_STATUS_CHANGED ) {
+				continue;
+			}
+			// Catatan status terbaru yang menentukan: bila yang
+			// terbaru adalah pengaktifan kembali, tanggal
+			// nonaktif lama tidak berlaku untuk status sekarang.
+			if ( (string) ( $row['new_value'] ?? '' ) !== 'Nonaktif' ) {
+				return null;
+			}
+			$date = substr( (string) ( $row['created_at'] ?? '' ), 0, 10 );
+			return preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ? $date : null;
+		}
+		return null;
+	}
+
+	/**
+	 * Ganti teks jabatan SEMUA karyawan pemakai jabatan lama
+	 * (aktif maupun nonaktif — riwayat/bagan tidak boleh
+	 * terbelah) ke nama baru. Pencocokan mengabaikan huruf
+	 * besar/kecil dan spasi tepi, sama seperti deteksi Driver,
+	 * supaya varian ' mandor '/'MANDOR' ikut berpindah dan tidak
+	 * yatim. Dipanggil PositionRepository::update() di dalam
+	 * transaksi yang sama dengan perubahan master jabatan.
+	 *
+	 * @return int Jumlah karyawan yang jabatannya diperbarui.
+	 * @throws \RuntimeException Bila satu update gagal SQL.
+	 */
+	public function renamePosition( string $old_name, string $new_name ): int {
+		$old_key = strtolower( trim( $old_name ) );
+		$new_name = trim( $new_name );
+		if ( $old_key === '' || $new_name === '' ) {
+			return 0;
+		}
+		$now     = new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) );
+		$history = new EmployeeHistoryRepository( $this->wpdb );
+		$by      = $this->current_user_id();
+		$count   = 0;
+		foreach ( $this->listAll( 0 ) as $employee ) {
+			if ( strtolower( trim( (string) ( $employee['position'] ?? '' ) ) ) !== $old_key ) {
+				continue;
+			}
+			if ( (string) ( $employee['position'] ?? '' ) === $new_name ) {
+				continue;
+			}
+			WriteGuard::mustSucceed(
+				$this->wpdb->update( $this->table, [
+					'position'   => $new_name,
+					'updated_at' => $now->format( 'Y-m-d H:i:s' ),
+				], [ 'id' => (int) $employee['id'] ] ),
+				$this->wpdb,
+				'Gagal memperbarui jabatan karyawan saat rename jabatan'
+			);
+			$history->record(
+				(int) $employee['id'],
+				EmployeeHistoryRepository::EVENT_POSITION_CHANGED,
+				(string) ( $employee['position'] ?? '' ),
+				$new_name,
+				'Rename master jabatan',
+				$by
+			);
+			$count++;
+		}
+		if ( $count > 0 ) {
+			DataVersion::bump( 'hr' );
+		}
+		return $count;
 	}
 
 	/**
@@ -276,8 +433,21 @@ class EmployeeRepository {
 			// null = lepas tautan akun login dari karyawan ini.
 			$payload['user_id'] = $user_id;
 		}
+		$status_change = null;
 		if ( isset( $data['is_active'] ) ) {
-			$payload['is_active'] = (int) $data['is_active'];
+			$payload['is_active'] = (int) $data['is_active'] === 1 ? 1 : 0;
+			$was_active = $current ? (int) ( $current['is_active'] ?? 1 ) === 1 : true;
+			if ( $was_active && $payload['is_active'] === 0 ) {
+				// Tanggal nonaktif dicatat supaya rekap/payroll
+				// periode berjalan tetap memuat karyawan ini
+				// (Migration_032). Tanpa kolom itu update gagal
+				// keras (WriteGuard di bawah), bukan senyap.
+				$payload['deactivated_at'] = ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d H:i:s' );
+				$status_change = [ 'Aktif', 'Nonaktif' ];
+			} elseif ( ! $was_active && $payload['is_active'] === 1 ) {
+				$payload['deactivated_at'] = null;
+				$status_change = [ 'Nonaktif', 'Aktif' ];
+			}
 		}
 
 		$now                   = new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) );
@@ -298,9 +468,20 @@ class EmployeeRepository {
 		// false = error SQL; 0 = tidak ada baris berubah (bukan error).
 		$result = $this->wpdb->update( $this->table, $payload, [ 'id' => $id ] );
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal mengubah data karyawan: ' . ( $this->wpdb->last_error ?? '' ) );
+			throw SafeError::dbException( $this->wpdb, 'Gagal mengubah data karyawan.' );
 		}
 		$affected = (int) $result;
+
+		if ( $affected > 0 && $status_change !== null ) {
+			( new EmployeeHistoryRepository( $this->wpdb ) )->record(
+				$id,
+				EmployeeHistoryRepository::EVENT_STATUS_CHANGED,
+				$status_change[0],
+				$status_change[1],
+				null,
+				$this->current_user_id()
+			);
+		}
 
 		if ( $affected > 0 && $changes !== [] ) {
 			$history = new EmployeeHistoryRepository( $this->wpdb );
@@ -320,7 +501,28 @@ class EmployeeRepository {
 
 	public function deactivate( int $id ): void {
 		$current = $this->find( $id );
-		$this->wpdb->update( $this->table, [ 'is_active' => 0 ], [ 'id' => $id ] );
+		if ( $current && (int) ( $current['is_active'] ?? 1 ) === 1 ) {
+			$now = new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) );
+			// deactivated_at (Migration_032) = hari terakhir aktif;
+			// rekap absensi & payroll periode berjalan memakainya
+			// agar karyawan yang dinonaktifkan tengah bulan tidak
+			// hilang. Deaktivasi ulang TIDAK menimpa tanggal asal.
+			// Gagal SQL (mis. migrasi belum jalan) = gagal keras,
+			// bukan tampak berhasil padahal status tidak berubah.
+			WriteGuard::mustSucceed(
+				$this->wpdb->update( $this->table, [
+					'is_active'      => 0,
+					'deactivated_at' => $now->format( 'Y-m-d H:i:s' ),
+					'updated_at'     => $now->format( 'Y-m-d H:i:s' ),
+				], [ 'id' => $id ] ),
+				$this->wpdb,
+				'Gagal menonaktifkan karyawan'
+			);
+		} elseif ( ! $current ) {
+			// Perilaku lama dipertahankan untuk ID tidak dikenal:
+			// tidak ada baris yang berubah, tidak melempar.
+			$this->wpdb->update( $this->table, [ 'is_active' => 0 ], [ 'id' => $id ] );
+		}
 		if ( $current && (int) ( $current['is_active'] ?? 1 ) === 1 ) {
 			( new EmployeeHistoryRepository( $this->wpdb ) )->record(
 				$id,

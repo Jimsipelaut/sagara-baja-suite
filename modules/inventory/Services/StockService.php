@@ -282,7 +282,8 @@ class StockService {
             if ( $idem_key !== null ) {
                 $registry->complete( 'stock_transfer', $idem_key, (int) $out['move_id'] );
             }
-            DataVersion::bump( 'stock' );
+            // Bump 'stock' sudah dari deduct_stock + add_stock di atas
+            // (digabung DataVersion menjadi satu kenaikan per transaksi).
             Transaction::commit( $this->wpdb );
 
             return [
@@ -359,8 +360,7 @@ class StockService {
             throw new \InvalidArgumentException( 'Kuantitas penyesuaian harus lebih besar dari 0.' );
         }
 
-        $products  = new ProductRepository( $this->wpdb );
-        $unit_cost = $products->unitCostForCogs( $product_id );
+        $products = new ProductRepository( $this->wpdb );
 
         Transaction::begin( $this->wpdb );
         try {
@@ -371,6 +371,7 @@ class StockService {
             if ( $idem_key !== null ) {
                 $existing_move = $registry->claim( 'stock_adjustment', $idem_key, (int) $user_id );
                 if ( $existing_move !== null ) {
+                    $unit_cost = $products->unitCostForCogs( $product_id, true );
                     Transaction::commit( $this->wpdb );
                     return [
                         'success'          => true,
@@ -392,7 +393,7 @@ class StockService {
                     $ref_type,
                     $ref_id,
                     $unit_id,
-                    (int) round( $unit_cost ),
+                    0,
                     $reason,
                     $user_id,
                     $allow_negative
@@ -406,11 +407,31 @@ class StockService {
                     $ref_type,
                     $ref_id,
                     $unit_id,
-                    (int) round( $unit_cost ),
+                    0,
                     $reason,
                     $user_id
                 );
                 $base_qty = (float) $result['qty_added'];
+            }
+
+            // Harga pokok dibaca FOR UPDATE di dalam transaksi,
+            // SESUDAH mutasi stok mengunci saldo gudang — urutan kunci
+            // saldo→produk yang sama dengan penjualan/retur/penerimaan,
+            // jadi avg_cost tidak bisa berubah di tengah penyesuaian
+            // oleh GR bersamaan. Kartu stok yang tadi dicatat dengan
+            // unit_cost 0 kini dicap nilai terkunci yang sama dengan
+            // dasar jurnalnya.
+            $unit_cost = $products->unitCostForCogs( $product_id, true );
+            WriteGuard::mustSucceed(
+                $this->wpdb->update(
+                    $this->table_moves,
+                    [ 'unit_cost' => (int) round( $unit_cost ) ],
+                    [ 'id' => (int) $result['move_id'] ]
+                ),
+                $this->wpdb,
+                'Gagal mencatat harga pokok pada kartu stok penyesuaian'
+            );
+            if ( $direction === 'in' ) {
                 $this->seed_average_cost_if_missing( $product_id, $unit_cost );
             }
 
@@ -436,7 +457,7 @@ class StockService {
                     $user_id ?? get_current_user_id()
                 );
                 $journal_id = (int) $journal['id'];
-                DataVersion::bump( 'accounting' );
+                // Bump 'accounting' dari JournalService::post() di atas.
             }
 
             AuditLogger::log(
@@ -484,8 +505,12 @@ class StockService {
         if ( $unit_cost <= 0 ) {
             return;
         }
+        // FOR UPDATE: keputusan "avg_cost masih kosong" dan tulisannya
+        // harus atomik terhadap applyReceiptCost GR bersamaan yang
+        // mengunci baris produk yang sama. Dipanggil di dalam transaksi
+        // adjust_stock, sesudah kunci saldo + produk.
         $avg = $this->wpdb->get_var( $this->wpdb->prepare(
-            "SELECT avg_cost FROM `{$this->table_products}` WHERE id = %d",
+            "SELECT avg_cost FROM `{$this->table_products}` WHERE id = %d FOR UPDATE",
             $product_id
         ) );
         if ( $avg !== null && $avg !== '' ) {

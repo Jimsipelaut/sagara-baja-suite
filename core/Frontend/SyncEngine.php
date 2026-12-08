@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Core\Frontend;
 
+use SagaraBaja\Core\Helpers\SafeError;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
 }
@@ -13,15 +15,36 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *  - sb_data_versions : peta versi data per modul (DataVersion).
  *  - sb_fe_fragment   : HTML fragmen satu modul untuk konteks halaman
  *                       tertentu, dirender oleh kelas Frontend pemiliknya.
+ *  - sb_notif_mark_read: tandai peristiwa lonceng terbaca.
  *  - wp_ajax_sb_fe_*  : pengiriman form halaman depan (didaftarkan oleh
  *                       tiap kelas Frontend dengan nama aksi yang sama
  *                       seperti pasangan admin_post_sb_fe_* miliknya).
  *
+ * Ketiga endpoint sinkron di atas wajib nonce (NONCE_ACTION, dikirim
+ * sb-sync.js sebagai _ajax_nonce dari konfigurasi SB_SYNC) DAN
+ * capability staf sinkron (ChangeLog::sync_caps()); endpoint fragmen
+ * ditambah capability modulnya sendiri (fragment_caps()). Login saja
+ * tidak cukup — akun WordPress tanpa capability Sagara Baja ditolak.
+ * Peta versi yang dikirim pun disaring per capability modul, dan
+ * peristiwa disaring ChangeLog::module_caps() (peristiwa HR hanya
+ * untuk peran berhak data karyawan, bukan pemegang
+ * sb_record_attendance).
+ *
  * JS bersama assets/js/sb-sync.js memuat ulang fragmen yang modulnya
  * berubah: instan antar-tab satu browser lewat BroadcastChannel, dan
  * per interval polling ±20 detik antar-perangkat (bukan push server).
+ *
+ * Semua endpoint menangkap \Throwable (batch error mentah 0.17.19):
+ * TypeError/Error tidak lagi menjadi halaman error 500 non-JSON,
+ * melainkan JSON error berpesan bersih; detailnya ke error_log.
+ * Payload dibangun di dalam try dan wp_send_json_* dipanggil di
+ * luar try (di WordPress ia mengakhiri request; di harness tes ia
+ * melempar pengecualian alur kontrol yang tidak boleh tertangkap).
  */
 class SyncEngine {
+
+	/** Aksi nonce bersama ketiga endpoint sinkron. */
+	public const NONCE_ACTION = 'sb_sync';
 
 	public static function register(): void {
 		add_action( 'wp_ajax_sb_data_versions', [ self::class, 'ajax_versions' ] );
@@ -67,10 +90,103 @@ class SyncEngine {
 
 	/** Endpoint: peta versi data per modul + peristiwa perubahan baru. */
 	public static function ajax_versions(): void {
+		self::guard_sync();
+		try {
+			$payload = array_merge( [ 'versions' => self::visible_versions() ], self::events_payload() );
+		} catch ( \Throwable $e ) {
+			self::send_clean_error( $e, 'Gagal memuat versi data' );
+			return;
+		}
+		wp_send_json_success( $payload );
+	}
+
+	/**
+	 * Gerbang bersama endpoint sinkron: login + capability staf
+	 * sinkron + nonce. Menjawab JSON error dan berhenti (di
+	 * WordPress nyata wp_send_json_error mengakhiri request).
+	 */
+	private static function guard_sync(): void {
 		if ( ! is_user_logged_in() ) {
 			wp_send_json_error( [ 'message' => 'Silakan masuk terlebih dahulu.' ], 401 );
 		}
-		wp_send_json_success( array_merge( [ 'versions' => DataVersion::all() ], self::events_payload() ) );
+		if ( ! ChangeLog::current_user_can_sync() ) {
+			wp_send_json_error( [ 'message' => 'Anda tidak memiliki wewenang untuk tindakan ini.' ], 403 );
+		}
+		$nonce = '';
+		if ( isset( $_POST['_ajax_nonce'] ) ) {
+			$nonce = sanitize_text_field( wp_unslash( $_POST['_ajax_nonce'] ) );
+		} elseif ( isset( $_POST['_wpnonce'] ) ) {
+			$nonce = sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) );
+		}
+		if ( ! function_exists( 'wp_verify_nonce' ) || ! wp_verify_nonce( $nonce, self::NONCE_ACTION ) ) {
+			wp_send_json_error( [ 'message' => 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.' ], 403 );
+		}
+	}
+
+	/**
+	 * Capability yang memberi hak meminta fragmen satu modul lewat
+	 * endpoint — cermin gerbang render_fragment() kelas pemiliknya.
+	 * Modul 'hr' tetap boleh untuk sb_record_attendance (seksi
+	 * Absensi & Izin memang untuk pemegangnya; seksi karyawan di
+	 * dalamnya disaring HrFrontend sendiri), berbeda dari peristiwa
+	 * HR yang lebih ketat. 'dashboard' boleh untuk staf sinkron mana
+	 * pun (ringkasannya disaring per capability di dalamnya).
+	 *
+	 * @return string[]
+	 */
+	public static function fragment_caps( string $module ): array {
+		$map = [
+			'dashboard'  => ChangeLog::sync_caps(),
+			'sales'      => [ 'sb_view_sales' ],
+			'stock'      => [ 'sb_view_inventory' ],
+			'purchasing' => [ 'sb_view_purchasing' ],
+			'hr'         => [ 'sb_view_employees', 'sb_record_attendance' ],
+			'payroll'    => [ 'sb_view_payroll' ],
+			'accounting' => [ 'sb_view_accounting', 'sb_view_financial_reports' ],
+			'settings'   => [ 'sb_manage_settings' ],
+		];
+		return $map[ $module ] ?? [];
+	}
+
+	/**
+	 * Peta versi yang boleh diterima user semasa: modul yang
+	 * peristiwanya boleh ia terima, ditambah 'hr' untuk pemegang
+	 * sb_record_attendance (fragmen Absensi harus ikut segar walau
+	 * peristiwa HR tidak dikirim ke mereka) dan 'dashboard' untuk
+	 * staf sinkron mana pun.
+	 *
+	 * @return array<string,int>
+	 */
+	public static function visible_versions(): array {
+		$all = DataVersion::all();
+		$out = [];
+		foreach ( $all as $module => $version ) {
+			if ( ChangeLog::current_user_can_module( $module )
+				|| ( $module === 'hr' && function_exists( 'current_user_can' ) && current_user_can( 'sb_record_attendance' ) ) ) {
+				$out[ $module ] = $version;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Jawab JSON error berpesan bersih untuk Throwable apa pun;
+	 * detail teknisnya dicatat ke error_log. Pesan domain
+	 * (InvalidArgument/Runtime) diteruskan; sisanya pesan umum
+	 * dengan status 500 (tetap JSON, bisa dibaca sb-sync.js).
+	 */
+	private static function send_clean_error( \Throwable $e, string $context ): void {
+		$known = $e instanceof \InvalidArgumentException || $e instanceof \RuntimeException;
+		if ( ! $known ) {
+			// Hanya kegagalan tak terduga yang dicatat; penolakan
+			// domain (validasi/stok) adalah alur normal, bukan error
+			// server, dan mencatatnya hanya memenuhi log.
+			SafeError::logThrowable( $e, $context );
+		}
+		wp_send_json_error(
+			[ 'message' => SafeError::publicMessage( $e, 'Terjadi kesalahan di server. Coba lagi; bila berulang, hubungi pengelola.' ) ],
+			$known ? null : 500
+		);
 	}
 
 	/**
@@ -97,22 +213,37 @@ class SyncEngine {
 
 	/** Endpoint: panel lonceng dibuka — tandai semua peristiwa terbaca. */
 	public static function ajax_notif_mark_read(): void {
-		if ( ! is_user_logged_in() ) {
-			wp_send_json_error( [ 'message' => 'Silakan masuk terlebih dahulu.' ], 401 );
+		self::guard_sync();
+		try {
+			ChangeLog::mark_read( (int) get_current_user_id() );
+			$payload = [
+				'unread'          => 0,
+				'latest_event_id' => ChangeLog::latest_id(),
+			];
+		} catch ( \Throwable $e ) {
+			self::send_clean_error( $e, 'Gagal menandai notifikasi terbaca' );
+			return;
 		}
-		ChangeLog::mark_read( (int) get_current_user_id() );
-		wp_send_json_success( [
-			'unread'          => 0,
-			'latest_event_id' => ChangeLog::latest_id(),
-		] );
+		wp_send_json_success( $payload );
 	}
 
 	/** Endpoint: HTML fragmen satu modul untuk konteks yang diminta. */
 	public static function ajax_fragment(): void {
-		if ( ! is_user_logged_in() ) {
-			wp_send_json_error( [ 'message' => 'Silakan masuk terlebih dahulu.' ], 401 );
-		}
+		self::guard_sync();
 		$module = isset( $_POST['module'] ) ? sanitize_key( wp_unslash( $_POST['module'] ) ) : '';
+		if ( ! isset( self::fragment_routes()[ $module ] ) ) {
+			wp_send_json_error( [ 'message' => 'Modul tidak dikenal.' ], 400 );
+		}
+		$allowed = false;
+		foreach ( self::fragment_caps( $module ) as $cap ) {
+			if ( current_user_can( $cap ) ) {
+				$allowed = true;
+				break;
+			}
+		}
+		if ( ! $allowed ) {
+			wp_send_json_error( [ 'message' => 'Anda tidak memiliki wewenang untuk tindakan ini.' ], 403 );
+		}
 		$params = [];
 		if ( isset( $_POST['params'] ) ) {
 			$decoded = json_decode( (string) wp_unslash( $_POST['params'] ), true );
@@ -120,8 +251,14 @@ class SyncEngine {
 				$params = $decoded;
 			}
 		}
-		$html = self::render_fragment( $module, $params );
-		wp_send_json_success( array_merge( [ 'module' => $module, 'html' => $html, 'versions' => DataVersion::all() ], self::events_payload() ) );
+		try {
+			$html    = self::render_fragment( $module, $params );
+			$payload = array_merge( [ 'module' => $module, 'html' => $html, 'versions' => self::visible_versions() ], self::events_payload() );
+		} catch ( \Throwable $e ) {
+			self::send_clean_error( $e, "Gagal memuat fragmen modul {$module}" );
+			return;
+		}
+		wp_send_json_success( $payload );
 	}
 
 	/**
@@ -189,8 +326,9 @@ class SyncEngine {
 		}
 		try {
 			$result = $process();
-		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
-			wp_send_json_error( [ 'message' => $e->getMessage() ] );
+		} catch ( \Throwable $e ) {
+			self::send_clean_error( $e, 'Gagal memproses formulir halaman depan' );
+			return;
 		}
 		$params = [];
 		if ( isset( $_POST['sb_frag_params'] ) ) {
@@ -204,20 +342,30 @@ class SyncEngine {
 		if ( isset( $result['frag_params'] ) && is_array( $result['frag_params'] ) ) {
 			$params = array_merge( $params, $result['frag_params'] );
 		}
-		$fragments = [];
-		foreach ( $fragment_modules as $module ) {
-			$fragments[ $module ] = self::render_fragment( $module, $params );
+		try {
+			$fragments = [];
+			foreach ( $fragment_modules as $module ) {
+				$fragments[ $module ] = self::render_fragment( $module, $params );
+			}
+			$payload = array_merge( [
+				'message'     => isset( $result['message'] ) ? (string) $result['message'] : 'Tersimpan.',
+				'versions'    => self::visible_versions(),
+				'fragments'   => $fragments,
+				// Konteks fragmen hasil penggabungan (termasuk frag_params dari
+				// proses) — sb-sync.js menyimpannya ke data-sb-params pembungkus
+				// dan URL (pushState), agar penyegaran berkala tidak mengembalikan
+				// user ke view lama (mis. form buat PO) setelah konteks berpindah.
+				'frag_params' => $params,
+			], self::events_payload() );
+		} catch ( \Throwable $e ) {
+			// Prosesnya sendiri sudah berhasil; yang gagal hanya
+			// memuat ulang tampilan. Pesan harus jujur soal itu agar
+			// user tidak mengirim ulang dan menggandakan data.
+			SafeError::logThrowable( $e, 'Gagal memuat ulang fragmen sesudah formulir tersimpan' );
+			wp_send_json_error( [ 'message' => 'Data tersimpan, tetapi tampilan gagal dimuat ulang. Muat ulang halaman untuk melihat hasil terbaru.' ], 500 );
+			return;
 		}
-		wp_send_json_success( array_merge( [
-			'message'     => isset( $result['message'] ) ? (string) $result['message'] : 'Tersimpan.',
-			'versions'    => DataVersion::all(),
-			'fragments'   => $fragments,
-			// Konteks fragmen hasil penggabungan (termasuk frag_params dari
-			// proses) — sb-sync.js menyimpannya ke data-sb-params pembungkus
-			// dan URL (pushState), agar penyegaran berkala tidak mengembalikan
-			// user ke view lama (mis. form buat PO) setelah konteks berpindah.
-			'frag_params' => $params,
-		], self::events_payload() ) );
+		wp_send_json_success( $payload );
 	}
 
 	/**
@@ -243,8 +391,9 @@ class SyncEngine {
 		if ( function_exists( 'wp_localize_script' ) ) {
 			wp_localize_script( 'sb-sync', 'SB_SYNC', [
 				'ajaxUrl'         => admin_url( 'admin-ajax.php' ),
+				'nonce'           => function_exists( 'wp_create_nonce' ) ? wp_create_nonce( self::NONCE_ACTION ) : '',
 				'interval'        => 20000,
-				'versions'        => DataVersion::all(),
+				'versions'        => self::visible_versions(),
 				// Notifikasi Perubahan (0.16.0): id user semasa (penekanan
 				// peristiwa perbuatan sendiri di klien) + id peristiwa
 				// terakhir saat halaman dimuat (toast hanya untuk yang

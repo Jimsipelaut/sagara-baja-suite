@@ -6,6 +6,7 @@ use SagaraBaja\Core\Auth\UserRolesAdmin;
 use SagaraBaja\Core\Database\Migrator;
 use SagaraBaja\Core\Admin\AdminMenu;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Modules\Inventory\Admin\InventoryAdmin;
 use SagaraBaja\Modules\Purchasing\Admin\PurchasingAdmin;
 use SagaraBaja\Modules\Accounting\Admin\AccountingAdmin;
@@ -135,8 +136,10 @@ class Plugin {
             $pending = ( new Migrator() )->pending_migrations();
         } catch ( \Throwable $e ) {
             // Penjaga tidak boleh menjatuhkan wp-admin; kegagalan
-            // membaca skema justru alasan banner ditampilkan.
-            $pending = [ '(gagal membaca status migrasi: ' . $e->getMessage() . ')' ];
+            // membaca skema justru alasan banner ditampilkan. Detail
+            // error mentah ke log saja, bukan ke banner (error mentah).
+            SafeError::logThrowable( $e, 'Gagal membaca status migrasi untuk banner penjaga skema' );
+            $pending = [ '(gagal membaca status migrasi — detail di log server)' ];
         }
 
         if ( $pending === [] ) {

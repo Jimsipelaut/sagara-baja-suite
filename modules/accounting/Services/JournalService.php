@@ -4,6 +4,8 @@ namespace SagaraBaja\Modules\Accounting\Services;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -34,7 +36,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    Bila jurnal dipanggil dari dalam transaksi service sumber, kedalaman
  *    bersarang membuat kegagalan jurnal ikut membatalkan transaksi sumber
  *    — exception TIDAK ditangkap di sini.
- * 7. Kunci periode (Slice C): jurnal bertanggal <= period_end terbesar di
+ * 7. Setiap jurnal BARU menaikkan versi modul 'accounting' (bump
+ *    hilir): penjualan/pembayaran/void/retur/GR/payroll/kasbon yang
+ *    berjurnal ikut menyegarkan halaman Pembukuan tanpa service
+ *    sumber harus mengingatnya satu per satu. Replay idempoten
+ *    (jurnal lama dikembalikan) tidak bump — tidak ada tulisan baru.
+ *    Bump di dalam transaksi sumber diantrekan DataVersion sampai
+ *    commit terluar, dan digabung dengan bump akuntansi eksplisit
+ *    service sumber (biaya/pembayaran hutang/tutup periode) menjadi
+ *    satu kenaikan + peristiwa spesifik sumbernya.
+ * 8. Kunci periode (Slice C): jurnal bertanggal <= period_end terbesar di
  *    sb_period_closes DITOLAK di createJournal() — titik bersama post()
  *    dan reverse(). Pengecualian: ref_type 'period_close', karena jurnal
  *    penutup memang bertanggal period_end yang sedang dikunci. Batas
@@ -107,6 +118,8 @@ class JournalService {
 				]
 			);
 
+			DataVersion::bump( 'accounting' );
+
 			Transaction::commit( $this->wpdb );
 			return $journal;
 
@@ -162,6 +175,8 @@ class JournalService {
 				[ 'original_journal_id' => $journal_id, 'original_journal_no' => $original['journal_no'] ],
 				[ 'journal_no' => $journal['journal_no'], 'reversal_of' => $journal_id ]
 			);
+
+			DataVersion::bump( 'accounting' );
 
 			Transaction::commit( $this->wpdb );
 			return $journal;
@@ -369,7 +384,7 @@ class JournalService {
 			'created_by'   => $created_by,
 		] );
 		if ( $ok === false ) {
-			throw new \RuntimeException( 'Gagal mencatat jurnal: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal mencatat jurnal.' );
 		}
 		$journal_id = (int) $this->wpdb->insert_id;
 
@@ -381,7 +396,7 @@ class JournalService {
 				'credit'     => $line['credit'],
 			] );
 			if ( $ok === false ) {
-				throw new \RuntimeException( 'Gagal mencatat baris jurnal: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal mencatat baris jurnal.' );
 			}
 		}
 

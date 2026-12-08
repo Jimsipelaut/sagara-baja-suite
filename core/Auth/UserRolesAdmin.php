@@ -2,6 +2,9 @@
 
 namespace SagaraBaja\Core\Auth;
 
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
 }
@@ -151,6 +154,18 @@ class UserRolesAdmin {
             } else {
                 $user->remove_role( $key );
             }
+        }
+
+        // Bump hanya bila himpunan peran assignable benar-benar
+        // berubah — simpan profil tanpa mengubah centang bukan
+        // peristiwa. Sesudah add/remove_role berhasil diterapkan.
+        $held_assignable = array_values( array_intersect( $held, $assignable ) );
+        sort( $held_assignable );
+        $selected_sorted = $selected;
+        sort( $selected_sorted );
+        if ( $held_assignable !== $selected_sorted ) {
+            ChangeLog::note( 'settings', 'Peran pengguna #' . $user_id . ' diubah.' );
+            DataVersion::bump( 'settings' );
         }
 
         unset( $_POST['role'] );

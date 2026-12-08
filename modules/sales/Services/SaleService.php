@@ -13,6 +13,7 @@ use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Core\Helpers\SafeError;
 
 /**
  * SaleService
@@ -190,7 +191,7 @@ class SaleService {
 						return (int) $existing['id'];
 					}
 				}
-				throw new \RuntimeException( 'Gagal membuat draft penjualan: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal membuat draft penjualan.' );
 			}
 
 			$sale_id = (int) $this->wpdb->insert_id;
@@ -341,8 +342,14 @@ class SaleService {
 			// Tanpa JournalService, perilaku lama berlaku (tanpa jurnal).
 			if ( $this->journal !== null ) {
 				$cogs_total = 0;
+				// Harga pokok dibaca FOR UPDATE di dalam transaksi ini
+				// (sesudah kunci saldo stok, urutan yang sama dengan
+				// penerimaan barang) agar avg_cost tidak berubah di
+				// tengah penerbitan oleh GR bersamaan. Urut product_id
+				// agar urutan ambil kunci deterministik antarpenjualan.
+				usort( $cogs_lines, static fn( $a, $b ) => $a['product_id'] <=> $b['product_id'] );
 				foreach ( $cogs_lines as $cogs_line ) {
-					$unit_cost   = $this->products->unitCostForCogs( $cogs_line['product_id'] );
+					$unit_cost   = $this->products->unitCostForCogs( $cogs_line['product_id'], true );
 					$cogs_total += (int) round( $cogs_line['base_qty'] * $unit_cost );
 				}
 				if ( $cogs_total > 0 ) {
@@ -723,7 +730,7 @@ class SaleService {
 			if ( $idem_key !== null ) {
 				$existing = $this->findByIdempotencyKey( $sale_id, $idem_key );
 				if ( $existing !== null ) {
-					DataVersion::bump( 'sales' );
+					// Replay: tidak ada tulisan baru, tidak ada bump.
 					Transaction::commit( $this->wpdb );
 					return (int) $existing['id'];
 				}
@@ -780,12 +787,11 @@ class SaleService {
 				if ( $idem_key !== null && stripos( (string) $this->wpdb->last_error, 'Duplicate' ) !== false ) {
 					$existing = $this->findByIdempotencyKey( $sale_id, $idem_key );
 					if ( $existing !== null ) {
-						DataVersion::bump( 'sales' );
 						Transaction::commit( $this->wpdb );
 						return (int) $existing['id'];
 					}
 				}
-				throw new \RuntimeException( 'Gagal mencatat pembayaran: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal mencatat pembayaran.' );
 			}
 			$payment_id = (int) $this->wpdb->insert_id;
 
@@ -1209,7 +1215,7 @@ class SaleService {
 		foreach ( $items as $item ) {
 			$ok = $this->wpdb->insert( $this->t_items, array_merge( [ 'sale_id' => $sale_id ], $item ) );
 			if ( $ok === false ) {
-				throw new \RuntimeException( 'Gagal menyimpan baris barang: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan baris barang.' );
 			}
 		}
 	}
