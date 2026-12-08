@@ -435,19 +435,29 @@ class SalesAdmin {
 				echo '<div class="notice notice-error"><p>Dokumen penjualan tidak ditemukan.</p></div>';
 			} else {
 				echo '<h2>Penjualan ' . esc_html( $sale['doc_number'] ) . ' (status: ' . esc_html( $sale['status'] ) . ')</h2>';
-				$active = $this->delivery_notes->findActiveBySale( $sale_id );
-				if ( $active ) {
+				// 0.17.11 Gel.4: satu penjualan boleh punya BANYAK SJ
+				// aktif (pengiriman sebagian) — tampilkan semuanya,
+				// masing-masing dengan tautan cetak + form void.
+				$actives = $this->delivery_notes->listActiveBySale( $sale_id );
+				foreach ( $actives as $active ) {
 					$print_url = esc_url( admin_url( 'admin-post.php?action=sb_print_delivery_note&id=' . $active['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_sj_' . $active['id'] ) ) );
 					echo '<p>Surat jalan aktif: <strong>' . esc_html( $active['doc_number'] ) . '</strong> — <a href="' . $print_url . '" target="_blank">Cetak</a></p>';
 					echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:520px">';
-					echo '<h3 style="margin-top:0">Batalkan Surat Jalan</h3>';
+					echo '<h3 style="margin-top:0">Batalkan Surat Jalan ' . esc_html( $active['doc_number'] ) . '</h3>';
 					echo '<input type="hidden" name="action" value="sb_delivery_note_void">';
 					echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_delivery_note_void' ) ) . '">';
 					echo '<input type="hidden" name="note_id" value="' . esc_attr( $active['id'] ) . '">';
 					echo '<p><label>Alasan pembatalan:</label><br><input type="text" name="void_reason" required style="width:100%"></p>';
 					echo '<button type="submit" class="button">Void Surat Jalan</button>';
 					echo '</form>';
-				} elseif ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
+				}
+				if ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
+					$dn_remaining = $this->delivery_notes->remainingQtyBySaleItem( $sale_id );
+					$dn_sale_items = $this->sale_service->getItems( $sale_id );
+					$dn_remaining_total = array_sum( $dn_remaining );
+					if ( $dn_remaining_total <= 0 ) {
+						echo '<div class="notice notice-success"><p>Semua barang penjualan ini sudah terkirim.</p></div>';
+					} else {
 					$dn_customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
 					$dn_vehicles = ( new VehicleRepository() )->listActive();
 					$dn_drivers  = ( new EmployeeRepository() )->listDrivers();
@@ -480,8 +490,23 @@ class SalesAdmin {
 					echo '<p><label>Alamat Pengiriman:</label><br><textarea name="recipient_address" rows="2" style="width:100%">' . esc_textarea( $dn_customer['address'] ?? '' ) . '</textarea></p>';
 					echo '<p><label>Telepon Penerima:</label><br><input type="text" name="recipient_phone" value="' . esc_attr( $dn_customer['phone'] ?? '' ) . '" style="width:100%"></p>';
 					echo '<p><label>Keterangan:</label><br><textarea name="notes" rows="2" style="width:100%"></textarea></p>';
+					// 0.17.11 Gel.4: pemilih item/qty pengiriman sebagian
+					// — default = sisa yang belum terkirim (tanpa diubah
+					// berarti kirim semua sisa); 0 = tidak ikut SJ ini.
+					echo '<fieldset style="border:1px solid #ccd0d4;padding:10px 12px"><legend><strong>Barang yang dikirim</strong></legend>';
+					echo '<p style="color:#646970;font-size:13px;margin-top:0">Isi qty yang dikirim kali ini. Barang yang diisi 0 tidak ikut surat jalan ini dan bisa dibuat surat jalan berikutnya.</p>';
+					foreach ( $dn_sale_items as $dn_item ) {
+						$dn_left = (float) ( $dn_remaining[ (int) $dn_item['id'] ] ?? 0 );
+						if ( $dn_left <= 0 ) {
+							continue;
+						}
+						$dn_shipped = (float) $dn_item['qty'] - $dn_left;
+						echo '<p><label>' . esc_html( ( $dn_item['product_name'] ?? ( 'Produk #' . $dn_item['product_id'] ) ) . ' — terjual ' . MoneyFormat::qty( (float) $dn_item['qty'] ) . ' ' . ( $dn_item['unit_name'] ?? '' ) . ', sudah terkirim ' . MoneyFormat::qty( $dn_shipped ) . ', sisa ' . MoneyFormat::qty( $dn_left ) ) . '</label><br><input type="number" name="items[' . (int) $dn_item['id'] . '][qty]" value="' . esc_attr( (string) $dn_left ) . '" min="0" max="' . esc_attr( (string) $dn_left ) . '" step="any" style="width:120px"></p>';
+					}
+					echo '</fieldset>';
 					echo '<button type="submit" class="button button-primary">Terbitkan Surat Jalan</button>';
 					echo '</form>';
+					}
 				} else {
 					echo '<div class="notice notice-warning"><p>Surat jalan hanya bisa dibuat dari penjualan yang sudah terbit.</p></div>';
 				}
@@ -796,6 +821,12 @@ class SalesAdmin {
 				'recipient_phone'    => sanitize_text_field( $_POST['recipient_phone'] ?? '' ),
 				'notes'              => sanitize_textarea_field( $_POST['notes'] ?? '' ),
 			], new VehicleRepository(), new EmployeeRepository() );
+			// 0.17.11 Gel.4: qty per baris dari pemilih item (tanpa
+			// isian = seluruh isi penjualan, perilaku lama).
+			$items = DeliveryNoteService::parseItemsInput( $_POST['items'] ?? null );
+			if ( $items !== null ) {
+				$data['items'] = $items;
+			}
 			$note = $this->delivery_notes->create( $sale_id, $data, get_current_user_id() );
 			wp_redirect( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $sale_id . '&sj_created=' . $note['id'] ) );
 		} catch ( \Throwable $e ) {
@@ -831,7 +862,23 @@ class SalesAdmin {
 		$sale = $this->sale_service->find( (int) $note['sale_id'] );
 		if ( ! $sale ) wp_die( 'Dokumen penjualan asal tidak ditemukan.' );
 
-		$items    = $this->sale_service->getItems( (int) $note['sale_id'] );
+		// 0.17.11 Gel.4 (S8): SJ dari penjualan batal tidak boleh
+		// tercetak sebagai dokumen sah. SJ-nya sendiri sudah ikut
+		// batal saat penjualan di-void (kaskade SaleService::void),
+		// jadi yang masih 'issued' di sini adalah data lama yang
+		// tidak konsisten — tolak. SJ yang sudah 'void' tetap bisa
+		// dicetak ulang sebagai arsip: cetakannya sendiri memuat
+		// penanda DIBATALKAN.
+		if ( ( $sale['status'] ?? '' ) === 'batal' && ( $note['status'] ?? '' ) !== 'void' ) {
+			wp_die( 'Penjualan asal sudah dibatalkan — surat jalan ini tidak sah dan tidak bisa dicetak.' );
+		}
+
+		// Baris SJ ini saja (Gel.4); SJ lama tanpa baris memakai
+		// seluruh baris penjualan seperti sebelumnya.
+		$items = $this->delivery_notes->getItems( (int) $note['id'] );
+		if ( $items === [] ) {
+			$items = $this->sale_service->getItems( (int) $note['sale_id'] );
+		}
 		$store    = $this->settings->all();
 		$customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
 

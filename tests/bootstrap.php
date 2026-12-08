@@ -804,6 +804,7 @@ class MockWPDB extends wpdb {
             'wp_sb_employee_documents' => [],
             'wp_sb_employee_history' => [],
             'wp_sb_delivery_notes' => [],
+            'wp_sb_delivery_note_items' => [],
             'wp_sb_sale_returns' => [],
             'wp_sb_sale_return_items' => [],
             'wp_sb_positions' => [],
@@ -1765,6 +1766,26 @@ class MockWPDB extends wpdb {
             return $items;
         }
 
+        // Delivery Note Items (JOIN produk & satuan, seperti SaleService::getItems)
+        // — dipakai DeliveryNoteService::getItems (0.17.11 Gel.4).
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_note_items[`]? i\\b.*?WHERE i\\.delivery_note_id = (\\d+)/is", $query, $m ) ) {
+            $nid = (int) $m[1];
+            $items = [];
+            foreach ( $this->tables['wp_sb_delivery_note_items'] as $item ) {
+                if ( (int) $item['delivery_note_id'] === $nid ) {
+                    $p = $this->tables['wp_sb_products'][ $item['product_id'] ] ?? [];
+                    $u = $this->tables['wp_sb_units'][ $item['unit_id'] ] ?? [];
+                    $item['product_name']         = $p['name'] ?? null;
+                    $item['product_sku']          = $p['sku'] ?? null;
+                    $item['product_thickness_mm'] = $p['thickness_mm'] ?? null;
+                    $item['unit_name']            = $u['name'] ?? null;
+                    $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
+                }
+            }
+            usort( $items, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $items;
+        }
+
         // Sale Return Items (JOIN produk & satuan, seperti SaleService::getItems)
         if ( preg_match( "/FROM [`]?wp_sb_sale_return_items[`]? i\\b.*?WHERE i\\.return_id = (\\d+)/is", $query, $m ) ) {
             $rid = (int) $m[1];
@@ -1954,6 +1975,21 @@ class MockWPDB extends wpdb {
                 $rows = array_slice( $rows, 0, (int) $lm[1] );
             }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Surat jalan aktif satu penjualan, tertua dulu (DeliveryNoteService::listActiveBySale)
+        // — dipakai findActiveBySale (0.17.11 Gel.4: bisa lebih dari satu SJ aktif).
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_notes[`]? WHERE sale_id = (\\d+) AND status = '([^']+)' ORDER BY id ASC/i", $query, $m ) ) {
+            $sid    = (int) $m[1];
+            $status = $m[2];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_delivery_notes'] as $row ) {
+                if ( (int) $row['sale_id'] === $sid && ( $row['status'] ?? '' ) === $status ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $rows;
         }
 
         // Surat jalan satu penjualan, terbaru dulu (DeliveryNoteService::listBySale)

@@ -59,6 +59,9 @@ require_once __DIR__ . '/Purchasing/Gelombang2Test.php';
 // 0.17.11 Gelombang 3 (Retur / nota kredit — S10)
 require_once __DIR__ . '/Sales/Gelombang3Test.php';
 
+// 0.17.11 Gelombang 4 (Pengiriman & dokumen — S8/S9)
+require_once __DIR__ . '/Sales/Gelombang4Test.php';
+
 // Slice A Accounting Test Suites
 require_once __DIR__ . '/Accounting/JournalServiceTest.php';
 
@@ -148,6 +151,7 @@ $tests = [
     'SupplierPaymentService' => new \SagaraBaja\Tests\Purchasing\SupplierPaymentTest(),
     'Gelombang2PurchasingHpp' => new \SagaraBaja\Tests\Purchasing\Gelombang2Test(),
     'Gelombang3SaleReturns' => new \SagaraBaja\Tests\Sales\Gelombang3Test(),
+    'Gelombang4Delivery' => new \SagaraBaja\Tests\Sales\Gelombang4Test(),
     'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),
     'CashBankExpense'      => new \SagaraBaja\Tests\Accounting\CashBankExpenseTest(),

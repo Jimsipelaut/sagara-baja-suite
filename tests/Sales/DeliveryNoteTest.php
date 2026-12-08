@@ -62,7 +62,7 @@ class DeliveryNoteServiceTest {
 
 		$this->test_create_from_published_sale();
 		$this->test_numbering_unique_and_sequential();
-		$this->test_second_active_rejected();
+		$this->test_second_full_rejected_when_nothing_remaining();
 		$this->test_create_from_draft_rejected();
 		$this->test_create_from_void_sale_rejected();
 		$this->test_create_from_missing_sale_rejected();
@@ -86,6 +86,10 @@ class DeliveryNoteServiceTest {
 	private function makePublishedSale(): int {
 		$id = $this->sales->createDraft( $this->base_data() );
 		$this->sales->publish( $id );
+		// 0.17.11 Gel.4: SJ atas penjualan 'terbit' yang belum lunas
+		// hanya untuk Kasbon/Mitra — penjualan uji ini Kasbon penuh
+		// (4 × 50.000 = 200.000), jadi gerbang mengizinkan.
+		$this->sales->addPayment( $id, [ 'method' => 'kasbon', 'amount' => 200000, 'created_by' => 1 ] );
 		return $id;
 	}
 
@@ -111,14 +115,18 @@ class DeliveryNoteServiceTest {
 		echo "  [PASS] test_numbering_unique_and_sequential\n";
 	}
 
-	private function test_second_active_rejected(): void {
+	private function test_second_full_rejected_when_nothing_remaining(): void {
+		// 0.17.11 Gel.4: bukan lagi "maksimal satu SJ aktif" — SJ
+		// kedua DITOLAK di sini karena SJ pertama sudah memuat
+		// SELURUH isi penjualan (sisa 0), bukan karena sudah ada SJ
+		// aktif. Pesan harus menyebut sisa yang bisa dikirim.
 		try {
 			$this->notes->create( $this->published_sale, [], 1 );
-			assert( false, 'Surat jalan aktif kedua untuk penjualan yang sama harus ditolak.' );
-		} catch ( \RuntimeException $e ) {
-			assert( str_contains( $e->getMessage(), 'sudah punya surat jalan aktif' ), 'Pesan harus menyebut surat jalan aktif yang ada.' );
+			assert( false, 'Surat jalan kedua atas penjualan yang sudah terkirim penuh harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( str_contains( $e->getMessage(), 'sisa' ), 'Pesan harus menyebut sisa yang bisa dikirim. Dapat: ' . $e->getMessage() );
 		}
-		echo "  [PASS] test_second_active_rejected\n";
+		echo "  [PASS] test_second_full_rejected_when_nothing_remaining\n";
 	}
 
 	private function test_create_from_draft_rejected(): void {

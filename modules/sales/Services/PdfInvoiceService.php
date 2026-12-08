@@ -216,6 +216,19 @@ class PdfInvoiceService {
 		$stamp_color = $pay_status['outstanding'] <= 0 && (int) ( $sale['grand_total'] ?? 0 ) > 0 ? '#166534' : '#b91c1c';
 		$stamp_html  = "<div class='stamp' style='border-color:{$stamp_color};color:{$stamp_color}'>{$status_lbl}</div>";
 
+		// 0.17.11 Gel.4 (S9): penjualan batal harus TERLIHAT batal di
+		// faktur — cap BATAL merah di samping cap status bayar, plus
+		// alasannya bila tercatat. Cap status bayar tetap dari uang
+		// nyata (kasbon diabaikan, Gel.1) dan tidak diubah.
+		$void_stamp_html = '';
+		if ( ( $sale['status'] ?? '' ) === 'batal' ) {
+			$void_stamp_html = "<div class='stamp' style='border-color:#b91c1c;color:#b91c1c'>BATAL</div>";
+			$void_reason = trim( (string) ( $sale['void_reason'] ?? '' ) );
+			if ( $void_reason !== '' ) {
+				$void_stamp_html .= "<p style='margin:4px 0;color:#b91c1c'><strong>Dibatalkan:</strong> " . esc_html( $void_reason ) . '</p>';
+			}
+		}
+
 		// ── Tanda Tangan ───────────────────────────────────────────────────
 		$signer = $cashier_name !== null && trim( $cashier_name ) !== ''
 			? esc_html( $cashier_name )
@@ -304,7 +317,7 @@ class PdfInvoiceService {
 
 <!-- Blok 4: ringkasan uang + cap status -->
 <div style='display:flex;justify-content:space-between;align-items:flex-start;margin-top:8px'>
-  <div>{$stamp_html}</div>
+  <div>{$stamp_html}{$void_stamp_html}</div>
   <table class='summary' style='width:300px;margin-left:auto'>
     <tr><td class='label'>Subtotal</td><td style='text-align:right'>{$subtotal}</td></tr>
     {$discount_row}

@@ -25,19 +25,33 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    (status 'terbit' atau 'lunas' di sb_sales). Draft dan dokumen
  *    batal ditolak — barang belum resmi keluar untuk draft, dan
  *    dokumen batal tidak pernah dikirim.
- * 2. Satu penjualan punya MAKSIMAL satu surat jalan aktif (status
- *    'issued') pada satu waktu. Baris penjualan dikunci FOR UPDATE
- *    selama pembuatan agar dua pembuatan bersamaan tidak sama-sama
- *    lolos. Setelah surat jalan di-void, penjualan boleh punya surat
- *    jalan baru (nomor baru).
- * 3. Nomor memakai sequence sendiri 'delivery_note' (SJ-SB/) lewat
+ * 2. (0.17.11 Gel.4) Gerbang kirim sebelum lunas: penjualan 'terbit'
+ *    yang belum dibayar penuh hanya boleh dibuatkan surat jalan bila
+ *    penjualannya Kasbon (ada baris pembayaran metode 'kasbon' di
+ *    sb_payments) ATAU pelanggannya Mitra (is_special = 1). Selain
+ *    itu ditolak — lunasi dulu, atau catat Kasbon dulu. Penjualan
+ *    'lunas' selalu boleh. Kasbon dikenali dari baris pembayaran
+ *    Gel.1: checkout POS kasbon kini mencatat baris kasbon sebesar
+ *    grand_total (SaleService::checkout), jadi kasbon POS maupun
+ *    back-office sama-sama punya jejaknya.
+ * 3. (0.17.11 Gel.4) Pengiriman sebagian: satu penjualan boleh
+ *    punya BANYAK surat jalan aktif (status 'issued') — tiap SJ
+ *    memuat sebagian item/qty penjualan di sb_delivery_note_items
+ *    (Migration_026). Qty terkirim kumulatif per baris penjualan
+ *    (hanya SJ 'issued' yang dihitung — SJ void tidak mengurangi
+ *    sisa) tidak boleh melebihi qty terjual. Baris penjualan
+ *    dikunci FOR UPDATE selama pembuatan agar dua pembuatan
+ *    bersamaan tidak sama-sama lolos. Tanpa 'items', SJ memuat
+ *    seluruh isi penjualan (perilaku lama, untuk SJ lama dan
+ *    pemanggil lama).
+ * 4. Nomor memakai sequence sendiri 'delivery_note' (SJ-SB/) lewat
  *    NumberingService di dalam transaksi (SOUL 4.4).
- * 4. Void mengubah status + alasan, baris TIDAK pernah dihapus
+ * 5. Void mengubah status + alasan, baris TIDAK pernah dihapus
  *    (pola void SaleService). Alasan wajib diisi.
- * 5. Surat jalan tidak menggerakkan stok dan tidak membuat jurnal —
+ * 6. Surat jalan tidak menggerakkan stok dan tidak membuat jurnal —
  *    stok terpotong saat penjualan diterbitkan, jurnal mengikuti
  *    penjualan/pembayarannya.
- * 6. Pembuatan dan pembatalan tercatat di audit log.
+ * 7. Pembuatan dan pembatalan tercatat di audit log.
  */
 class DeliveryNoteService {
 
@@ -45,13 +59,21 @@ class DeliveryNoteService {
 	private NumberingService $numbering;
 
 	private string $t_notes;
+	private string $t_note_items;
 	private string $t_sales;
+	private string $t_sale_items;
+	private string $t_payments;
+	private string $t_customers;
 
 	public function __construct( \wpdb $wpdb, NumberingService $numbering ) {
-		$this->wpdb      = $wpdb;
-		$this->numbering = $numbering;
-		$this->t_notes   = $wpdb->prefix . 'sb_delivery_notes';
-		$this->t_sales   = $wpdb->prefix . 'sb_sales';
+		$this->wpdb         = $wpdb;
+		$this->numbering    = $numbering;
+		$this->t_notes      = $wpdb->prefix . 'sb_delivery_notes';
+		$this->t_note_items = $wpdb->prefix . 'sb_delivery_note_items';
+		$this->t_sales      = $wpdb->prefix . 'sb_sales';
+		$this->t_sale_items = $wpdb->prefix . 'sb_sale_items';
+		$this->t_payments   = $wpdb->prefix . 'sb_payments';
+		$this->t_customers  = $wpdb->prefix . 'sb_customers';
 	}
 
 	// ── Buat Surat Jalan ─────────────────────────────────────────────────────
@@ -59,7 +81,7 @@ class DeliveryNoteService {
 	/**
 	 * Terbitkan surat jalan untuk satu penjualan.
 	 *
-	 * @param array{vehicle_no?:string, driver_name?:string, vehicle_id?:int, driver_employee_id?:int, notes?:string, recipient_name?:string, recipient_address?:string, recipient_phone?:string} $data
+	 * @param array{vehicle_no?:string, driver_name?:string, vehicle_id?:int, driver_employee_id?:int, notes?:string, recipient_name?:string, recipient_address?:string, recipient_phone?:string, items?:array<array{sale_item_id:int, qty:float}>} $data
 	 *        recipient_* adalah penerima di lokasi antar (0.16.1) —
 	 *        diisi awal dari data pelanggan oleh form, dapat diubah;
 	 *        kosong berarti renderer cetak memakai fallback pelanggan.
@@ -68,9 +90,12 @@ class DeliveryNoteService {
 	 *        driver_name disimpan sebagai snapshot agar cetakan dan
 	 *        riwayat tetap terbaca — isi keduanya lewat
 	 *        resolveTransport() sebelum memanggil create().
+	 *        items (0.17.11 Gel.4): baris yang dikirim SJ ini; kosong
+	 *        (tidak diisi) berarti seluruh isi penjualan.
 	 * @return array Baris surat jalan yang baru dibuat.
 	 * @throws \RuntimeException jika penjualan tidak ada, belum terbit,
-	 *                           atau sudah punya surat jalan aktif.
+	 *                           belum lunas dan bukan Kasbon/Mitra,
+	 *                           atau qty kumulatif melebihi terjual.
 	 */
 	public function create( int $sale_id, array $data, int $created_by ): array {
 		Transaction::begin( $this->wpdb );
@@ -86,10 +111,17 @@ class DeliveryNoteService {
 				throw new \RuntimeException( "Surat jalan hanya bisa dibuat dari penjualan yang sudah terbit. Status penjualan saat ini: {$sale['status']}." );
 			}
 
-			$existing = $this->findActiveBySale( $sale_id );
-			if ( $existing !== null ) {
-				throw new \RuntimeException( "Penjualan {$sale['doc_number']} sudah punya surat jalan aktif {$existing['doc_number']}. Void surat jalan itu dulu bila ingin menerbitkan pengganti." );
+			// 0.17.11 Gel.4 (keputusan user butir 7): kirim sebelum
+			// lunas hanya untuk Kasbon atau pelanggan Mitra.
+			if ( $sale['status'] === 'terbit' ) {
+				$this->assertShippableBeforePayment( $sale );
 			}
+
+			$sale_items = [];
+			foreach ( $this->getSaleItems( $sale_id ) as $row ) {
+				$sale_items[ (int) $row['id'] ] = $row;
+			}
+			$lines = $this->resolveLines( $data['items'] ?? null, $sale_items, $sale );
 
 			// 0.17.5: validasi ulang referensi (port dari implementasi
 			// alternatif Fase C) — tolak karyawan bukan Driver /
@@ -122,6 +154,19 @@ class DeliveryNoteService {
 			}
 			$note_id = (int) $this->wpdb->insert_id;
 
+			foreach ( $lines as $line ) {
+				$ok = $this->wpdb->insert( $this->t_note_items, [
+					'delivery_note_id' => $note_id,
+					'sale_item_id'     => $line['sale_item_id'],
+					'product_id'       => $line['product_id'],
+					'unit_id'          => $line['unit_id'],
+					'qty'              => $line['qty'],
+				] );
+				if ( $ok === false ) {
+					throw new \RuntimeException( 'Gagal menyimpan baris surat jalan: ' . $this->wpdb->last_error );
+				}
+			}
+
 			AuditLogger::log(
 				'delivery_note_created',
 				'delivery_note',
@@ -137,6 +182,7 @@ class DeliveryNoteService {
 					'driver_employee_id' => ! empty( $data['driver_employee_id'] ) ? (int) $data['driver_employee_id'] : null,
 					'recipient_name'  => self::cleanText( $data['recipient_name'] ?? null ),
 					'recipient_phone' => self::cleanText( $data['recipient_phone'] ?? null ),
+					'item_count'      => count( $lines ),
 				]
 			);
 
@@ -220,12 +266,22 @@ class DeliveryNoteService {
 
 	/**
 	 * Surat jalan aktif (status 'issued') untuk satu penjualan, bila ada.
+	 * Bila ada beberapa (pengiriman sebagian, Gel.4), yang pertama.
 	 */
 	public function findActiveBySale( int $sale_id ): ?array {
-		return $this->wpdb->get_row(
-			$this->wpdb->prepare( "SELECT * FROM {$this->t_notes} WHERE sale_id = %d AND status = 'issued'", $sale_id ),
+		$actives = $this->listActiveBySale( $sale_id );
+		return $actives[0] ?? null;
+	}
+
+	/**
+	 * Semua surat jalan aktif (status 'issued') untuk satu penjualan,
+	 * tertua dulu. Pengiriman sebagian (Gel.4) bisa punya lebih dari satu.
+	 */
+	public function listActiveBySale( int $sale_id ): array {
+		return (array) $this->wpdb->get_results(
+			$this->wpdb->prepare( "SELECT * FROM {$this->t_notes} WHERE sale_id = %d AND status = 'issued' ORDER BY id ASC", $sale_id ),
 			ARRAY_A
-		) ?: null;
+		);
 	}
 
 	/**
@@ -248,7 +304,244 @@ class DeliveryNoteService {
 		);
 	}
 
+	/**
+	 * Baris barang satu surat jalan (dengan nama produk, ketebalan,
+	 * dan satuan — bentuk yang sama dengan SaleService::getItems,
+	 * supaya DeliveryNotePrintService bisa memakainya langsung).
+	 * SJ lama tanpa baris (sebelum Gel.4) mengembalikan [] — pemanggil
+	 * memakai seluruh baris penjualan sebagai fallback.
+	 */
+	public function getItems( int $note_id ): array {
+		return (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT i.*, p.name AS product_name, p.sku AS product_sku, p.thickness_mm AS product_thickness_mm, u.name AS unit_name
+				 FROM {$this->t_note_items} i
+				 LEFT JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id
+				 LEFT JOIN {$this->wpdb->prefix}sb_units u ON u.id = i.unit_id
+				 WHERE i.delivery_note_id = %d ORDER BY i.id ASC",
+				$note_id
+			),
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * Qty yang sudah terkirim per baris penjualan (hanya SJ 'issued'
+	 * yang dihitung — SJ void tidak mengurangi sisa, jadi qty-nya
+	 * bisa dikirim ulang lewat SJ pengganti).
+	 *
+	 * @return array<int, float> sale_item_id => qty sudah terkirim
+	 */
+	public function shippedQtyBySaleItem( int $sale_id ): array {
+		$out = [];
+		foreach ( $this->listBySale( $sale_id ) as $note ) {
+			if ( ( $note['status'] ?? '' ) !== 'issued' ) {
+				continue;
+			}
+			foreach ( $this->getItems( (int) $note['id'] ) as $line ) {
+				$key = (int) $line['sale_item_id'];
+				$out[ $key ] = round( ( $out[ $key ] ?? 0.0 ) + (float) $line['qty'], 4 );
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Sisa qty yang masih bisa dikirim per baris penjualan
+	 * (terjual − sudah terkirim SJ aktif).
+	 *
+	 * @return array<int, float> sale_item_id => sisa qty
+	 */
+	public function remainingQtyBySaleItem( int $sale_id ): array {
+		$shipped = $this->shippedQtyBySaleItem( $sale_id );
+		$out = [];
+		foreach ( $this->getSaleItems( $sale_id ) as $row ) {
+			$out[ (int) $row['id'] ] = round( (float) $row['qty'] - ( $shipped[ (int) $row['id'] ] ?? 0.0 ), 4 );
+		}
+		return $out;
+	}
+
+	/**
+	 * Parse isian item dari form (POST) menjadi daftar baris SJ.
+	 * Form mengirim items[<sale_item_id>][qty]; baris dengan qty 0
+	 * / kosong diabaikan (tidak dikirim SJ ini). Bila form tidak
+	 * mengirim 'items' sama sekali, kembalikan null — service
+	 * memakai seluruh isi penjualan (perilaku lama).
+	 *
+	 * @param mixed $raw $_POST['items'] atau sejenisnya.
+	 * @return array<array{sale_item_id:int, qty:float}>|null
+	 */
+	public static function parseItemsInput( $raw ): ?array {
+		if ( $raw === null ) {
+			return null;
+		}
+		if ( ! is_array( $raw ) ) {
+			return [];
+		}
+		$out = [];
+		foreach ( $raw as $key => $row ) {
+			if ( is_array( $row ) ) {
+				$sale_item_id = (int) ( $row['sale_item_id'] ?? $key );
+				$qty = (float) ( $row['qty'] ?? 0 );
+			} else {
+				$sale_item_id = (int) $key;
+				$qty = (float) $row;
+			}
+			if ( $sale_item_id <= 0 || $qty <= 0 ) {
+				continue;
+			}
+			$out[] = [ 'sale_item_id' => $sale_item_id, 'qty' => $qty ];
+		}
+		return $out;
+	}
+
 	// ── Helper Privat ─────────────────────────────────────────────────────────
+
+	/**
+	 * Gerbang kirim sebelum lunas (Gel.4, keputusan user butir 7).
+	 * Penjualan 'terbit' hanya boleh dikirim bila Kasbon atau Mitra.
+	 *
+	 * Kasbon dikenali dari baris pembayaran metode 'kasbon' di
+	 * sb_payments (aturan Gel.1: kasbon dicatat sebagai baris
+	 * pembayaran, bukan uang masuk). Mitra dikenali dari
+	 * sb_customers.is_special = 1.
+	 *
+	 * @throws \RuntimeException bila bukan Kasbon dan bukan Mitra.
+	 */
+	private function assertShippableBeforePayment( array $sale ): void {
+		$sale_id = (int) $sale['id'];
+		if ( $this->hasKasbonPayment( $sale_id ) ) {
+			return;
+		}
+		if ( $this->isSpecialCustomer( (int) ( $sale['customer_id'] ?? 0 ) ) ) {
+			return;
+		}
+		$sisa = (int) $sale['grand_total'] - (int) $sale['paid_amount'];
+		throw new \RuntimeException(
+			"Penjualan {$sale['doc_number']} belum lunas (sisa Rp " . number_format( $sisa, 0, ',', '.' )
+			. '). Surat jalan sebelum lunas hanya untuk penjualan Kasbon atau pelanggan Mitra — '
+			. 'catat Kasbon dulu lewat Catat Pembayaran, atau lunasi dulu.'
+		);
+	}
+
+	private function hasKasbonPayment( int $sale_id ): bool {
+		$rows = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare( "SELECT method FROM {$this->t_payments} WHERE sale_id = %d", $sale_id ),
+			ARRAY_A
+		);
+		foreach ( $rows as $row ) {
+			if ( ( $row['method'] ?? '' ) === 'kasbon' ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private function isSpecialCustomer( int $customer_id ): bool {
+		if ( $customer_id <= 0 ) {
+			return false;
+		}
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT is_special FROM {$this->t_customers} WHERE id = %d", $customer_id ),
+			ARRAY_A
+		);
+		return $row !== null && (int) ( $row['is_special'] ?? 0 ) === 1;
+	}
+
+	/**
+	 * Baris penjualan asal (bentuk yang sama dengan
+	 * SaleService::getItems — nama produk, ketebalan, satuan).
+	 */
+	private function getSaleItems( int $sale_id ): array {
+		return (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT i.*, p.name AS product_name, p.sku AS product_sku, p.thickness_mm AS product_thickness_mm, u.name AS unit_name
+				 FROM {$this->t_sale_items} i
+				 LEFT JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id
+				 LEFT JOIN {$this->wpdb->prefix}sb_units u ON u.id = i.unit_id
+				 WHERE i.sale_id = %d",
+				$sale_id
+			),
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * Selesaikan baris SJ yang diminta menjadi baris siap simpan.
+	 *
+	 * - items null (tidak diisi) → seluruh baris penjualan, qty penuh
+	 *   (perilaku lama).
+	 * - items diisi → tiap baris harus milik penjualan ini, qty > 0,
+	 *   dan qty kumulatif (sudah terkirim SJ aktif + yang diminta)
+	 *   tidak boleh melebihi qty terjual. Duplikat sale_item_id
+	 *   digabung dulu supaya cek kumulatif tidak bisa diakali dengan
+	 *   dua baris yang sama.
+	 *
+	 * @param array|null $requested items dari $data['items'].
+	 * @param array<int, array> $sale_items baris penjualan asal, kunci sale_item_id.
+	 * @return array<array{sale_item_id:int, product_id:int, unit_id:int, qty:float}>
+	 * @throws \InvalidArgumentException bila items kosong / baris tidak dikenal / qty tidak sah / melebihi sisa.
+	 */
+	private function resolveLines( ?array $requested, array $sale_items, array $sale ): array {
+		// items null (tidak diisi) → seluruh baris penjualan, qty
+		// penuh (perilaku lama) — tetap lewat cek kumulatif yang
+		// sama di bawah, supaya SJ penuh kedua atas penjualan yang
+		// sudah terkirim penuh juga ditolak.
+		if ( $requested === null ) {
+			$requested = [];
+			foreach ( $sale_items as $origin ) {
+				$requested[] = [
+					'sale_item_id' => (int) $origin['id'],
+					'qty'          => (float) $origin['qty'],
+				];
+			}
+		}
+
+		if ( count( $requested ) === 0 ) {
+			throw new \InvalidArgumentException( 'Surat jalan harus memuat minimal 1 baris barang — isi qty yang dikirim.' );
+		}
+
+		// Gabung duplikat sale_item_id (jumlahkan qty-nya).
+		$merged = [];
+		foreach ( $requested as $i => $row ) {
+			$line = $i + 1;
+			$sale_item_id = (int) ( $row['sale_item_id'] ?? 0 );
+			if ( $sale_item_id <= 0 ) {
+				throw new \InvalidArgumentException( "Baris {$line}: baris penjualan asal wajib dipilih." );
+			}
+			$qty = (float) ( $row['qty'] ?? 0 );
+			if ( $qty <= 0 ) {
+				throw new \InvalidArgumentException( "Baris {$line}: kuantitas kirim harus lebih dari nol." );
+			}
+			$merged[ $sale_item_id ] = round( ( $merged[ $sale_item_id ] ?? 0.0 ) + $qty, 4 );
+		}
+
+		$shipped = $this->shippedQtyBySaleItem( (int) $sale['id'] );
+		$lines = [];
+		foreach ( $merged as $sale_item_id => $qty ) {
+			$origin = $sale_items[ $sale_item_id ] ?? null;
+			if ( $origin === null ) {
+				throw new \InvalidArgumentException( "Baris penjualan ID {$sale_item_id} bukan bagian dari penjualan {$sale['doc_number']}." );
+			}
+			$sold_qty  = (float) $origin['qty'];
+			$already   = $shipped[ $sale_item_id ] ?? 0.0;
+			$remaining = round( $sold_qty - $already, 4 );
+			if ( $qty > $remaining ) {
+				throw new \InvalidArgumentException(
+					"Qty kirim melebihi sisa yang bisa dikirim untuk '" . ( $origin['product_name'] ?? "Produk #{$origin['product_id']}" ) . "' — terjual " . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $sold_qty )
+					. ', sudah terkirim ' . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $already )
+					. ', sisa ' . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $remaining ) . '.'
+				);
+			}
+			$lines[] = [
+				'sale_item_id' => $sale_item_id,
+				'product_id'   => (int) $origin['product_id'],
+				'unit_id'      => (int) $origin['unit_id'],
+				'qty'          => $qty,
+			];
+		}
+		return $lines;
+	}
 
 	/**
 	 * Selesaikan pilihan driver + kendaraan dari form menjadi data siap

@@ -298,11 +298,22 @@ class SaleService {
 			$sale_id = $this->createDraft( $data );
 			$this->publish( $sale_id );
 			$amount = (int) ( $payment['amount'] ?? 0 );
-			// C-14: dokumen Rp0 sudah 'lunas' dari publish() — tidak ada
-			// yang dibayar; seluruh uang yang diserahkan menjadi
-			// kembalian, jadi addPayment dilewati (bila dipanggil akan
-			// menolak karena status sudah 'lunas').
-			if ( $amount > 0 && (int) ( $this->find( $sale_id )['grand_total'] ?? 0 ) > 0 ) {
+			$method = $payment['method'] ?? 'tunai';
+			$grand_total = (int) ( $this->find( $sale_id )['grand_total'] ?? 0 );
+			// 0.17.11 Gel.4: kasbon POS (nominal 0) tetap DICATAT sebagai
+			// baris pembayaran sebesar grand_total — janji bayar, bukan
+			// uang masuk (aturan S1: paid_amount/status/jurnal tidak
+			// berubah). Tanpa baris ini penjualan kasbon POS tidak bisa
+			// dibedakan dari penjualan tempo biasa, dan gerbang surat
+			// jalan (DeliveryNoteService: kirim sebelum lunas hanya
+			// Kasbon/Mitra) tidak bisa mengenalinya. Batas S6 tetap
+			// berlaku di addPayment (nominal kasbon ≤ sisa tagihan).
+			if ( $method === 'kasbon' && $amount <= 0 && $grand_total > 0 ) {
+				$this->addPayment( $sale_id, array_merge( $payment, [ 'amount' => $grand_total ] ) );
+			} elseif ( $amount > 0 && $grand_total > 0 ) {
+				// C-14: dokumen Rp0 sudah 'lunas' dari publish() — tidak
+				// ada yang dibayar; addPayment dilewati (bila dipanggil
+				// akan menolak karena status sudah 'lunas').
 				$this->addPayment( $sale_id, $payment );
 			}
 			Transaction::commit( $this->wpdb );
@@ -513,6 +524,8 @@ class SaleService {
 
 	/**
 	 * Batalkan dokumen. Membalik mutasi stok. Alasan wajib diisi.
+	 * Surat jalan aktif penjualan ini ikut batal dengan alasan yang
+	 * sama (0.17.11 Gel.4, S8).
 	 *
 	 * @throws \InvalidArgumentException jika alasan kosong.
 	 * @throws \RuntimeException jika status sudah 'batal', 'lunas', atau 'diretur'.
@@ -568,6 +581,22 @@ class SaleService {
 				'status'      => 'batal',
 				'void_reason' => $reason,
 			], [ 'id' => $sale_id ] );
+
+			// 0.17.11 Gel.4 (S8, keputusan user butir 7): surat jalan
+			// AKTIF penjualan ini ikut batal dengan alasan yang sama —
+			// SJ adalah dokumen pengiriman atas penjualan ini, dan
+			// penjualan yang batal tidak boleh punya SJ aktif yang
+			// masih bisa dicetak sebagai dokumen sah. Transaksi
+			// bersarang aman (Transaction menghitung kedalaman, pola
+			// checkout): gagal di sini membatalkan void penjualan.
+			// SJ yang sudah void sebelumnya tidak disentuh; retur
+			// penuh ('diretur') TIDAK ikut membatalkan SJ — pengiriman
+			// itu benar terjadi, retur adalah koreksi tersendiri
+			// (lihat PROGRESS.md Gel.4).
+			$notes = new DeliveryNoteService( $this->wpdb, $this->numbering );
+			foreach ( $notes->listActiveBySale( $sale_id ) as $active_note ) {
+				$notes->void( (int) $active_note['id'], $reason, $voided_by );
+			}
 
 			// Jurnal pembalik: hanya dokumen yang sempat 'terbit' yang
 			// punya jurnal (draft tidak pernah diposting). Balik jurnal
