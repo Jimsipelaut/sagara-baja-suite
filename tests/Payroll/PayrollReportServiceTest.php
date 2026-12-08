@@ -7,6 +7,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Database\Migrations\Migration_008_Accounting;
 use SagaraBaja\Core\Database\Migrations\Migration_012_Payroll;
 use SagaraBaja\Core\Database\Migrations\Migration_017_PayrollPayableAccount;
+use SagaraBaja\Core\Database\Migrations\Migration_027_PayrollDeductionAccounts;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Payroll\Services\PayrollReportService;
@@ -42,6 +43,9 @@ class PayrollReportServiceTest {
 		$migration_pay = new Migration_012_Payroll( $wpdb, $wpdb->prefix . 'sb_' );
 		$migration_pay->up();
 		( new Migration_017_PayrollPayableAccount( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
+		// Akun 2103/2104/1105 dari Migration_027 (0.17.11 Gel.5, M26) —
+		// lock() periode ini memotong kasbon, jadi jurnalnya butuh 1105.
+		( new Migration_027_PayrollDeductionAccounts( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
 
 		$journal       = new JournalService( $wpdb, new NumberingService( $wpdb ) );
 		$this->service = new PayrollService( $wpdb, $journal );

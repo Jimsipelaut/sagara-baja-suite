@@ -48,11 +48,20 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   dinamis dibatasi sisa (bruto − potongan lain) dan potongan kasbon
  *   per periode dibatasi sisa, sisa kasbon yang belum lunas dibawa ke
  *   periode berikut.
- * - Jurnal gaji diposting saat kunci, dalam transaksi yang sama:
- *   Dr Beban Gaji (5102) / Cr Hutang Gaji (2102) sebesar total
- *   bruto. Akun 2102 dibuat Migration_017 (sebelumnya jurnal memakai
- *   2101 Hutang Usaha karena akun khusus belum ada — jurnal periode
- *   lama yang sudah terkunci TIDAK diubah).
+ * - Jurnal gaji diposting saat kunci, dalam transaksi yang sama
+ *   (0.17.11 Gel.5, M26): Dr Beban Gaji (5102) sebesar total bruto;
+ *   Cr Hutang Gaji (2102) sebesar total NETO yang dibayar ke karyawan;
+ *   Cr Hutang BPJS (2103) / Cr Hutang PPh 21 (2104) sebesar potongan
+ *   masing-masing (hutang titipan sampai disetor); Cr Piutang
+ *   Karyawan (1105) sebesar potongan kasbon; potongan lain
+ *   (denda/komponen kustom) dikreditkan kembali ke 5102 karena
+ *   ditahan perusahaan sehingga beban gaji bersih berkurang — bukan
+ *   hutang titipan, karena tidak ada pihak ketiga yang dibayar.
+ *   Akun 2103/2104/1105 dibuat Migration_027. Jurnal periode lama
+ *   yang sudah terkunci TIDAK diubah.
+ * - Pencairan kasbon yang disetujui dijurnal Dr Piutang Karyawan
+ *   (1105) / Cr Kas (1101) saat putusan disetujui, supaya piutang
+ *   itu ada dulu sebelum potongan gaji menguranginya.
  * - Aturan lembur ada di konfigurasi, bukan di kode (SOUL 4.5):
  *   tarif per jam = gaji pokok / pembagi (default 173) × pengali
  *   (default 1, atau pengali jenis lembur dari master komponen).
@@ -74,6 +83,9 @@ class PayrollService {
 	public const PPH21_ENABLED_OPTION        = 'sb_payroll_pph21_enabled';
 	public const EXPENSE_ACCOUNT             = '5102';
 	public const PAYABLE_ACCOUNT             = '2102';
+	public const BPJS_PAYABLE_ACCOUNT        = '2103';
+	public const PPH21_PAYABLE_ACCOUNT       = '2104';
+	public const EMPLOYEE_RECEIVABLE_ACCOUNT = '1105';
 
 	public const PERIOD_STATUSES   = [ 'draft', 'terkunci' ];
 	public const ADVANCE_STATUSES  = [ 'diajukan', 'disetujui', 'ditolak', 'dipotong', 'lunas' ];
@@ -388,15 +400,45 @@ class PayrollService {
 		if ( (string) ( $row['status'] ?? '' ) !== 'diajukan' ) {
 			throw new \RuntimeException( 'Pengajuan kasbon sudah diputuskan sebelumnya.' );
 		}
-
-		$this->wpdb->update( $this->advances, [
-			'status'     => $decision,
-			'decided_by' => $decidedBy,
-			'decided_at' => $this->now(),
-			'updated_at' => $this->now(),
-		], [ 'id' => $advanceId ] );
+		$amount      = max( 0, (int) ( $row['amount'] ?? 0 ) );
 		$ca_employee = ( new EmployeeRepository( $this->wpdb ) )->find( (int) ( $row['employee_id'] ?? 0 ) );
-		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . (string) ( $ca_employee['name'] ?? 'karyawan' ) . ' sebesar ' . MoneyFormat::rupiah( (int) ( $row['amount'] ?? 0 ) ) . " {$decision}." );
+		$emp_name    = (string) ( $ca_employee['name'] ?? 'karyawan' );
+
+		// 0.17.11 Gel.5 (M26): kasbon yang disetujui berarti uang keluar
+		// ke karyawan — dicatat sebagai piutang karyawan (Dr 1105)
+		// lawan Kas (Cr 1101), dalam transaksi yang sama dengan
+		// perubahan status, supaya potongan gaji nanti benar-benar
+		// mengurangi piutang yang sudah ada. Gagal menjurnal =
+		// putusan batal. Penolakan tidak menjurnal apa pun.
+		Transaction::begin( $this->wpdb );
+		try {
+			$this->wpdb->update( $this->advances, [
+				'status'     => $decision,
+				'decided_by' => $decidedBy,
+				'decided_at' => $this->now(),
+				'updated_at' => $this->now(),
+			], [ 'id' => $advanceId ] );
+
+			if ( $decision === 'disetujui' && $amount > 0 ) {
+				$this->journal->post(
+					'cash_advance',
+					$advanceId,
+					substr( $this->now(), 0, 10 ),
+					[
+						[ 'account_code' => self::EMPLOYEE_RECEIVABLE_ACCOUNT, 'debit' => $amount, 'credit' => 0 ],
+						[ 'account_code' => '1101', 'debit' => 0, 'credit' => $amount ],
+					],
+					"Pencairan kasbon {$emp_name}",
+					$decidedBy
+				);
+			}
+			Transaction::commit( $this->wpdb );
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
+
+		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . $emp_name . ' sebesar ' . MoneyFormat::rupiah( $amount ) . " {$decision}." );
 		DataVersion::bump( 'payroll' );
 	}
 
@@ -625,17 +667,38 @@ class PayrollService {
 			$period_id  = (int) $row['id'];
 			$items      = $this->listItems( $period_id );
 			$total_gross = array_sum( array_column( $items, 'gross' ) );
+			$totals      = $this->deductionTotals( $items );
 
 			$journal_id = null;
 			if ( $total_gross > 0 ) {
+				$lines = [
+					[ 'account_code' => self::EXPENSE_ACCOUNT, 'debit' => $total_gross, 'credit' => 0 ],
+				];
+				// 0.17.11 Gel.5 (M26): potongan tidak lagi mengendap di
+				// Hutang Gaji — tiap jenis punya akun tujuan sendiri;
+				// baris yang 0 tidak dibuat (JournalService menolak
+				// baris 0/0). Neto + BPJS + PPh 21 + kasbon + lain-lain
+				// sama persis dengan bruto, jadi jurnal tetap balance.
+				if ( $totals['net'] > 0 ) {
+					$lines[] = [ 'account_code' => self::PAYABLE_ACCOUNT, 'debit' => 0, 'credit' => $totals['net'] ];
+				}
+				if ( $totals['bpjs'] > 0 ) {
+					$lines[] = [ 'account_code' => self::BPJS_PAYABLE_ACCOUNT, 'debit' => 0, 'credit' => $totals['bpjs'] ];
+				}
+				if ( $totals['pph21'] > 0 ) {
+					$lines[] = [ 'account_code' => self::PPH21_PAYABLE_ACCOUNT, 'debit' => 0, 'credit' => $totals['pph21'] ];
+				}
+				if ( $totals['kasbon'] > 0 ) {
+					$lines[] = [ 'account_code' => self::EMPLOYEE_RECEIVABLE_ACCOUNT, 'debit' => 0, 'credit' => $totals['kasbon'] ];
+				}
+				if ( $totals['other'] > 0 ) {
+					$lines[] = [ 'account_code' => self::EXPENSE_ACCOUNT, 'debit' => 0, 'credit' => $totals['other'] ];
+				}
 				$journal = $this->journal->post(
 					'payroll',
 					$period_id,
 					$to,
-					[
-						[ 'account_code' => self::EXPENSE_ACCOUNT, 'debit' => $total_gross, 'credit' => 0 ],
-						[ 'account_code' => self::PAYABLE_ACCOUNT, 'debit' => 0, 'credit' => $total_gross ],
-					],
+					$lines,
 					"Gaji periode {$period}",
 					$lockedBy
 				);
@@ -666,7 +729,7 @@ class PayrollService {
 				'payroll_period',
 				$period,
 				[ 'status' => 'draft' ],
-				[ 'status' => 'terkunci', 'journal_id' => $journal_id, 'total_gross' => $total_gross ]
+				[ 'status' => 'terkunci', 'journal_id' => $journal_id, 'total_gross' => $total_gross, 'total_net' => $totals['net'], 'bpjs' => $totals['bpjs'], 'pph21' => $totals['pph21'], 'kasbon' => $totals['kasbon'], 'other_deductions' => $totals['other'] ]
 			);
 
 			ChangeLog::note( 'payroll', "Payroll periode {$period} dikunci — total bruto " . MoneyFormat::rupiah( (int) $total_gross ) . '.' );
@@ -678,6 +741,82 @@ class PayrollService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
+	}
+
+	/**
+	 * Rincian potongan satu periode, dikelompokkan per akun tujuan
+	 * jurnal (0.17.11 Gel.5, M26).
+	 *
+	 * Sumber angka mengikuti definisi total potongan yang sama dengan
+	 * finalizeItemTotals(): kolom kasbon/BPJS/PPh 21/lain-lain di
+	 * sb_payroll_items + komponen potongan dinamis di
+	 * sb_payroll_item_components. Neto + BPJS + PPh 21 + kasbon +
+	 * lain-lain harus sama persis dengan bruto — bila tidak, jurnal
+	 * di lock() tidak balance dan penguncian gagal (bukan dikoreksi
+	 * diam-diam).
+	 *
+	 * @param array<int, array> $items Baris sb_payroll_items periode itu.
+	 * @return array{bpjs:int, pph21:int, kasbon:int, other:int, net:int}
+	 */
+	private function deductionTotals( array $items ): array {
+		$bpjs   = 0;
+		$pph21  = 0;
+		$kasbon = 0;
+		$other  = 0;
+		$net    = 0;
+		foreach ( $items as $item ) {
+			$bpjs   += max( 0, (int) ( $item['bpjs_amount'] ?? 0 ) );
+			$pph21  += max( 0, (int) ( $item['pph21_amount'] ?? 0 ) );
+			$kasbon += max( 0, (int) ( $item['cash_advance_deduction'] ?? 0 ) );
+			$other  += max( 0, (int) ( $item['other_deduction'] ?? 0 ) );
+			$net    += max( 0, (int) ( $item['net'] ?? 0 ) );
+			foreach ( $this->components->listItemComponents( (int) ( $item['id'] ?? 0 ) ) as $row ) {
+				if ( (string) ( $row['component_kind'] ?? '' ) !== 'potongan' ) {
+					continue;
+				}
+				$amount = max( 0, (int) ( $row['amount'] ?? 0 ) );
+				if ( $amount <= 0 ) {
+					continue;
+				}
+				$bucket = $this->classifyDeductionComponent( $row );
+				if ( $bucket === 'bpjs' ) {
+					$bpjs += $amount;
+				} elseif ( $bucket === 'pph21' ) {
+					$pph21 += $amount;
+				} else {
+					$other += $amount;
+				}
+			}
+		}
+		return [ 'bpjs' => $bpjs, 'pph21' => $pph21, 'kasbon' => $kasbon, 'other' => $other, 'net' => $net ];
+	}
+
+	/**
+	 * Kelompok akun tujuan satu komponen potongan dinamis.
+	 *
+	 * Kode diambil dari master komponen; bila master sudah dihapus,
+	 * pakai nama snapshot yang tersimpan di baris item ('BPJS',
+	 * 'PPh 21'). Komponen lain (denda, koperasi, kustom) masuk 'other'
+	 * — dikreditkan kembali ke Beban Gaji, bukan hutang titipan.
+	 */
+	private function classifyDeductionComponent( array $row ): string {
+		$component = $this->components->getComponent( (int) ( $row['component_id'] ?? 0 ) );
+		$code      = $component !== null ? strtolower( trim( (string) ( $component['code'] ?? '' ) ) ) : '';
+		if ( $code === '' ) {
+			$name = strtolower( trim( (string) ( $row['component_name'] ?? '' ) ) );
+			if ( $name === 'bpjs' ) {
+				$code = 'bpjs';
+			} elseif ( $name === 'pph 21' || $name === 'pph21' ) {
+				$code = 'pph21';
+			}
+		}
+		if ( $code === 'bpjs' ) {
+			return 'bpjs';
+		}
+		if ( $code === 'pph21' ) {
+			return 'pph21';
+		}
+		return 'other';
 	}
 
 	/**
