@@ -69,7 +69,7 @@ Dua jenis dokumen dengan penomoran terpisah. Keduanya **tetap tercatat penuh** d
 
 Invoice resmi mengikuti format **FKP (Faktur Penjualan) standar** (sejak 0.6.1): judul FAKTUR PENJUALAN, nomor + tanggal faktur, jatuh tempo = tanggal jual + 14 hari, blok pembeli dari master pelanggan, tabel barang (ketebalan + warna kategori tampil di deskripsi bila ada), ringkasan Subtotal → Diskon (bila ada) → TOTAL **tanpa baris PPN** (toko non-PKP), status pembayaran LUNAS / BAYAR SEBAGIAN / BELUM BAYAR beserta sisa tagihan, syarat pembayaran, dan tanda tangan Hormat Kami dengan nama terang kasir penerbit. Logo toko tampil di kop (pengaturan `store_logo`, default logo bawaan toko, 0.13.0). Info rekening belum tampil — Pengaturan belum punya field-nya; terbilang belum ada (belum ada helper-nya).
 
-Surat jalan sudah terbit dengan penomoran sendiri (SJ-SB/, sejak 0.8.6): dibuat dari penjualan yang sudah terbit, satu aktif per penjualan, format mengikuti contoh lapangan (kendaraan/driver, tabel barang, tanda tangan Penerima/Gudang/Hormat Kami dengan nama terang penerbit). Rencana: surat pre order diterbitkan dengan penomoran sendiri; semua surat (surat jalan, surat pre order, invoice, nota) tercantum logo toko (terpasang 0.13.0; surat pre order belum dibangun) dan ditandatangani oleh kasir yang menerbitkan.
+Surat jalan sudah terbit dengan penomoran sendiri (SJ-SB/, sejak 0.8.6): dibuat dari penjualan yang sudah terbit, satu aktif per penjualan, format mengikuti contoh lapangan (kendaraan/driver, tabel barang, tanda tangan Penerima/Driver/Hormat Kami dengan nama terang penerbit). Rencana: surat pre order diterbitkan dengan penomoran sendiri; semua surat (surat jalan, surat pre order, invoice, nota) tercantum logo toko (terpasang 0.13.0; surat pre order belum dibangun) dan ditandatangani oleh kasir yang menerbitkan.
 
 ## 5. Arsitektur
 
@@ -222,6 +222,7 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Bila akun pelaku tertaut ke data karyawan, tampil nama karyawannya; bila belum tertaut, tampil jabatannya saja** (mis. "Marketing", "Admin") — bukan nama akun WordPress. Bila tidak ada pelaku sama sekali, blok tetap garis kosong.
 - **PO.** Urutan tidak berubah: penyetuju Marketing, lalu pembuat Marketing, lalu user Marketing yang ditunjuk (ID terkecil); hanya sumber namanya yang kini mengikuti aturan di atas.
 - **Surat jalan.** Nama driver tetap snapshot dari data karyawan saat surat jalan dibuat; bila snapshot kosong, nama diambil dari data karyawan drivernya, dan bila data karyawan itu sudah dihapus tampil "Driver". Tanpa driver, kotak kendaraan tetap menampilkan "—".
+- **Surat jalan (sejak 0.17.10).** Blok tanda tangan tengah kini "Driver" (bukan "Gudang"): memakai nama driver yang sama dengan di kotak kendaraan; tanpa driver tampil garis kosong. Penerima dan Hormat Kami tidak berubah.
 - **Slip gaji.** "Diterima oleh" tetap nama karyawan penerima (snapshot saat gaji dihitung). "Hormat Kami" kini diisi nama pengunci periode gaji (nama karyawan tertaut, atau label perannya bila belum tertaut); slip periode yang belum dikunci tetap garis kosong.
 
 ### Notifikasi pop-up POS + pelanggan Mitra + search (sejak 0.17.9)
