@@ -52,6 +52,8 @@ class ReportService {
 	 *     from: string, to: string,
 	 *     revenues: array<int, array{account: array, amount: int}>,
 	 *     total_revenue: int,
+	 *     total_cogs: int,
+	 *     gross_profit: int,
 	 *     expenses: array<int, array{account: array, amount: int}>,
 	 *     total_expense: int,
 	 *     net_profit: int
@@ -83,11 +85,21 @@ class ReportService {
 			}
 		}
 
+		// 0.17.11 Gel.2 (S4): laba kotor = pendapatan − harga pokok
+		// penjualan (akun 5101, bagian dari total beban di atas).
+		$total_cogs = 0;
+		$cogs_account = $this->journal->getAccountByCode( '5101' );
+		if ( $cogs_account !== null ) {
+			$total_cogs = $agg[ (int) $cogs_account['id'] ] ?? 0;
+		}
+
 		return [
 			'from'          => $from,
 			'to'            => $to,
 			'revenues'      => $revenues,
 			'total_revenue' => $total_revenue,
+			'total_cogs'    => $total_cogs,
+			'gross_profit'  => $total_revenue - $total_cogs,
 			'expenses'      => $expenses,
 			'total_expense' => $total_expense,
 			'net_profit'    => $total_revenue - $total_expense,

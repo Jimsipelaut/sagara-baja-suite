@@ -8,6 +8,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Database\Migrations\Migration_008_Accounting;
 use SagaraBaja\Core\Database\Migrations\Migration_012_Payroll;
 use SagaraBaja\Core\Database\Migrations\Migration_017_PayrollPayableAccount;
+use SagaraBaja\Core\Database\Migrations\Migration_027_PayrollDeductionAccounts;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Payroll\Services\PayrollService;
@@ -46,6 +47,10 @@ class PayrollServiceTest {
 		// Akun Hutang Gaji 2102 datang dari Migration_017 (bukan seed 008).
 		$migration_payable = new Migration_017_PayrollPayableAccount( $wpdb, $wpdb->prefix . 'sb_' );
 		$migration_payable->up();
+		// Akun 2103 Hutang BPJS, 2104 Hutang PPh 21, 1105 Piutang
+		// Karyawan datang dari Migration_027 (0.17.11 Gel.5, M26).
+		$migration_deductions = new Migration_027_PayrollDeductionAccounts( $wpdb, $wpdb->prefix . 'sb_' );
+		$migration_deductions->up();
 
 		$this->journal   = new JournalService( $wpdb, new NumberingService( $wpdb ) );
 		$this->service   = new PayrollService( $wpdb, $this->journal );
@@ -312,16 +317,44 @@ class PayrollServiceTest {
 
 		$journal = $this->journal->findByRef( 'payroll', $this->period_id_2026_12 );
 		assert( $journal !== null, 'Jurnal gaji harus ditemukan lewat ref payroll.' );
-		assert( count( $journal['lines'] ) === 2, 'Jurnal gaji harus 2 baris.' );
+		// 0.17.11 Gel.5 (M26): jurnal gaji dipecah per akun tujuan —
+		// Dr 5102 bruto; Cr 2102 neto 2484682, Cr 2103 BPJS 50000,
+		// Cr 1105 kasbon 2500000. 4 baris, tetap balance.
+		assert( count( $journal['lines'] ) === 4, 'Jurnal gaji harus 4 baris.' );
 		$acc_expense = $this->journal->getAccountByCode( '5102' );
 		$acc_payable = $this->journal->getAccountByCode( '2102' );
+		$acc_bpjs    = $this->journal->getAccountByCode( '2103' );
+		$acc_emp     = $this->journal->getAccountByCode( '1105' );
 		$by_account  = [];
 		foreach ( $journal['lines'] as $line ) {
 			$by_account[ (int) $line['account_id'] ] = $line;
 		}
 		assert( (int) $by_account[ (int) $acc_expense['id'] ]['debit'] === 5034682, 'Jurnal harus Dr Beban Gaji 5102 sebesar bruto.' );
-		assert( (int) $by_account[ (int) $acc_payable['id'] ]['credit'] === 5034682, 'Jurnal harus Cr Hutang Gaji 2102 sebesar bruto.' );
+		assert( (int) $by_account[ (int) $acc_payable['id'] ]['credit'] === 2484682, 'Jurnal harus Cr Hutang Gaji 2102 sebesar neto.' );
+		assert( (int) $by_account[ (int) $acc_bpjs['id'] ]['credit'] === 50000, 'Jurnal harus Cr Hutang BPJS 2103 sebesar potongan BPJS.' );
+		assert( (int) $by_account[ (int) $acc_emp['id'] ]['credit'] === 2500000, 'Jurnal harus Cr Piutang Karyawan 1105 sebesar potongan kasbon.' );
 		assert( (string) $journal['journal_date'] === '2026-12-31', 'Jurnal gaji bertanggal akhir bulan periode.' );
+
+		// Piutang Karyawan 1105 setelah kunci: Dr 5500000 dari dua
+		// pencairan kasbon yang disetujui (500000 + 5000000) dikurangi
+		// Cr 2500000 potongan kasbon periode ini = saldo debit 3000000
+		// (sisa kasbon B yang belum terpotong).
+		$emp_receivable_balance = 0;
+		foreach ( [ $this->advance_a, $this->advance_b ] as $advance_id ) {
+			$ca_journal = $this->journal->findByRef( 'cash_advance', $advance_id );
+			assert( $ca_journal !== null, 'Pencairan kasbon yang disetujui harus punya jurnal.' );
+			foreach ( $ca_journal['lines'] as $line ) {
+				if ( (int) $line['account_id'] === (int) $acc_emp['id'] ) {
+					$emp_receivable_balance += (int) $line['debit'] - (int) $line['credit'];
+				}
+			}
+		}
+		foreach ( $journal['lines'] as $line ) {
+			if ( (int) $line['account_id'] === (int) $acc_emp['id'] ) {
+				$emp_receivable_balance += (int) $line['debit'] - (int) $line['credit'];
+			}
+		}
+		assert( $emp_receivable_balance === 3000000, 'Saldo Piutang Karyawan 1105 harus debit 3000000 setelah kunci.' );
 
 		$items = $this->service->listItems( $this->period_id_2026_12 );
 		foreach ( $items as $item ) {

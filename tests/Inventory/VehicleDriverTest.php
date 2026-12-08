@@ -77,6 +77,9 @@ class VehicleDriverTest {
 			'items' => [ [ 'product_id' => 1, 'unit_id' => 1, 'qty' => 4, 'unit_price' => 50000, 'discount_amount' => 0 ] ],
 		] );
 		$this->sales->publish( $id );
+		// 0.17.11 Gel.4: gerbang SJ — penjualan 'terbit' belum lunas
+		// hanya untuk Kasbon/Mitra; penjualan uji ini Kasbon penuh.
+		$this->sales->addPayment( $id, [ 'method' => 'kasbon', 'amount' => 200000, 'created_by' => 1 ] );
 		$this->published_sale = $id;
 	}
 

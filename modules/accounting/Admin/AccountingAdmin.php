@@ -399,6 +399,8 @@ class AccountingAdmin {
 			echo '<tr><td>' . esc_html( $entry['account']['code'] . ' — ' . $entry['account']['name'] ) . '</td><td>' . esc_html( $this->rp( (int) $entry['amount'] ) ) . '</td></tr>';
 		}
 		echo '<tr><th>Total Pendapatan</th><th>' . esc_html( $this->rp( (int) $data['total_revenue'] ) ) . '</th></tr>';
+		echo '<tr><th>Harga Pokok Penjualan</th><th>' . esc_html( $this->rp( (int) $data['total_cogs'] ) ) . '</th></tr>';
+		echo '<tr><th>Laba Kotor</th><th>' . esc_html( $this->rp( (int) $data['gross_profit'] ) ) . '</th></tr>';
 		echo '<tr><th colspan="2">Beban</th></tr>';
 		if ( empty( $data['expenses'] ) ) {
 			echo '<tr><td colspan="2">Tidak ada beban pada periode ini.</td></tr>';

@@ -89,6 +89,19 @@ $sale       = $sales->find( $sale_id );
 
 $j_sale = $journal->findByRef( 'sale', $sale_id );
 $j_pay  = $journal->findByRef( 'sale_payment', $payment_id );
+// 0.17.11 Gel.2: publish juga menjurnal HPP (sale_cogs) bila produk
+// punya dasar biaya (rata-rata / harga beli terakhir / cost_price).
+$j_cogs = $journal->findByRef( 'sale_cogs', $sale_id );
+$cogs_total = 0;
+if ( $j_cogs !== null ) {
+	$hpp_id = (int) $journal->getAccountByCode( '5101' )['id'];
+	foreach ( $j_cogs['lines'] as $line ) {
+		if ( (int) $line['account_id'] === $hpp_id ) {
+			$cogs_total = (int) $line['debit'];
+		}
+	}
+}
+echo "   Jurnal sale_cogs: " . ( $j_cogs['journal_no'] ?? 'TIDAK ADA (produk tanpa dasar biaya)' ) . " | HPP " . rp( $cogs_total ) . "\n";
 $kas_b  = $journal->accountBalance( $kas_id );
 
 echo "b) Penjualan {$sale['doc_number']} (ID {$sale_id}) total " . rp( (int) $sale['grand_total'] ) . " status {$sale['status']}\n";
@@ -144,9 +157,11 @@ check( 'd. Kas turun persis Rp50.000', $kas_c - $kas_d === 50000, rp( $kas_c - $
 
 // ── e) Laporan ───────────────────────────────────────────────────────────────
 $is = $reports->incomeStatement( $today, $today );
-echo "e) Laba rugi {$today}: pendapatan " . rp( $is['total_revenue'] ) . ", beban " . rp( $is['total_expense'] ) . ", laba bersih " . rp( $is['net_profit'] ) . "\n";
+echo "e) Laba rugi {$today}: pendapatan " . rp( $is['total_revenue'] ) . ", HPP " . rp( $is['total_cogs'] ) . ", laba kotor " . rp( $is['gross_profit'] ) . ", beban " . rp( $is['total_expense'] ) . ", laba bersih " . rp( $is['net_profit'] ) . "\n";
 check( 'e. laba rugi: pendapatan Rp450.000', $is['total_revenue'] === 450000, rp( $is['total_revenue'] ) );
-check( 'e. laba rugi: laba bersih Rp400.000', $is['net_profit'] === 400000, rp( $is['net_profit'] ) );
+check( 'e. laba rugi: HPP sesuai jurnal sale_cogs', $is['total_cogs'] === $cogs_total, rp( $is['total_cogs'] ) );
+check( 'e. laba rugi: laba kotor 450000 - HPP', $is['gross_profit'] === 450000 - $cogs_total, rp( $is['gross_profit'] ) );
+check( 'e. laba rugi: laba bersih 400.000 - HPP', $is['net_profit'] === 400000 - $cogs_total, rp( $is['net_profit'] ) );
 
 $bs = $reports->balanceSheet( $today );
 echo "   Neraca: total aset " . rp( $bs['total_assets'] ) . " vs hutang " . rp( $bs['total_liabilities'] ) . " + modal/laba " . rp( $bs['total_equity'] ) . " -> balanced=" . ( $bs['balanced'] ? 'true' : 'false' ) . "\n";

@@ -34,6 +34,7 @@ require_once __DIR__ . '/Inventory/VehicleDriverTest.php';
 
 // Sprint 2 Sales Test Suites
 require_once __DIR__ . '/Sales/SalesTest.php';
+require_once __DIR__ . '/Sales/KasbonShiftCheckoutTest.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
@@ -51,6 +52,18 @@ require_once __DIR__ . '/Purchasing/GoodsReceiptTest.php';
 // Sprint 4 (slice AP payment + Admin UI Purchasing) Test Suites
 require_once __DIR__ . '/Purchasing/SupplierPaymentTest.php';
 require_once __DIR__ . '/Purchasing/MarketingPoPrintTest.php';
+
+// 0.17.11 Gelombang 2 (Pembelian & HPP — S3/S4/S5/M7/C-07)
+require_once __DIR__ . '/Purchasing/Gelombang2Test.php';
+
+// 0.17.11 Gelombang 3 (Retur / nota kredit — S10)
+require_once __DIR__ . '/Sales/Gelombang3Test.php';
+
+// 0.17.11 Gelombang 4 (Pengiriman & dokumen — S8/S9)
+require_once __DIR__ . '/Sales/Gelombang4Test.php';
+
+// 0.17.11 Gelombang 5 (Payroll — M26)
+require_once __DIR__ . '/Payroll/Gelombang5Test.php';
 
 // Slice A Accounting Test Suites
 require_once __DIR__ . '/Accounting/JournalServiceTest.php';
@@ -124,6 +137,7 @@ $tests = [
     'SupplierRepository'   => new \SagaraBaja\Tests\Sales\SupplierRepositoryTest(),
     'ShiftService'         => new \SagaraBaja\Tests\Sales\ShiftServiceTest(),
     'SaleService'          => new \SagaraBaja\Tests\Sales\SaleServiceTest(),
+    'KasbonShiftCheckout'  => new \SagaraBaja\Tests\Sales\KasbonShiftCheckoutTest(),
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),
@@ -138,6 +152,10 @@ $tests = [
     'PurchaseOrderService' => new \SagaraBaja\Tests\Purchasing\PurchaseOrderTest(),
     'GoodsReceiptService'  => new \SagaraBaja\Tests\Purchasing\GoodsReceiptTest(),
     'SupplierPaymentService' => new \SagaraBaja\Tests\Purchasing\SupplierPaymentTest(),
+    'Gelombang2PurchasingHpp' => new \SagaraBaja\Tests\Purchasing\Gelombang2Test(),
+    'Gelombang3SaleReturns' => new \SagaraBaja\Tests\Sales\Gelombang3Test(),
+    'Gelombang4Delivery' => new \SagaraBaja\Tests\Sales\Gelombang4Test(),
+    'Gelombang5Payroll' => new \SagaraBaja\Tests\Payroll\Gelombang5Test(),
     'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),
     'CashBankExpense'      => new \SagaraBaja\Tests\Accounting\CashBankExpenseTest(),

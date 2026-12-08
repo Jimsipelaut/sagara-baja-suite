@@ -89,6 +89,9 @@ class DeliveryNoteRecipientQtyTest {
 			'items' => [ [ 'product_id' => 1, 'unit_id' => 1, 'qty' => 5, 'unit_price' => 50000, 'discount_amount' => 0 ] ],
 		] );
 		$sales->publish( $sale_id );
+		// 0.17.11 Gel.4: gerbang SJ — penjualan 'terbit' belum lunas
+		// hanya untuk Kasbon/Mitra; penjualan uji ini Kasbon penuh.
+		$sales->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => 250000, 'created_by' => 1 ] );
 
 		$note = $notes->create( $sale_id, [
 			'vehicle_no'        => 'B 1234 CD',
