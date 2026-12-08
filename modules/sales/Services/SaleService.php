@@ -44,6 +44,7 @@ class SaleService {
 	private NumberingService $numbering;
 	private StockService $stock;
 	private ?JournalService $journal;
+	private ?ShiftService $shifts;
 
 	private string $t_sales;
 	private string $t_items;
@@ -54,12 +55,14 @@ class SaleService {
 		\wpdb $wpdb,
 		NumberingService $numbering,
 		StockService $stock,
-		?JournalService $journal = null
+		?JournalService $journal = null,
+		?ShiftService $shifts = null
 	) {
 		$this->wpdb       = $wpdb;
 		$this->numbering  = $numbering;
 		$this->stock      = $stock;
 		$this->journal    = $journal;
+		$this->shifts     = $shifts;
 		$this->t_sales    = $wpdb->prefix . 'sb_sales';
 		$this->t_items    = $wpdb->prefix . 'sb_sale_items';
 		$this->t_payments = $wpdb->prefix . 'sb_payments';
@@ -219,10 +222,94 @@ class SaleService {
 		}
 	}
 
+	/**
+	 * Checkout POS atomik (0.17.11, M2): draft → terbit → bayar dalam
+	 * SATU transaksi database. Gagal di langkah mana pun (termasuk
+	 * pembayaran) membatalkan semuanya — tidak ada draft yatim, stok
+	 * tidak terpotong, tidak ada jurnal. Transaksi bersarang aman:
+	 * createDraft/publish/addPayment memakai Transaction yang
+	 * menghitung kedalaman, jadi begin/commit di dalam hanya no-op
+	 * sampai transaksi terluar ini commit (pola GoodsReceiptService).
+	 *
+	 * Gerbang shift (S2) hanya berlaku bila $data['pos_checkout']
+	 * true — jalur back-office wp-admin (handleSalePublish) tidak
+	 * memakai shift dan tidak boleh ikut terjegal.
+	 *
+	 * @param array $data Data dokumen seperti createDraft(), ditambah
+	 *                    'pos_checkout'?: bool untuk gerbang shift POS.
+	 * @param array $payment Pembayaran seperti addPayment(); amount 0
+	 *                    berarti tanpa pembayaran (mis. kasbon penuh).
+	 * @return int ID sale baru
+	 */
+	public function checkout( array $data, array $payment ): int {
+		Transaction::begin( $this->wpdb );
+		try {
+			if ( ! empty( $data['pos_checkout'] ) ) {
+				$this->assertOpenShift(
+					(int) $data['cashier_user_id'],
+					(int) $data['warehouse_id'],
+					(int) ( $data['shift_id'] ?? 0 )
+				);
+			}
+			$sale_id = $this->createDraft( $data );
+			$this->publish( $sale_id );
+			$amount = (int) ( $payment['amount'] ?? 0 );
+			// C-14: dokumen Rp0 sudah 'lunas' dari publish() — tidak ada
+			// yang dibayar; seluruh uang yang diserahkan menjadi
+			// kembalian, jadi addPayment dilewati (bila dipanggil akan
+			// menolak karena status sudah 'lunas').
+			if ( $amount > 0 && (int) ( $this->find( $sale_id )['grand_total'] ?? 0 ) > 0 ) {
+				$this->addPayment( $sale_id, $payment );
+			}
+			Transaction::commit( $this->wpdb );
+			return $sale_id;
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
+	}
+
+	/**
+	 * Gerbang shift POS di server (0.17.11, S2): penjualan POS hanya
+	 * sah bila kasir yang login punya shift terbuka di gudang itu dan
+	 * shift_id yang dikirim adalah shift terbuka tersebut. Menolak bila:
+	 * tidak ada shift terbuka / shift_id tidak cocok (milik kasir lain,
+	 * sudah ditutup, atau gudang lain) / shift sudah 'closed' / gudang
+	 * shift berbeda. Pesan dalam Bahasa Indonesia.
+	 *
+	 * @throws \RuntimeException bila shift tidak sah.
+	 */
+	public function assertOpenShift( int $cashier_user_id, int $warehouse_id, int $shift_id ): void {
+		$shifts = $this->shifts ??= new ShiftService( $this->wpdb );
+		$open = $shifts->getOpenShift( $cashier_user_id, $warehouse_id );
+		if ( $open === null ) {
+			throw new \RuntimeException( 'Tidak ada shift terbuka untuk kasir dan gudang ini. Buka shift dulu sebelum checkout.' );
+		}
+		if ( (int) ( $open['id'] ?? 0 ) !== $shift_id ) {
+			throw new \RuntimeException( 'Shift tidak cocok dengan shift terbuka kasir ini. Buka shift dulu sebelum checkout.' );
+		}
+		if ( (string) ( $open['status'] ?? '' ) !== 'open' ) {
+			throw new \RuntimeException( 'Shift sudah ditutup. Buka shift baru sebelum checkout.' );
+		}
+		if ( (int) ( $open['warehouse_id'] ?? 0 ) !== $warehouse_id ) {
+			throw new \RuntimeException( 'Gudang shift tidak cocok dengan gudang penjualan.' );
+		}
+	}
+
 	// ── Pembayaran ────────────────────────────────────────────────────────────
 
 	/**
 	 * Tambah pembayaran ke dokumen. Otomatis tandai 'lunas' jika paid_amount ≥ grand_total.
+	 *
+	 * Aturan uang nyata vs kasbon (0.17.11, S1/S6): `paid_amount` hanya
+	 * berisi uang yang benar-benar diterima. Metode 'kasbon' DICATAT
+	 * sebagai baris pembayaran (jejak audit) tapi TIDAK menambah
+	 * paid_amount, TIDAK mengubah status, dan TIDAK membuat jurnal —
+	 * kasbon adalah janji bayar, bukan uang masuk. Dokumen kasbon penuh
+	 * tetap 'terbit' dengan sisa penuh sampai dilunasi uang nyata.
+	 * Batas sisa tagihan (sisa = grand_total − paid_amount): transfer/
+	 * QRIS/kasbon yang melebihi sisa DITOLAK; tunai dipotong ke sisa
+	 * (kelebihan = kembalian, dicatat di catatan pembayaran).
 	 *
 	 * Idempotensi (C-13): pemanggil boleh menyertakan 'idempotency_key'
 	 * (satu token per pengiriman formulir / per percobaan checkout).
@@ -277,15 +364,39 @@ class SaleService {
 				throw new \RuntimeException( "Pembayaran hanya bisa ditambahkan ke dokumen berstatus 'terbit'. Status: {$sale['status']}." );
 			}
 
+			// 0.17.11 (S1, S6): sisa tagihan = grand_total − paid_amount.
+			// Transfer/QRIS/kasbon yang melebihi sisa DITOLAK; tunai
+			// dipotong ke sisa (kelebihan = kembalian). Cek di dalam
+			// transaksi setelah kunci baris (FOR UPDATE) agar dua
+			// pembayaran bersamaan tidak sama-sama lolos.
+			$sisa = (int) $sale['grand_total'] - (int) $sale['paid_amount'];
+			$applied = $amount;
+			if ( $method === 'tunai' ) {
+				$applied = min( $amount, $sisa );
+				if ( $applied <= 0 ) {
+					throw new \InvalidArgumentException( 'Dokumen ini sudah tidak punya sisa tagihan.' );
+				}
+			} elseif ( $amount > $sisa ) {
+				throw new \InvalidArgumentException( 'Jumlah bayar (Rp ' . number_format( $amount, 0, ',', '.' ) . ') melebihi sisa tagihan (Rp ' . number_format( $sisa, 0, ',', '.' ) . ').' );
+			}
+
+			// Tunai berlebih: kelebihan dicatat sebagai kembalian di
+			// catatan baris pembayaran (dulu hanya dihitung di POS).
+			$notes = $payment['notes'] ?? null;
+			if ( $method === 'tunai' && $amount > $applied ) {
+				$kembali = $amount - $applied;
+				$notes = trim( (string) $notes . ' (Diterima: Rp ' . number_format( $amount, 0, ',', '.' ) . ', Kembali: Rp ' . number_format( $kembali, 0, ',', '.' ) . ')' );
+			}
+
 			$payment_date = current_time( 'mysql' );
 			$ok = $this->wpdb->insert( $this->t_payments, [
 				'sale_id'      => $sale_id,
 				'payment_date' => $payment_date,
 				'method'       => $method,
-				'amount'       => $amount,
+				'amount'       => $applied,
 				'reference'    => $payment['reference'] ?? null,
 				'idempotency_key' => $idem_key,
-				'notes'        => $payment['notes']     ?? null,
+				'notes'        => $notes,
 				'created_by'   => (int) $payment['created_by'],
 			] );
 			if ( $ok === false ) {
@@ -304,7 +415,17 @@ class SaleService {
 			}
 			$payment_id = (int) $this->wpdb->insert_id;
 
-			$new_paid = (int) $sale['paid_amount'] + $amount;
+			// 0.17.11 (S1): kasbon hanya jejak audit — paid_amount dan
+			// status TIDAK berubah, tanpa jurnal. Dokumen tetap 'terbit'
+			// dengan sisa penuh sampai ada uang nyata yang masuk.
+			if ( $method === 'kasbon' ) {
+				ChangeLog::note( 'sales', 'Kasbon ' . MoneyFormat::rupiah( $applied ) . " dicatat untuk penjualan {$sale['doc_number']} — piutang tetap ditagih." );
+				DataVersion::bump( 'sales' );
+				Transaction::commit( $this->wpdb );
+				return $payment_id;
+			}
+
+			$new_paid = (int) $sale['paid_amount'] + $applied;
 			$new_status = $new_paid >= (int) $sale['grand_total'] ? 'lunas' : 'terbit';
 			$this->wpdb->update( $this->t_sales, [
 				'paid_amount' => $new_paid,
@@ -325,15 +446,15 @@ class SaleService {
 					$payment_id,
 					substr( $payment_date, 0, 10 ),
 					[
-						[ 'account_code' => $method === 'tunai' ? '1101' : '1102', 'debit' => $amount, 'credit' => 0 ],
-						[ 'account_code' => '1103', 'debit' => 0, 'credit' => $amount ],
+						[ 'account_code' => $method === 'tunai' ? '1101' : '1102', 'debit' => $applied, 'credit' => 0 ],
+						[ 'account_code' => '1103', 'debit' => 0, 'credit' => $applied ],
 					],
 					'Pembayaran penjualan ' . $sale['doc_number'],
 					(int) $payment['created_by']
 				);
 			}
 
-			ChangeLog::note( 'sales', 'Pembayaran ' . MoneyFormat::rupiah( $amount ) . " diterima untuk penjualan {$sale['doc_number']}" . ( $new_status === 'lunas' ? ' — penjualan LUNAS.' : '.' ) );
+			ChangeLog::note( 'sales', 'Pembayaran ' . MoneyFormat::rupiah( $applied ) . " diterima untuk penjualan {$sale['doc_number']}" . ( $new_status === 'lunas' ? ' — penjualan LUNAS.' : '.' ) );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 			return $payment_id;

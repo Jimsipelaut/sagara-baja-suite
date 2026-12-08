@@ -1151,15 +1151,11 @@ class MockWPDB extends wpdb {
             return null;
         }
 
-        // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
-        if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE.*(?:id|\.id) = (\d+)/is", $query, $m ) ) {
-            $tbl = 'wp_' . $m[1];
-            $id  = (int) $m[2];
-            $row = $this->tables[ $tbl ][ $id ] ?? null;
-            return $row ? ( $output === 'ARRAY_A' ? $row : (object) $row ) : null;
-        }
-
         // Shift by cashier_user_id and warehouse_id
+        // (ShiftService::getOpenShift) — harus sebelum handler generik
+        // by-ID: 'cashier_user_id = N' ikut terbaca sebagai pola 'id = N'
+        // oleh handler generik, sehingga shift terbuka tidak pernah
+        // ditemukan (0.17.11: gerbang shift checkout memakai getOpenShift).
         if ( preg_match( "/FROM [`]?wp_sb_cashier_shifts[`]?.*WHERE cashier_user_id = (\d+) AND warehouse_id = (\d+)/is", $query, $m ) ) {
             $cid = (int) $m[1];
             $wid = (int) $m[2];
@@ -1169,6 +1165,14 @@ class MockWPDB extends wpdb {
                 }
             }
             return null;
+        }
+
+        // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
+        if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE.*(?:id|\.id) = (\d+)/is", $query, $m ) ) {
+            $tbl = 'wp_' . $m[1];
+            $id  = (int) $m[2];
+            $row = $this->tables[ $tbl ][ $id ] ?? null;
+            return $row ? ( $output === 'ARRAY_A' ? $row : (object) $row ) : null;
         }
 
         return null;

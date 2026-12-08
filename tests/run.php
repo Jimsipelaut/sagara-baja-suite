@@ -34,6 +34,7 @@ require_once __DIR__ . '/Inventory/VehicleDriverTest.php';
 
 // Sprint 2 Sales Test Suites
 require_once __DIR__ . '/Sales/SalesTest.php';
+require_once __DIR__ . '/Sales/KasbonShiftCheckoutTest.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
@@ -124,6 +125,7 @@ $tests = [
     'SupplierRepository'   => new \SagaraBaja\Tests\Sales\SupplierRepositoryTest(),
     'ShiftService'         => new \SagaraBaja\Tests\Sales\ShiftServiceTest(),
     'SaleService'          => new \SagaraBaja\Tests\Sales\SaleServiceTest(),
+    'KasbonShiftCheckout'  => new \SagaraBaja\Tests\Sales\KasbonShiftCheckoutTest(),
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),

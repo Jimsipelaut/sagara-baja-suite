@@ -54,17 +54,37 @@ class PdfInvoiceService {
 	}
 
 	/**
-	 * Status pembayaran yang diturunkan dari paid_amount vs grand_total
-	 * (bukan dari kolom status dokumen).
+	 * Status pembayaran yang diturunkan dari uang nyata yang sudah
+	 * diterima vs grand_total (bukan dari kolom status dokumen).
 	 *
-	 * @return array{label:string, outstanding:int}
+	 * @param array $sale Baris dari sb_sales.
+	 * @param array|null $payments Baris dari sb_payments (bila diisi,
+	 *        uang nyata dihitung dari baris ini dengan mengabaikan
+	 *        metode 'kasbon'; bila kosong, fallback ke paid_amount).
+	 *        0.17.11 (S1): kasbon adalah janji bayar, bukan uang masuk —
+	 *        dokumen kasbon penuh berlabel BELUM BAYAR dengan sisa penuh,
+	 *        termasuk data lama yang paid_amount-nya sempat tercampur
+	 *        kasbon. Dokumen total Rp0 berlabel LUNAS (konsisten dengan
+	 *        publish() yang langsung melunaskan total 0).
+	 * @return array{label:string, outstanding:int, paid:int}
 	 */
-	public static function paymentStatus( array $sale ): array {
+	public static function paymentStatus( array $sale, ?array $payments = null ): array {
 		$total = (int) ( $sale['grand_total'] ?? 0 );
-		$paid  = (int) ( $sale['paid_amount'] ?? 0 );
-		$sisa  = max( 0, $total - $paid );
+		if ( $payments !== null && count( $payments ) > 0 ) {
+			$paid = 0;
+			foreach ( $payments as $p ) {
+				if ( ( $p['method'] ?? '' ) !== 'kasbon' ) {
+					$paid += (int) ( $p['amount'] ?? 0 );
+				}
+			}
+		} else {
+			$paid = (int) ( $sale['paid_amount'] ?? 0 );
+		}
+		$sisa = max( 0, $total - $paid );
 
-		if ( $total > 0 && $paid >= $total ) {
+		if ( $total === 0 ) {
+			$label = 'LUNAS';
+		} elseif ( $paid >= $total ) {
 			$label = 'LUNAS';
 		} elseif ( $paid > 0 ) {
 			$label = 'BAYAR SEBAGIAN';
@@ -72,7 +92,7 @@ class PdfInvoiceService {
 			$label = 'BELUM BAYAR';
 		}
 
-		return [ 'label' => $label, 'outstanding' => $sisa ];
+		return [ 'label' => $label, 'outstanding' => $sisa, 'paid' => $paid ];
 	}
 
 	/**
@@ -173,11 +193,13 @@ class PdfInvoiceService {
 
 		// ── Pembayaran (dipakai ringkasan blok 4; riwayat per baris tidak dicetak) ──
 		// ── Angka Ringkasan + Cap Status (Blok 4) ────────────────────────
-		$pay_status  = self::paymentStatus( $sale );
+		// 0.17.11: status + "Sudah Dibayar" dihitung dari baris
+		// pembayaran (kasbon diabaikan), bukan dari paid_amount mentah.
+		$pay_status  = self::paymentStatus( $sale, $payments );
 		$status_lbl  = esc_html( $pay_status['label'] );
 		$subtotal    = 'Rp ' . number_format( (int) $sale['subtotal'], 0, ',', '.' );
 		$grand_total = 'Rp ' . number_format( (int) $sale['grand_total'], 0, ',', '.' );
-		$paid        = 'Rp ' . number_format( (int) $sale['paid_amount'], 0, ',', '.' );
+		$paid        = 'Rp ' . number_format( (int) $pay_status['paid'], 0, ',', '.' );
 		$sisa        = 'Rp ' . number_format( $pay_status['outstanding'], 0, ',', '.' );
 
 		$discount_row = '';

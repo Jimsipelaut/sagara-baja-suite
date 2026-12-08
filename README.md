@@ -225,6 +225,14 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Surat jalan (sejak 0.17.10).** Blok tanda tangan tengah kini "Driver" (bukan "Gudang"): memakai nama driver yang sama dengan di kotak kendaraan; tanpa driver tampil garis kosong. Penerima dan Hormat Kami tidak berubah.
 - **Slip gaji.** "Diterima oleh" tetap nama karyawan penerima (snapshot saat gaji dihitung). "Hormat Kami" kini diisi nama pengunci periode gaji (nama karyawan tertaut, atau label perannya bila belum tertaut); slip periode yang belum dikunci tetap garis kosong.
 
+### Kasbon tetap terbit + gerbang shift + checkout atomik (sejak 0.17.11)
+
+- **Penjualan Kasbon tidak lagi langsung lunas.** Kasbon/tempo di POS kini menerbitkan dokumen berstatus "terbit" dengan sisa tagihan penuh — piutangnya masuk laporan umur piutang (jatuh tempo 14 hari) dan bisa dilunasi kemudian lewat form "Catat Pembayaran (Piutang)" di detail penjualan. Form pelunasan tidak lagi menawarkan metode Kasbon (piutang dilunasi dengan uang nyata: Tunai/Transfer/QRIS).
+- **Lebih bayar tidak lagi lolos.** Transfer/QRIS yang melebihi sisa tagihan ditolak dengan pesan yang menyebut nominal dan sisanya; Tunai berlebih dipotong ke sisa tagihan dan kelebihannya dicatat sebagai kembalian di riwayat pembayaran.
+- **Checkout POS kini memeriksa shift di server, bukan hanya di tampilan.** Penjualan ditolak bila tidak ada shift terbuka, shift sudah ditutup, shift milik kasir lain, atau gudang penjualan berbeda dari gudang shift. Jalur back-office wp-admin tidak memakai shift dan tidak berubah.
+- **Checkout POS kini atomik.** Pembuatan dokumen, potong stok, dan pembayaran terjadi dalam satu transaksi: bila pembayaran gagal, tidak ada dokumen yang tertinggal, stok tidak terpotong, dan nomor dokumen tidak terpakai — kasir cukup mengulang checkout dari keranjang.
+- **Faktur resmi menampilkan status kasbon dengan benar.** Dokumen kasbon penuh berlabel "BELUM BAYAR" dengan sisa penuh; "Sudah Dibayar" hanya menghitung uang nyata (kasbon diabaikan). Dokumen total Rp0 tetap berlabel "LUNAS".
+
 ### Notifikasi pop-up POS + pelanggan Mitra + search (sejak 0.17.9)
 
 - **Notifikasi POS kini pop-up bergaya aplikasi, bukan `alert()` bawaan browser.** Komponen baru `SbNotify` (`assets/js/sb-notify.js` + `assets/css/sb-notify.css`, meniru pola `SbConfirm`): pop-up di tengah layar dengan ikon centang beranimasi (sukses, hijau) atau silang (gagal, merah), judul + baris pesan (mis. No. Dokumen, Total), tombol OK. Berlaku untuk semua 13 notifikasi POS (checkout sukses/gagal, buka/tutup shift, daftar cepat pelanggan, validasi). Urutan checkout tidak berubah: struk tetap dicetak dulu, baru pop-up muncul. Halaman lain tidak berubah (toast/notice tetap seperti semula).
