@@ -62,6 +62,9 @@ require_once __DIR__ . '/Sales/Gelombang3Test.php';
 // 0.17.11 Gelombang 4 (Pengiriman & dokumen — S8/S9)
 require_once __DIR__ . '/Sales/Gelombang4Test.php';
 
+// 0.17.12 Perbaikan K1+K2 audit logika (retur vs diskon header, void ber-retur)
+require_once __DIR__ . '/Sales/ReturDiskonVoidTest.php';
+
 // 0.17.11 Gelombang 5 (Payroll — M26)
 require_once __DIR__ . '/Payroll/Gelombang5Test.php';
 
@@ -155,6 +158,7 @@ $tests = [
     'Gelombang2PurchasingHpp' => new \SagaraBaja\Tests\Purchasing\Gelombang2Test(),
     'Gelombang3SaleReturns' => new \SagaraBaja\Tests\Sales\Gelombang3Test(),
     'Gelombang4Delivery' => new \SagaraBaja\Tests\Sales\Gelombang4Test(),
+    'ReturDiskonVoidK1K2' => new \SagaraBaja\Tests\Sales\ReturDiskonVoidTest(),
     'Gelombang5Payroll' => new \SagaraBaja\Tests\Payroll\Gelombang5Test(),
     'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),

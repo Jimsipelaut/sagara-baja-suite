@@ -528,7 +528,9 @@ class SaleService {
 	 * sama (0.17.11 Gel.4, S8).
 	 *
 	 * @throws \InvalidArgumentException jika alasan kosong.
-	 * @throws \RuntimeException jika status sudah 'batal', 'lunas', atau 'diretur'.
+	 * @throws \RuntimeException jika status sudah 'batal', 'lunas', atau
+	 *         'diretur', atau penjualan sudah punya nota retur selesai
+	 *         (retur sebagian — K2 audit 8 Des 2026).
 	 */
 	public function void( int $sale_id, string $reason, int $voided_by ): void {
 		if ( trim( $reason ) === '' ) {
@@ -555,6 +557,22 @@ class SaleService {
 			// itu sendiri (SaleReturnService::void), bukan void penjualan.
 			if ( $sale['status'] === 'diretur' ) {
 				throw new \RuntimeException( 'Dokumen sudah diretur penuh. Batalkan nota retur-nya bila retur ini salah.' );
+			}
+			// K2 (audit 8 Des 2026): penjualan 'terbit' yang sudah punya
+			// retur SEBAGIAN juga tidak bisa di-void. Void membalik stok
+			// SELURUH qty dan jurnal penjualan+HPP PENUH, padahal retur
+			// sudah mengembalikan sebagian stok dan jurnal retur tetap
+			// berdiri — stok jadi berlebih dan pendapatan negatif.
+			// Koreksinya: retur sisa barangnya, atau batalkan nota
+			// retur dulu (SaleReturnService::void) baru void penjualan.
+			$completed_returns = (int) $this->wpdb->get_var(
+				$this->wpdb->prepare(
+					"SELECT COUNT(*) FROM {$this->wpdb->prefix}sb_sale_returns WHERE sale_id = %d AND status = 'selesai'",
+					$sale_id
+				)
+			);
+			if ( $completed_returns > 0 ) {
+				throw new \RuntimeException( 'Dokumen sudah punya nota retur selesai (retur sebagian) sehingga tidak bisa dibatalkan langsung. Retur sisa barangnya, atau batalkan nota retur-nya dulu bila retur itu salah.' );
 			}
 
 			$was_terbit = $sale['status'] === 'terbit';

@@ -31,10 +31,19 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  * 2. Qty retur kumulatif per baris penjualan tidak boleh melebihi qty
  *    terjual — dicek di dalam transaksi setelah kunci baris penjualan
  *    (FOR UPDATE), jadi dua retur bersamaan tidak sama-sama lolos.
- * 3. Nilai retur per baris proporsional terhadap line_total baris
- *    asal (qty retur / qty terjual × line_total, dibulatkan), jadi
- *    diskon baris ikut terkoreksi dan total retur tidak pernah
- *    melebihi sisa grand_total penjualan.
+ * 3. Nilai retur per baris proporsional terhadap yang BENAR-BENAR
+ *    dibayar untuk baris itu: line_total baris asal (sudah bersih
+ *    diskon baris) dikurangi jatah diskon header dokumen (diskon
+ *    kasir + diskon Mitra/khusus di discount_amount, dialokasikan
+ *    proporsional terhadap subtotal). Jadi retur penuh atas dokumen
+ *    lunas mengembalikan persis grand_total, retur sebagian
+ *    proporsional terhadap grand_total — bukan terhadap subtotal
+ *    sebelum diskon header (perbaikan K1 audit 8 Des 2026: dulu
+ *    diskon header diabaikan sehingga refund bisa melebihi uang
+ *    yang pernah diterima toko).
+ *    Jatah diskon header per baris disimpan menyatu di
+ *    discount_amount baris retur (di atas proporsi diskon baris),
+ *    sehingga qty × unit_price ≈ line_total + discount_amount.
  * 4. Cek kondisi: hanya item 'baik' yang kembali ke stok jual (lewat
  *    StockService::add_stock → sb_stock_moves). Item 'rusak' tercatat
  *    di baris retur tapi TIDAK menambah stok jual — barang rusak
@@ -54,13 +63,17 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  *    pokok rata-rata saat retur (ProductRepository::unitCostForCogs —
  *    sama seperti jurnal HPP Gel.2). Item rusak tidak membalik HPP
  *    karena barangnya tidak kembali ke persediaan jual.
- * 7. Penjualan asal disesuaikan, bukan dihapus: grand_total berkurang
- *    sebesar total retur, paid_amount berkurang sebesar refund tunai/
- *    transfer. Status baru: 'diretur' bila grand_total jadi 0 (semua
- *    barang kembali), 'lunas' bila paid_amount ≥ grand_total yang
- *    baru, selain itu tetap 'terbit'. Jadi piutang di laporan umur
- *    (grand_total − paid_amount) otomatis benar tanpa perubahan
- *    di ReceivablesAgingService.
+ * 7. Penjualan asal disesuaikan, bukan dihapus: subtotal berkurang
+ *    sebesar nilai baris sebelum diskon header, discount_amount
+ *    (dan komponen special_discount_amount) berkurang sebesar jatah
+ *    diskon header baris yang diretur, grand_total berkurang sebesar
+ *    total retur, paid_amount berkurang sebesar refund tunai/
+ *    transfer — jadi invarian grand = subtotal − discount_amount
+ *    tetap berlaku pada sisa dokumen. Status baru: 'diretur' bila
+ *    grand_total jadi 0 (semua barang kembali), 'lunas' bila
+ *    paid_amount ≥ grand_total yang baru, selain itu tetap 'terbit'.
+ *    Jadi piutang di laporan umur (grand_total − paid_amount)
+ *    otomatis benar tanpa perubahan di ReceivablesAgingService.
  * 8. Semua langkah dalam satu database transaction. Gagal di tengah
  *    (stok, jurnal, nomor) membatalkan semuanya.
  * 9. Idempotensi (pola C-13): pemanggil boleh menyertakan
@@ -171,8 +184,17 @@ class SaleReturnService {
 			$returned_qty = $this->returnedQtyBySaleItem( $sale_id );
 
 			// Nilai retur proporsional per baris + penjaga kumulatif.
+			// K1 (audit 8 Des 2026): nilai baris harus bersih dari jatah
+			// diskon header (kasir + Mitra), dialokasikan proporsional
+			// terhadap subtotal dokumen saat ini — subtotal/discount
+			// ikut dikurangi setiap retur (invariant 7) sehingga rasio
+			// diskon tetap sama pada retur berikutnya.
+			$doc_subtotal = (int) $sale['subtotal'];
+			$doc_discount = (int) $sale['discount_amount'];
 			$lines = [];
 			$total = 0;
+			$gross_total = 0;
+			$share_total = 0;
 			foreach ( $items as $item ) {
 				$sale_item_id = $item['sale_item_id'];
 				$origin = $sale_items[ $sale_item_id ] ?? null;
@@ -189,8 +211,9 @@ class SaleReturnService {
 						. ', sisa ' . MoneyFormat::qty( $remaining ) . '.'
 					);
 				}
-				// Nilai proporsional: line_total × qty retur / qty terjual.
-				$line_total = $sold_qty > 0
+				// Nilai baris sebelum diskon header: line_total × qty
+				// retur / qty terjual (line_total sudah bersih diskon baris).
+				$gross = $sold_qty > 0
 					? (int) round( (int) $origin['line_total'] * $item['qty'] / $sold_qty )
 					: 0;
 				// Diskon baris ikut proporsional supaya line_total retur
@@ -198,6 +221,14 @@ class SaleReturnService {
 				$line_disc = $sold_qty > 0
 					? (int) round( (int) ( $origin['discount_amount'] ?? 0 ) * $item['qty'] / $sold_qty )
 					: 0;
+				// Jatah diskon header baris ini — bagian diskon kasir/Mitra
+				// yang dulu membuat pelanggan membayar lebih murah untuk
+				// baris ini, jadi tidak boleh ikut ter-refund.
+				$share = $doc_subtotal > 0
+					? (int) round( $gross * $doc_discount / $doc_subtotal )
+					: 0;
+				$share = max( 0, min( $share, $gross ) );
+				$net = $gross - $share;
 				$lines[] = [
 					'sale_item_id'    => $sale_item_id,
 					'product_id'      => (int) $origin['product_id'],
@@ -205,15 +236,21 @@ class SaleReturnService {
 					'qty'             => $item['qty'],
 					'condition'       => $item['condition'],
 					'unit_price'      => (int) $origin['unit_price'],
-					'discount_amount' => $line_disc,
-					'line_total'      => $line_total,
+					'discount_amount' => $line_disc + $share,
+					'line_total'      => $net,
+					'_gross'          => $gross,
+					'_share'          => $share,
 				];
-				$total += $line_total;
+				$total       += $net;
+				$gross_total += $gross;
+				$share_total += $share;
 			}
 
 			// Pembulatan proporsional bisa membuat total retur melebihi
 			// sisa grand_total sebesar Rp1–2 — potong kelebihan dari
 			// baris terbesar supaya total tidak pernah melebihi sisa.
+			// Gross baris yang sama ikut dipotong agar pengurangan
+			// subtotal tetap konsisten (invariant 7).
 			$grand_total = (int) $sale['grand_total'];
 			if ( $total > $grand_total ) {
 				$excess = $total - $grand_total;
@@ -227,6 +264,8 @@ class SaleReturnService {
 					throw new \RuntimeException( 'Nilai retur melebihi sisa total penjualan — tidak bisa dihitung.' );
 				}
 				$lines[ $largest ]['line_total'] -= $excess;
+				$lines[ $largest ]['_gross']     -= $excess;
+				$gross_total -= $excess;
 				$total = $grand_total;
 			}
 
@@ -266,7 +305,9 @@ class SaleReturnService {
 			$return_id = (int) $this->wpdb->insert_id;
 
 			foreach ( $lines as $line ) {
-				$ok = $this->wpdb->insert( $this->t_return_items, array_merge( [ 'return_id' => $return_id ], $line ) );
+				$row = $line;
+				unset( $row['_gross'], $row['_share'] );
+				$ok = $this->wpdb->insert( $this->t_return_items, array_merge( [ 'return_id' => $return_id ], $row ) );
 				if ( $ok === false ) {
 					throw new \RuntimeException( 'Gagal menyimpan baris retur: ' . $this->wpdb->last_error );
 				}
@@ -333,16 +374,27 @@ class SaleReturnService {
 				);
 			}
 
-			// Sesuaikan penjualan asal (invariant 7).
+			// Sesuaikan penjualan asal (invariant 7): subtotal dan
+			// diskon header ikut berkurang proporsional supaya
+			// grand = subtotal − discount_amount tetap berlaku dan
+			// rasio diskon tidak berubah untuk retur berikutnya.
+			$doc_special   = (int) ( $sale['special_discount_amount'] ?? 0 );
+			$special_share = $doc_discount > 0
+				? (int) round( $share_total * $doc_special / $doc_discount )
+				: 0;
+			$special_share = max( 0, min( $special_share, $doc_special ) );
 			$new_grand = $grand_total - $total;
 			$new_paid  = (int) $sale['paid_amount'] - $refund_cash;
 			$new_status = $new_grand === 0
 				? 'diretur'
 				: ( $new_paid >= $new_grand ? 'lunas' : 'terbit' );
 			$this->wpdb->update( $this->wpdb->prefix . 'sb_sales', [
-				'grand_total' => $new_grand,
-				'paid_amount' => $new_paid,
-				'status'      => $new_status,
+				'subtotal'                => max( 0, $doc_subtotal - $gross_total ),
+				'discount_amount'         => max( 0, $doc_discount - $share_total ),
+				'special_discount_amount' => $doc_special - $special_share,
+				'grand_total'             => $new_grand,
+				'paid_amount'             => $new_paid,
+				'status'                  => $new_status,
 			], [ 'id' => $sale_id ] );
 
 			ChangeLog::note( 'sales', "Retur {$doc_no} atas penjualan {$sale['doc_number']} — nilai " . MoneyFormat::rupiah( $total ) . ( $refund_cash > 0 ? ' (refund ' . ( $refund_method === 'tunai' ? 'tunai' : 'transfer' ) . ' ' . MoneyFormat::rupiah( $refund_cash ) . ')' : ' (mengurangi piutang)' ) . ( $new_status === 'diretur' ? ' — penjualan DIREtur penuh.' : '.' ) );
@@ -421,14 +473,56 @@ class SaleReturnService {
 			}
 
 			// Pulihkan penjualan asal: total + refund kembali.
+			// Subtotal/diskon header ikut dipulihkan (kebalikan
+			// invariant 7 di create): jatah diskon header per baris
+			// diturunkan dari discount_amount baris retur dikurangi
+			// proporsi diskon baris asal; gross = line_total + jatah.
+			// Hanya dilakukan bila invarian grand = subtotal −
+			// discount (+ pajak) saat ini berlaku — retur lama
+			// (sebelum 0.17.12) tidak pernah mengurangi subtotal/
+			// diskon, jadi memulihkannya akan menggelembungkan dokumen;
+			// untuk retur lama cukup grand/paid yang dipulihkan.
 			$new_grand = (int) $sale['grand_total'] + (int) $retur['total_amount'];
 			$new_paid  = (int) $sale['paid_amount'] + (int) $retur['refund_cash_amount'];
 			$new_status = $new_paid >= $new_grand ? 'lunas' : 'terbit';
-			$this->wpdb->update( $this->wpdb->prefix . 'sb_sales', [
+			$sale_update = [
 				'grand_total' => $new_grand,
 				'paid_amount' => $new_paid,
 				'status'      => $new_status,
-			], [ 'id' => (int) $retur['sale_id'] ] );
+			];
+			$doc_subtotal = (int) $sale['subtotal'];
+			$doc_discount = (int) $sale['discount_amount'];
+			$doc_tax      = (int) ( $sale['tax_amount'] ?? 0 );
+			if ( $doc_subtotal - $doc_discount + $doc_tax === (int) $sale['grand_total'] ) {
+				$origin_items = [];
+				foreach ( $this->sales->getItems( (int) $retur['sale_id'] ) as $row ) {
+					$origin_items[ (int) $row['id'] ] = $row;
+				}
+				$gross_total = 0;
+				$share_total = 0;
+				foreach ( $this->getItems( $return_id ) as $line ) {
+					$origin = $origin_items[ (int) $line['sale_item_id'] ] ?? null;
+					$sold_qty = $origin !== null ? (float) $origin['qty'] : 0.0;
+					$line_disc = ( $origin !== null && $sold_qty > 0 )
+						? (int) round( (int) ( $origin['discount_amount'] ?? 0 ) * (float) $line['qty'] / $sold_qty )
+						: 0;
+					$share = max( 0, (int) $line['discount_amount'] - $line_disc );
+					$share_total += $share;
+					$gross_total += (int) $line['line_total'] + $share;
+				}
+				$doc_special = (int) ( $sale['special_discount_amount'] ?? 0 );
+				// Komponen Mitra dipulihkan proporsional terhadap diskon
+				// yang tersisa; pada void retur PENUH diskon tersisa 0
+				// sehingga rincian Mitra tidak bisa diturunkan lagi
+				// (hanya catatan tampilan di faktur, bukan nilai uang).
+				$special_restore = $doc_discount > 0
+					? (int) round( $share_total * $doc_special / $doc_discount )
+					: 0;
+				$sale_update['subtotal']                = $doc_subtotal + $gross_total;
+				$sale_update['discount_amount']         = $doc_discount + $share_total;
+				$sale_update['special_discount_amount'] = $doc_special + $special_restore;
+			}
+			$this->wpdb->update( $this->wpdb->prefix . 'sb_sales', $sale_update, [ 'id' => (int) $retur['sale_id'] ] );
 
 			$this->wpdb->update( $this->t_returns, [
 				'status'      => 'batal',
