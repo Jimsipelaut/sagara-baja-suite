@@ -2,6 +2,8 @@
 namespace SagaraBaja\Modules\Sales\Admin;
 
 use SagaraBaja\Modules\Sales\Services\SaleService;
+use SagaraBaja\Modules\Sales\Services\SaleReturnService;
+use SagaraBaja\Modules\Sales\Services\SaleReturnPrintService;
 use SagaraBaja\Modules\Sales\Services\ShiftService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 use SagaraBaja\Modules\Sales\Services\DeliveryNoteService;
@@ -36,6 +38,8 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
 class SalesAdmin {
 
 	private SaleService $sale_service;
+	private SaleReturnService $return_service;
+	private SaleReturnPrintService $return_print;
 	private ShiftService $shift_service;
 	private PdfInvoiceService $pdf_service;
 	private DeliveryNoteService $delivery_notes;
@@ -54,7 +58,9 @@ class SalesAdmin {
 		AuditLogger $audit,
 		SettingsRepository $settings,
 		?DeliveryNoteService $delivery_notes = null,
-		?DeliveryNotePrintService $delivery_print = null
+		?DeliveryNotePrintService $delivery_print = null,
+		?SaleReturnService $return_service = null,
+		?SaleReturnPrintService $return_print = null
 	) {
 		$this->sale_service  = $sale_service;
 		$this->shift_service = $shift_service;
@@ -65,6 +71,17 @@ class SalesAdmin {
 		$this->settings      = $settings;
 		$this->delivery_notes = $delivery_notes ?? new DeliveryNoteService( $GLOBALS['wpdb'], new NumberingService( $GLOBALS['wpdb'] ) );
 		$this->delivery_print = $delivery_print ?? new DeliveryNotePrintService();
+		// 0.17.11 Gel.3 (S10): retur penjualan. Bila tidak disuntikkan
+		// (tes lama / pemanggil lama), dibangun dari service yang sama
+		// dengan SaleService agar jurnal + stok tetap satu jalur.
+		$this->return_service = $return_service ?? new SaleReturnService(
+			$GLOBALS['wpdb'],
+			new NumberingService( $GLOBALS['wpdb'] ),
+			new StockService( $GLOBALS['wpdb'] ),
+			$sale_service,
+			new JournalService( $GLOBALS['wpdb'], new NumberingService( $GLOBALS['wpdb'] ) )
+		);
+		$this->return_print = $return_print ?? new SaleReturnPrintService();
 	}
 
 	public static function register(): void {
@@ -86,6 +103,10 @@ class SalesAdmin {
 		add_action( 'admin_post_sb_delivery_note_create', [ $instance, 'handleDeliveryNoteCreate' ] );
 		add_action( 'admin_post_sb_delivery_note_void',   [ $instance, 'handleDeliveryNoteVoid' ] );
 		add_action( 'admin_post_sb_print_delivery_note',  [ $instance, 'handlePrintDeliveryNote' ] );
+		// Retur penjualan (0.17.11 Gel.3, S10): buat / batal (POST) + cetak (GET via admin-post)
+		add_action( 'admin_post_sb_sale_return_create', [ $instance, 'handleSaleReturnCreate' ] );
+		add_action( 'admin_post_sb_sale_return_void',   [ $instance, 'handleSaleReturnVoid' ] );
+		add_action( 'admin_post_sb_print_sale_return',  [ $instance, 'handlePrintSaleReturn' ] );
 	}
 
 	private static function boot(): self {
@@ -117,6 +138,7 @@ class SalesAdmin {
 		add_submenu_page( 'sagara-baja', 'Supplier',   'Supplier',   'sb_view_sales',     'sb-suppliers', [ $this, 'pageSuppliers' ] );
 		add_submenu_page( 'sagara-baja', 'Shift Kasir','Shift Kasir','sb_manage_shifts',  'sb-shifts',    [ $this, 'pageShifts' ] );
 		add_submenu_page( 'sagara-baja', 'Surat Jalan','Surat Jalan','sb_view_sales',     'sb-delivery-notes', [ $this, 'pageDeliveryNotes' ] );
+		add_submenu_page( 'sagara-baja', 'Retur Penjualan','Retur Penjualan','sb_view_sales', 'sb-sale-returns', [ $this, 'pageReturns' ] );
 	}
 
 	// ── Halaman: Daftar Penjualan ─────────────────────────────────────────────
@@ -147,6 +169,13 @@ class SalesAdmin {
 			if ( in_array( $s['status'], [ 'terbit', 'lunas' ], true ) ) {
 				$sj_url = esc_url( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $s['id'] ) );
 				echo ' | <a href="' . $sj_url . '">Surat Jalan</a>';
+				// 0.17.11 Gel.3 (S10): retur adalah jalur koreksi penjualan
+				// terbit/lunas — void langsung ditolak service untuk
+				// dokumen lunas, jadi tautan retur ditampilkan di sini.
+				if ( current_user_can( 'sb_process_sale' ) ) {
+					$rt_url = esc_url( admin_url( 'admin.php?page=sb-sale-returns&sale_id=' . $s['id'] ) );
+					echo ' | <a href="' . $rt_url . '">Retur</a>';
+				}
 			}
 			echo '</td>';
 			echo '</tr>';
@@ -809,6 +838,183 @@ class SalesAdmin {
 		$issuer_name = ActorName::issuerNameForDeliveryNote( $note, $GLOBALS['wpdb'] );
 
 		echo $this->delivery_print->render( $note, $sale, $items, $store, $customer, $issuer_name, $GLOBALS['wpdb'] );
+		exit;
+	}
+
+	// ── Halaman: Retur Penjualan (0.17.11 Gel.3, S10) ───────────────────────
+
+	public function pageReturns(): void {
+		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		$sale_id = (int) ( $_GET['sale_id'] ?? 0 );
+		if ( $sale_id > 0 ) {
+			$this->pageReturnForm( $sale_id );
+			return;
+		}
+		$returns = $this->return_service->listAll( 100 );
+		echo '<div class="wrap"><h1>Retur Penjualan</h1>';
+		echo '<p>Retur dibuat dari penjualan yang sudah terbit/lunas — buka daftar <a href="' . esc_url( admin_url( 'admin.php?page=sb-sales' ) ) . '">Penjualan</a> lalu klik <strong>Retur</strong> pada baris penjualannya.</p>';
+		if ( isset( $_GET['created'] ) ) {
+			echo '<div class="notice notice-success"><p>Retur berhasil dicatat.</p></div>';
+		}
+		if ( isset( $_GET['voided'] ) ) {
+			echo '<div class="notice notice-success"><p>Retur berhasil dibatalkan.</p></div>';
+		}
+		echo '<table class="wp-list-table widefat fixed striped" style="margin-top:16px">';
+		echo '<thead><tr><th>No. Retur</th><th>Tanggal</th><th>Penjualan Asal</th><th>Nilai Retur</th><th>Pengembalian</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+		foreach ( $returns as $r ) {
+			$sale = $this->sale_service->find( (int) $r['sale_id'] );
+			$print_url = esc_url( admin_url( 'admin-post.php?action=sb_print_sale_return&id=' . $r['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_rt_' . $r['id'] ) ) );
+			$refund_label = (int) $r['refund_cash_amount'] > 0
+				? 'Refund ' . ( $r['refund_method'] === 'transfer' ? 'transfer' : 'tunai' ) . ' ' . MoneyFormat::rupiah( (int) $r['refund_cash_amount'] )
+				: 'Kurangi piutang';
+			echo '<tr>';
+			echo '<td>' . esc_html( $r['doc_number'] ) . '</td>';
+			echo '<td>' . esc_html( $r['return_date'] ) . '</td>';
+			echo '<td>' . esc_html( $sale ? $sale['doc_number'] : 'ID#' . $r['sale_id'] ) . '</td>';
+			echo '<td>Rp ' . esc_html( number_format( (int) $r['total_amount'], 0, ',', '.' ) ) . '</td>';
+			echo '<td>' . esc_html( $refund_label ) . '</td>';
+			echo '<td>' . esc_html( $r['status'] ) . '</td>';
+			echo '<td><a href="' . $print_url . '" target="_blank">Cetak</a></td>';
+			echo '</tr>';
+		}
+		echo '</tbody></table></div>';
+	}
+
+	/**
+	 * Formulir buat retur atas satu penjualan: tiap baris menampilkan
+	 * sisa qty yang masih bisa diretur (terjual − sudah diretur).
+	 * Qty 0 berarti baris itu tidak diretur.
+	 */
+	private function pageReturnForm( int $sale_id ): void {
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		$sale = $this->sale_service->find( $sale_id );
+		if ( ! $sale ) wp_die( 'Dokumen penjualan tidak ditemukan.' );
+		if ( ! in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
+			wp_die( 'Retur hanya bisa dibuat dari penjualan berstatus terbit atau lunas.' );
+		}
+		$items     = $this->sale_service->getItems( $sale_id );
+		$remaining = $this->return_service->remainingQtyBySaleItem( $sale_id );
+		$customer  = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
+		$nonce     = wp_create_nonce( 'sb_sale_return_create' );
+		$idem_key  = wp_generate_uuid4();
+
+		echo '<div class="wrap"><h1>Buat Retur — ' . esc_html( $sale['doc_number'] ) . '</h1>';
+		echo '<p>Pelanggan: <strong>' . esc_html( $customer ? $customer['name'] : 'Umum' ) . '</strong> &nbsp;|&nbsp; Total penjualan: <strong>' . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . '</strong> &nbsp;|&nbsp; Sudah dibayar: <strong>' . MoneyFormat::rupiah( (int) $sale['paid_amount'] ) . '</strong> &nbsp;|&nbsp; Status: <strong>' . esc_html( $sale['status'] ) . '</strong></p>';
+		echo '<p style="color:#666">Isi qty retur per baris (0 = tidak diretur) dan pilih kondisi barang hasil cek. Hanya barang kondisi <strong>Baik</strong> yang kembali ke stok jual; barang <strong>Rusak</strong> tercatat tapi tidak menambah stok.</p>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		echo '<input type="hidden" name="action" value="sb_sale_return_create">';
+		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
+		echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
+		echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( $idem_key ) . '">';
+		echo '<p><label>Tanggal Retur:</label><br><input type="date" name="return_date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
+		echo '<p><label>Metode Refund (dipakai bila ada kelebihan di atas sisa piutang):</label><br><select name="refund_method"><option value="tunai">Tunai (dari Kas)</option><option value="transfer">Transfer (dari Bank)</option></select></p>';
+		echo '<p><label>Alasan Retur:</label><br><textarea name="reason" rows="2" cols="60" placeholder="Contoh: barang cacat / salah kirim / pelanggan batal sebagian"></textarea></p>';
+		echo '<table class="wp-list-table widefat fixed" style="margin-top:16px">';
+		echo '<thead><tr><th>Barang</th><th>Terjual</th><th>Sudah Diretur</th><th>Sisa Bisa Diretur</th><th>Qty Retur</th><th>Kondisi</th></tr></thead><tbody>';
+		$i = 0;
+		foreach ( $items as $item ) {
+			$left = $remaining[ (int) $item['id'] ] ?? (float) $item['qty'];
+			if ( $left <= 0 ) {
+				continue;
+			}
+			$returned = round( (float) $item['qty'] - $left, 4 );
+			echo '<tr>';
+			echo '<td>' . esc_html( ( $item['product_name'] ?? "Produk #{$item['product_id']}" ) . ' — ' . MoneyFormat::rupiah( (int) $item['unit_price'] ) . '/' . ( $item['unit_name'] ?? '' ) ) . '</td>';
+			echo '<td>' . esc_html( MoneyFormat::qty( (float) $item['qty'] ) ) . '</td>';
+			echo '<td>' . esc_html( MoneyFormat::qty( $returned ) ) . '</td>';
+			echo '<td>' . esc_html( MoneyFormat::qty( $left ) ) . '</td>';
+			echo '<td><input type="hidden" name="items[' . $i . '][sale_item_id]" value="' . esc_attr( $item['id'] ) . '"><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="items[' . $i . '][qty]" value="0" style="width:90px"></td>';
+			echo '<td><select name="items[' . $i . '][condition]"><option value="baik">Baik — kembali ke stok</option><option value="rusak">Rusak — tidak kembali ke stok</option></select></td>';
+			echo '</tr>';
+			$i++;
+		}
+		echo '</tbody></table>';
+		echo '<p><button type="submit" class="button button-primary" style="margin-top:16px">Catat Retur</button> ';
+		echo '<a href="' . esc_url( admin_url( 'admin.php?page=sb-sale-returns' ) ) . '" class="button">Batal</a></p>';
+		echo '</form></div>';
+	}
+
+	// ── Handler Retur (0.17.11 Gel.3, S10) ───────────────────────────────────
+
+	public function handleSaleReturnCreate(): void {
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_sale_return_create' );
+		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
+		// C-13: pengiriman ulang (klik ganda) langsung kembali tanpa
+		// audit log baru — service mengembalikan retur lama.
+		$idem_key = sanitize_text_field( $_POST['idempotency_key'] ?? '' );
+		if ( $idem_key !== '' ) {
+			$existing = $this->return_service->findByIdempotencyKey( $sale_id, $idem_key );
+			if ( $existing !== null ) {
+				wp_redirect( admin_url( 'admin.php?page=sb-sale-returns&created=' . $existing['id'] ) );
+				exit;
+			}
+		}
+		$items = [];
+		foreach ( ( $_POST['items'] ?? [] ) as $row ) {
+			$qty = MoneyFormat::parse_post_decimal( $row['qty'] ?? 0 );
+			if ( $qty <= 0 ) {
+				continue;
+			}
+			$items[] = [
+				'sale_item_id' => (int) ( $row['sale_item_id'] ?? 0 ),
+				'qty'          => $qty,
+				'condition'    => sanitize_text_field( $row['condition'] ?? 'baik' ),
+			];
+		}
+		try {
+			$return_id = $this->return_service->create( [
+				'sale_id'         => $sale_id,
+				'return_date'     => sanitize_text_field( $_POST['return_date'] ?? date( 'Y-m-d' ) ),
+				'created_by'      => get_current_user_id(),
+				'refund_method'   => sanitize_text_field( $_POST['refund_method'] ?? 'tunai' ),
+				'reason'          => sanitize_textarea_field( $_POST['reason'] ?? '' ),
+				'idempotency_key' => $idem_key,
+				'items'           => $items,
+			] );
+			$this->audit->log( 'sale_return_create', 'sb_sale_returns', $return_id, null, [ 'sale_id' => $sale_id, 'created_by' => get_current_user_id() ] );
+			wp_redirect( admin_url( 'admin.php?page=sb-sale-returns&created=' . $return_id ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( 'Gagal mencatat retur: ' . $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public function handleSaleReturnVoid(): void {
+		// Gerbang OR seperti void penjualan (F7): kasir memegang
+		// sb_process_sale, Owner/Admin memegang sb_void_transaction.
+		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_void_transaction' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_sale_return_void' );
+		$id     = (int) ( $_POST['return_id'] ?? 0 );
+		$reason = sanitize_textarea_field( $_POST['void_reason'] ?? '' );
+		try {
+			$this->return_service->void( $id, $reason, get_current_user_id() );
+			$this->audit->log( 'sale_return_void', 'sb_sale_returns', $id, null, [ 'reason' => $reason ] );
+			wp_redirect( admin_url( 'admin.php?page=sb-sale-returns&voided=' . $id ) );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public function handlePrintSaleReturn(): void {
+		if ( ! current_user_can( 'sb_view_sales' ) ) wp_die( 'Akses ditolak.' );
+		$id = (int) ( $_GET['id'] ?? 0 );
+		check_admin_referer( 'sb_print_rt_' . $id );
+
+		$retur = $this->return_service->find( $id );
+		if ( ! $retur ) wp_die( 'Dokumen retur tidak ditemukan.' );
+
+		$sale = $this->sale_service->find( (int) $retur['sale_id'] );
+		if ( ! $sale ) wp_die( 'Dokumen penjualan asal tidak ditemukan.' );
+
+		$items    = $this->return_service->getItems( $id );
+		$store    = $this->settings->all();
+		$customer = $sale['customer_id'] ? $this->customers->find( (int) $sale['customer_id'] ) : null;
+
+		$issuer_name = SaleReturnPrintService::issuerNameForReturn( $retur, $GLOBALS['wpdb'] );
+
+		echo $this->return_print->render( $retur, $sale, $items, $store, $customer, $issuer_name );
 		exit;
 	}
 }

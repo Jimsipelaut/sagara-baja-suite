@@ -751,6 +751,17 @@ class MockWPDB extends wpdb {
                     'last_period' => null,
                     'updated_at' => '2026-01-01 00:00:00',
                 ],
+                // Sesuai seed Migration_025 (sale_return, 0.17.11 Gel.3).
+                'sale_return' => [
+                    'id' => 10,
+                    'doc_type' => 'sale_return',
+                    'prefix' => 'RT-SB/',
+                    'current_number' => 0,
+                    'pad_length' => 5,
+                    'reset_period' => 'yearly',
+                    'last_period' => null,
+                    'updated_at' => '2026-01-01 00:00:00',
+                ],
             ],
             'wp_sb_categories' => [],
             'wp_sb_units' => [],
@@ -793,6 +804,8 @@ class MockWPDB extends wpdb {
             'wp_sb_employee_documents' => [],
             'wp_sb_employee_history' => [],
             'wp_sb_delivery_notes' => [],
+            'wp_sb_sale_returns' => [],
+            'wp_sb_sale_return_items' => [],
             'wp_sb_positions' => [],
         ];
         $this->sequences =& $this->tables['wp_sb_document_sequences'];
@@ -1750,6 +1763,37 @@ class MockWPDB extends wpdb {
                 }
             }
             return $items;
+        }
+
+        // Sale Return Items (JOIN produk & satuan, seperti SaleService::getItems)
+        if ( preg_match( "/FROM [`]?wp_sb_sale_return_items[`]? i\\b.*?WHERE i\\.return_id = (\\d+)/is", $query, $m ) ) {
+            $rid = (int) $m[1];
+            $items = [];
+            foreach ( $this->tables['wp_sb_sale_return_items'] as $item ) {
+                if ( (int) $item['return_id'] === $rid ) {
+                    $p = $this->tables['wp_sb_products'][ $item['product_id'] ] ?? [];
+                    $u = $this->tables['wp_sb_units'][ $item['unit_id'] ] ?? [];
+                    $item['product_name']         = $p['name'] ?? null;
+                    $item['product_sku']          = $p['sku'] ?? null;
+                    $item['product_thickness_mm'] = $p['thickness_mm'] ?? null;
+                    $item['unit_name']            = $u['name'] ?? null;
+                    $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
+                }
+            }
+            return $items;
+        }
+
+        // Daftar retur satu penjualan, terbaru dulu (SaleReturnService::listBySale)
+        if ( preg_match( "/FROM [`]?wp_sb_sale_returns[`]? WHERE sale_id = (\\d+) ORDER BY id DESC/i", $query, $m ) ) {
+            $sid = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_sale_returns'] as $row ) {
+                if ( (int) $row['sale_id'] === $sid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $b )['id'] <=> (int) ( (array) $a )['id'] );
+            return $rows;
         }
 
         // Purchase Order Items (JOIN produk & satuan, seperti SaleService::getItems)

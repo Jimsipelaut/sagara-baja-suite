@@ -16,6 +16,8 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  *
  * Mengelola siklus hidup dokumen penjualan (resmi & non-resmi):
  *   buat draft → terbitkan → tambah pembayaran → void
+ * Penjualan yang diretur penuh berstatus 'diretur' (lihat
+ * SaleReturnService) — bukan 'batal', dan tidak bisa di-void.
  *
  * Invariant yang dijaga:
  * 1. grand_total = subtotal − discount_amount + tax_amount (tax_amount=0 saat non-PKP).
@@ -513,7 +515,7 @@ class SaleService {
 	 * Batalkan dokumen. Membalik mutasi stok. Alasan wajib diisi.
 	 *
 	 * @throws \InvalidArgumentException jika alasan kosong.
-	 * @throws \RuntimeException jika status sudah 'batal' atau 'lunas'.
+	 * @throws \RuntimeException jika status sudah 'batal', 'lunas', atau 'diretur'.
 	 */
 	public function void( int $sale_id, string $reason, int $voided_by ): void {
 		if ( trim( $reason ) === '' ) {
@@ -534,6 +536,12 @@ class SaleService {
 			}
 			if ( $sale['status'] === 'lunas' ) {
 				throw new \RuntimeException( 'Dokumen lunas tidak bisa dibatalkan langsung. Buat nota retur.' );
+			}
+			// 0.17.11 Gel.3 (S10): penjualan yang sudah diretur penuh
+			// tidak bisa di-void — koreksinya adalah membatalkan retur
+			// itu sendiri (SaleReturnService::void), bukan void penjualan.
+			if ( $sale['status'] === 'diretur' ) {
+				throw new \RuntimeException( 'Dokumen sudah diretur penuh. Batalkan nota retur-nya bila retur ini salah.' );
 			}
 
 			$was_terbit = $sale['status'] === 'terbit';
