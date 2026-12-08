@@ -284,6 +284,7 @@ class PurchasingFrontend {
 		}
 		$pos        = self::list_pos( $status_filter );
 		$suppliers  = self::suppliers();
+		// T11 (0.17.17): tombol Buat PO hanya pemegang cap PO.
 		$can_manage = current_user_can( 'sb_manage_purchasing' );
 
 		ob_start();
@@ -352,10 +353,15 @@ class PurchasingFrontend {
 		$receipts  = $po_service->getReceipts( $po_id );
 		$payments  = self::payment_service()->getPaymentsByPo( $po_id );
 		$out       = self::payment_service()->getOutstanding( $po_id );
-		$can_manage = current_user_can( 'sb_manage_purchasing' );
+		// T11 (0.17.17): segregasi tugas — PO, terima barang, dan
+		// bayar hutang cap terpisah; tombol hanya tampil untuk
+		// pemegang cap tahap itu.
+		$can_manage  = current_user_can( 'sb_manage_purchasing' );
+		$can_receive_cap = current_user_can( 'sb_receive_goods' );
+		$can_pay_cap     = current_user_can( 'sb_pay_supplier' );
 		$is_draft   = $po['status'] === 'draft';
-		$can_receive = $can_manage && in_array( $po['status'], [ 'disetujui', 'diterima_sebagian' ], true );
-		$can_pay     = $can_manage
+		$can_receive = $can_receive_cap && in_array( $po['status'], [ 'disetujui', 'diterima_sebagian' ], true );
+		$can_pay     = $can_pay_cap
 			&& in_array( $po['status'], [ 'disetujui', 'diterima_sebagian', 'diterima' ], true )
 			&& count( $receipts ) > 0
 			&& $out['outstanding'] > 0;
@@ -538,8 +544,8 @@ class PurchasingFrontend {
 			</form>
 		<?php elseif ( $out['outstanding'] <= 0 ) : ?>
 			<div class="sb-notice sb-notice-success"><strong><?php echo $po['status'] === 'diterima' ? 'PO selesai — barang diterima penuh dan hutang sudah lunas.' : 'PO ini sudah lunas.'; ?></strong></div>
-		<?php elseif ( ! $can_manage ) : ?>
-			<p style="font-size:14px;color:#64748b;">Anda hanya bisa melihat — pencatatan pembayaran butuh hak kelola pembelian.</p>
+		<?php elseif ( ! $can_pay_cap ) : ?>
+			<p style="font-size:14px;color:#64748b;">Anda hanya bisa melihat — pencatatan pembayaran hutang supplier adalah tugas Keuangan.</p>
 		<?php elseif ( ! $receipts ) : ?>
 			<p style="font-size:14px;color:#64748b;">Pembayaran baru bisa dicatat setelah ada penerimaan barang.</p>
 		<?php endif; ?>
@@ -877,7 +883,7 @@ class PurchasingFrontend {
 	// ── Handler admin-post (front-end, fallback tanpa JavaScript) ────────────
 
 	public static function handleGoodsReceipt(): void {
-		if ( ! current_user_can( 'sb_manage_purchasing' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_receive_goods' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_goods_receipt' );
 		$po_id = (int) ( $_POST['po_id'] ?? 0 );
 		try {
@@ -890,7 +896,7 @@ class PurchasingFrontend {
 	}
 
 	public static function handleRecordPayment(): void {
-		if ( ! current_user_can( 'sb_manage_purchasing' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_pay_supplier' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_supplier_payment' );
 		$po_id = (int) ( $_POST['po_id'] ?? 0 );
 		try {
@@ -993,11 +999,11 @@ class PurchasingFrontend {
 	// ── Handler AJAX (tanpa reload, Fase 3) ──────────────────────────────────
 
 	public static function ajaxGoodsReceipt(): void {
-		SyncEngine::handle_ajax( 'sb_manage_purchasing', 'sb_goods_receipt', static fn (): array => self::processGoodsReceipt( $_POST ), 'purchasing' );
+		SyncEngine::handle_ajax( 'sb_receive_goods', 'sb_goods_receipt', static fn (): array => self::processGoodsReceipt( $_POST ), 'purchasing' );
 	}
 
 	public static function ajaxRecordPayment(): void {
-		SyncEngine::handle_ajax( 'sb_manage_purchasing', 'sb_supplier_payment', static fn (): array => self::processRecordPayment( $_POST ), 'purchasing' );
+		SyncEngine::handle_ajax( 'sb_pay_supplier', 'sb_supplier_payment', static fn (): array => self::processRecordPayment( $_POST ), 'purchasing' );
 	}
 
 	public static function ajaxPoSave(): void {

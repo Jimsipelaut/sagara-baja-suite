@@ -132,32 +132,37 @@ class StockOpnameService {
                 $product_id = (int) $item['product_id'];
                 $warehouse_id = (int) $opname['warehouse_id'];
 
+                // T7 (0.17.17): selisih opname adalah penyesuaian
+                // stok — lewat adjust_stock() agar berjurnal selisih
+                // terhadap Persediaan (5107 vs 1104) dan alasannya
+                // tercatat audit, sama seperti penyesuaian manual.
                 if ( $diff > 0 ) {
                     // Selisih fisik lebih banyak -> tambah stok
-                    $this->stock_service->add_stock(
+                    $this->stock_service->adjust_stock(
                         $product_id,
                         $warehouse_id,
+                        'in',
                         $diff,
-                        'opname_adjustment',
-                        $opname['opname_number'],
-                        null,
-                        0,
                         "Penyesuaian lebih hasil opname " . $opname['opname_number'],
-                        $approver_id
+                        $approver_id,
+                        null,
+                        false,
+                        'opname_adjustment',
+                        (string) $opname['opname_number']
                     );
                 } elseif ( $diff < 0 ) {
                     // Selisih fisik kurang -> kurangi stok
-                    $this->stock_service->deduct_stock(
+                    $this->stock_service->adjust_stock(
                         $product_id,
                         $warehouse_id,
+                        'out',
                         abs( $diff ),
-                        'opname_adjustment',
-                        $opname['opname_number'],
-                        null,
-                        0,
                         "Penyesuaian kurang hasil opname " . $opname['opname_number'],
                         $approver_id,
-                        true // penyesuaian opname diizinkan menyamakan fisik
+                        null,
+                        true, // penyesuaian opname diizinkan menyamakan fisik
+                        'opname_adjustment',
+                        (string) $opname['opname_number']
                     );
                 }
             }

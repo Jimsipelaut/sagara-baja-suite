@@ -33,9 +33,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * - Satu periode (YYYY-MM) satu proses: UNIQUE pada period di
  *   sb_payroll_periods. process() pada periode yang sama mengembalikan
  *   periode yang sudah ada (draft dihitung ulang, terkunci ditolak).
- * - Periode draft boleh dihitung ulang: potongan kasbon periode itu
- *   dibalik dulu (jejak di sb_payroll_item_advances), lalu dihitung
- *   dari nol. Penyesuaian manual (BPJS/PPh 21/lain-lain + komponen
+ * - Periode draft boleh dihitung ulang: rencana potongan kasbon
+ *   periode itu dibuang dulu (jejak di sb_payroll_item_advances),
+ *   lalu direncanakan ulang dari nol.
+ * - T12 (0.17.17): potongan kasbon direncanakan saat process()
+ *   (draft) tetapi BARU diterapkan ke kasbon (deducted_amount +
+ *   status dipotong/lunas) saat periode dikunci, dalam transaksi
+ *   kunci yang sama dengan baris periode + kasbon terkunci
+ *   FOR UPDATE. Draft yang tidak jadi dikunci tidak menghanguskan
+ *   potongan bulan berikutnya; kunci kedua atas rencana yang
+ *   sudah dikonsumsi periode lain ditolak (proses ulang draft). Penyesuaian manual (BPJS/PPh 21/lain-lain + komponen
  *   potongan 'manual') dipertahankan per karyawan saat hitung ulang;
  *   komponen 'tetap'/'persen_gaji' selalu dihitung ulang dari master
  *   saat itu.
@@ -477,6 +484,20 @@ class PayrollService {
 		return $row ?: null;
 	}
 
+	/**
+	 * Baris periode terkunci FOR UPDATE (T12) — dipakai process()
+	 * dan lock() agar dua proses/kunci bersamaan atas periode yang
+	 * sama tidak saling menimpa rencana/penerapan kasbon.
+	 */
+	private function findPeriodForUpdate( string $period ): ?array {
+		$period = $this->normalizePeriod( $period );
+		$row    = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->periods} WHERE period = %s FOR UPDATE", $period ),
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
 	public function getPeriod( int $id ): ?array {
 		$row = $this->wpdb->get_row(
 			$this->wpdb->prepare( "SELECT * FROM {$this->periods} WHERE id = %d", $id ),
@@ -546,8 +567,10 @@ class PayrollService {
 
 	/**
 	 * Proses gaji satu periode menjadi draft. Idempoten: periode draft
-	 * yang sudah ada dihitung ulang (potongan kasbon dibalik dulu);
-	 * periode terkunci ditolak.
+	 * yang sudah ada dihitung ulang (rencana kasbon dibuang dulu);
+	 * periode terkunci ditolak. T12: process() hanya MERENCANAKAN
+	 * potongan kasbon (sb_payroll_item_advances) — status kasbon
+	 * baru berubah saat lock().
 	 *
 	 * @return array Baris periode ditambah kunci 'items'.
 	 * @throws \InvalidArgumentException
@@ -559,7 +582,7 @@ class PayrollService {
 
 		Transaction::begin( $this->wpdb );
 		try {
-			$existing = $this->findPeriod( $period );
+			$existing = $this->findPeriodForUpdate( $period );
 			if ( $existing !== null && (string) ( $existing['status'] ?? '' ) === 'terkunci' ) {
 				throw new \RuntimeException( "Periode {$period} sudah terkunci — tidak dapat diproses ulang." );
 			}
@@ -573,7 +596,7 @@ class PayrollService {
 						'other_deduction' => (int) ( $old['other_deduction'] ?? 0 ),
 						'components'      => $this->preservedManualComponents( (int) $old['id'] ),
 					];
-					$this->reverseItemAdvances( (int) $old['id'] );
+					$this->reverseItemAdvances( (int) $old['id'], $period );
 					$this->deleteItemComponents( (int) $old['id'] );
 				}
 				$this->wpdb->delete( $this->items, [ 'period_id' => (int) $existing['id'] ] );
@@ -606,7 +629,7 @@ class PayrollService {
 					$manual[ (int) $employee['id'] ] ?? []
 				);
 				$item_id  = $this->insertItem( $period_id, $computed );
-				$this->deductCashAdvances(
+				$this->planCashAdvances(
 					(int) $employee['id'],
 					(int) $computed['gross'] - (int) $computed['total_deductions'],
 					$period,
@@ -657,7 +680,9 @@ class PayrollService {
 
 		Transaction::begin( $this->wpdb );
 		try {
-			$row = $this->findPeriod( $period );
+			// T12: kunci baris periode — dua kunci bersamaan tidak
+			// bisa sama-sama menerapkan rencana kasbon yang sama.
+			$row = $this->findPeriodForUpdate( $period );
 			if ( $row === null ) {
 				throw new \InvalidArgumentException( "Periode gaji {$period} belum diproses." );
 			}
@@ -666,6 +691,10 @@ class PayrollService {
 			}
 			$period_id  = (int) $row['id'];
 			$items      = $this->listItems( $period_id );
+			// T12: terapkan rencana potongan kasbon SEKARANG (bukan
+			// saat draft) — dalam transaksi kunci yang sama; gagal
+			// di sini membatalkan seluruh penguncian.
+			$this->applyPlannedAdvances( $period_id, $period );
 			$total_gross = array_sum( array_column( $items, 'gross' ) );
 			$totals      = $this->deductionTotals( $items );
 
@@ -1214,19 +1243,28 @@ class PayrollService {
 	}
 
 	/**
-	 * Potong kasbon yang disetujui dari kapasitas gaji karyawan.
-	 * Urut pengajuan tertua dulu; sisa yang belum lunas dibawa ke
-	 * periode berikut (status tetap 'dipotong').
+	 * Rencanakan potongan kasbon satu item draft (T12, 0.17.17).
+	 * Urut pengajuan tertua dulu, dibatasi kapasitas gaji dan sisa
+	 * kasbon yang BELUM diterapkan (amount − deducted_amount).
+	 * Hanya menulis rencana di sb_payroll_item_advances — status
+	 * dan deducted_amount kasbon TIDAK berubah sampai periode
+	 * dikunci (applyPlannedAdvances). Rencana draft periode lain
+	 * tidak mengurangi sisa di sini: hanya periode terkunci yang
+	 * mengonsumsi kasbon, dan kunci menolak rencana yang sudah
+	 * dikonsumsi periode lain (proses ulang draft-nya).
 	 *
-	 * @return int Total yang dipotong pada item ini.
+	 * @return int Total yang direncanakan pada item ini.
 	 */
-	private function deductCashAdvances( int $employeeId, int $capacity, string $period, int $itemId ): int {
+	private function planCashAdvances( int $employeeId, int $capacity, string $period, int $itemId ): int {
 		if ( $capacity <= 0 ) {
 			return 0;
 		}
+		// Kunci baris kasbon karyawan ini agar rencana dua periode
+		// yang diproses bersamaan membaca sisa yang sama secara
+		// serial (penerapan tetap dijaga ulang saat kunci).
 		$rows = (array) $this->wpdb->get_results(
 			$this->wpdb->prepare(
-				"SELECT * FROM {$this->advances} WHERE employee_id = %d AND status IN ('disetujui','dipotong') ORDER BY request_date ASC, id ASC",
+				"SELECT * FROM {$this->advances} WHERE employee_id = %d AND status IN ('disetujui','dipotong') ORDER BY request_date ASC, id ASC FOR UPDATE",
 				$employeeId
 			),
 			ARRAY_A
@@ -1244,14 +1282,6 @@ class PayrollService {
 			$take      = min( $remaining, $capacity );
 			$capacity -= $take;
 			$total    += $take;
-			$deducted  = (int) ( $row['deducted_amount'] ?? 0 ) + $take;
-
-			$this->wpdb->update( $this->advances, [
-				'deducted_amount' => $deducted,
-				'status'          => $deducted >= (int) ( $row['amount'] ?? 0 ) ? 'lunas' : 'dipotong',
-				'deducted_period' => $period,
-				'updated_at'      => $this->now(),
-			], [ 'id' => (int) $row['id'] ] );
 
 			$this->wpdb->insert( $this->item_advances, [
 				'item_id'    => $itemId,
@@ -1263,24 +1293,87 @@ class PayrollService {
 	}
 
 	/**
-	 * Balikkan potongan kasbon satu item (hitung ulang periode draft):
-	 * kurangi deducted_amount dan kembalikan status kasbon.
+	 * Terapkan rencana potongan kasbon satu periode saat dikunci
+	 * (T12, 0.17.17): deducted_amount + status dipotong/lunas +
+	 * deducted_period baru berubah di sini, di transaksi kunci
+	 * yang sama, baris kasbon terkunci FOR UPDATE.
+	 *
+	 * Rencana yang melebihi sisa kasbon saat kunci (sudah
+	 * dikonsumsi periode lain yang dikunci lebih dulu) ditolak —
+	 * kunci batal seluruhnya dan draft harus diproses ulang.
+	 * Pengecualian transisi: rencana draft pra-0.17.17 sudah
+	 * diterapkan saat draft (deducted_period = periode ini);
+	 * baris seperti itu dilewati agar tidak terpotong dua kali.
 	 */
-	private function reverseItemAdvances( int $itemId ): void {
+	private function applyPlannedAdvances( int $periodId, string $period ): void {
+		$rows = [];
+		foreach ( $this->listItems( $periodId ) as $item ) {
+			foreach ( (array) $this->wpdb->get_results(
+				$this->wpdb->prepare( "SELECT * FROM {$this->item_advances} WHERE item_id = %d ORDER BY id ASC", (int) $item['id'] ),
+				ARRAY_A
+			) as $plan ) {
+				$rows[] = $plan;
+			}
+		}
+		foreach ( $rows as $row ) {
+			$advance = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->advances} WHERE id = %d FOR UPDATE", (int) $row['advance_id'] ),
+				ARRAY_A
+			);
+			if ( ! $advance ) {
+				throw new \RuntimeException( 'Kasbon pada rencana potongan tidak ditemukan — proses ulang periode ini sebelum dikunci.' );
+			}
+			if ( (string) ( $advance['deducted_period'] ?? '' ) === $period ) {
+				// Sudah diterapkan draft pra-0.17.17 — jangan dobel.
+				continue;
+			}
+			$amount    = (int) ( $row['amount'] ?? 0 );
+			$remaining = (int) ( $advance['amount'] ?? 0 ) - (int) ( $advance['deducted_amount'] ?? 0 );
+			if ( ! in_array( (string) ( $advance['status'] ?? '' ), [ 'disetujui', 'dipotong' ], true ) || $amount > $remaining ) {
+				throw new \RuntimeException(
+					"Rencana potongan kasbon periode {$period} sudah tidak berlaku (kasbon sudah dipotong periode lain) — proses ulang periode ini sebelum dikunci."
+				);
+			}
+			$deducted = (int) ( $advance['deducted_amount'] ?? 0 ) + $amount;
+			$this->wpdb->update( $this->advances, [
+				'deducted_amount' => $deducted,
+				'status'          => $deducted >= (int) ( $advance['amount'] ?? 0 ) ? 'lunas' : 'dipotong',
+				'deducted_period' => $period,
+				'updated_at'      => $this->now(),
+			], [ 'id' => (int) $advance['id'] ] );
+		}
+	}
+
+	/**
+	 * Buang rencana potongan kasbon satu item (hitung ulang draft).
+	 * Rencana pra-0.17.17 sudah diterapkan saat draft
+	 * (deducted_period = periode ini) — yang itu dibalik seperti
+	 * dulu; rencana baru belum menyentuh kasbon, cukup dihapus.
+	 */
+	private function reverseItemAdvances( int $itemId, string $period ): void {
 		$rows = (array) $this->wpdb->get_results(
 			$this->wpdb->prepare( "SELECT * FROM {$this->item_advances} WHERE item_id = %d ORDER BY id ASC", $itemId ),
 			ARRAY_A
 		);
 		foreach ( $rows as $row ) {
-			$advance = $this->findCashAdvance( (int) $row['advance_id'] );
+			$advance = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->advances} WHERE id = %d FOR UPDATE", (int) $row['advance_id'] ),
+				ARRAY_A
+			);
 			if ( ! $advance ) {
+				continue;
+			}
+			if ( (string) ( $advance['deducted_period'] ?? '' ) !== $period ) {
 				continue;
 			}
 			$deducted = max( 0, (int) ( $advance['deducted_amount'] ?? 0 ) - (int) ( $row['amount'] ?? 0 ) );
 			$this->wpdb->update( $this->advances, [
 				'deducted_amount' => $deducted,
 				'status'          => $deducted === 0 ? 'disetujui' : 'dipotong',
-				'deducted_period' => $deducted === 0 ? null : $advance['deducted_period'],
+				// Kosongkan penanda periode: rencana baru periode ini
+				// belum diterapkan, kunci harus menerapkannya (bukan
+				// dilewati sebagai legacy).
+				'deducted_period' => null,
 				'updated_at'      => $this->now(),
 			], [ 'id' => (int) $advance['id'] ] );
 		}

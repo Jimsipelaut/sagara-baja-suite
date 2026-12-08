@@ -400,7 +400,7 @@ class StockFrontend {
 							<option value="out">Keluar (−)</option>
 						</select></label>
 					<label style="font-size:13px;">Qty<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<label style="font-size:13px;">Keterangan (wajib)<br><input type="text" name="notes" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Alasan Penyesuaian (wajib, tercatat audit + jurnal selisih)<br><input type="text" name="notes" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<button type="submit" class="sb-btn sb-btn-secondary">Simpan Penyesuaian</button>
 				</form>
 			</div>
@@ -462,13 +462,12 @@ class StockFrontend {
 		$warehouse_id = (int) ( $post['warehouse_id'] ?? 0 );
 		$qty          = MoneyFormat::parse_post_decimal( $post['qty'] ?? 0 );
 		$direction    = sanitize_text_field( $post['direction'] ?? 'in' );
-		$notes        = sanitize_text_field( $post['notes'] ?? '' );
+		// T7 (0.17.17): alasan penyesuaian WAJIB dan penyesuaian
+		// berjurnal selisih terhadap Persediaan — ditegakkan di
+		// StockService::adjust_stock() untuk semua jalur.
+		$reason       = sanitize_text_field( $post['notes'] ?? '' );
 		$stock        = new StockService( $GLOBALS['wpdb'] );
-		if ( $direction === 'out' ) {
-			$stock->deduct_stock( $product_id, $warehouse_id, $qty, 'manual_adjustment', null, null, 0, $notes, get_current_user_id() );
-		} else {
-			$stock->add_stock( $product_id, $warehouse_id, $qty, 'manual_adjustment', null, null, 0, $notes, get_current_user_id() );
-		}
+		$stock->adjust_stock( $product_id, $warehouse_id, $direction === 'out' ? 'out' : 'in', $qty, $reason, get_current_user_id() );
 		return [ 'message' => 'Penyesuaian stok berhasil dicatat.' ];
 	}
 

@@ -146,6 +146,8 @@ class Roles {
                     Capabilities::MANAGE_SPECIAL_CUSTOMERS => true,
                     Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::MANAGE_PURCHASING      => true,
+                    Capabilities::RECEIVE_GOODS          => true,
+                    Capabilities::PAY_SUPPLIER           => true,
                     Capabilities::VIEW_EMPLOYEES         => true,
                     Capabilities::MANAGE_EMPLOYEES       => true,
                     Capabilities::RECORD_ATTENDANCE      => true,
@@ -175,6 +177,9 @@ class Roles {
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::MANAGE_INVENTORY       => true,
                     Capabilities::VIEW_PURCHASING        => true,
+                    // 0.17.17 (T11): Gudang menerima barang (GR) —
+                    // tanpa cap PO dan tanpa cap bayar hutang.
+                    Capabilities::RECEIVE_GOODS          => true,
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
                 ] ),
@@ -191,6 +196,9 @@ class Roles {
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
                     Capabilities::VIEW_PURCHASING        => true,
+                    // 0.17.17 (T11): Keuangan membayar hutang supplier —
+                    // tanpa cap PO dan tanpa cap terima barang.
+                    Capabilities::PAY_SUPPLIER           => true,
                     Capabilities::VIEW_PAYROLL           => true,
                     Capabilities::PROCESS_PAYROLL        => true,
                     Capabilities::LOCK_PAYROLL           => true,
@@ -209,6 +217,9 @@ class Roles {
             // sb_marketing; menutup pertanyaan terbuka §4 PROGRESS).
             // Pekerjaannya: Penjualan (lihat) + Pembelian (buat/setujui
             // PO — PO adalah dokumen yang ia tandatangani di cetakan).
+            // 0.17.17 (T11): Marketing HANYA PO — menerima barang
+            // (sb_receive_goods, Gudang) dan membayar hutang supplier
+            // (sb_pay_supplier, Keuangan) bukan haknya.
             // TANPA cap admin/super-admin: tanpa sb_manage_settings,
             // tanpa sb_edit_pos_price, tanpa POS/kasir, tanpa inventory,
             // akuntansi, payroll, dan kelola karyawan.
