@@ -74,7 +74,8 @@ class SalesAccessControlTest {
         $this->test_deactivate_customer_denied_for_marketing();
         $this->test_deactivate_customer_allowed_for_cashier();
         $this->test_move_customer_denied_for_marketing();
-        $this->test_move_customer_allowed_for_cashier();
+        $this->test_move_customer_denied_for_cashier();
+        $this->test_move_customer_allowed_for_admin();
         $this->test_save_supplier_denied_for_warehouse();
         $this->test_save_supplier_denied_for_finance();
         $this->test_save_supplier_allowed_for_marketing();
@@ -280,10 +281,25 @@ class SalesAccessControlTest {
         echo "  [PASS] test_move_customer_denied_for_marketing\n";
     }
 
-    public function test_move_customer_allowed_for_cashier(): void {
+    public function test_move_customer_denied_for_cashier(): void {
+        // K4 (0.17.13): kasir (sb_process_sale saja) tidak lagi boleh
+        // memindah pelanggan jadi Mitra — butuh sb_manage_special_customers.
         $this->reset_request();
         $id = $this->seed_customer();
         $GLOBALS['_mock_caps'] = [ Capabilities::PROCESS_SALE => true ];
+        $this->valid_nonce( 'sb_move_customer' );
+        $_POST = [ 'customer_id' => $id, 'target' => 'special' ];
+
+        $this->expect_wp_die( [ $this->admin, 'handleMoveCustomer' ], 'hanya boleh Owner/Admin' );
+        $customer = $this->customers->find( $id );
+        assert( (int) ( $customer['is_special'] ?? 0 ) === 0, 'Jenis pelanggan tidak boleh berubah untuk kasir.' );
+        echo "  [PASS] test_move_customer_denied_for_cashier\n";
+    }
+
+    public function test_move_customer_allowed_for_admin(): void {
+        $this->reset_request();
+        $id = $this->seed_customer();
+        $GLOBALS['_mock_caps'] = [ Capabilities::PROCESS_SALE => true, Capabilities::MANAGE_SPECIAL_CUSTOMERS => true ];
         $this->valid_nonce( 'sb_move_customer' );
         $_POST = [ 'customer_id' => $id, 'target' => 'special' ];
 
@@ -291,8 +307,8 @@ class SalesAccessControlTest {
         $params = $this->redirect_params( $url );
         assert( ( $params['saved'] ?? '' ) === '1', 'Redirect sukses harus membawa saved=1. URL: ' . $url );
         $customer = $this->customers->find( $id );
-        assert( (int) ( $customer['is_special'] ?? 0 ) === 1, 'Pelanggan harus pindah ke Khusus untuk pemegang sb_process_sale.' );
-        echo "  [PASS] test_move_customer_allowed_for_cashier\n";
+        assert( (int) ( $customer['is_special'] ?? 0 ) === 1, 'Pelanggan harus pindah ke Khusus untuk pemegang sb_manage_special_customers.' );
+        echo "  [PASS] test_move_customer_allowed_for_admin\n";
     }
 
     public function test_save_supplier_denied_for_warehouse(): void {

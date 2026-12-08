@@ -134,12 +134,18 @@ class PurchasingFrontendTest {
 		$_GET['po_id'] = $this->po_id;
 		$html = PurchasingFrontend::render_shortcode();
 		assert( str_contains( $html, 'Besi Beton Polos 8mm' ), 'Detail harus memuat baris barang.' );
-		assert( ! str_contains( $html, 'sb_fe_goods_receipt' ), 'Tanpa sb_manage_purchasing form penerimaan TIDAK boleh tampil.' );
+		assert( ! str_contains( $html, 'sb_fe_goods_receipt' ), 'Tanpa sb_receive_goods form penerimaan TIDAK boleh tampil.' );
 
+		// T11 (0.17.17): cap PO saja (Marketing) tidak membuka form
+		// penerimaan — itu tugas Gudang (sb_receive_goods).
 		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_manage_purchasing' ] );
 		$html = PurchasingFrontend::render_shortcode();
+		assert( ! str_contains( $html, 'sb_fe_goods_receipt' ), 'Pemegang cap PO saja TIDAK boleh melihat form penerimaan (segregasi T11).' );
+
+		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_receive_goods' ] );
+		$html = PurchasingFrontend::render_shortcode();
 		unset( $_GET['po_id'] );
-		assert( str_contains( $html, 'sb_fe_goods_receipt' ), 'Pemegang sb_manage_purchasing harus melihat form penerimaan front-end.' );
+		assert( str_contains( $html, 'sb_fe_goods_receipt' ), 'Pemegang sb_receive_goods harus melihat form penerimaan front-end.' );
 		assert( str_contains( $html, 'Catat Penerimaan' ), 'Tombol catat penerimaan harus tampil.' );
 		assert( str_contains( $html, 'data-sb-decimal' ), 'Input qty penerimaan harus memakai format-live desimal (data-sb-decimal).' );
 		// Pembayaran belum bisa: belum ada penerimaan barang.
@@ -158,8 +164,13 @@ class PurchasingFrontendTest {
 		$po = $this->po_service()->find( $this->po_id );
 		assert( $po['status'] === 'diterima', 'Status PO harus diterima setelah terima penuh.' );
 
+		// T11 (0.17.17): form pembayaran hanya pemegang sb_pay_supplier.
 		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_manage_purchasing' ] );
 		$_GET['po_id'] = $this->po_id;
+		$html = PurchasingFrontend::render_shortcode();
+		assert( ! str_contains( $html, 'sb_fe_supplier_payment' ), 'Pemegang cap PO saja TIDAK boleh melihat form pembayaran (segregasi T11).' );
+
+		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_pay_supplier' ] );
 		$html = PurchasingFrontend::render_shortcode();
 		unset( $_GET['po_id'] );
 		assert( str_contains( $html, 'sb_fe_supplier_payment' ), 'Form pembayaran harus tampil setelah ada penerimaan + hutang tersisa.' );

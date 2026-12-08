@@ -11,6 +11,7 @@ use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\CashBankService;
 use SagaraBaja\Modules\Accounting\Services\ExpenseService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Modules\Accounting\Services\PayablePaymentService;
 use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
@@ -57,6 +58,8 @@ class ReportsFrontend {
 		add_action( 'wp_ajax_sb_fe_close_period',    [ self::class, 'ajaxClosePeriod' ] );
 		add_action( 'admin_post_sb_fe_record_expense', [ self::class, 'handleRecordExpense' ] );
 		add_action( 'wp_ajax_sb_fe_record_expense',    [ self::class, 'ajaxRecordExpense' ] );
+		add_action( 'admin_post_sb_fe_pay_payable', [ self::class, 'handlePayPayable' ] );
+		add_action( 'wp_ajax_sb_fe_pay_payable',    [ self::class, 'ajaxPayPayable' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -103,6 +106,10 @@ class ReportsFrontend {
 
 	private static function expenses(): ExpenseService {
 		return new ExpenseService( $GLOBALS['wpdb'], self::journal() );
+	}
+
+	private static function payables(): PayablePaymentService {
+		return new PayablePaymentService( $GLOBALS['wpdb'], self::journal() );
 	}
 
 	private static function rp( int $amount ): string {
@@ -216,6 +223,7 @@ class ReportsFrontend {
 			default:          echo self::render_income_statement( $from, $to ); break;
 		}
 		echo self::render_expense_section();
+		echo self::render_payable_section();
 		echo self::render_close_period_section();
 		?>
 		<?php
@@ -239,6 +247,7 @@ class ReportsFrontend {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:560px;">
 			<input type="hidden" name="action" value="sb_fe_record_expense">
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_record_expense' ) ); ?>">
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<div style="display:grid;gap:10px;">
 				<label style="font-size:13px;">Tanggal<br><input type="date" name="date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<label style="font-size:13px;">Akun Beban<br>
@@ -256,6 +265,60 @@ class ReportsFrontend {
 			<div class="sb-card" style="padding-top:6px;padding-bottom:6px;">
 				<?php foreach ( $expenses as $e ) : ?>
 					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( (string) ( $e['journal_no'] ?? '' ) ); ?></strong> — <?php echo esc_html( (string) ( $e['journal_date'] ?? '' ) ); ?> · <?php echo esc_html( (string) ( $e['description'] ?? '' ) ); ?></p>
+				<?php endforeach; ?>
+			</div>
+		<?php endif; ?>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+
+	/**
+	 * Formulir + saldo Bayar Hutang Gaji & Titipan — hanya pemegang
+	 * sb_manage_journal (0.17.14, T1 audit logika). Sisa hutang per
+	 * akun tampil sebelum membayar; nominal melebihi sisa ditolak
+	 * service.
+	 */
+	private static function render_payable_section(): string {
+		if ( ! current_user_can( Capabilities::MANAGE_JOURNAL ) ) {
+			return '';
+		}
+		$balances = self::payables()->payableBalances();
+		$payments = self::payables()->listPayments( 20 );
+		ob_start();
+		echo MoneyFormat::script();
+		?>
+		<h3 style="margin-top:18px;">Bayar Hutang Gaji &amp; Titipan</h3>
+		<p style="font-size:13px;color:#64748b;margin:0 0 12px;">Pelunasan Hutang Gaji (2102), Hutang BPJS (2103), dan Hutang PPh 21 (2104) dari Kas/Bank. Sisa hutang di bawah ini adalah saldo jurnal saat ini.</p>
+		<?php echo self::table_open(); ?>
+			<thead><tr><th>Akun Hutang</th><th>Sisa Hutang</th></tr></thead>
+			<tbody>
+			<?php if ( ! $balances ) : ?><tr><td colspan="2" style="color:#64748b;">Akun hutang gaji/titipan belum ada di bagan akun.</td></tr><?php endif; ?>
+			<?php foreach ( $balances as $entry ) : ?>
+				<tr><td><?php echo esc_html( (string) $entry['account']['code'] . ' — ' . (string) $entry['account']['name'] ); ?></td><td><strong><?php echo esc_html( self::rp( (int) $entry['outstanding'] ) ); ?></strong></td></tr>
+			<?php endforeach; ?>
+			</tbody>
+		</table></div>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:560px;">
+			<input type="hidden" name="action" value="sb_fe_pay_payable">
+			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_pay_payable' ) ); ?>">
+			<div style="display:grid;gap:10px;">
+				<label style="font-size:13px;">Tanggal<br><input type="date" name="date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Akun Hutang<br>
+					<select name="account_code" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+						<?php foreach ( $balances as $entry ) : ?><option value="<?php echo esc_attr( (string) $entry['account']['code'] ); ?>"><?php echo esc_html( (string) $entry['account']['code'] . ' — ' . (string) $entry['account']['name'] . ' (sisa ' . self::rp( (int) $entry['outstanding'] ) . ')' ); ?></option><?php endforeach; ?>
+					</select></label>
+				<label style="font-size:13px;">Jumlah (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Sumber Dana<br>
+					<select name="source" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><option value="bank">Bank</option><option value="kas">Kas</option></select></label>
+				<label style="font-size:13px;">Keterangan<br><input type="text" name="description" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+			</div>
+			<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Catat Pembayaran Hutang</button></p>
+		</form>
+		<?php if ( $payments ) : ?>
+			<div class="sb-card" style="padding-top:6px;padding-bottom:6px;">
+				<?php foreach ( $payments as $pay ) : ?>
+					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( (string) ( $pay['journal_no'] ?? '' ) ); ?></strong> — <?php echo esc_html( (string) ( $pay['journal_date'] ?? '' ) ); ?> · <?php echo esc_html( (string) ( $pay['description'] ?? '' ) ); ?></p>
 				<?php endforeach; ?>
 			</div>
 		<?php endif; ?>
@@ -578,6 +641,7 @@ class ReportsFrontend {
 			'source'               => sanitize_text_field( wp_unslash( $post['source'] ?? '' ) ),
 			'description'          => sanitize_textarea_field( wp_unslash( $post['description'] ?? '' ) ),
 			'created_by'           => get_current_user_id(),
+			'idempotency_key'      => sanitize_text_field( wp_unslash( $post['idempotency_key'] ?? '' ) ) ?: null,
 		] );
 		return [ 'message' => 'Biaya operasional berhasil dicatat.' ];
 	}
@@ -597,6 +661,34 @@ class ReportsFrontend {
 				$url .= '&close_journal=' . urlencode( (string) $close['closing_journal']['journal_no'] );
 			}
 			wp_safe_redirect( $url );
+		} catch ( \Throwable $e ) {
+			wp_safe_redirect( self::page_url() . '?close_error=' . urlencode( $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	/**
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processPayPayable( array $post ): array {
+		self::payables()->recordPayment( [
+			'date'         => sanitize_text_field( wp_unslash( $post['date'] ?? '' ) ),
+			'account_code' => sanitize_text_field( wp_unslash( $post['account_code'] ?? '' ) ),
+			'amount'       => MoneyFormat::parse_post_money( $post['amount'] ?? 0 ),
+			'source'       => sanitize_text_field( wp_unslash( $post['source'] ?? '' ) ),
+			'description'  => sanitize_textarea_field( wp_unslash( $post['description'] ?? '' ) ),
+			'created_by'   => get_current_user_id(),
+		] );
+		return [ 'message' => 'Pembayaran hutang berhasil dicatat.' ];
+	}
+
+	public static function handlePayPayable(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_JOURNAL ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_pay_payable' );
+		try {
+			self::processPayPayable( $_POST );
+			wp_safe_redirect( self::page_url() . '?payable=1' );
 		} catch ( \Throwable $e ) {
 			wp_safe_redirect( self::page_url() . '?close_error=' . urlencode( $e->getMessage() ) );
 		}
@@ -623,5 +715,9 @@ class ReportsFrontend {
 
 	public static function ajaxRecordExpense(): void {
 		SyncEngine::handle_ajax( Capabilities::MANAGE_JOURNAL, 'sb_record_expense', static fn (): array => self::processRecordExpense( $_POST ), 'accounting' );
+	}
+
+	public static function ajaxPayPayable(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_JOURNAL, 'sb_pay_payable', static fn (): array => self::processPayPayable( $_POST ), 'accounting' );
 	}
 }

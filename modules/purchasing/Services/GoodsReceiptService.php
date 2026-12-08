@@ -4,7 +4,9 @@ namespace SagaraBaja\Modules\Purchasing\Services;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
@@ -94,11 +96,25 @@ class GoodsReceiptService {
 	 * Terima barang atas PO. Menambah stok dan memperbarui status PO.
 	 *
 	 * @param array<int, array{po_item_id:int, qty_received:float}> $items
-	 * @return int ID tanda terima baru
+	 * @param string|null $idempotency_key Token per tampilan form
+	 *        (0.17.18): kiriman ulang mengembalikan tanda terima asal
+	 *        tanpa stok/hutang/jurnal kedua.
+	 * @return int ID tanda terima baru (atau asal pada kiriman ulang)
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
-	public function receive( int $po_id, array $items, int $received_by, ?string $notes = null ): int {
+	public function receive( int $po_id, array $items, int $received_by, ?string $notes = null, ?string $idempotency_key = null ): int {
+		$idem_key = IdempotencyRegistry::normalizeKey( $idempotency_key );
+		$registry = new IdempotencyRegistry( $this->wpdb );
+		// Replay dicek sebelum validasi status: penerimaan pertama bisa
+		// sudah membuat PO 'diterima', kiriman ulang tetap harus
+		// mengembalikan tanda terima asal (pola K5/C-13).
+		if ( $idem_key !== null ) {
+			$existing_id = $registry->findResult( 'goods_receipt:' . $po_id, $idem_key );
+			if ( $existing_id !== null ) {
+				return $existing_id;
+			}
+		}
 		if ( $received_by <= 0 ) {
 			throw new \InvalidArgumentException( 'Penerima barang wajib diisi.' );
 		}
@@ -117,6 +133,17 @@ class GoodsReceiptService {
 
 		Transaction::begin( $this->wpdb );
 		try {
+			if ( $idem_key !== null ) {
+				$existing_id = $registry->claim( 'goods_receipt:' . $po_id, $idem_key, $received_by );
+				if ( $existing_id !== null ) {
+					Transaction::commit( $this->wpdb );
+					return $existing_id;
+				}
+			}
+			// GR Rp0 tidak berjurnal — guard periode eksplisit (0.17.18).
+			if ( $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+			}
 			// Kunci baris PO dan validasi ulang terhadap data terbaru di dalam
 			// transaksi — dua penerimaan bersamaan tidak boleh sama-sama lolos
 			// cek over-receipt.
@@ -193,15 +220,25 @@ class GoodsReceiptService {
 				}
 
 				$new_received = (float) $po_item['qty_received'] + (float) $line['qty_received'];
-				$this->wpdb->update(
-					$this->t_po_items,
-					[ 'qty_received' => $new_received ],
-					[ 'id' => $line['po_item_id'] ]
+				WriteGuard::mustAffect(
+					$this->wpdb->update(
+						$this->t_po_items,
+						[ 'qty_received' => $new_received ],
+						[ 'id' => $line['po_item_id'] ]
+					),
+					$this->wpdb,
+					'Gagal memperbarui qty diterima baris PO'
 				);
 			}
 
 			$new_status = $this->calcPoStatusAfterReceipt( $po_id );
-			$this->wpdb->update( $this->t_pos(), [ 'status' => $new_status ], [ 'id' => $po_id ] );
+			// Status bisa tetap 'diterima_sebagian' (0 baris berubah
+			// sah di MySQL) — yang wajib adalah tidak false.
+			WriteGuard::mustSucceed(
+				$this->wpdb->update( $this->t_pos(), [ 'status' => $new_status ], [ 'id' => $po_id ] ),
+				$this->wpdb,
+				'Gagal memperbarui status PO sesudah penerimaan'
+			);
 
 			// C-05: jejak penerimaan barang di audit log (sebelumnya tidak
 			// ada entri khusus goods_receipt; penerimaan hanya terlihat
@@ -241,6 +278,9 @@ class GoodsReceiptService {
 				}
 			}
 
+			if ( $idem_key !== null ) {
+				$registry->complete( 'goods_receipt:' . $po_id, $idem_key, $receipt_id );
+			}
 			ChangeLog::note( 'purchasing', "Penerimaan barang {$receipt_no} untuk PO {$po['doc_number']} — " . count( $clean ) . ' jenis barang, status PO kini ' . str_replace( '_', ' ', $new_status ) . '.' );
 			DataVersion::bump( 'purchasing', 'stock' );
 			Transaction::commit( $this->wpdb );

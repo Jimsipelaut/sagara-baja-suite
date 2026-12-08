@@ -2,6 +2,7 @@
 namespace SagaraBaja\Core\Document;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -85,9 +86,10 @@ class NumberingService {
                 [ '%s' ]
             );
 
-            if ( $updated === false ) {
-                throw new \RuntimeException( "Gagal memperbarui urutan nomor dokumen." );
-            }
+            // 0.17.18: 0 baris terpengaruh berarti baris sequence
+            // hilang di tengah jalan — nomor yang diterbitkan tidak
+            // tercatat dan bisa diterbitkan ulang. Gagal keras.
+            WriteGuard::mustAffect( $updated, $this->wpdb, "Gagal memperbarui urutan nomor dokumen" );
 
             // Commit transaksi
             Transaction::commit( $this->wpdb );

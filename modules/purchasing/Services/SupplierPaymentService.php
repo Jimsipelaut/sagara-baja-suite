@@ -6,6 +6,7 @@ use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
@@ -226,9 +227,13 @@ class SupplierPaymentService {
 			$payment_id = (int) $this->wpdb->insert_id;
 
 			$new_paid = (int) $po['paid_amount'] + $amount;
-			$this->wpdb->update( $this->t_pos, [
-				'paid_amount' => $new_paid,
-			], [ 'id' => $po_id ] );
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_pos, [
+					'paid_amount' => $new_paid,
+				], [ 'id' => $po_id ] ),
+				$this->wpdb,
+				'Gagal memperbarui jumlah terbayar PO'
+			);
 
 			// Jurnal otomatis: hutang berkurang, kas/bank berkurang.
 			// Kegagalan jurnal sengaja dibiarkan meledak — transaksi

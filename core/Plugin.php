@@ -45,6 +45,12 @@ class Plugin {
         if ( is_admin() ) {
             AdminMenu::register();
 
+            // Penjaga versi skema (0.17.14, T10 audit logika): kode
+            // lebih baru dari skema DB (migrasi tertunda karena plugin
+            // belum diaktifkan ulang) menampilkan banner admin yang
+            // jelas, bukan gagal tidak seragam/senyap di tiap modul.
+            add_action( 'admin_notices', [ self::class, 'schema_guard_notice' ] );
+
             // Manajemen peran pengguna wp-admin (0.17.7): daftar
             // centang multi-peran + filter editable_roles.
             UserRolesAdmin::register();
@@ -106,6 +112,42 @@ class Plugin {
 
         // Jalankan hook modul-modul
         do_action( 'sb_suite_loaded' );
+    }
+
+    /**
+     * Banner penjaga versi skema (0.17.14, T10 audit logika 8 Des 2026).
+     *
+     * Migrasi hanya jalan saat plugin diaktifkan. Bila file plugin
+     * diperbarui tanpa aktivasi ulang, skema DB tertinggal dan modul
+     * gagal tidak seragam (mis. "Unknown column 'created_by'").
+     * Banner ini membuat keadaan itu terlihat oleh pengelola situs
+     * (pemegang activate_plugins / sb_manage_settings) beserta
+     * daftar migrasi yang tertunda. Hilang sendiri sesudah plugin
+     * dinonaktifkan lalu diaktifkan lagi.
+     */
+    public static function schema_guard_notice(): void {
+        if ( ! function_exists( 'current_user_can' )
+            || ( ! current_user_can( 'activate_plugins' ) && ! current_user_can( 'sb_manage_settings' ) ) ) {
+            return;
+        }
+
+        try {
+            $pending = ( new Migrator() )->pending_migrations();
+        } catch ( \Throwable $e ) {
+            // Penjaga tidak boleh menjatuhkan wp-admin; kegagalan
+            // membaca skema justru alasan banner ditampilkan.
+            $pending = [ '(gagal membaca status migrasi: ' . $e->getMessage() . ')' ];
+        }
+
+        if ( $pending === [] ) {
+            return;
+        }
+
+        echo '<div class="notice notice-error"><p><strong>'
+            . esc_html__( 'Sagara Baja: skema database tertinggal.', 'sagara-baja-suite' )
+            . '</strong> '
+            . esc_html__( 'Nonaktifkan lalu aktifkan lagi plugin Sagara Baja Suite agar migrasi berjalan. Migrasi tertunda:', 'sagara-baja-suite' )
+            . ' <code>' . esc_html( implode( ', ', $pending ) ) . '</code></p></div>';
     }
 
     /**

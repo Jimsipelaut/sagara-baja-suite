@@ -5,6 +5,7 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -369,14 +370,18 @@ class ProductRepository {
         $new_avg       = round( max( 0.0, $new_avg ), 4 );
         $unit_cost     = round( max( 0.0, $unit_cost ), 4 );
 
-        $this->wpdb->update(
-            $this->table_products,
-            [
-                'avg_cost'           => $new_avg,
-                'last_purchase_cost' => $unit_cost,
-                'updated_at'         => current_time( 'mysql', true ),
-            ],
-            [ 'id' => $product_id ]
+        WriteGuard::mustSucceed(
+            $this->wpdb->update(
+                $this->table_products,
+                [
+                    'avg_cost'           => $new_avg,
+                    'last_purchase_cost' => $unit_cost,
+                    'updated_at'         => current_time( 'mysql', true ),
+                ],
+                [ 'id' => $product_id ]
+            ),
+            $this->wpdb,
+            'Gagal memperbarui harga pokok rata-rata produk'
         );
 
         return [ 'avg_cost' => $new_avg, 'last_purchase_cost' => $unit_cost ];

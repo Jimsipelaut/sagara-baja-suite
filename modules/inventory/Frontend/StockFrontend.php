@@ -364,6 +364,7 @@ class StockFrontend {
 				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;">
 					<input type="hidden" name="action" value="sb_fe_stock_transfer">
 					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_stock_transfer' ) ); ?>">
+					<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 					<label style="font-size:13px;">Barang<br>
 						<select name="product_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 							<?php foreach ( $products as $p ) : ?><option value="<?php echo esc_attr( (int) $p['id'] ); ?>"><?php echo esc_html( $p['sku'] . ' — ' . $p['name'] ); ?></option><?php endforeach; ?>
@@ -386,6 +387,7 @@ class StockFrontend {
 				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;">
 					<input type="hidden" name="action" value="sb_fe_stock_adjust">
 					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_stock_adjust' ) ); ?>">
+					<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 					<label style="font-size:13px;">Barang<br>
 						<select name="product_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 							<?php foreach ( $products as $p ) : ?><option value="<?php echo esc_attr( (int) $p['id'] ); ?>"><?php echo esc_html( $p['sku'] . ' — ' . $p['name'] ); ?></option><?php endforeach; ?>
@@ -400,7 +402,7 @@ class StockFrontend {
 							<option value="out">Keluar (−)</option>
 						</select></label>
 					<label style="font-size:13px;">Qty<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<label style="font-size:13px;">Keterangan (wajib)<br><input type="text" name="notes" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Alasan Penyesuaian (wajib, tercatat audit + jurnal selisih)<br><input type="text" name="notes" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<button type="submit" class="sb-btn sb-btn-secondary">Simpan Penyesuaian</button>
 				</form>
 			</div>
@@ -448,7 +450,8 @@ class StockFrontend {
 			MoneyFormat::parse_post_decimal( $post['qty'] ?? 0 ),
 			null,
 			sanitize_text_field( $post['notes'] ?? '' ) ?: null,
-			get_current_user_id()
+			get_current_user_id(),
+			sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null
 		);
 		return [ 'message' => 'Transfer stok berhasil dicatat.' ];
 	}
@@ -462,13 +465,12 @@ class StockFrontend {
 		$warehouse_id = (int) ( $post['warehouse_id'] ?? 0 );
 		$qty          = MoneyFormat::parse_post_decimal( $post['qty'] ?? 0 );
 		$direction    = sanitize_text_field( $post['direction'] ?? 'in' );
-		$notes        = sanitize_text_field( $post['notes'] ?? '' );
+		// T7 (0.17.17): alasan penyesuaian WAJIB dan penyesuaian
+		// berjurnal selisih terhadap Persediaan — ditegakkan di
+		// StockService::adjust_stock() untuk semua jalur.
+		$reason       = sanitize_text_field( $post['notes'] ?? '' );
 		$stock        = new StockService( $GLOBALS['wpdb'] );
-		if ( $direction === 'out' ) {
-			$stock->deduct_stock( $product_id, $warehouse_id, $qty, 'manual_adjustment', null, null, 0, $notes, get_current_user_id() );
-		} else {
-			$stock->add_stock( $product_id, $warehouse_id, $qty, 'manual_adjustment', null, null, 0, $notes, get_current_user_id() );
-		}
+		$stock->adjust_stock( $product_id, $warehouse_id, $direction === 'out' ? 'out' : 'in', $qty, $reason, get_current_user_id(), null, false, 'manual_adjustment', null, sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null );
 		return [ 'message' => 'Penyesuaian stok berhasil dicatat.' ];
 	}
 

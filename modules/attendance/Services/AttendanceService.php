@@ -5,6 +5,7 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\Transaction;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 
@@ -325,12 +326,19 @@ class AttendanceService {
 		$now = $this->now();
 		Transaction::begin( $this->wpdb );
 		try {
-			$this->wpdb->update( $this->leaves, [
-				'status'     => $decision,
-				'decided_by' => $decidedBy,
-				'decided_at' => $now,
-				'updated_at' => $now,
-			], [ 'id' => $leaveId ] );
+			// 0.17.18: guard status atomik — keputusan kedua atas
+			// pengajuan yang sama (balapan dua penilai) ditolak,
+			// bukan menimpa keputusan pertama.
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->leaves, [
+					'status'     => $decision,
+					'decided_by' => $decidedBy,
+					'decided_at' => $now,
+					'updated_at' => $now,
+				], [ 'id' => $leaveId, 'status' => 'diajukan' ] ),
+				$this->wpdb,
+				'Pengajuan izin/cuti sudah diputuskan sebelumnya'
+			);
 
 			$pending_status = self::pendingStatusForType( (string) $leave['type'] );
 			$final_status   = $pending_status === 'pending_sick' ? 'sick' : 'excused';
@@ -339,12 +347,20 @@ class AttendanceService {
 					continue;
 				}
 				if ( $decision === 'disetujui' ) {
-					$this->wpdb->update( $this->attendances, [
-						'status'     => $final_status,
-						'updated_at' => $now,
-					], [ 'id' => (int) $row['id'] ] );
+					WriteGuard::mustAffect(
+						$this->wpdb->update( $this->attendances, [
+							'status'     => $final_status,
+							'updated_at' => $now,
+						], [ 'id' => (int) $row['id'], 'status' => $pending_status ] ),
+						$this->wpdb,
+						'Gagal memperbarui baris absensi izin/cuti'
+					);
 				} else {
-					$this->wpdb->delete( $this->attendances, [ 'id' => (int) $row['id'] ] );
+					WriteGuard::mustAffect(
+						$this->wpdb->delete( $this->attendances, [ 'id' => (int) $row['id'], 'status' => $pending_status ] ),
+						$this->wpdb,
+						'Gagal menghapus baris absensi izin/cuti yang ditolak'
+					);
 				}
 			}
 

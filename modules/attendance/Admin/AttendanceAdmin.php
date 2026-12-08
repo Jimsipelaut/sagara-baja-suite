@@ -18,13 +18,17 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * rekap bulanan.
  *
  * Pemetaan capability (mengikuti Roles.php yang sudah ada):
- * halaman + pencatatan memakai sb_record_attendance; tombol
+ * halaman + scan + izin/cuti memakai sb_record_attendance; tombol
  * Setujui/Tolak izin memakai sb_approve_leave (hanya Owner/Admin).
- * Identitas pencatatan (scan, check-in/out manual, izin/cuti)
- * selalu dari akun yang login, kecuali pemegang sb_manage_employees
- * (boleh atas nama karyawan lain) dan — khusus pengajuan izin/cuti —
- * pemegang sb_approve_leave; ekspor CSV absensi memakai
- * sb_view_employees (hanya Owner/Admin).
+ * Check-in/out MANUAL (0.17.14, T2 audit logika) hanya pemegang
+ * sb_manage_employees (manajer/HR): jam bebas (checkin_at) di tangan
+ * pemegang sb_record_attendance biasa adalah jalur absensi backdate
+ * yang melewati barcode/GPS/device binding — karyawan biasa absen
+ * lewat scan. Identitas pencatatan (scan, izin/cuti) selalu dari
+ * akun yang login, kecuali pemegang sb_manage_employees (boleh atas
+ * nama karyawan lain) dan — khusus pengajuan izin/cuti — pemegang
+ * sb_approve_leave; ekspor CSV absensi memakai sb_view_employees
+ * (hanya Owner/Admin).
  */
 class AttendanceAdmin {
 	public static function register(): void {
@@ -59,7 +63,9 @@ class AttendanceAdmin {
 	}
 
 	public static function handle_checkin(): void {
-		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+		// 0.17.14 (T2): absensi manual hanya manajer/HR
+		// (sb_manage_employees) — lihat docblock kelas.
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
 		}
 
@@ -82,7 +88,9 @@ class AttendanceAdmin {
 	}
 
 	public static function handle_checkout(): void {
-		if ( ! current_user_can( Capabilities::RECORD_ATTENDANCE ) ) {
+		// 0.17.14 (T2): absensi manual hanya manajer/HR
+		// (sb_manage_employees) — lihat docblock kelas.
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
 		}
 
@@ -479,6 +487,9 @@ class AttendanceAdmin {
 			$by_id[ (int) $att['employee_id'] ] = $att;
 		}
 		$now_local = current_time( 'Y-m-d\TH:i' );
+		// 0.17.14 (T2): form check-in/out manual hanya untuk
+		// manajer/HR; karyawan biasa absen lewat scan.
+		$can_manual = current_user_can( Capabilities::MANAGE_EMPLOYEES );
 		?>
 		<form method="get" style="margin-top: 15px;">
 			<input type="hidden" name="page" value="sb-attendance">
@@ -516,7 +527,9 @@ class AttendanceAdmin {
 							<td><?php echo $att ? esc_html( (string) $att['method'] ) : '-'; ?></td>
 							<td><?php echo $att ? esc_html( self::status_label( (string) ( $att['status'] ?? '' ) ) ) : '-'; ?></td>
 							<td>
-								<?php if ( ! $att || empty( $att['check_in'] ) ) : ?>
+								<?php if ( ! $can_manual ) : ?>
+									<span style="color:#64748b;"><?php esc_html_e( 'Absen lewat scan', 'sagara-baja-suite' ); ?></span>
+								<?php elseif ( ! $att || empty( $att['check_in'] ) ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
 										<input type="hidden" name="action" value="sb_attendance_checkin">
 										<?php wp_nonce_field( 'sb_attendance_checkin_action', 'sb_attendance_checkin_nonce' ); ?>

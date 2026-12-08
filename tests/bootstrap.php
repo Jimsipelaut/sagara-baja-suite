@@ -632,6 +632,7 @@ if ( ! class_exists( 'wpdb' ) ) {
     class wpdb {
         public string $prefix = 'wp_';
         public int $insert_id = 0;
+        public string $last_error = '';
     }
 }
 
@@ -762,6 +763,27 @@ class MockWPDB extends wpdb {
                     'last_period' => null,
                     'updated_at' => '2026-01-01 00:00:00',
                 ],
+                // Sesuai seed Migration_030 (ref_id jurnal manual, 0.17.18).
+                'manual_expense' => [
+                    'id' => 11,
+                    'doc_type' => 'manual_expense',
+                    'prefix' => 'EXP-',
+                    'current_number' => 0,
+                    'pad_length' => 5,
+                    'reset_period' => 'never',
+                    'last_period' => null,
+                    'updated_at' => '2026-01-01 00:00:00',
+                ],
+                'payable_payment' => [
+                    'id' => 12,
+                    'doc_type' => 'payable_payment',
+                    'prefix' => 'PAY-',
+                    'current_number' => 0,
+                    'pad_length' => 5,
+                    'reset_period' => 'never',
+                    'last_period' => null,
+                    'updated_at' => '2026-01-01 00:00:00',
+                ],
             ],
             'wp_sb_categories' => [],
             'wp_sb_units' => [],
@@ -808,9 +830,11 @@ class MockWPDB extends wpdb {
             'wp_sb_sale_returns' => [],
             'wp_sb_sale_return_items' => [],
             'wp_sb_positions' => [],
+            'wp_sb_schema_versions' => [],
+            'wp_sb_idempotency_keys' => [],
         ];
         $this->sequences =& $this->tables['wp_sb_document_sequences'];
-        $this->insert_id = 10;
+        $this->insert_id = 12;
         $this->queries = [];
         $this->inserted_rows = [];
         $this->updated_rows = [];
@@ -838,6 +862,19 @@ class MockWPDB extends wpdb {
             ];
         } elseif ( $q === 'COMMIT' ) {
             array_pop( $this->tx_stack );
+        } elseif ( preg_match( "/INSERT INTO `wp_sb_stock_balances` \(product_id, warehouse_id, qty, updated_at\) VALUES \((\d+), (\d+), ([0-9.]+), '([^']+)'\) ON DUPLICATE KEY UPDATE/i", $query, $m ) ) {
+            // 0.17.18: upsert baris saldo pertama (StockService::lock_balance).
+            $found = false;
+            foreach ( $this->tables['wp_sb_stock_balances'] as $row ) {
+                if ( (int) $row['product_id'] === (int) $m[1] && (int) $row['warehouse_id'] === (int) $m[2] ) { $found = true; break; }
+            }
+            if ( ! $found ) {
+                $this->insert_id++;
+                $this->tables['wp_sb_stock_balances'][ $this->insert_id ] = [
+                    'id' => $this->insert_id, 'product_id' => (int) $m[1], 'warehouse_id' => (int) $m[2],
+                    'qty' => (float) $m[3], 'updated_at' => $m[4],
+                ];
+            }
         } elseif ( $q === 'ROLLBACK' ) {
             $snap = array_pop( $this->tx_stack );
             if ( $snap !== null ) {
@@ -932,6 +969,16 @@ class MockWPDB extends wpdb {
         // Sequence lookup
         if ( preg_match( "/WHERE doc_type = '([^']+)'/i", $query, $m ) ) {
             return $this->tables['wp_sb_document_sequences'][ $m[1] ] ?? null;
+        }
+
+        // Klaim idempotensi generik (IdempotencyRegistry, 0.17.18)
+        if ( preg_match( "/FROM [`]?wp_sb_idempotency_keys[`]? WHERE scope = '([^']+)' AND idem_key = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_idempotency_keys'] as $row ) {
+                if ( ( $row['scope'] ?? '' ) === $m[1] && ( $row['idem_key'] ?? '' ) === $m[2] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
         }
 
         // Akun bagan akun by code (JournalService::getAccountByCode)
@@ -1181,6 +1228,17 @@ class MockWPDB extends wpdb {
             return null;
         }
 
+        // Penjualan by kunci idempotensi checkout (K5, 0.17.15 —
+        // SaleService::findByCheckoutKey).
+        if ( preg_match( "/FROM [`]?wp_sb_sales[`]? WHERE checkout_idempotency_key = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_sales'] as $sale ) {
+                if ( ( $sale['checkout_idempotency_key'] ?? null ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $sale : (object) $sale;
+                }
+            }
+            return null;
+        }
+
         // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
         if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE.*(?:id|\.id) = (\d+)/is", $query, $m ) ) {
             $tbl = 'wp_' . $m[1];
@@ -1194,6 +1252,17 @@ class MockWPDB extends wpdb {
 
     public function get_var( string $query ) {
         $this->queries[] = $query;
+
+        // Advisory lock (ShiftService::open, 0.17.18): selalu berhasil di mock.
+        if ( preg_match( "/SELECT (GET_LOCK|RELEASE_LOCK)\(/i", $query ) ) {
+            return 1;
+        }
+
+        // SHOW TABLES LIKE '...' (Migrator/AccessControl 0.17.14):
+        // nama tabel bila ada di mock, null bila tidak.
+        if ( preg_match( "/SHOW TABLES LIKE '([^']+)'/i", $query, $m ) ) {
+            return isset( $this->tables[ $m[1] ] ) ? $m[1] : null;
+        }
 
         // COUNT(*) generik dengan syarat kesetaraan sederhana (Fase 3 —
         // pagar MasterDataRepository: produk per satuan, konversi per satuan).
@@ -1592,6 +1661,18 @@ class MockWPDB extends wpdb {
                 }
             }
             return $sum;
+        }
+
+        // Satu kolom tanpa syarat (Migrator: SELECT version FROM
+        // wp_sb_schema_versions ORDER BY id ASC, 0.17.14).
+        if ( preg_match( "/SELECT ([a-z_]+) FROM [`]?wp_(sb_[a-z_]+)[`]?/i", $query, $m ) ) {
+            $col = $m[1];
+            $tbl = 'wp_' . $m[2];
+            $vals = [];
+            foreach ( $this->tables[ $tbl ] ?? [] as $row ) {
+                $vals[] = $row[ $col ] ?? null;
+            }
+            return $vals;
         }
 
         return [];

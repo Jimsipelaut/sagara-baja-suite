@@ -284,6 +284,7 @@ class PurchasingFrontend {
 		}
 		$pos        = self::list_pos( $status_filter );
 		$suppliers  = self::suppliers();
+		// T11 (0.17.17): tombol Buat PO hanya pemegang cap PO.
 		$can_manage = current_user_can( 'sb_manage_purchasing' );
 
 		ob_start();
@@ -352,10 +353,15 @@ class PurchasingFrontend {
 		$receipts  = $po_service->getReceipts( $po_id );
 		$payments  = self::payment_service()->getPaymentsByPo( $po_id );
 		$out       = self::payment_service()->getOutstanding( $po_id );
-		$can_manage = current_user_can( 'sb_manage_purchasing' );
+		// T11 (0.17.17): segregasi tugas — PO, terima barang, dan
+		// bayar hutang cap terpisah; tombol hanya tampil untuk
+		// pemegang cap tahap itu.
+		$can_manage  = current_user_can( 'sb_manage_purchasing' );
+		$can_receive_cap = current_user_can( 'sb_receive_goods' );
+		$can_pay_cap     = current_user_can( 'sb_pay_supplier' );
 		$is_draft   = $po['status'] === 'draft';
-		$can_receive = $can_manage && in_array( $po['status'], [ 'disetujui', 'diterima_sebagian' ], true );
-		$can_pay     = $can_manage
+		$can_receive = $can_receive_cap && in_array( $po['status'], [ 'disetujui', 'diterima_sebagian' ], true );
+		$can_pay     = $can_pay_cap
 			&& in_array( $po['status'], [ 'disetujui', 'diterima_sebagian', 'diterima' ], true )
 			&& count( $receipts ) > 0
 			&& $out['outstanding'] > 0;
@@ -382,6 +388,24 @@ class PurchasingFrontend {
 		// aksi lanjutan yang relevan yang tampil menonjol.
 		if ( $po['status'] !== 'batal' ) {
 			echo AppShell::stepper( [ 'Draft', 'Disetujui', 'Penerimaan Barang', 'Pembayaran', 'Selesai' ], self::po_stage( $po, $out ) );
+			// Formulir batal dipakai draft DAN PO disetujui yang belum
+			// ada penerimaan (T9, 0.17.16 — dulu tombolnya hanya tampil
+			// di draft, padahal service mengizinkan batal dari
+			// 'disetujui'; PO disetujui yang bermasalah terjebak).
+			$cancel_form = '';
+			if ( $can_manage && ( $is_draft || ( $po['status'] === 'disetujui' && count( $receipts ) === 0 ) ) ) {
+				ob_start();
+				?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan PO ini?" style="display:flex;gap:8px;">
+					<input type="hidden" name="action" value="sb_fe_po_cancel">
+					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_cancel' ) ); ?>">
+					<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
+					<input type="text" name="reason" placeholder="Alasan batal" required>
+					<button type="submit" class="sb-btn sb-btn-danger">Batalkan</button>
+				</form>
+				<?php
+				$cancel_form = (string) ob_get_clean();
+			}
 			if ( $can_manage && $is_draft ) {
 				ob_start();
 				?>
@@ -396,19 +420,13 @@ class PurchasingFrontend {
 				ob_start();
 				?>
 				<a class="sb-btn sb-btn-secondary" href="<?php echo esc_url( add_query_arg( [ 'view' => 'edit', 'po_id' => $po_id ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'edit', 'po_id' => $po_id, 'status' => '', 'supplier_edit' => 0 ] ); ?>>Ubah PO</a>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan PO ini?" style="display:flex;gap:8px;">
-					<input type="hidden" name="action" value="sb_fe_po_cancel">
-					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_cancel' ) ); ?>">
-					<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
-					<input type="text" name="reason" placeholder="Alasan batal" required>
-					<button type="submit" class="sb-btn sb-btn-danger">Batalkan</button>
-				</form>
+				<?php echo $cancel_form; ?>
 				<?php
 				$secondary = (string) ob_get_clean();
 				echo AppShell::next_action( 'Setujui PO ini, atau ubah dulu bila ada yang keliru', $primary, $secondary );
 			} elseif ( $can_receive ) {
 				$primary = '<a class="sb-btn sb-btn-primary" href="#sb-po-receive">' . ( $po['status'] === 'diterima_sebagian' ? 'Terima Lanjutan' : 'Terima Barang' ) . '</a>';
-				$secondary = $can_pay ? '<a class="sb-btn sb-btn-secondary" href="#sb-po-pay">Catat Pembayaran</a>' : '';
+				$secondary = ( $can_pay ? '<a class="sb-btn sb-btn-secondary" href="#sb-po-pay">Catat Pembayaran</a>' : '' ) . $cancel_form;
 				echo AppShell::next_action(
 					$po['status'] === 'diterima_sebagian' ? 'Terima sisa barang, atau catat pembayaran untuk yang sudah diterima' : 'Terima barang dari supplier lewat formulir penerimaan di bawah',
 					$primary,
@@ -457,6 +475,7 @@ class PurchasingFrontend {
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 				<input type="hidden" name="action" value="sb_fe_goods_receipt">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_goods_receipt' ) ); ?>">
+				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
 				<table style="margin-bottom:12px;">
 					<thead><tr><th>Produk</th><th>Sisa Belum Diterima</th><th>Qty Diterima Sekarang</th></tr></thead>
@@ -526,8 +545,8 @@ class PurchasingFrontend {
 			</form>
 		<?php elseif ( $out['outstanding'] <= 0 ) : ?>
 			<div class="sb-notice sb-notice-success"><strong><?php echo $po['status'] === 'diterima' ? 'PO selesai — barang diterima penuh dan hutang sudah lunas.' : 'PO ini sudah lunas.'; ?></strong></div>
-		<?php elseif ( ! $can_manage ) : ?>
-			<p style="font-size:14px;color:#64748b;">Anda hanya bisa melihat — pencatatan pembayaran butuh hak kelola pembelian.</p>
+		<?php elseif ( ! $can_pay_cap ) : ?>
+			<p style="font-size:14px;color:#64748b;">Anda hanya bisa melihat — pencatatan pembayaran hutang supplier adalah tugas Keuangan.</p>
 		<?php elseif ( ! $receipts ) : ?>
 			<p style="font-size:14px;color:#64748b;">Pembayaran baru bisa dicatat setelah ada penerimaan barang.</p>
 		<?php endif; ?>
@@ -564,6 +583,7 @@ class PurchasingFrontend {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card">
 			<input type="hidden" name="action" value="sb_fe_po_save">
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_save' ) ); ?>">
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<input type="hidden" name="po_id" value="<?php echo esc_attr( $is_edit ? (int) $po['id'] : 0 ); ?>">
 			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:14px;">
 				<label style="font-size:13px;">Supplier<br>
@@ -733,7 +753,7 @@ class PurchasingFrontend {
 				$items[] = [ 'po_item_id' => (int) $po_item_id, 'qty_received' => $qty ];
 			}
 		}
-		self::gr_service()->receive( $po_id, $items, get_current_user_id(), sanitize_text_field( $post['notes'] ?? '' ) ?: null );
+		self::gr_service()->receive( $po_id, $items, get_current_user_id(), sanitize_text_field( $post['notes'] ?? '' ) ?: null, sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null );
 		return [ 'message' => 'Penerimaan barang berhasil dicatat.' ];
 	}
 
@@ -803,6 +823,7 @@ class PurchasingFrontend {
 		}
 		// 0.17.3: pembuat dicatat (kolom created_by, Migration_021).
 		$data['created_by'] = get_current_user_id();
+		$data['idempotency_key'] = sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null;
 		$new_id = self::po_service()->createDraft( $data );
 		return [
 			'message'     => 'Draft PO baru berhasil dibuat.',
@@ -865,7 +886,7 @@ class PurchasingFrontend {
 	// ── Handler admin-post (front-end, fallback tanpa JavaScript) ────────────
 
 	public static function handleGoodsReceipt(): void {
-		if ( ! current_user_can( 'sb_manage_purchasing' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_receive_goods' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_goods_receipt' );
 		$po_id = (int) ( $_POST['po_id'] ?? 0 );
 		try {
@@ -878,7 +899,7 @@ class PurchasingFrontend {
 	}
 
 	public static function handleRecordPayment(): void {
-		if ( ! current_user_can( 'sb_manage_purchasing' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_pay_supplier' ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_supplier_payment' );
 		$po_id = (int) ( $_POST['po_id'] ?? 0 );
 		try {
@@ -981,11 +1002,11 @@ class PurchasingFrontend {
 	// ── Handler AJAX (tanpa reload, Fase 3) ──────────────────────────────────
 
 	public static function ajaxGoodsReceipt(): void {
-		SyncEngine::handle_ajax( 'sb_manage_purchasing', 'sb_goods_receipt', static fn (): array => self::processGoodsReceipt( $_POST ), 'purchasing' );
+		SyncEngine::handle_ajax( 'sb_receive_goods', 'sb_goods_receipt', static fn (): array => self::processGoodsReceipt( $_POST ), 'purchasing' );
 	}
 
 	public static function ajaxRecordPayment(): void {
-		SyncEngine::handle_ajax( 'sb_manage_purchasing', 'sb_supplier_payment', static fn (): array => self::processRecordPayment( $_POST ), 'purchasing' );
+		SyncEngine::handle_ajax( 'sb_pay_supplier', 'sb_supplier_payment', static fn (): array => self::processRecordPayment( $_POST ), 'purchasing' );
 	}
 
 	public static function ajaxPoSave(): void {
