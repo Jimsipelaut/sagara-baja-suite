@@ -1183,6 +1183,17 @@ class MockWPDB extends wpdb {
             return null;
         }
 
+        // Penjualan by kunci idempotensi checkout (K5, 0.17.15 —
+        // SaleService::findByCheckoutKey).
+        if ( preg_match( "/FROM [`]?wp_sb_sales[`]? WHERE checkout_idempotency_key = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_sales'] as $sale ) {
+                if ( ( $sale['checkout_idempotency_key'] ?? null ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $sale : (object) $sale;
+                }
+            }
+            return null;
+        }
+
         // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
         if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE.*(?:id|\.id) = (\d+)/is", $query, $m ) ) {
             $tbl = 'wp_' . $m[1];

@@ -605,6 +605,14 @@ class PosFrontend {
 
 		<script>
 		let cart = [];
+		// K5 (0.17.15): satu kunci idempotensi per transaksi/keranjang.
+		// Dibuat saat percobaan kirim pertama dan dipakai ulang pada
+		// setiap retry transaksi yang sama (mis. sesudah error
+		// jaringan padahal server sudah commit) — server
+		// mengembalikan dokumen asal, bukan membuat penjualan kedua.
+		// Kunci baru hanya dibuat sesudah kasir menekan OK pada
+		// pop-up sukses (keranjang baru).
+		let checkoutKey = null;
 		const warehouseId = <?php echo (int) $warehouse_id; ?>;
 		const shiftId = <?php echo (int) $shift['id']; ?>;
 		const cashierId = <?php echo (int) $user->ID; ?>;
@@ -1100,14 +1108,20 @@ class PosFrontend {
 			btn.disabled = true;
 			txt.textContent = 'Memproses Transaksi & Mutasi Stok...';
 
-			// C-13: satu token idempotensi per percobaan checkout. Bila
-			// permintaan yang sama terkirim dua kali, pembayaran dicatat
-			// sekali saja (SaleService::addPayment mengembalikan pembayaran
-			// lama). Catatan: percobaan ulang setelah gagal jaringan tetap
-			// membuat dokumen penjualan baru — di luar cakupan C-13.
-			const idemKey = (window.crypto && crypto.randomUUID)
-				? crypto.randomUUID()
-				: ('pos-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+			// K5 (0.17.15): token idempotensi per TRANSAKSI, bukan per
+			// percobaan. Token yang sama dipakai ulang pada retry
+			// (error jaringan / klik ulang) — server menyimpan token
+			// di dokumen penjualan (checkout_idempotency_key) dan
+			// mengembalikan dokumen asal tanpa penjualan kedua; token
+			// yang sama juga menjadi kunci pembayaran C-13. Token
+			// baru dibuat hanya sesudah kasir menekan OK (lihat
+			// resetAfterSale).
+			if (!checkoutKey) {
+				checkoutKey = (window.crypto && crypto.randomUUID)
+					? crypto.randomUUID()
+					: ('pos-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+			}
+			const idemKey = checkoutKey;
 
 			const payload = {
 				action: 'sb_pos_checkout',
@@ -1150,6 +1164,9 @@ class PosFrontend {
 					// urutan yang sama).
 					const resetAfterSale = function () {
 						cart = [];
+						// K5: transaksi diakui kasir (OK) — keranjang
+						// berikutnya adalah transaksi baru, kunci baru.
+						checkoutKey = null;
 						document.getElementById('inp-discount').value = 'Rp 0';
 						document.getElementById('inp-cash-paid').value = '';
 						renderCart();
@@ -1384,6 +1401,11 @@ class PosFrontend {
 				'discount_amount' => MoneyFormat::parse_post_money( $data['discount_amount'] ?? 0 ),
 				'notes'           => 'Kasir POS Frontend',
 				'items'           => $data['items'] ?? [],
+				// K5 (0.17.15): token yang sama menjadi kunci
+				// idempotensi level checkout di dokumen penjualan —
+				// retry transaksi yang sama mengembalikan dokumen
+				// asal, bukan membuat penjualan kedua.
+				'checkout_idempotency_key' => sanitize_text_field( $data['idempotency_key'] ?? '' ),
 				// 0.17.11 (S2): gerbang shift server — hanya jalur POS.
 				'pos_checkout'    => true,
 			];

@@ -72,6 +72,9 @@ require_once __DIR__ . '/Sales/ReturDiskonVoidTest.php';
 // 0.17.13 Perbaikan T3+K4 audit logika (gerbang shift admin, cap Mitra, void sendiri, audit diskon)
 require_once __DIR__ . '/Sales/OtorisasiT3K4Test.php';
 
+// 0.17.15 Perbaikan K5+K3+T5 audit logika (idempotensi checkout, duplikat retur, SJ vs retur)
+require_once __DIR__ . '/Sales/IdempotensiReturSjTest.php';
+
 // 0.17.11 Gelombang 5 (Payroll — M26)
 require_once __DIR__ . '/Payroll/Gelombang5Test.php';
 
@@ -167,6 +170,7 @@ $tests = [
     'Gelombang4Delivery' => new \SagaraBaja\Tests\Sales\Gelombang4Test(),
     'ReturDiskonVoidK1K2' => new \SagaraBaja\Tests\Sales\ReturDiskonVoidTest(),
     'OtorisasiT3K4' => new \SagaraBaja\Tests\Sales\OtorisasiT3K4Test(),
+    'IdempotensiReturSjK5K3T5' => new \SagaraBaja\Tests\Sales\IdempotensiReturSjTest(),
     'Gelombang5Payroll' => new \SagaraBaja\Tests\Payroll\Gelombang5Test(),
     'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),

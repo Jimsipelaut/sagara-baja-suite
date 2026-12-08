@@ -52,6 +52,13 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    stok terpotong saat penjualan diterbitkan, jurnal mengikuti
  *    penjualan/pembayarannya.
  * 7. Pembuatan dan pembatalan tercatat di audit log.
+ * 8. (0.17.15, T5 audit logika 8 Des 2026) Qty yang boleh dikirim
+ *    adalah sisa BERSIH per baris: terjual − sudah terkirim SJ
+ *    aktif − sudah diretur (retur 'selesai'). Barang yang sudah
+ *    diretur (dan di-refund) tidak bisa dikirim lagi lewat SJ.
+ *    Retur atas barang yang sudah terkirim tetap boleh dicatat di
+ *    SaleReturnService; yang dijaga di sini adalah SJ berikutnya
+ *    tidak melebihi sisa bersih itu.
  */
 class DeliveryNoteService {
 
@@ -347,16 +354,60 @@ class DeliveryNoteService {
 	}
 
 	/**
-	 * Sisa qty yang masih bisa dikirim per baris penjualan
-	 * (terjual − sudah terkirim SJ aktif).
+	 * Qty yang sudah diretur per baris penjualan (hanya retur
+	 * 'selesai' yang dihitung — retur batal tidak mengurangi sisa
+	 * kirim). T5 (0.17.15): surat jalan memperhitungkan retur.
+	 *
+	 * @return array<int, float> sale_item_id => qty sudah diretur
+	 */
+	public function returnedQtyBySaleItem( int $sale_id ): array {
+		$out = [];
+		$returns = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare( "SELECT * FROM {$this->wpdb->prefix}sb_sale_returns WHERE sale_id = %d ORDER BY id DESC", $sale_id ),
+			ARRAY_A
+		);
+		foreach ( $returns as $retur ) {
+			if ( ( $retur['status'] ?? '' ) !== 'selesai' ) {
+				continue;
+			}
+			$lines = (array) $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					"SELECT i.*, p.name AS product_name, p.sku AS product_sku, p.thickness_mm AS product_thickness_mm, u.name AS unit_name
+					 FROM {$this->wpdb->prefix}sb_sale_return_items i
+					 LEFT JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id
+					 LEFT JOIN {$this->wpdb->prefix}sb_units u ON u.id = i.unit_id
+					 WHERE i.return_id = %d",
+					(int) $retur['id']
+				),
+				ARRAY_A
+			);
+			foreach ( $lines as $line ) {
+				$key = (int) $line['sale_item_id'];
+				$out[ $key ] = round( ( $out[ $key ] ?? 0.0 ) + (float) $line['qty'], 4 );
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Sisa qty yang masih bisa dikirim per baris penjualan — sisa
+	 * BERSIH (T5, 0.17.15): terjual − sudah terkirim SJ aktif −
+	 * sudah diretur. Tidak pernah negatif (retur sesudah kirim
+	 * penuh membuat sisa 0, bukan minus).
 	 *
 	 * @return array<int, float> sale_item_id => sisa qty
 	 */
 	public function remainingQtyBySaleItem( int $sale_id ): array {
-		$shipped = $this->shippedQtyBySaleItem( $sale_id );
+		$shipped  = $this->shippedQtyBySaleItem( $sale_id );
+		$returned = $this->returnedQtyBySaleItem( $sale_id );
 		$out = [];
 		foreach ( $this->getSaleItems( $sale_id ) as $row ) {
-			$out[ (int) $row['id'] ] = round( (float) $row['qty'] - ( $shipped[ (int) $row['id'] ] ?? 0.0 ), 4 );
+			$out[ (int) $row['id'] ] = max( 0.0, round(
+				(float) $row['qty']
+				- ( $shipped[ (int) $row['id'] ] ?? 0.0 )
+				- ( $returned[ (int) $row['id'] ] ?? 0.0 ),
+				4
+			) );
 		}
 		return $out;
 	}
@@ -483,17 +534,27 @@ class DeliveryNoteService {
 	 * @throws \InvalidArgumentException bila items kosong / baris tidak dikenal / qty tidak sah / melebihi sisa.
 	 */
 	private function resolveLines( ?array $requested, array $sale_items, array $sale ): array {
-		// items null (tidak diisi) → seluruh baris penjualan, qty
-		// penuh (perilaku lama) — tetap lewat cek kumulatif yang
-		// sama di bawah, supaya SJ penuh kedua atas penjualan yang
-		// sudah terkirim penuh juga ditolak.
+		// items null (tidak diisi) → seluruh SISA BERSIH penjualan
+		// (T5, 0.17.15: terjual − terkirim − diretur per baris).
+		// Dulu qty penuh baris asal, yang sesudah pengiriman
+		// sebagian / retur sebagian selalu ditolak cek kumulatif;
+		// kini SJ tanpa items mengirim tepat sisa yang masih boleh
+		// dikirim. Tetap lewat cek kumulatif yang sama di bawah.
 		if ( $requested === null ) {
+			$remaining_net = $this->remainingQtyBySaleItem( (int) $sale['id'] );
 			$requested = [];
 			foreach ( $sale_items as $origin ) {
+				$qty = $remaining_net[ (int) $origin['id'] ] ?? 0.0;
+				if ( $qty <= 0 ) {
+					continue;
+				}
 				$requested[] = [
 					'sale_item_id' => (int) $origin['id'],
-					'qty'          => (float) $origin['qty'],
+					'qty'          => $qty,
 				];
+			}
+			if ( count( $requested ) === 0 ) {
+				throw new \InvalidArgumentException( 'Tidak ada sisa barang yang bisa dikirim untuk penjualan ini — semua qty sudah terkirim atau diretur.' );
 			}
 		}
 
@@ -516,7 +577,8 @@ class DeliveryNoteService {
 			$merged[ $sale_item_id ] = round( ( $merged[ $sale_item_id ] ?? 0.0 ) + $qty, 4 );
 		}
 
-		$shipped = $this->shippedQtyBySaleItem( (int) $sale['id'] );
+		$shipped  = $this->shippedQtyBySaleItem( (int) $sale['id'] );
+		$returned = $this->returnedQtyBySaleItem( (int) $sale['id'] );
 		$lines = [];
 		foreach ( $merged as $sale_item_id => $qty ) {
 			$origin = $sale_items[ $sale_item_id ] ?? null;
@@ -525,11 +587,15 @@ class DeliveryNoteService {
 			}
 			$sold_qty  = (float) $origin['qty'];
 			$already   = $shipped[ $sale_item_id ] ?? 0.0;
-			$remaining = round( $sold_qty - $already, 4 );
+			// T5 (0.17.15): sisa bersih mengurangi qty yang sudah
+			// diretur — barang yang sudah di-refund tidak dikirim lagi.
+			$ret_qty   = $returned[ $sale_item_id ] ?? 0.0;
+			$remaining = max( 0.0, round( $sold_qty - $already - $ret_qty, 4 ) );
 			if ( $qty > $remaining ) {
 				throw new \InvalidArgumentException(
 					"Qty kirim melebihi sisa yang bisa dikirim untuk '" . ( $origin['product_name'] ?? "Produk #{$origin['product_id']}" ) . "' — terjual " . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $sold_qty )
 					. ', sudah terkirim ' . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $already )
+					. ', sudah diretur ' . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $ret_qty )
 					. ', sisa ' . \SagaraBaja\Core\Helpers\MoneyFormat::qty( $remaining ) . '.'
 				);
 			}

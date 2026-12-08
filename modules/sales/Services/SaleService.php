@@ -41,6 +41,15 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  *    pernah melebihi subtotal + pajak, jadi grand_total tidak pernah
  *    negatif — bila diskon kasir sudah memenuhi subtotal, komponen
  *    khusus yang tersimpan adalah sisanya (bisa 0).
+ * 9. (0.17.15, K5 audit logika 8 Des 2026) Idempotensi level
+ *    checkout: pemanggil boleh menyertakan
+ *    'checkout_idempotency_key' (satu token per transaksi/keranjang,
+ *    dipakai ulang pada setiap percobaan kirim). Kunci disimpan di
+ *    sb_sales.checkout_idempotency_key (Migration_028, UNIQUE).
+ *    Pengiriman ulang dengan kunci yang sama mengembalikan dokumen
+ *    asal — tidak ada penjualan/stok/jurnal/pembayaran kedua. Ini
+ *    menutup celah retry sesudah error jaringan yang dulu hanya
+ *    dijaga di level pembayaran (C-13).
  */
 class SaleService {
 
@@ -90,13 +99,28 @@ class SaleService {
 	 *   shift_id?: int,
 	 *   discount_amount?: int,
 	 *   notes?: string,
+	 *   checkout_idempotency_key?: string,
 	 *   items: array<array{product_id:int, unit_id:int, qty:float, unit_price:int, discount_amount?:int}>
 	 * } $data
-	 * @return int ID sale baru
+	 * @return int ID sale baru (atau ID dokumen asal bila
+	 *         checkout_idempotency_key sudah tercatat — K5)
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
 	public function createDraft( array $data ): int {
+		$checkout_key = self::normalizeIdempotencyKey( $data['checkout_idempotency_key'] ?? null );
+
+		// K5 (0.17.15): replay dicek sebelum validasi — pengiriman
+		// ulang transaksi yang sama mengembalikan dokumen asal apa
+		// adanya, walau payload ulangan tidak lagi lolos validasi
+		// (mis. pelanggan dinonaktifkan sesudah transaksi pertama).
+		if ( $checkout_key !== null ) {
+			$existing = $this->findByCheckoutKey( $checkout_key );
+			if ( $existing !== null ) {
+				return (int) $existing['id'];
+			}
+		}
+
 		$this->validateHeader( $data );
 		$items = $this->validateItems( $data['items'] ?? [] );
 
@@ -120,7 +144,7 @@ class SaleService {
 			$doc_type = $data['invoice_type'] === 'resmi' ? 'invoice_resmi' : 'nota_non_resmi';
 			$doc_no   = $this->numbering->generate( $doc_type );
 
-			$ok = $this->wpdb->insert( $this->t_sales, [
+			$sale_row = [
 				'doc_number'      => $doc_no,
 				'invoice_type'    => $data['invoice_type'],
 				'sale_date'       => $data['sale_date'],
@@ -136,9 +160,28 @@ class SaleService {
 				'paid_amount'     => 0,
 				'status'          => 'draft',
 				'notes'           => $data['notes'] ?? null,
-			] );
+			];
+			// Kolom kunci hanya ditulis bila ada kunci — jalur tanpa
+			// kunci tetap jalan di DB yang belum menjalankan
+			// Migration_028 (banner penjaga skema T10 yang menegur).
+			if ( $checkout_key !== null ) {
+				$sale_row['checkout_idempotency_key'] = $checkout_key;
+			}
+			$ok = $this->wpdb->insert( $this->t_sales, $sale_row );
 
 			if ( $ok === false ) {
+				// K5: dua pengiriman bersamaan dengan kunci yang sama —
+				// yang kalah balapan kena UNIQUE KEY. Dokumen pemenang
+				// adalah dokumen transaksi ini; kembalikan itu, jangan
+				// buat yang kedua. Rollback membatalkan nomor dokumen
+				// yang sempat diambil percobaan ini.
+				if ( $checkout_key !== null && stripos( (string) $this->wpdb->last_error, 'Duplicate' ) !== false ) {
+					$existing = $this->findByCheckoutKey( $checkout_key );
+					if ( $existing !== null ) {
+						Transaction::rollback( $this->wpdb );
+						return (int) $existing['id'];
+					}
+				}
 				throw new \RuntimeException( 'Gagal membuat draft penjualan: ' . $this->wpdb->last_error );
 			}
 
@@ -344,13 +387,36 @@ class SaleService {
 	 * true — jalur back-office wp-admin (handleSalePublish) tidak
 	 * memakai shift dan tidak boleh ikut terjegal.
 	 *
+	 * K5 (0.17.15): kunci idempotensi level checkout diambil dari
+	 * $data['checkout_idempotency_key'] (atau kunci pembayaran C-13
+	 * bila hanya itu yang dikirim — POS mengirim token yang sama
+	 * untuk keduanya). Bila kunci sudah tercatat dan dokumennya
+	 * bukan draft, dokumen asal dikembalikan apa adanya TANPA
+	 * penjualan/stok/jurnal/pembayaran kedua — inilah yang membuat
+	 * retry sesudah error jaringan aman. Replay dicek sebelum
+	 * gerbang shift: transaksi yang sudah commit tetap sah
+	 * dikembalikan walau shift kasir sudah ditutup sesudahnya.
+	 * Dokumen asal yang masih draft (mis. dibuat lewat wp-admin
+	 * dengan kunci yang sama) dilanjutkan diterbitkan + dibayar.
+	 *
 	 * @param array $data Data dokumen seperti createDraft(), ditambah
 	 *                    'pos_checkout'?: bool untuk gerbang shift POS.
 	 * @param array $payment Pembayaran seperti addPayment(); amount 0
 	 *                    berarti tanpa pembayaran (mis. kasbon penuh).
-	 * @return int ID sale baru
+	 * @return int ID sale baru (atau ID dokumen asal pada replay K5)
 	 */
 	public function checkout( array $data, array $payment ): int {
+		$checkout_key = self::normalizeIdempotencyKey(
+			$data['checkout_idempotency_key'] ?? ( $payment['idempotency_key'] ?? null )
+		);
+		if ( $checkout_key !== null ) {
+			$data['checkout_idempotency_key'] = $checkout_key;
+			$existing = $this->findByCheckoutKey( $checkout_key );
+			if ( $existing !== null && ( $existing['status'] ?? '' ) !== 'draft' ) {
+				return (int) $existing['id'];
+			}
+		}
+
 		Transaction::begin( $this->wpdb );
 		try {
 			if ( ! empty( $data['pos_checkout'] ) ) {
@@ -361,6 +427,13 @@ class SaleService {
 				);
 			}
 			$sale_id = $this->createDraft( $data );
+			// Balapan dua pengiriman kunci sama: createDraft bisa
+			// mengembalikan dokumen pemenang yang sudah terbit —
+			// jangan terbitkan/bayar lagi.
+			if ( ( $this->find( $sale_id )['status'] ?? '' ) !== 'draft' ) {
+				Transaction::commit( $this->wpdb );
+				return $sale_id;
+			}
 			$this->publish( $sale_id );
 			$amount = (int) ( $payment['amount'] ?? 0 );
 			$method = $payment['method'] ?? 'tunai';
@@ -870,6 +943,22 @@ class SaleService {
 			$this->wpdb->prepare( "SELECT * FROM {$this->t_payments} WHERE sale_id = %d ORDER BY payment_date ASC", $sale_id ),
 			ARRAY_A
 		);
+	}
+
+	/**
+	 * Cari dokumen penjualan berdasarkan kunci idempotensi checkout
+	 * (K5, 0.17.15). Mengembalikan null bila kunci kosong/tidak
+	 * pernah tercatat.
+	 */
+	public function findByCheckoutKey( ?string $key ): ?array {
+		$key = self::normalizeIdempotencyKey( $key );
+		if ( $key === null ) {
+			return null;
+		}
+		return $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE checkout_idempotency_key = %s", $key ),
+			ARRAY_A
+		) ?: null;
 	}
 
 	/**

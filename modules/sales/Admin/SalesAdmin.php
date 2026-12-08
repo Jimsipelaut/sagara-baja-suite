@@ -203,6 +203,10 @@ class SalesAdmin {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		echo '<input type="hidden" name="action" value="sb_sale_draft">';
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
+		// K5 (0.17.15): satu token idempotensi per tampilan formulir —
+		// kirim ulang formulir yang sama (klik dobel / retry jaringan)
+		// mengembalikan draft asal, bukan membuat dokumen kedua.
+		echo '<input type="hidden" name="checkout_idempotency_key" value="' . esc_attr( wp_generate_uuid4() ) . '">';
 
 		// Jenis invoice
 		echo '<p><label><strong>Jenis Dokumen:</strong></label><br>';
@@ -612,6 +616,9 @@ class SalesAdmin {
 				'customer_id'     => (int) ( $_POST['customer_id'] ?? 0 ),
 				'discount_amount' => MoneyFormat::parse_post_money( $_POST['discount_amount'] ?? 0 ),
 				'notes'           => sanitize_textarea_field( $_POST['notes'] ?? '' ),
+				// K5 (0.17.15): token per tampilan formulir — kirim
+				// ulang mengembalikan draft asal.
+				'checkout_idempotency_key' => sanitize_text_field( $_POST['checkout_idempotency_key'] ?? '' ),
 				'items'           => $items,
 			] );
 			if ( ! empty( $price_overrides ) ) {

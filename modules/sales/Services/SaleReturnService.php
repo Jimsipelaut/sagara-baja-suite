@@ -79,6 +79,17 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
  * 9. Idempotensi (pola C-13): pemanggil boleh menyertakan
  *    'idempotency_key'. Pengiriman ulang dengan kunci yang sama
  *    mengembalikan ID retur yang sudah tercatat.
+ * 10. (0.17.15, K3 audit logika 8 Des 2026) Baris duplikat
+ *    sale_item_id dalam satu retur digabung dulu (per kondisi)
+ *    dan cek sisa memperhitungkan qty yang sudah diminta baris
+ *    lain dalam payload yang sama — dua baris qty penuh tidak
+ *    lagi sama-sama lolos dan menggandakan stok kembali.
+ * 11. (0.17.15, T5) Retur atas barang yang sudah terkirim tetap
+ *    boleh (barang fisik kembali ke toko dan dicek kondisinya);
+ *    yang dijaga adalah surat jalan berikutnya tidak boleh
+ *    melebihi sisa bersih terjual − terkirim − diretur (lihat
+ *    DeliveryNoteService). Void retur menolak penjualan asal
+ *    yang sudah batal — penjualan batal tidak hidup lagi.
  */
 class SaleReturnService {
 
@@ -195,6 +206,11 @@ class SaleReturnService {
 			$total = 0;
 			$gross_total = 0;
 			$share_total = 0;
+			// K3 (0.17.15): qty yang sudah diminta baris lain dalam
+			// payload yang sama ikut mengurangi sisa — baris
+			// sale_item_id yang sama dengan kondisi berbeda (baik +
+			// rusak) tidak bisa masing-masing mengambil qty penuh.
+			$requested_qty = [];
 			foreach ( $items as $item ) {
 				$sale_item_id = $item['sale_item_id'];
 				$origin = $sale_items[ $sale_item_id ] ?? null;
@@ -202,7 +218,7 @@ class SaleReturnService {
 					throw new \InvalidArgumentException( "Baris penjualan ID {$sale_item_id} bukan bagian dari penjualan {$sale['doc_number']}." );
 				}
 				$sold_qty = (float) $origin['qty'];
-				$already  = $returned_qty[ $sale_item_id ] ?? 0.0;
+				$already  = round( ( $returned_qty[ $sale_item_id ] ?? 0.0 ) + ( $requested_qty[ $sale_item_id ] ?? 0.0 ), 4 );
 				$remaining = round( $sold_qty - $already, 4 );
 				if ( $item['qty'] > $remaining ) {
 					throw new \InvalidArgumentException(
@@ -211,6 +227,7 @@ class SaleReturnService {
 						. ', sisa ' . MoneyFormat::qty( $remaining ) . '.'
 					);
 				}
+				$requested_qty[ $sale_item_id ] = round( ( $requested_qty[ $sale_item_id ] ?? 0.0 ) + $item['qty'], 4 );
 				// Nilai baris sebelum diskon header: line_total × qty
 				// retur / qty terjual (line_total sudah bersih diskon baris).
 				$gross = $sold_qty > 0
@@ -425,7 +442,12 @@ class SaleReturnService {
 
 		Transaction::begin( $this->wpdb );
 		try {
-			$retur = $this->find( $return_id );
+			// T5 (0.17.15): baris retur dikunci FOR UPDATE — dua void
+			// bersamaan tidak sama-sama membalik stok/jurnal.
+			$retur = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->t_returns} WHERE id = %d FOR UPDATE", $return_id ),
+				ARRAY_A
+			) ?: null;
 			if ( $retur === null ) {
 				throw new \RuntimeException( "Dokumen retur ID {$return_id} tidak ditemukan." );
 			}
@@ -439,6 +461,17 @@ class SaleReturnService {
 			);
 			if ( ! $sale ) {
 				throw new \RuntimeException( "Dokumen penjualan asal ID {$retur['sale_id']} tidak ditemukan." );
+			}
+
+			// T5 (0.17.15): cek status asal di dalam transaksi —
+			// penjualan yang sudah batal tidak boleh hidup lagi jadi
+			// 'terbit'/'lunas' lewat void retur. Status sah untuk
+			// void retur hanya 'terbit', 'lunas', 'diretur'.
+			if ( ! in_array( $sale['status'], [ 'terbit', 'lunas', 'diretur' ], true ) ) {
+				throw new \RuntimeException(
+					"Retur {$retur['doc_number']} tidak bisa dibatalkan — penjualan asal {$sale['doc_number']} berstatus '{$sale['status']}'"
+					. ( $sale['status'] === 'batal' ? ' (sudah dibatalkan; penjualan batal tidak bisa dihidupkan lagi lewat void retur).' : '.' )
+				);
 			}
 
 			// Balik stok: hanya item 'baik' yang dulu kembali ke stok.
@@ -656,6 +689,23 @@ class SaleReturnService {
 				'condition'    => $condition,
 			];
 		}
-		return $clean;
+
+		// K3 (0.17.15): gabung duplikat sale_item_id + kondisi yang
+		// sama (qty dijumlah) sebelum validasi sisa — pola yang sama
+		// dengan DeliveryNoteService::resolveLines. Tanpa ini dua
+		// baris qty penuh atas baris penjualan yang sama sama-sama
+		// lolos cek sisa dan stok kembali berlipat. Kondisi berbeda
+		// tetap baris terpisah (baik kembali ke stok, rusak tidak),
+		// dan cek kumulatif di create() menjaga jumlah keduanya.
+		$merged = [];
+		foreach ( $clean as $row ) {
+			$key = $row['sale_item_id'] . '|' . $row['condition'];
+			if ( isset( $merged[ $key ] ) ) {
+				$merged[ $key ]['qty'] = round( $merged[ $key ]['qty'] + $row['qty'], 4 );
+			} else {
+				$merged[ $key ] = $row;
+			}
+		}
+		return array_values( $merged );
 	}
 }
