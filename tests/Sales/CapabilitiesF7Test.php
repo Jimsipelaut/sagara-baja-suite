@@ -43,6 +43,9 @@ use SagaraBaja\Modules\Sales\Services\ShiftService;
  */
 class CapabilitiesF7Test {
     private SalesAdmin $admin;
+    // 0.17.11: checkout POS wajib shift terbuka (gerbang server) — shift
+    // kasir 1 gudang 1 dibuka di seed_pos, ID-nya dipakai payload checkout.
+    private int $shift_id = 0;
 
     public function run(): void {
         global $wpdb;
@@ -118,6 +121,7 @@ class CapabilitiesF7Test {
         ] );
         $stock = new StockService( $wpdb );
         $stock->add_stock( 1, 1, 100.0, 'initial_stock', 'SEED/F7-001', 1, 45000, 'Stok awal uji F7' );
+        $this->shift_id = ( new ShiftService( $wpdb ) )->open( 1, 1, 0 );
     }
 
     private function reset_request(): void {
@@ -166,7 +170,7 @@ class CapabilitiesF7Test {
             'invoice_type'    => $invoice_type,
             'customer_id'     => 1,
             'warehouse_id'    => 1,
-            'shift_id'        => 1,
+            'shift_id'        => $this->shift_id,
             'discount_amount' => 0,
             'payment_method'  => 'tunai',
             'paid_amount'     => 100000,

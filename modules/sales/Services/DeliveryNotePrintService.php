@@ -18,7 +18,7 @@ use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
  *   pelanggan, sejak 0.16.1) → pelanggan (kode — nama, telepon,
  *   alamat) → kotak No. Kendaraan + driver →
  *   tabel barang (Nama & Ukuran | Jumlah + satuan) + total item →
- *   keterangan → tanda tangan Penerima / Gudang / Hormat Kami
+ *   keterangan → tanda tangan Penerima / Driver / Hormat Kami
  *   (nama terang kasir penerbit).
  *
  * Kop logo: ditampilkan HANYA bila pengaturan 'store_logo' terisi
@@ -202,6 +202,10 @@ class DeliveryNotePrintService {
 		$signer = $issuer_name !== null && trim( $issuer_name ) !== ''
 			? esc_html( $issuer_name )
 			: '____________________';
+		// Blok tengah "Driver" (0.17.10, ganti "Gudang"): tidak ada jabatan
+		// Gudang di Master Jabatan — driver jabatan nyata dan namanya
+		// sudah dihitung untuk kotak kendaraan di atas.
+		$driver_signer = $driver !== '' ? $driver : '____________________';
 		$ttd_block = "
 			<div style='display:flex;justify-content:space-between;margin-top:40px'>
 				<div style='text-align:center;width:200px'>
@@ -210,9 +214,9 @@ class DeliveryNotePrintService {
 					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
 				</div>
 				<div style='text-align:center;width:200px'>
-					<p style='margin:0'>Gudang,</p>
+					<p style='margin:0'>Driver,</p>
 					<div style='height:60px'></div>
-					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
+					<p style='margin:0;border-top:1px solid #000'>( {$driver_signer} )</p>
 				</div>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Hormat Kami,</p>

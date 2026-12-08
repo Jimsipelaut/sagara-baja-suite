@@ -54,17 +54,37 @@ class PdfInvoiceService {
 	}
 
 	/**
-	 * Status pembayaran yang diturunkan dari paid_amount vs grand_total
-	 * (bukan dari kolom status dokumen).
+	 * Status pembayaran yang diturunkan dari uang nyata yang sudah
+	 * diterima vs grand_total (bukan dari kolom status dokumen).
 	 *
-	 * @return array{label:string, outstanding:int}
+	 * @param array $sale Baris dari sb_sales.
+	 * @param array|null $payments Baris dari sb_payments (bila diisi,
+	 *        uang nyata dihitung dari baris ini dengan mengabaikan
+	 *        metode 'kasbon'; bila kosong, fallback ke paid_amount).
+	 *        0.17.11 (S1): kasbon adalah janji bayar, bukan uang masuk —
+	 *        dokumen kasbon penuh berlabel BELUM BAYAR dengan sisa penuh,
+	 *        termasuk data lama yang paid_amount-nya sempat tercampur
+	 *        kasbon. Dokumen total Rp0 berlabel LUNAS (konsisten dengan
+	 *        publish() yang langsung melunaskan total 0).
+	 * @return array{label:string, outstanding:int, paid:int}
 	 */
-	public static function paymentStatus( array $sale ): array {
+	public static function paymentStatus( array $sale, ?array $payments = null ): array {
 		$total = (int) ( $sale['grand_total'] ?? 0 );
-		$paid  = (int) ( $sale['paid_amount'] ?? 0 );
-		$sisa  = max( 0, $total - $paid );
+		if ( $payments !== null && count( $payments ) > 0 ) {
+			$paid = 0;
+			foreach ( $payments as $p ) {
+				if ( ( $p['method'] ?? '' ) !== 'kasbon' ) {
+					$paid += (int) ( $p['amount'] ?? 0 );
+				}
+			}
+		} else {
+			$paid = (int) ( $sale['paid_amount'] ?? 0 );
+		}
+		$sisa = max( 0, $total - $paid );
 
-		if ( $total > 0 && $paid >= $total ) {
+		if ( $total === 0 ) {
+			$label = 'LUNAS';
+		} elseif ( $paid >= $total ) {
 			$label = 'LUNAS';
 		} elseif ( $paid > 0 ) {
 			$label = 'BAYAR SEBAGIAN';
@@ -72,7 +92,7 @@ class PdfInvoiceService {
 			$label = 'BELUM BAYAR';
 		}
 
-		return [ 'label' => $label, 'outstanding' => $sisa ];
+		return [ 'label' => $label, 'outstanding' => $sisa, 'paid' => $paid ];
 	}
 
 	/**
@@ -173,11 +193,13 @@ class PdfInvoiceService {
 
 		// ── Pembayaran (dipakai ringkasan blok 4; riwayat per baris tidak dicetak) ──
 		// ── Angka Ringkasan + Cap Status (Blok 4) ────────────────────────
-		$pay_status  = self::paymentStatus( $sale );
+		// 0.17.11: status + "Sudah Dibayar" dihitung dari baris
+		// pembayaran (kasbon diabaikan), bukan dari paid_amount mentah.
+		$pay_status  = self::paymentStatus( $sale, $payments );
 		$status_lbl  = esc_html( $pay_status['label'] );
 		$subtotal    = 'Rp ' . number_format( (int) $sale['subtotal'], 0, ',', '.' );
 		$grand_total = 'Rp ' . number_format( (int) $sale['grand_total'], 0, ',', '.' );
-		$paid        = 'Rp ' . number_format( (int) $sale['paid_amount'], 0, ',', '.' );
+		$paid        = 'Rp ' . number_format( (int) $pay_status['paid'], 0, ',', '.' );
 		$sisa        = 'Rp ' . number_format( $pay_status['outstanding'], 0, ',', '.' );
 
 		$discount_row = '';
@@ -193,6 +215,19 @@ class PdfInvoiceService {
 		// Cap status besar: hijau bila LUNAS, merah bila masih ada sisa.
 		$stamp_color = $pay_status['outstanding'] <= 0 && (int) ( $sale['grand_total'] ?? 0 ) > 0 ? '#166534' : '#b91c1c';
 		$stamp_html  = "<div class='stamp' style='border-color:{$stamp_color};color:{$stamp_color}'>{$status_lbl}</div>";
+
+		// 0.17.11 Gel.4 (S9): penjualan batal harus TERLIHAT batal di
+		// faktur — cap BATAL merah di samping cap status bayar, plus
+		// alasannya bila tercatat. Cap status bayar tetap dari uang
+		// nyata (kasbon diabaikan, Gel.1) dan tidak diubah.
+		$void_stamp_html = '';
+		if ( ( $sale['status'] ?? '' ) === 'batal' ) {
+			$void_stamp_html = "<div class='stamp' style='border-color:#b91c1c;color:#b91c1c'>BATAL</div>";
+			$void_reason = trim( (string) ( $sale['void_reason'] ?? '' ) );
+			if ( $void_reason !== '' ) {
+				$void_stamp_html .= "<p style='margin:4px 0;color:#b91c1c'><strong>Dibatalkan:</strong> " . esc_html( $void_reason ) . '</p>';
+			}
+		}
 
 		// ── Tanda Tangan ───────────────────────────────────────────────────
 		$signer = $cashier_name !== null && trim( $cashier_name ) !== ''
@@ -282,7 +317,7 @@ class PdfInvoiceService {
 
 <!-- Blok 4: ringkasan uang + cap status -->
 <div style='display:flex;justify-content:space-between;align-items:flex-start;margin-top:8px'>
-  <div>{$stamp_html}</div>
+  <div>{$stamp_html}{$void_stamp_html}</div>
   <table class='summary' style='width:300px;margin-left:auto'>
     <tr><td class='label'>Subtotal</td><td style='text-align:right'>{$subtotal}</td></tr>
     {$discount_row}

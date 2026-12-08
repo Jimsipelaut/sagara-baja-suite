@@ -751,6 +751,17 @@ class MockWPDB extends wpdb {
                     'last_period' => null,
                     'updated_at' => '2026-01-01 00:00:00',
                 ],
+                // Sesuai seed Migration_025 (sale_return, 0.17.11 Gel.3).
+                'sale_return' => [
+                    'id' => 10,
+                    'doc_type' => 'sale_return',
+                    'prefix' => 'RT-SB/',
+                    'current_number' => 0,
+                    'pad_length' => 5,
+                    'reset_period' => 'yearly',
+                    'last_period' => null,
+                    'updated_at' => '2026-01-01 00:00:00',
+                ],
             ],
             'wp_sb_categories' => [],
             'wp_sb_units' => [],
@@ -793,6 +804,9 @@ class MockWPDB extends wpdb {
             'wp_sb_employee_documents' => [],
             'wp_sb_employee_history' => [],
             'wp_sb_delivery_notes' => [],
+            'wp_sb_delivery_note_items' => [],
+            'wp_sb_sale_returns' => [],
+            'wp_sb_sale_return_items' => [],
             'wp_sb_positions' => [],
         ];
         $this->sequences =& $this->tables['wp_sb_document_sequences'];
@@ -1151,15 +1165,11 @@ class MockWPDB extends wpdb {
             return null;
         }
 
-        // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
-        if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE.*(?:id|\.id) = (\d+)/is", $query, $m ) ) {
-            $tbl = 'wp_' . $m[1];
-            $id  = (int) $m[2];
-            $row = $this->tables[ $tbl ][ $id ] ?? null;
-            return $row ? ( $output === 'ARRAY_A' ? $row : (object) $row ) : null;
-        }
-
         // Shift by cashier_user_id and warehouse_id
+        // (ShiftService::getOpenShift) — harus sebelum handler generik
+        // by-ID: 'cashier_user_id = N' ikut terbaca sebagai pola 'id = N'
+        // oleh handler generik, sehingga shift terbuka tidak pernah
+        // ditemukan (0.17.11: gerbang shift checkout memakai getOpenShift).
         if ( preg_match( "/FROM [`]?wp_sb_cashier_shifts[`]?.*WHERE cashier_user_id = (\d+) AND warehouse_id = (\d+)/is", $query, $m ) ) {
             $cid = (int) $m[1];
             $wid = (int) $m[2];
@@ -1169,6 +1179,14 @@ class MockWPDB extends wpdb {
                 }
             }
             return null;
+        }
+
+        // Generic lookup by ID: sb_customers, sb_suppliers, sb_cashier_shifts, sb_sales
+        if ( preg_match( "/FROM [`]?wp_(sb_[a-z_]+)[`]?.*WHERE.*(?:id|\.id) = (\d+)/is", $query, $m ) ) {
+            $tbl = 'wp_' . $m[1];
+            $id  = (int) $m[2];
+            $row = $this->tables[ $tbl ][ $id ] ?? null;
+            return $row ? ( $output === 'ARRAY_A' ? $row : (object) $row ) : null;
         }
 
         return null;
@@ -1494,6 +1512,19 @@ class MockWPDB extends wpdb {
             return 0;
         }
 
+        // Total stok satu produk di semua gudang (ProductRepository::
+        // applyReceiptCost — bobot rata-rata bergerak, 0.17.11 Gel.2).
+        if ( preg_match( "/SELECT COALESCE\(SUM\(qty\), 0\) FROM [`]?wp_sb_stock_balances[`]? WHERE product_id = (\d+)/i", $query, $m ) ) {
+            $pid = (int) $m[1];
+            $sum = 0.0;
+            foreach ( $this->tables['wp_sb_stock_balances'] as $row ) {
+                if ( (int) $row['product_id'] === $pid ) {
+                    $sum += (float) $row['qty'];
+                }
+            }
+            return $sum;
+        }
+
         // Stock moves sum
         if ( preg_match( "/SELECT COALESCE\(SUM\(qty_change\), 0\) FROM `wp_sb_stock_moves` WHERE product_id = (\d+) AND warehouse_id = (\d+)/i", $query, $m ) ) {
             $pid = (int) $m[1];
@@ -1547,6 +1578,20 @@ class MockWPDB extends wpdb {
             }
 
             return $vals;
+        }
+
+        // Total stok produk (semua gudang): SUM(qty) saldo
+        // (ProductRepository::applyReceiptCost — harga pokok rata-rata,
+        // 0.17.11 Gel.2).
+        if ( preg_match( "/SELECT COALESCE\(SUM\(qty\), 0\) FROM [`]?wp_sb_stock_balances[`]? WHERE product_id = (\\d+)/i", $query, $m ) ) {
+            $pid = (int) $m[1];
+            $sum = 0.0;
+            foreach ( $this->tables['wp_sb_stock_balances'] as $row ) {
+                if ( (int) ( $row['product_id'] ?? 0 ) === $pid ) {
+                    $sum += (float) ( $row['qty'] ?? 0 );
+                }
+            }
+            return $sum;
         }
 
         return [];
@@ -1721,6 +1766,57 @@ class MockWPDB extends wpdb {
             return $items;
         }
 
+        // Delivery Note Items (JOIN produk & satuan, seperti SaleService::getItems)
+        // — dipakai DeliveryNoteService::getItems (0.17.11 Gel.4).
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_note_items[`]? i\\b.*?WHERE i\\.delivery_note_id = (\\d+)/is", $query, $m ) ) {
+            $nid = (int) $m[1];
+            $items = [];
+            foreach ( $this->tables['wp_sb_delivery_note_items'] as $item ) {
+                if ( (int) $item['delivery_note_id'] === $nid ) {
+                    $p = $this->tables['wp_sb_products'][ $item['product_id'] ] ?? [];
+                    $u = $this->tables['wp_sb_units'][ $item['unit_id'] ] ?? [];
+                    $item['product_name']         = $p['name'] ?? null;
+                    $item['product_sku']          = $p['sku'] ?? null;
+                    $item['product_thickness_mm'] = $p['thickness_mm'] ?? null;
+                    $item['unit_name']            = $u['name'] ?? null;
+                    $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
+                }
+            }
+            usort( $items, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $items;
+        }
+
+        // Sale Return Items (JOIN produk & satuan, seperti SaleService::getItems)
+        if ( preg_match( "/FROM [`]?wp_sb_sale_return_items[`]? i\\b.*?WHERE i\\.return_id = (\\d+)/is", $query, $m ) ) {
+            $rid = (int) $m[1];
+            $items = [];
+            foreach ( $this->tables['wp_sb_sale_return_items'] as $item ) {
+                if ( (int) $item['return_id'] === $rid ) {
+                    $p = $this->tables['wp_sb_products'][ $item['product_id'] ] ?? [];
+                    $u = $this->tables['wp_sb_units'][ $item['unit_id'] ] ?? [];
+                    $item['product_name']         = $p['name'] ?? null;
+                    $item['product_sku']          = $p['sku'] ?? null;
+                    $item['product_thickness_mm'] = $p['thickness_mm'] ?? null;
+                    $item['unit_name']            = $u['name'] ?? null;
+                    $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
+                }
+            }
+            return $items;
+        }
+
+        // Daftar retur satu penjualan, terbaru dulu (SaleReturnService::listBySale)
+        if ( preg_match( "/FROM [`]?wp_sb_sale_returns[`]? WHERE sale_id = (\\d+) ORDER BY id DESC/i", $query, $m ) ) {
+            $sid = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_sale_returns'] as $row ) {
+                if ( (int) $row['sale_id'] === $sid ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $b )['id'] <=> (int) ( (array) $a )['id'] );
+            return $rows;
+        }
+
         // Purchase Order Items (JOIN produk & satuan, seperti SaleService::getItems)
         if ( preg_match( "/FROM [`]?wp_sb_purchase_items[`]? i\b.*?WHERE i\.po_id = (\d+)/is", $query, $m ) ) {
             $pid = (int) $m[1];
@@ -1759,6 +1855,20 @@ class MockWPDB extends wpdb {
                     $p = $this->tables['wp_sb_products'][ $item['product_id'] ] ?? [];
                     $item['product_name'] = $p['name'] ?? null;
                     $item['product_sku']  = $p['sku'] ?? null;
+                    $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
+                }
+            }
+            return $items;
+        }
+
+        // Baris tanda terima per baris PO (GoodsReceiptService::
+        // receivedNetForLine — nilai bersih yang sudah diterima,
+        // 0.17.11 Gel.2).
+        if ( preg_match( "/FROM [`]?wp_sb_goods_receipt_items[`]? WHERE po_item_id = (\d+)/i", $query, $m ) ) {
+            $pid = (int) $m[1];
+            $items = [];
+            foreach ( $this->tables['wp_sb_goods_receipt_items'] as $item ) {
+                if ( (int) $item['po_item_id'] === $pid ) {
                     $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
                 }
             }
@@ -1865,6 +1975,21 @@ class MockWPDB extends wpdb {
                 $rows = array_slice( $rows, 0, (int) $lm[1] );
             }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Surat jalan aktif satu penjualan, tertua dulu (DeliveryNoteService::listActiveBySale)
+        // — dipakai findActiveBySale (0.17.11 Gel.4: bisa lebih dari satu SJ aktif).
+        if ( preg_match( "/FROM [`]?wp_sb_delivery_notes[`]? WHERE sale_id = (\\d+) AND status = '([^']+)' ORDER BY id ASC/i", $query, $m ) ) {
+            $sid    = (int) $m[1];
+            $status = $m[2];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_delivery_notes'] as $row ) {
+                if ( (int) $row['sale_id'] === $sid && ( $row['status'] ?? '' ) === $status ) {
+                    $rows[] = $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            usort( $rows, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $rows;
         }
 
         // Surat jalan satu penjualan, terbaru dulu (DeliveryNoteService::listBySale)

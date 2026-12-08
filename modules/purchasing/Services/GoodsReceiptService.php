@@ -7,6 +7,7 @@ use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
@@ -35,6 +36,17 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    selalu 0 — penerimaan mencatat hutang, bukan membayarnya. Pembayaran
  *    hutang adalah Sprint 4 (Accounting); tidak ada metode bayar di sini.
  * 7. Semua langkah dibungkus database transaction.
+ * 8. (0.17.11 Gel.2, S3) Jurnal penerimaan memakai nilai BERSIH: diskon
+ *    baris + diskon header PO dialokasikan ke tiap baris penerimaan
+ *    (lihat calcReceiptNetAmounts), jadi Σ jurnal penerimaan satu PO
+ *    sama dengan grand_total PO bila sudah diterima penuh. Nilai bersih
+ *    tiap baris tersimpan di kolom net_amount baris tanda terima.
+ * 9. (0.17.11 Gel.2, S5) Baris item PO dikunci FOR UPDATE sebelum
+ *    dibaca-diubah (lockPoItems), jadi dua penerimaan bersamaan tidak
+ *    bisa menggandakan qty_received, stok, dan hutang.
+ * 10. (0.17.11 Gel.2, S4/C-07) Tiap baris penerimaan memperbarui harga
+ *     pokok rata-rata bergerak produk (ProductRepository::
+ *     applyReceiptCost) dari nilai bersih baris itu.
  *
  * Catatan transaksi (C-01, diperbaiki 27 Nov 2026): semua batas transaksi
  * di sini, di NumberingService, dan di StockService memakai
@@ -51,6 +63,7 @@ class GoodsReceiptService {
 	private StockService $stock;
 	private PurchaseOrderService $po_service;
 	private ?JournalService $journal;
+	private ProductRepository $products;
 
 	private string $t_receipts;
 	private string $t_receipt_items;
@@ -61,13 +74,15 @@ class GoodsReceiptService {
 		NumberingService $numbering,
 		StockService $stock,
 		PurchaseOrderService $po_service,
-		?JournalService $journal = null
+		?JournalService $journal = null,
+		?ProductRepository $products = null
 	) {
 		$this->wpdb        = $wpdb;
 		$this->numbering   = $numbering;
 		$this->stock       = $stock;
 		$this->po_service  = $po_service;
 		$this->journal     = $journal;
+		$this->products    = $products ?? new ProductRepository( $wpdb );
 		$this->t_receipts      = $wpdb->prefix . 'sb_goods_receipts';
 		$this->t_receipt_items = $wpdb->prefix . 'sb_goods_receipt_items';
 		$this->t_po_items      = $wpdb->prefix . 'sb_purchase_items';
@@ -109,8 +124,17 @@ class GoodsReceiptService {
 			if ( ! in_array( $po['status'], [ 'disetujui', 'diterima_sebagian' ], true ) ) {
 				throw new \RuntimeException( "Penerimaan hanya bisa dilakukan untuk PO berstatus 'disetujui' atau 'diterima_sebagian'. Status saat ini: {$po['status']}." );
 			}
+			// S5: kunci baris item PO SEBELUM dibaca — baca-ubah-tulis
+			// qty_received dua penerimaan bersamaan tidak boleh saling
+			// mendahului. Baris yang tidak ditemukan dilewati di sini;
+			// validasi di bawah yang menolaknya sebagai baris asing.
+			$this->lockPoItems( array_column( $items, 'po_item_id' ) );
 			$po_items = $this->indexPoItems( $this->po_service->getItems( $po_id ) );
 			$clean    = $this->validateReceiptItems( $items, $po_items );
+			// S3: nilai bersih tiap baris (setelah diskon baris + diskon
+			// header) dihitung SEKALI dari keadaan sebelum mutasi —
+			// dipakai baris tanda terima, jurnal, dan harga pokok.
+			$nets = $this->calcReceiptNetAmounts( $po, $po_items, $clean );
 
 			$receipt_no   = $this->numbering->generate( 'goods_receipt' );
 			$receipt_date = current_time( 'mysql' );
@@ -137,13 +161,14 @@ class GoodsReceiptService {
 					'product_id'  => (int) $po_item['product_id'],
 					'qty_received' => $line['qty_received'],
 					'unit_cost'   => (int) $po_item['unit_cost'],
+					'net_amount'  => $nets[ $line['po_item_id'] ],
 				] );
 				if ( $ok === false ) {
 					throw new \RuntimeException( 'Gagal mencatat baris tanda terima: ' . $this->wpdb->last_error );
 				}
 
 				// Stok bertambah tepat satu kali per baris, lewat StockService.
-				$this->stock->add_stock(
+				$added = $this->stock->add_stock(
 					(int) $po_item['product_id'],
 					(int) $po['warehouse_id'],
 					(float) $line['qty_received'],
@@ -154,6 +179,18 @@ class GoodsReceiptService {
 					'Penerimaan PO ' . $po['doc_number'],
 					$received_by
 				);
+
+				// S4/C-07: harga pokok rata-rata bergerak diperbarui dari
+				// nilai bersih baris ini (per satuan dasar). Gagal di sini
+				// membatalkan seluruh penerimaan (transaksi yang sama).
+				$base_qty = (float) ( $added['qty_added'] ?? 0 );
+				if ( $base_qty > 0 ) {
+					$this->products->applyReceiptCost(
+						(int) $po_item['product_id'],
+						$nets[ $line['po_item_id'] ],
+						$base_qty
+					);
+				}
 
 				$new_received = (float) $po_item['qty_received'] + (float) $line['qty_received'];
 				$this->wpdb->update(
@@ -178,14 +215,16 @@ class GoodsReceiptService {
 			);
 
 			// Jurnal otomatis: persediaan bertambah, hutang usaha
-			// bertambah sebesar nilai penerimaan tanda terima ini
-			// (Σ qty_received × unit_cost per baris, dibulatkan per baris
-			// ke integer Rupiah). Kegagalan jurnal sengaja dibiarkan
-			// meledak — seluruh penerimaan ikut rollback.
+			// bertambah sebesar nilai BERSIH penerimaan tanda terima ini
+			// (Σ net_amount per baris — sudah dikurangi diskon baris dan
+			// diskon header). Bila PO sudah diterima penuh, Σ seluruh
+			// jurnal penerimaan PO ini sama dengan grand_total PO.
+			// Kegagalan jurnal sengaja dibiarkan meledak — seluruh
+			// penerimaan ikut rollback.
 			if ( $this->journal !== null ) {
 				$total = 0;
 				foreach ( $clean as $line ) {
-					$total += (int) round( (float) $line['qty_received'] * (int) $po_items[ $line['po_item_id'] ]['unit_cost'] );
+					$total += $nets[ $line['po_item_id'] ];
 				}
 				if ( $total > 0 ) {
 					$this->journal->post(
@@ -253,6 +292,141 @@ class GoodsReceiptService {
 			throw new \RuntimeException( "PO ID {$po_id} tidak ditemukan." );
 		}
 		return $po;
+	}
+
+	/**
+	 * Kunci baris item PO dengan row lock (S5). Dipanggil SEBELUM baris
+	 * dibaca, dalam urutan ID menaik agar dua transaksi yang mengunci
+	 * baris yang sama tidak deadlock. Baris yang tidak ada dilewati —
+	 * validasi di bawah yang menolaknya sebagai baris asing.
+	 *
+	 * @param array<int, mixed> $po_item_ids
+	 */
+	private function lockPoItems( array $po_item_ids ): void {
+		$ids = [];
+		foreach ( $po_item_ids as $id ) {
+			$id = (int) $id;
+			if ( $id > 0 ) {
+				$ids[ $id ] = true;
+			}
+		}
+		ksort( $ids, SORT_NUMERIC );
+		foreach ( array_keys( $ids ) as $id ) {
+			$this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->t_po_items} WHERE id = %d FOR UPDATE", $id ),
+				ARRAY_A
+			);
+		}
+	}
+
+	/**
+	 * Alokasi diskon header PO ke tiap baris, proporsional terhadap
+	 * line_total (S3). Metode murni — bisa dites tanpa database.
+	 * Baris terakhir mendapat sisa, jadi Σ alokasi PASTI sama dengan
+	 * diskon header (pembulatan per baris memakai floor agar sisa
+	 * baris terakhir tidak pernah negatif).
+	 *
+	 * @param array<int, int> $line_totals line_total per ID baris PO
+	 * @return array<int, int> bagian diskon header per ID baris PO
+	 */
+	public static function allocateHeaderDiscount( array $line_totals, int $header_discount ): array {
+		$shares = [];
+		foreach ( $line_totals as $id => $total ) {
+			$shares[ $id ] = 0;
+		}
+		if ( $header_discount <= 0 ) {
+			return $shares;
+		}
+		$subtotal = array_sum( $line_totals );
+		if ( $subtotal <= 0 ) {
+			return $shares;
+		}
+		$allocated = 0;
+		$last_id   = array_key_last( $line_totals );
+		foreach ( $line_totals as $id => $total ) {
+			if ( $id === $last_id ) {
+				$shares[ $id ] = $header_discount - $allocated;
+			} else {
+				$shares[ $id ] = (int) floor( $header_discount * (int) $total / $subtotal );
+				$allocated    += $shares[ $id ];
+			}
+		}
+		return $shares;
+	}
+
+	/**
+	 * Nilai bersih tiap baris penerimaan ini (S3).
+	 *   nilai bersih baris = line_total − bagian diskon header,
+	 *   diambil proporsional dari kuantitas yang diterima kali ini.
+	 * Bila penerimaan ini melengkapi baris (kumulatif = qty_ordered),
+	 * dipakai SISA bersih (nilai bersih baris − yang sudah diterima)
+	 * agar Σ seluruh penerimaan baris itu PERSIS sama dengan nilai
+	 * bersih barisnya — pembulatan per penerimaan tidak boleh
+	 * menggeser total hutang walau 1 Rupiah. Hasil dijepit ke
+	 * [0, sisa bersih] supaya tidak pernah melebihi sisa.
+	 *
+	 * @param array<int, array{po_item_id:int, qty_received:float}> $clean
+	 * @return array<int, int> net_amount per ID baris PO
+	 */
+	private function calcReceiptNetAmounts( array $po, array $po_items, array $clean ): array {
+		$line_totals = [];
+		foreach ( $po_items as $id => $item ) {
+			$line_totals[ $id ] = isset( $item['line_total'] )
+				? (int) $item['line_total']
+				: (int) round( (float) $item['qty_ordered'] * (int) $item['unit_cost'] ) - (int) ( $item['discount_amount'] ?? 0 );
+		}
+		$shares = self::allocateHeaderDiscount( $line_totals, (int) $po['discount_amount'] );
+
+		$nets = [];
+		foreach ( $clean as $line ) {
+			$po_item        = $po_items[ $line['po_item_id'] ];
+			$line_net_total = $line_totals[ $line['po_item_id'] ] - $shares[ $line['po_item_id'] ];
+			$already_net    = $this->receivedNetForLine(
+				(int) $line['po_item_id'],
+				$line_net_total,
+				(float) $po_item['qty_ordered'],
+				(float) $po_item['qty_received']
+			);
+			$remaining_net = $line_net_total - $already_net;
+			$new_cumulative = (float) $po_item['qty_received'] + (float) $line['qty_received'];
+			if ( round( $new_cumulative - (float) $po_item['qty_ordered'], 4 ) >= 0 ) {
+				$net = $remaining_net;
+			} else {
+				$net = (int) round( $line_net_total * (float) $line['qty_received'] / (float) $po_item['qty_ordered'] );
+			}
+			$nets[ $line['po_item_id'] ] = max( 0, min( $net, $remaining_net ) );
+		}
+		return $nets;
+	}
+
+	/**
+	 * Nilai bersih yang SUDAH diterima untuk satu baris PO (Σ net_amount
+	 * tanda terima sebelumnya). Baris lama sebelum 0.17.11 tidak punya
+	 * net_amount (NULL) — untuk baris itu dipakai perkiraan
+	 * proporsional dari nilai bersih barisnya, supaya PO lama yang
+	 * diterima sebagian tetap dihitung dengan benar.
+	 */
+	private function receivedNetForLine( int $po_item_id, int $line_net_total, float $qty_ordered, float $qty_received_before ): int {
+		$rows = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare( "SELECT * FROM {$this->t_receipt_items} WHERE po_item_id = %d", $po_item_id ),
+			ARRAY_A
+		);
+		$has_legacy = false;
+		$sum        = 0;
+		foreach ( $rows as $row ) {
+			if ( ! isset( $row['net_amount'] ) || $row['net_amount'] === null ) {
+				$has_legacy = true;
+			} else {
+				$sum += (int) $row['net_amount'];
+			}
+		}
+		if ( $has_legacy ) {
+			if ( $qty_ordered <= 0 ) {
+				return 0;
+			}
+			return (int) round( $line_net_total * $qty_received_before / $qty_ordered );
+		}
+		return $sum;
 	}
 
 	/**

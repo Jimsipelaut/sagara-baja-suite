@@ -61,6 +61,10 @@ class MarketingPoPrintTest {
 			10 => [ 'display_name' => 'Rina Marketing', 'user_login' => 'rina', 'roles' => [ Roles::ROLE_MARKETING ] ],
 			11 => [ 'display_name' => 'Andi Admin', 'user_login' => 'andi', 'roles' => [ Roles::ROLE_ADMIN ] ],
 			12 => [ 'display_name' => 'Budi Marketing', 'user_login' => 'budi', 'roles' => [ Roles::ROLE_MARKETING ] ],
+			// 13 = admin kedua — dipakai sebagai penyetuju bila pembuatnya
+			// 11, supaya fixture tidak melanggar M7 (0.17.11 Gel.2):
+			// penyetuju PO harus berbeda dari pembuatnya.
+			13 => [ 'display_name' => 'Sari Admin', 'user_login' => 'sari', 'roles' => [ Roles::ROLE_ADMIN ] ],
 		];
 	}
 
@@ -191,7 +195,9 @@ class MarketingPoPrintTest {
 	}
 
 	private function test_designated_marketing_when_neither_actor(): void {
-		$po   = $this->make_po( 11, 11 );
+		// Pembuat 11 (Admin) + penyetuju 13 (Admin kedua): bukan
+		// keduanya Marketing, dan penyetuju ≠ pembuat (aturan M7).
+		$po   = $this->make_po( 11, 13 );
 		$name = PoPrintService::marketingNameForPo( $po );
 		assert( $name === 'Marketing', "Bukan pembuat/penyetuju: pakai user Marketing yang ditunjuk (ID terkecil, 10 sebelum 12) — tanpa karyawan tertaut tampil 'Marketing'. Dapat: " . var_export( $name, true ) );
 		echo "  [PASS] test_designated_marketing_when_neither_actor\n";
@@ -201,8 +207,11 @@ class MarketingPoPrintTest {
 		// Hanya admin yang terdaftar — tidak ada pemegang sb_marketing.
 		$GLOBALS['_mock_users'] = [
 			11 => [ 'display_name' => 'Andi Admin', 'user_login' => 'andi', 'roles' => [ Roles::ROLE_ADMIN ] ],
+			13 => [ 'display_name' => 'Sari Admin', 'user_login' => 'sari', 'roles' => [ Roles::ROLE_ADMIN ] ],
 		];
-		$po   = $this->make_po( 11, 11 );
+		// Pembuat 11 + penyetuju 13 (keduanya Admin, penyetuju ≠
+		// pembuat — aturan M7): tidak ada pemegang sb_marketing.
+		$po   = $this->make_po( 11, 13 );
 		$name = PoPrintService::marketingNameForPo( $po );
 		assert( $name === null, 'Tanpa user Marketing sama sekali resolver harus null (garis kosong, bukan nama karangan). Dapat: ' . var_export( $name, true ) );
 
@@ -266,7 +275,8 @@ class MarketingPoPrintTest {
 		assert( $name === 'Rina Wijaya', "Pembuat Marketing yang tertaut harus tampil nama karyawannya. Dapat: " . var_export( $name, true ) );
 
 		// Bukan pelaku: user yang ditunjuk (ID terkecil, 10) tertaut.
-		$po   = $this->make_po( 11, 11 );
+		// Pembuat 11 + penyetuju 13 (Admin, penyetuju ≠ pembuat — M7).
+		$po   = $this->make_po( 11, 13 );
 		$name = PoPrintService::marketingNameForPo( $po );
 		assert( $name === 'Rina Wijaya', "User Marketing yang ditunjuk dan tertaut harus tampil nama karyawannya. Dapat: " . var_export( $name, true ) );
 

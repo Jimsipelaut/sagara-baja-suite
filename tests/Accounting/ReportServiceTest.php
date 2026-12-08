@@ -28,22 +28,29 @@ use SagaraBaja\Modules\Sales\Services\SaleService;
  *   2. Bayar hutang tunai Rp 200.000 (SupplierPaymentService)
  *      → Dr Hutang Usaha / Cr Kas 200.000.
  *   3. Penjualan terbit 20 × Rp 50.000 = Rp 1.000.000 (SaleService)
- *      → Dr Piutang / Cr Penjualan 1.000.000 (tanpa jurnal HPP).
+ *      → Dr Piutang / Cr Penjualan 1.000.000, ditambah jurnal HPP
+ *      (0.17.11 Gel.2: 20 × harga pokok rata-rata 50.000 = 1.000.000)
+ *      → Dr HPP 5101 / Cr Persediaan 1.000.000.
  *   4. Terima pembayaran tunai Rp 600.000 (SaleService::addPayment)
  *      → Dr Kas / Cr Piutang 600.000.
  *   5. Biaya operasional kas Rp 250.000 ke 5103 (ExpenseService)
  *      → Dr Beban Operasional / Cr Kas 250.000.
  *
  * Hasil yang harus terbukti di laporan:
- *   Laba rugi : pendapatan 1.000.000, beban 250.000, laba 750.000.
- *   Neraca    : balance; Persediaan 450.000, Piutang 400.000,
- *               Kas 150.000 (600−200−250 ribu), Hutang 250.000,
- *               total aset 1.000.000 = hutang 250.000 + laba 750.000.
+ *   Laba rugi : pendapatan 1.000.000, HPP 1.000.000, laba kotor 0,
+ *               beban lain 250.000, total beban 1.250.000, laba −250.000.
+ *   Neraca    : balance; Persediaan −550.000 (450.000 GR − 1.000.000
+ *               HPP — artefak skenario: stok awal 100 batang tidak
+ *               punya nilai jurnal, jadi HPP mengkredit 1104 melebihi
+ *               debit GR; lihat catatan di test_balance_sheet),
+ *               Piutang 400.000, Kas 150.000 (600−200−250 ribu),
+ *               Hutang 250.000, total aset 0 = hutang 250.000 + laba
+ *               −250.000.
  *   Arus kas  : sale_payment +600.000, supplier_payment −200.000,
  *               manual_expense −250.000, saldo akhir 150.000, awal 0.
  *   Buku besar Kas: 3 baris, saldo berjalan akhir = saldo Kas 150.000.
  *   Sesudah tutup periode: neraca tetap balance, laba berjalan 0,
- *   Laba Ditahan 750.000.
+ *   Laba Ditahan −250.000.
  */
 class ReportServiceTest {
 	private NumberingService $numbering;
@@ -181,10 +188,14 @@ class ReportServiceTest {
 		assert( $this->entryAmount( $is['revenues'], '4101' ) === 1000000, 'Pendapatan Penjualan harus 1000000. Dapat: ' . var_export( $this->entryAmount( $is['revenues'], '4101' ), true ) . '.' );
 		assert( count( $is['revenues'] ) === 1, 'Hanya akun Penjualan yang boleh tampil di pendapatan.' );
 		assert( $is['total_revenue'] === 1000000, 'Total pendapatan harus 1000000.' );
+		// 0.17.11 Gel.2: HPP kini terjurnal (20 × 50000) dan tampil di beban.
+		assert( $this->entryAmount( $is['expenses'], '5101' ) === 1000000, 'HPP harus 1000000 (20 × harga pokok rata-rata 50000).' );
 		assert( $this->entryAmount( $is['expenses'], '5103' ) === 250000, 'Beban Operasional harus 250000.' );
-		assert( count( $is['expenses'] ) === 1, 'Hanya Beban Operasional yang boleh tampil di beban (HPP belum terjurnal).' );
-		assert( $is['total_expense'] === 250000, 'Total beban harus 250000.' );
-		assert( $is['net_profit'] === 750000, 'Laba bersih harus 750000 (1000000 − 250000). Dapat: ' . $is['net_profit'] . '.' );
+		assert( count( $is['expenses'] ) === 2, 'Beban harus berisi HPP + Beban Operasional.' );
+		assert( $is['total_cogs'] === 1000000, 'Total HPP harus 1000000.' );
+		assert( $is['gross_profit'] === 0, 'Laba kotor harus 0 (1000000 − 1000000). Dapat: ' . $is['gross_profit'] . '.' );
+		assert( $is['total_expense'] === 1250000, 'Total beban harus 1250000 (1000000 HPP + 250000 operasional).' );
+		assert( $is['net_profit'] === -250000, 'Laba bersih harus −250000 (1000000 − 1250000). Dapat: ' . $is['net_profit'] . '.' );
 		echo "  [PASS] test_income_statement\n";
 	}
 
@@ -194,14 +205,20 @@ class ReportServiceTest {
 		$bs = $this->reports->balanceSheet( $this->today );
 
 		assert( $bs['balanced'] === true, 'Neraca skenario harus balance.' );
-		assert( $this->entryAmount( $bs['assets'], '1104' ) === 450000, 'Persediaan harus 450000.' );
+		// 0.17.11 Gel.2: Persediaan dikredit HPP 1000000, padahal debit
+		// GR-nya hanya 450000 — selisih 550000 adalah nilai stok awal
+		// 100 batang yang tidak pernah dijurnal (stok awal masuk lewat
+		// kartu stok saja, tanpa jurnal nilai). Di pemakaian nyata,
+		// stok awal/opname perlu jurnal penyesuaian nilai agar saldo
+		// Persediaan tidak negatif; dicatat sebagai batasan di PROGRESS.
+		assert( $this->entryAmount( $bs['assets'], '1104' ) === -550000, 'Persediaan harus −550000 (450000 GR − 1000000 HPP). Dapat: ' . var_export( $this->entryAmount( $bs['assets'], '1104' ), true ) . '.' );
 		assert( $this->entryAmount( $bs['assets'], '1103' ) === 400000, 'Piutang harus 400000 (1000000 − 600000).' );
 		assert( $this->entryAmount( $bs['assets'], '1101' ) === 150000, 'Kas harus 150000 (600000 − 200000 − 250000). Dapat: ' . var_export( $this->entryAmount( $bs['assets'], '1101' ), true ) . '.' );
-		assert( $bs['total_assets'] === 1000000, 'Total aset harus 1000000 (450000 + 400000 + 150000).' );
+		assert( $bs['total_assets'] === 0, 'Total aset harus 0 (−550000 + 400000 + 150000).' );
 		assert( $this->entryAmount( $bs['liabilities'], '2101' ) === 250000, 'Hutang Usaha harus 250000 (450000 − 200000).' );
 		assert( $bs['total_liabilities'] === 250000, 'Total hutang harus 250000.' );
-		assert( $bs['current_earnings'] === 750000, 'Laba periode berjalan harus 750000.' );
-		assert( $bs['total_equity'] === 750000, 'Total modal harus 750000 (modal akun 0 + laba berjalan 750000).' );
+		assert( $bs['current_earnings'] === -250000, 'Laba periode berjalan harus −250000.' );
+		assert( $bs['total_equity'] === -250000, 'Total modal harus −250000 (modal akun 0 + laba berjalan −250000).' );
 		assert( $bs['total_assets'] === $bs['total_liabilities'] + $bs['total_equity'], 'Aset harus sama dengan hutang + modal.' );
 		echo "  [PASS] test_balance_sheet\n";
 	}
@@ -250,9 +267,9 @@ class ReportServiceTest {
 		$bs = $this->reports->balanceSheet( $this->today );
 		assert( $bs['balanced'] === true, 'Neraca sesudah tutup periode harus tetap balance.' );
 		assert( $bs['current_earnings'] === 0, 'Laba periode berjalan harus 0 sesudah penutupan — laba sudah pindah ke Laba Ditahan, tidak dobel.' );
-		assert( $this->entryAmount( $bs['equities'], '3102' ) === 750000, 'Laba Ditahan harus 750000 sesudah penutupan.' );
-		assert( $bs['total_equity'] === 750000, 'Total modal harus tetap 750000 sesudah penutupan.' );
-		assert( $bs['total_assets'] === 1000000, 'Total aset tidak boleh berubah oleh penutupan.' );
+		assert( $this->entryAmount( $bs['equities'], '3102' ) === -250000, 'Laba Ditahan harus −250000 sesudah penutupan.' );
+		assert( $bs['total_equity'] === -250000, 'Total modal harus tetap −250000 sesudah penutupan.' );
+		assert( $bs['total_assets'] === 0, 'Total aset tidak boleh berubah oleh penutupan.' );
 		echo "  [PASS] test_balance_sheet_after_close\n";
 	}
 }

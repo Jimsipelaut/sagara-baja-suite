@@ -41,6 +41,7 @@ class PurchaseOrderService {
 
 	private string $t_pos;
 	private string $t_items;
+	private string $t_receipt_items;
 
 	public function __construct(
 		\wpdb $wpdb,
@@ -52,6 +53,7 @@ class PurchaseOrderService {
 		$this->suppliers = $suppliers;
 		$this->t_pos     = $wpdb->prefix . 'sb_purchase_orders';
 		$this->t_items   = $wpdb->prefix . 'sb_purchase_items';
+		$this->t_receipt_items = $wpdb->prefix . 'sb_goods_receipt_items';
 	}
 
 	// ── Buat Dokumen ─────────────────────────────────────────────────────────
@@ -219,6 +221,15 @@ class PurchaseOrderService {
 				throw new \RuntimeException( "Hanya draft yang bisa disetujui. Status saat ini: {$po['status']}." );
 			}
 
+			// 0.17.11 Gel.2 (M7): penyetuju PO harus BERBEDA dari pembuat
+			// — pembuat tidak boleh menyetujui PO buatannya sendiri
+			// (pemisahan tugas). PO lama tanpa pembuat tercatat
+			// (created_by 0) tetap bisa disetujui siapa pun.
+			$created_by = (int) ( $po['created_by'] ?? 0 );
+			if ( $created_by > 0 && $approved_by > 0 && $approved_by === $created_by ) {
+				throw new \RuntimeException( 'Penyetuju PO harus berbeda dari pembuat PO — pembuat tidak boleh menyetujui PO buatannya sendiri.' );
+			}
+
 			$this->wpdb->update( $this->t_pos, [ 'status' => 'disetujui', 'approved_by' => $approved_by ], [ 'id' => $po_id ] );
 
 			// C-05: jejak persetujuan PO di audit log (sebelumnya tidak ada
@@ -324,6 +335,65 @@ class PurchaseOrderService {
 			throw new \RuntimeException( "PO ID {$po_id} tidak ditemukan." );
 		}
 		return (int) $po['grand_total'] - (int) $po['paid_amount'];
+	}
+
+	/**
+	 * Nilai barang yang SUDAH DITERIMA atas PO ini, bersih setelah
+	 * diskon (0.17.11 Gel.2, S3/M7) — batas atas pembayaran hutang.
+	 * Dijumlah dari net_amount tiap baris tanda terima. Baris lama
+	 * sebelum 0.17.11 tidak punya net_amount (NULL): untuk PO itu
+	 * dipakai perkiraan proporsional grand_total × (nilai kotor
+	 * diterima / nilai kotor dipesan) — untuk PO yang sudah diterima
+	 * penuh hasilnya PERSIS grand_total. Bila tidak ada penerimaan
+	 * sama sekali, hasilnya 0.
+	 */
+	public function getReceivedNetValue( int $po_id ): int {
+		$po = $this->find( $po_id );
+		if ( ! $po ) {
+			throw new \RuntimeException( "PO ID {$po_id} tidak ditemukan." );
+		}
+		$items = $this->getItems( $po_id );
+
+		$net_sum        = 0;
+		$has_legacy     = false;
+		$received_gross = 0;
+		foreach ( $this->getReceipts( $po_id ) as $receipt ) {
+			foreach ( $this->getReceiptItemsForReceipt( (int) $receipt['id'] ) as $row ) {
+				$received_gross += (int) round( (float) $row['qty_received'] * (int) $row['unit_cost'] );
+				if ( ! isset( $row['net_amount'] ) || $row['net_amount'] === null ) {
+					$has_legacy = true;
+				} else {
+					$net_sum += (int) $row['net_amount'];
+				}
+			}
+		}
+		if ( ! $has_legacy ) {
+			return $net_sum;
+		}
+		$ordered_gross = 0;
+		foreach ( $items as $item ) {
+			$ordered_gross += (int) round( (float) $item['qty_ordered'] * (int) $item['unit_cost'] );
+		}
+		if ( $ordered_gross <= 0 ) {
+			return 0;
+		}
+		return (int) round( (int) $po['grand_total'] * $received_gross / $ordered_gross );
+	}
+
+	/**
+	 * Baris satu tanda terima (dipakai getReceivedNetValue).
+	 */
+	private function getReceiptItemsForReceipt( int $receipt_id ): array {
+		return (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT i.*, p.name AS product_name, p.sku AS product_sku
+				 FROM {$this->t_receipt_items} i
+				 LEFT JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id
+				 WHERE i.receipt_id = %d",
+				$receipt_id
+			),
+			ARRAY_A
+		);
 	}
 
 	// ── Helper Privat ─────────────────────────────────────────────────────────

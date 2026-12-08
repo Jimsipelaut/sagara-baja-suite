@@ -177,6 +177,14 @@ class Fase3FrontendTest {
 		$po = $this->po_service()->find( $this->po_id );
 		assert( (int) $po['grand_total'] === 200000, 'Total PO setelah ubah harus 4 × 50.000 = 200.000. Dapat: ' . $po['grand_total'] );
 
+		// 0.17.11 Gel.2 (M7): penyetuju PO harus berbeda dari pembuat.
+		// Stub get_current_user_id() selalu 1, jadi processPoSave
+		// mencatat created_by = 1 dan processPoApprove juga memakai
+		// user 1 — fixture ini menandai PO dibuat rekan lain (10)
+		// supaya persetujuan oleh user login (1) sah.
+		global $wpdb;
+		$wpdb->update( $wpdb->prefix . 'sb_purchase_orders', [ 'created_by' => 10 ], [ 'id' => $this->po_id ] );
+
 		PurchasingFrontend::processPoApprove( [ 'po_id' => $this->po_id ] );
 		$po = $this->po_service()->find( $this->po_id );
 		assert( $po['status'] === 'disetujui', 'PO harus disetujui lewat processPoApprove.' );

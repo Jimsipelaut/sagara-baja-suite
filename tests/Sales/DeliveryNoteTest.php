@@ -62,7 +62,7 @@ class DeliveryNoteServiceTest {
 
 		$this->test_create_from_published_sale();
 		$this->test_numbering_unique_and_sequential();
-		$this->test_second_active_rejected();
+		$this->test_second_full_rejected_when_nothing_remaining();
 		$this->test_create_from_draft_rejected();
 		$this->test_create_from_void_sale_rejected();
 		$this->test_create_from_missing_sale_rejected();
@@ -86,6 +86,10 @@ class DeliveryNoteServiceTest {
 	private function makePublishedSale(): int {
 		$id = $this->sales->createDraft( $this->base_data() );
 		$this->sales->publish( $id );
+		// 0.17.11 Gel.4: SJ atas penjualan 'terbit' yang belum lunas
+		// hanya untuk Kasbon/Mitra — penjualan uji ini Kasbon penuh
+		// (4 × 50.000 = 200.000), jadi gerbang mengizinkan.
+		$this->sales->addPayment( $id, [ 'method' => 'kasbon', 'amount' => 200000, 'created_by' => 1 ] );
 		return $id;
 	}
 
@@ -111,14 +115,18 @@ class DeliveryNoteServiceTest {
 		echo "  [PASS] test_numbering_unique_and_sequential\n";
 	}
 
-	private function test_second_active_rejected(): void {
+	private function test_second_full_rejected_when_nothing_remaining(): void {
+		// 0.17.11 Gel.4: bukan lagi "maksimal satu SJ aktif" — SJ
+		// kedua DITOLAK di sini karena SJ pertama sudah memuat
+		// SELURUH isi penjualan (sisa 0), bukan karena sudah ada SJ
+		// aktif. Pesan harus menyebut sisa yang bisa dikirim.
 		try {
 			$this->notes->create( $this->published_sale, [], 1 );
-			assert( false, 'Surat jalan aktif kedua untuk penjualan yang sama harus ditolak.' );
-		} catch ( \RuntimeException $e ) {
-			assert( str_contains( $e->getMessage(), 'sudah punya surat jalan aktif' ), 'Pesan harus menyebut surat jalan aktif yang ada.' );
+			assert( false, 'Surat jalan kedua atas penjualan yang sudah terkirim penuh harus ditolak.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( str_contains( $e->getMessage(), 'sisa' ), 'Pesan harus menyebut sisa yang bisa dikirim. Dapat: ' . $e->getMessage() );
 		}
-		echo "  [PASS] test_second_active_rejected\n";
+		echo "  [PASS] test_second_full_rejected_when_nothing_remaining\n";
 	}
 
 	private function test_create_from_draft_rejected(): void {
@@ -254,7 +262,9 @@ class DeliveryNotePrintServiceTest {
 		assert( str_contains( $html, 'Tebal 1,2 mm' ) && str_contains( $html, '(Biru)' ), 'Ketebalan + warna kategori harus tampil seperti FKP.' );
 		assert( str_contains( $html, '4 Batang' ), 'Jumlah + satuan harus tampil sebagai nilai aktual (0.16.1: bukan "4,00").' );
 		assert( str_contains( $html, 'PENGAMBILAN BARANG' ), 'Keterangan harus tampil.' );
-		assert( str_contains( $html, 'Penerima' ) && str_contains( $html, 'Gudang' ) && str_contains( $html, 'Hormat Kami' ), 'Tanda tangan harus 3 pihak: Penerima, Gudang, Hormat Kami.' );
+		assert( str_contains( $html, 'Penerima' ) && str_contains( $html, 'Driver' ) && str_contains( $html, 'Hormat Kami' ) && ! str_contains( $html, 'Gudang' ), 'Tanda tangan harus 3 pihak: Penerima, Driver, Hormat Kami (tanpa Gudang).' );
+		assert( str_contains( $html, '( Aziz )' ), 'Nama terang driver harus tercetak di blok Driver.' );
+		assert( substr_count( $html, '____________________' ) === 1, 'Hanya blok Penerima yang garis kosong bila driver + penerbit terisi.' );
 		assert( str_contains( $html, '( Dita )' ), 'Nama terang penerbit harus tercetak di Hormat Kami.' );
 		assert( ! str_contains( $html, '<img' ), 'Tanpa pengaturan logo, kop tidak boleh memuat gambar.' );
 		echo "  [PASS] test_render_delivery_note_blocks\n";
@@ -277,6 +287,8 @@ class DeliveryNotePrintServiceTest {
 		$this->test_driver_name_falls_back_to_driver_label_when_employee_missing();
 		$this->test_driver_name_null_without_driver();
 		$this->test_two_notes_keep_their_own_drivers();
+		$this->test_signature_driver_blank_without_driver();
+		$this->test_signature_driver_label_when_employee_missing();
 	}
 
 	private function seedDriver( int $id, string $name ): void {
@@ -423,5 +435,26 @@ class DeliveryNotePrintServiceTest {
 		assert( $this->renderNote( $note_a ) === $html_a, 'Cetak ulang surat jalan A harus identik (nama tidak boleh berubah).' );
 		assert( $this->renderNote( $note_b ) === $html_b, 'Cetak ulang surat jalan B harus identik (nama tidak boleh berubah).' );
 		echo "  [PASS] test_two_notes_keep_their_own_drivers\n";
+	}
+
+	private function test_signature_driver_blank_without_driver(): void {
+		$note = $this->noteFixtures()['note'];
+		$note['driver_name']        = '';
+		$note['driver_employee_id'] = 0;
+		$note['vehicle_no']         = 'B 1234 CD';
+		$html = $this->renderNote( $note );
+		assert( str_contains( $html, 'Driver,' ), 'Blok tengah harus berlabel Driver meski tanpa driver.' );
+		assert( substr_count( $html, '____________________' ) === 2, 'Tanpa driver, blok Penerima + Driver sama-sama garis kosong.' );
+		assert( str_contains( $html, 'No. Kendaraan: B 1234 CD' ) && ! str_contains( $html, 'Driver: ' ), 'Kotak kendaraan tanpa driver tidak boleh memuat nama driver.' );
+		echo "  [PASS] test_signature_driver_blank_without_driver\n";
+	}
+
+	private function test_signature_driver_label_when_employee_missing(): void {
+		$note = $this->noteFixtures()['note'];
+		$note['driver_name']        = '';
+		$note['driver_employee_id'] = 999;
+		$html = $this->renderNote( $note );
+		assert( str_contains( $html, '( Driver )' ), 'Karyawan driver hilang: blok Driver harus tampil label jabatan "Driver".' );
+		echo "  [PASS] test_signature_driver_label_when_employee_missing\n";
 	}
 }

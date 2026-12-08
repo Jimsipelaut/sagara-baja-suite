@@ -1071,7 +1071,11 @@ class PosFrontend {
 			const method = document.getElementById('pos-payment-method').value;
 			let paid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
 
-			if (method !== 'tunai' && paid === 0) {
+			// 0.17.11 (S1): hanya transfer/QRIS yang otomatis lunas bila
+			// nominal dikosongkan. Kasbon dibiarkan 0 — kasbon adalah
+			// piutang, bukan uang masuk; dokumen terbit sebagai 'terbit'
+			// dengan sisa penuh.
+			if ( ( method === 'transfer' || method === 'qris' ) && paid === 0 ) {
 				paid = grand; // default otomatis lunas untuk transfer / qris
 			}
 
@@ -1380,48 +1384,26 @@ class PosFrontend {
 				'discount_amount' => MoneyFormat::parse_post_money( $data['discount_amount'] ?? 0 ),
 				'notes'           => 'Kasir POS Frontend',
 				'items'           => $data['items'] ?? [],
+				// 0.17.11 (S2): gerbang shift server — hanya jalur POS.
+				'pos_checkout'    => true,
 			];
 
-			// 1. Buat Draft
-			$sale_id = $sales->createDraft( $sale_data );
-
-			// 2. Terbitkan (Atomik Potong Stok Fisik)
-			$sales->publish( $sale_id );
+			// 0.17.11 (M2): draft → terbit → bayar dalam SATU transaksi
+			// (SaleService::checkout). Gagal di langkah mana pun =
+			// rollback total, tanpa draft yatim/stok/jurnal. Nominal 0
+			// berarti tanpa pembayaran (mis. kasbon penuh — dokumen
+			// terbit sebagai 'terbit' dengan sisa penuh). Tunai berlebih
+			// dipotong ke sisa di addPayment (kelebihan = kembalian).
+			$paid_amount = MoneyFormat::parse_post_money( $data['paid_amount'] ?? 0 );
+			$sale_id = $sales->checkout( $sale_data, [
+				'method'          => $data['payment_method'] ?? 'tunai',
+				'amount'          => $paid_amount,
+				'created_by'      => $user_id,
+				'idempotency_key' => sanitize_text_field( $data['idempotency_key'] ?? '' ),
+				'notes'           => 'Pembayaran Kasir POS',
+			] );
 
 			$sale = $sales->find( $sale_id );
-
-			// 3. Catat Pembayaran jika ada nominal
-			$paid_amount = MoneyFormat::parse_post_money( $data['paid_amount'] ?? 0 );
-			if ( $paid_amount > 0 ) {
-				$method = $data['payment_method'] ?? 'tunai';
-				// Untuk tunai, uang masuk penjualan maksimal sebesar grand_total jika bayar berlebih (ada kembalian)
-				$applied_amount = ( $method === 'tunai' && $paid_amount > (int) $sale['grand_total'] )
-					? (int) $sale['grand_total']
-					: $paid_amount;
-
-				// C-14: grand_total bisa 0 (diskon tertahan penuh). Nominal
-				// terapan 0 TIDAK dicatat sebagai pembayaran — addPayment
-				// menolak amount <= 0 dan akan menggagalkan checkout yang
-				// sebenarnya sudah terbit. Seluruh uang yang diserahkan
-				// kasir menjadi kembalian; dokumen Rp0 sudah 'lunas'
-				// dari publish().
-				if ( $applied_amount > 0 ) {
-					$notes = 'Pembayaran Kasir POS';
-					if ( $method === 'tunai' && $paid_amount > (int) $sale['grand_total'] ) {
-						$notes .= ' (Diterima: Rp ' . number_format( $paid_amount, 0, ',', '.' ) . ', Kembali: Rp ' . number_format( $paid_amount - (int) $sale['grand_total'], 0, ',', '.' ) . ')';
-					}
-
-					$sales->addPayment( $sale_id, [
-						'method'          => $method,
-						'amount'          => $applied_amount,
-						'created_by'      => $user_id,
-						'idempotency_key' => sanitize_text_field( $data['idempotency_key'] ?? '' ),
-						'notes'           => $notes,
-					] );
-
-					$sale = $sales->find( $sale_id );
-				}
-			}
 
 			// Audit override harga Super Admin (bila ada) — tercatat
 			// setelah penjualan terbit agar terikat ke dokumennya.

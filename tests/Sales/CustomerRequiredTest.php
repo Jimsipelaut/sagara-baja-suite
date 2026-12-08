@@ -11,6 +11,7 @@ use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 use SagaraBaja\Modules\Sales\Services\SaleService;
+use SagaraBaja\Modules\Sales\Services\ShiftService;
 
 /**
  * 0.17.0 — Pelanggan wajib: tidak ada lagi "pelanggan umum".
@@ -63,6 +64,13 @@ class CustomerRequiredTest {
 	private function saleService(): SaleService {
 		global $wpdb;
 		return new SaleService( $wpdb, new NumberingService( $wpdb ), new StockService( $wpdb ) );
+	}
+
+	// 0.17.11: checkout POS wajib shift terbuka (gerbang server) — buka
+	// shift kasir 1 gudang 1 dan kembalikan ID-nya untuk payload checkout.
+	private function openShift(): int {
+		global $wpdb;
+		return ( new ShiftService( $wpdb ) )->open( 1, 1, 0 );
 	}
 
 	private function baseData( array $extra = [] ): array {
@@ -208,12 +216,13 @@ class CustomerRequiredTest {
 		$customer_id = (int) $customer['id'];
 
 		// 2) Checkout POS memakai pelanggan baru itu — berhasil penuh.
+		$shift_id = $this->openShift();
 		$_POST = [
 			'_nonce'         => 'nonce-sb_pos_checkout_nonce',
 			'invoice_type'   => 'non_resmi',
 			'customer_id'    => $customer_id,
 			'warehouse_id'   => 1,
-			'shift_id'       => 1,
+			'shift_id'       => $shift_id,
 			'discount_amount' => 0,
 			'payment_method' => 'tunai',
 			'paid_amount'    => 100000,
@@ -237,13 +246,16 @@ class CustomerRequiredTest {
 	private function test_pos_checkout_without_customer_rejected(): void {
 		$this->seedMaster( true );
 		global $wpdb;
+		// Shift dibuka dulu agar penolakan datang dari validasi pelanggan
+		// (bukan dari gerbang shift).
+		$shift_id = $this->openShift();
 
 		$_POST = [
 			'_nonce'         => 'nonce-sb_pos_checkout_nonce',
 			'invoice_type'   => 'non_resmi',
 			'customer_id'    => '',
 			'warehouse_id'   => 1,
-			'shift_id'       => 1,
+			'shift_id'       => $shift_id,
 			'discount_amount' => 0,
 			'payment_method' => 'tunai',
 			'paid_amount'    => 100000,
