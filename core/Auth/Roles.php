@@ -143,6 +143,7 @@ class Roles {
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
                     Capabilities::VOID_TRANSACTION       => true,
+                    Capabilities::MANAGE_SPECIAL_CUSTOMERS => true,
                     Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::MANAGE_PURCHASING      => true,
                     Capabilities::VIEW_EMPLOYEES         => true,

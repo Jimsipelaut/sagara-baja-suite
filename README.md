@@ -242,6 +242,13 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Laporan laba rugi menampilkan laba kotor.** Di bawah Total Pendapatan kini ada baris Harga Pokok Penjualan dan Laba Kotor, di wp-admin maupun halaman laporan front-end.
 - **Batasan yang perlu diketahui.** Penjualan lama sebelum perubahan ini tidak punya HPP dan tidak bisa dihitung mundur dari jurnal, jadi laba kotor historis tidak tersedia. Stok awal yang masuk tanpa nilai jurnal bisa membuat saldo Persediaan tampak negatif sampai ada jurnal penilaian stok awal (perlu keputusan Owner).
 
+### Otorisasi penjualan & pelanggan Mitra (sejak 0.17.13)
+
+- **Menerbitkan penjualan dari wp-admin sama aturannya dengan POS** (perbaikan T3 audit logika 8 Des 2026): wajib ada shift terbuka milik penerbit di gudang itu (Owner dikecualikan), harga baris divalidasi ke harga master — mengubah harga hanya boleh Super Admin/Owner dan tercatat di audit — atribusi kasir selalu pengguna yang login, dan tanggal penjualan tidak bisa di-backdate bebas (koreksi tanggal hanya Owner).
+- **Pelanggan Mitra hanya ditetapkan Owner/Admin** (perbaikan K4): mengubah pelanggan menjadi Mitra, memindah jenisnya, atau mengubah persen diskonnya butuh capability `sb_manage_special_customers` (Owner + Admin). Kasir tetap bisa mendaftarkan pelanggan biasa (termasuk daftar cepat di POS) dan mengedit data dasar pelanggan, tapi tidak bisa menjadikan pelanggan Mitra diskon 100% sendiri.
+- **Kasir hanya bisa membatalkan (void) penjualannya sendiri.** Void penjualan kasir lain hanya Owner/Admin (`sb_void_transaction`).
+- **Diskon kasir tanpa batas, tapi tercatat audit** (keputusan user 8 Des 2026): kasir boleh memberi diskon berapa pun tanpa persetujuan, namun setiap penjualan terbit berdiskon kasir di atas Rp0 tercatat di audit log (`sale_discount`) berisi kasir, nomor dokumen, subtotal, nominal + persen diskon kasir, komponen diskon Mitra terpisah, dan grand total — dari jalur POS, front-end, maupun wp-admin.
+
 ### Retur penjualan / nota kredit (sejak 0.17.11)
 
 - **Penjualan yang sudah terbit atau lunas bisa diretur lewat nota retur (RT-SB/).** Dari daftar Penjualan, klik **Retur** pada baris penjualannya, isi qty retur per baris dan kondisi hasil cek barang. Hanya barang kondisi **Baik** yang kembali ke stok jual; barang **Rusak** tercatat tapi tidak menambah stok.

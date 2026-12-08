@@ -29,6 +29,11 @@ final class Capabilities {
     public const CREATE_NOTA_NONRESMI = 'sb_create_nota_nonresmi';
     public const VOID_TRANSACTION     = 'sb_void_transaction';
     public const EDIT_POS_PRICE       = 'sb_edit_pos_price';
+    // 0.17.13 (K4 audit 8 Des 2026): menetapkan pelanggan khusus/Mitra
+    // atau mengubah persen diskonnya adalah keputusan Owner/Admin —
+    // terpisah dari sb_process_sale agar kasir tidak bisa menjadikan
+    // pelanggan Mitra diskon 100% sendiri.
+    public const MANAGE_SPECIAL_CUSTOMERS = 'sb_manage_special_customers';
 
     // Pembelian & Supplier
     public const VIEW_PURCHASING      = 'sb_view_purchasing';

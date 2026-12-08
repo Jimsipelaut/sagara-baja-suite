@@ -260,6 +260,38 @@ class CustomerRepository {
 	}
 
 	/**
+	 * Gerbang otorisasi jenis khusus/Mitra (0.17.13, K4 audit logika
+	 * 8 Des 2026): menetapkan pelanggan menjadi khusus/Mitra, memindah
+	 * jenisnya, atau mengubah persen diskonnya hanya boleh pemegang
+	 * capability sb_manage_special_customers (Owner/Admin). Kasir
+	 * (sb_process_sale) tetap boleh membuat/mengubah data dasar
+	 * pelanggan biasa dan mengedit pelanggan Mitra yang sudah ada
+	 * SELAMA jenis + persennya tidak berubah (form mengembalikan nilai
+	 * yang sama).
+	 *
+	 * @param array|null $current Baris pelanggan saat ini; null = buat baru.
+	 * @throws \InvalidArgumentException bila perubahan khusus tanpa capability.
+	 */
+	public static function assertSpecialChangeAllowed( ?array $current, int $is_special, float $discount_pct, bool $can_manage_special ): void {
+		if ( $can_manage_special ) {
+			return;
+		}
+		[ $new_special, $new_pct ] = self::normalizeSpecial( [
+			'is_special'   => $is_special,
+			'discount_pct' => $discount_pct,
+		] );
+		$cur_special = (int) ( $current['is_special'] ?? 0 );
+		$cur_pct     = $cur_special === 1 ? (float) ( $current['discount_pct'] ?? 0 ) : 0.0;
+		if ( $new_special === $cur_special && abs( $new_pct - $cur_pct ) < 0.0001 ) {
+			return;
+		}
+		throw new \InvalidArgumentException(
+			'Menetapkan pelanggan Mitra atau mengubah diskon mitranya hanya boleh Owner/Admin. '
+			. 'Minta Owner/Admin yang mengubah jenis/diskon pelanggan ini.'
+		);
+	}
+
+	/**
 	 * Non-aktifkan pelanggan (soft delete). Data tidak dihapus.
 	 */
 	public function deactivate( int $id ): void {

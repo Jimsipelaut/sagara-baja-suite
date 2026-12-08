@@ -9,6 +9,7 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Modules\Sales\Services\SaleService;
 use SagaraBaja\Modules\Sales\Services\DeliveryNoteService;
 use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
@@ -444,6 +445,9 @@ class SalesFrontend {
 
 	private static function render_customers_inner( int $edit_id, string $search = '' ): string {
 		$can_manage = current_user_can( 'sb_process_sale' );
+		// K4 (0.17.13): jenis Mitra/diskon hanya Owner/Admin — kasir
+		// tidak melihat kolomnya dan tidak bisa pindah jenis.
+		$can_special = current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS );
 		$repo       = self::customers();
 		// 0.17.2: dua tabel terpisah — Biasa dan Khusus (diskon otomatis).
 		// 0.17.9: $search (nama/kode) diteruskan ke kedua tabel.
@@ -453,7 +457,7 @@ class SalesFrontend {
 		$editing_special = $editing && ! empty( $editing['is_special'] );
 
 		// Satu tabel pelanggan (dipakai dua kali: Biasa + Khusus).
-		$table = static function ( array $rows, string $type ) use ( $can_manage ): string {
+		$table = static function ( array $rows, string $type ) use ( $can_manage, $can_special ): string {
 			$is_special_table = $type === 'special';
 			$target      = $is_special_table ? 'regular' : 'special';
 			$move_label  = $is_special_table ? 'Pindah ke Biasa' : 'Pindah ke Mitra';
@@ -478,13 +482,15 @@ class SalesFrontend {
 						<?php if ( $can_manage ) : ?>
 							<td style="white-space:nowrap;">
 								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'customers', 'customer_edit' => (int) $c['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => (int) $c['id'] ] ); ?>>Ubah</a>
-								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="<?php echo esc_attr( $move_confirm ); ?>" style="display:inline;margin-left:8px;">
+								<?php if ( $can_special ) : ?>
+<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="<?php echo esc_attr( $move_confirm ); ?>" style="display:inline;margin-left:8px;">
 									<input type="hidden" name="action" value="sb_fe_customer_move">
 									<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_customer_move' ) ); ?>">
 									<input type="hidden" name="customer_id" value="<?php echo esc_attr( (int) $c['id'] ); ?>">
 									<input type="hidden" name="target" value="<?php echo esc_attr( $target ); ?>">
 									<button type="submit" style="background:none;border:none;color:#0050f0;cursor:pointer;padding:0;font-size:14px;"><?php echo esc_html( $move_label ); ?></button>
 								</form>
+<?php endif; ?>
 								<?php if ( (int) ( $c['is_active'] ?? 1 ) === 1 ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Nonaktifkan pelanggan ini?" style="display:inline;margin-left:8px;">
 										<input type="hidden" name="action" value="sb_fe_customer_deactivate">
@@ -521,12 +527,17 @@ class SalesFrontend {
 					<label style="font-size:13px;">Telepon<br><input type="text" name="phone" value="<?php echo esc_attr( (string) ( $editing['phone'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Alamat<br><textarea name="address" rows="2" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $editing['address'] ?? '' ) ); ?></textarea></label>
 					<label style="font-size:13px;">Batas Kredit (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<label style="font-size:13px;">Jenis Pelanggan<br><select name="is_special" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+					<?php if ( $can_special ) : ?>
+<label style="font-size:13px;">Jenis Pelanggan<br><select name="is_special" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 						<option value="0"<?php echo $editing_special ? '' : ' selected'; ?>>Biasa</option>
 						<option value="1"<?php echo $editing_special ? ' selected' : ''; ?>>Mitra (diskon otomatis)</option>
 					</select></label>
 					<label style="font-size:13px;">Diskon Mitra (%) — hanya berlaku bila jenis Mitra<br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="<?php echo esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<label style="font-size:13px;">Catatan<br><input type="text" name="notes" value="<?php echo esc_attr( (string) ( $editing['notes'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<?php else : ?>
+<input type="hidden" name="is_special" value="<?php echo $editing_special ? '1' : '0'; ?>">
+<input type="hidden" name="discount_pct" value="<?php echo esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ); ?>">
+<?php endif; ?>
+<label style="font-size:13px;">Catatan<br><input type="text" name="notes" value="<?php echo esc_attr( (string) ( $editing['notes'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				</div>
 				<p style="margin:14px 0 0;"><button type="submit" class="sb-btn">Simpan Pelanggan</button>
 				<?php if ( $editing ) : ?><a href="<?php echo esc_url( add_query_arg( 'view', 'customers', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal ubah</a><?php endif; ?></p>
@@ -681,10 +692,13 @@ class SalesFrontend {
 	 * @return array{message:string}
 	 */
 	public static function processSaleVoid( array $post ): array {
+		// K4 (0.17.13): kasir hanya void penjualannya sendiri; void
+		// milik kasir lain butuh sb_void_transaction (Owner/Admin).
 		self::sales()->void(
 			(int) ( $post['sale_id'] ?? 0 ),
 			sanitize_textarea_field( $post['reason'] ?? '' ),
-			get_current_user_id()
+			get_current_user_id(),
+			current_user_can( Capabilities::VOID_TRANSACTION )
 		);
 		return [ 'message' => 'Penjualan berhasil dibatalkan (void).' ];
 	}
@@ -708,6 +722,13 @@ class SalesFrontend {
 			'discount_pct' => (float) str_replace( ',', '.', (string) ( $post['discount_pct'] ?? 0 ) ),
 		];
 		$repo = self::customers();
+		// K4 (0.17.13): jenis Mitra/persen diskon hanya Owner/Admin.
+		CustomerRepository::assertSpecialChangeAllowed(
+			$customer_id > 0 ? $repo->find( $customer_id ) : null,
+			(int) $data['is_special'],
+			(float) $data['discount_pct'],
+			current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS )
+		);
 		if ( $customer_id > 0 ) {
 			$repo->update( $customer_id, $data );
 			$message = 'Pelanggan berhasil diubah.';
@@ -734,6 +755,13 @@ class SalesFrontend {
 		if ( ! $current ) {
 			throw new \InvalidArgumentException( 'Pelanggan tidak ditemukan.' );
 		}
+		// K4 (0.17.13): pindah jenis hanya Owner/Admin.
+		CustomerRepository::assertSpecialChangeAllowed(
+			$current,
+			$to_special ? 1 : 0,
+			$to_special ? (float) ( $current['discount_pct'] ?? 0 ) : 0,
+			current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS )
+		);
 		$repo->update( $customer_id, [
 			'name'         => (string) $current['name'],
 			'is_special'   => $to_special ? 1 : 0,

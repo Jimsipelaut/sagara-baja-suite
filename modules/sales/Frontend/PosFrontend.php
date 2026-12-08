@@ -1428,118 +1428,29 @@ class PosFrontend {
 	}
 
 	/**
-	 * Validasi harga satuan kiriman checkout terhadap harga master produk.
-	 *
-	 * Harga master sebuah baris adalah harga tier yang dipilih kasir
-	 * (retail/wholesale/project dari master produk). Harga kiriman yang
-	 * sama dengan harga tier-nya — atau, untuk payload lama tanpa tier,
-	 * sama dengan salah satu dari tiga harga tier — BUKAN override.
-	 * Selisih apa pun adalah override harga:
-	 *  - tanpa cap EDIT_POS_PRICE → checkout ditolak (InvalidArgumentException);
-	 *  - dengan cap → diterima dan dikembalikan sebagai daftar override
-	 *    untuk dicatat di audit log oleh pemanggil.
+	 * Validasi harga satuan kiriman checkout terhadap harga master.
+	 * Logikanya di SaleService::validateItemPrices() (0.17.13, T3 —
+	 * jalur wp-admin memakai aturan yang sama); wrapper ini menjaga
+	 * pemanggil + tes lama.
 	 *
 	 * @param array<int,array<string,mixed>> $items Item mentah dari klien.
 	 * @return array<int,array{product_id:int,sku:string,name:string,price_tier:?string,master_price:int,edited_price:int}>
 	 * @throws \InvalidArgumentException bila ada override tanpa capability.
 	 */
 	public static function validateCheckoutPrices( \wpdb $wpdb, array $items, bool $can_edit_price ): array {
-		$overrides = [];
-
-		foreach ( $items as $item ) {
-			$product_id = (int) ( $item['product_id'] ?? 0 );
-			$submitted  = (int) ( $item['unit_price'] ?? 0 );
-			if ( $product_id <= 0 || $submitted <= 0 ) {
-				// Baris cacat dibiarkan ke validasi SaleService.
-				continue;
-			}
-
-			$product = $wpdb->get_row(
-				$wpdb->prepare(
-					"SELECT id, sku, name, sell_price_retail, sell_price_wholesale, sell_price_project FROM {$wpdb->prefix}sb_products WHERE id = %d",
-					$product_id
-				),
-				ARRAY_A
-			);
-			if ( ! $product ) {
-				continue;
-			}
-
-			$tiers = [
-				'retail'    => (int) ( $product['sell_price_retail'] ?? 0 ),
-				'wholesale' => (int) ( $product['sell_price_wholesale'] ?? 0 ),
-				'project'   => (int) ( $product['sell_price_project'] ?? 0 ),
-			];
-
-			$tier = isset( $item['price_tier'] ) && is_string( $item['price_tier'] ) ? $item['price_tier'] : null;
-			if ( $tier !== null && isset( $tiers[ $tier ] ) && $tiers[ $tier ] > 0 ) {
-				$master = $tiers[ $tier ];
-			} elseif ( in_array( $submitted, array_filter( $tiers ), true ) ) {
-				// Payload tanpa tier yang sah: harga cocok dengan salah
-				// satu harga master → bukan override.
-				continue;
-			} else {
-				// Rujukan audit/penolakan: harga eceran master.
-				$master = $tiers['retail'];
-				$tier   = $tier !== null && isset( $tiers[ $tier ] ) ? $tier : null;
-			}
-
-			if ( $submitted === $master ) {
-				continue;
-			}
-
-			if ( ! $can_edit_price ) {
-				throw new \InvalidArgumentException(
-					'Harga satuan "' . (string) ( $product['name'] ?? '' ) . '" diubah dari harga master Rp '
-					. number_format( $master, 0, ',', '.' ) . ' menjadi Rp ' . number_format( $submitted, 0, ',', '.' )
-					. '. Hanya Super Admin yang boleh mengedit harga di kasir — transaksi ditolak. '
-					. 'Kembalikan harga ke harga master atau minta Super Admin memproses transaksi ini.'
-				);
-			}
-
-			$overrides[] = [
-				'product_id'   => $product_id,
-				'sku'          => (string) ( $product['sku'] ?? '' ),
-				'name'         => (string) ( $product['name'] ?? '' ),
-				'price_tier'   => $tier,
-				'master_price' => $master,
-				'edited_price' => $submitted,
-			];
-		}
-
-		return $overrides;
+		$sales = new SaleService( $wpdb, new NumberingService( $wpdb ), new StockService( $wpdb ) );
+		return $sales->validateItemPrices( $items, $can_edit_price );
 	}
 
 	/**
-	 * Catat override harga ke audit log (satu baris per item yang diubah).
-	 * Dipanggil setelah penjualan terbit agar log terikat ke dokumennya.
+	 * Catat override harga ke audit log — delegasi ke
+	 * SaleService::recordPriceOverrides() (0.17.13).
 	 *
 	 * @param array<int,array{product_id:int,sku:string,name:string,price_tier:?string,master_price:int,edited_price:int}> $overrides
 	 */
 	public static function recordPriceOverrides( \wpdb $wpdb, int $sale_id, string $doc_number, array $overrides ): void {
-		$audit = new AuditLogger( $wpdb );
-		foreach ( $overrides as $ov ) {
-			$audit->record(
-				'price_override',
-				'sale',
-				(string) $sale_id,
-				[
-					'product_id' => $ov['product_id'],
-					'sku'        => $ov['sku'],
-					'name'       => $ov['name'],
-					'price_tier' => $ov['price_tier'],
-					'unit_price' => $ov['master_price'],
-				],
-				[
-					'product_id' => $ov['product_id'],
-					'sku'        => $ov['sku'],
-					'name'       => $ov['name'],
-					'price_tier' => $ov['price_tier'],
-					'unit_price' => $ov['edited_price'],
-					'doc_number' => $doc_number,
-				]
-			);
-		}
+		$sales = new SaleService( $wpdb, new NumberingService( $wpdb ), new StockService( $wpdb ) );
+		$sales->recordPriceOverrides( $sale_id, $doc_number, $overrides );
 	}
 
 	public static function ajaxPrint(): void {
