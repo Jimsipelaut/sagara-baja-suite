@@ -691,7 +691,9 @@ class HrFrontend {
 			sanitize_text_field( wp_unslash( $post['type'] ?? '' ) ),
 			sanitize_text_field( wp_unslash( $post['start_date'] ?? '' ) ),
 			sanitize_text_field( wp_unslash( $post['end_date'] ?? '' ) ),
-			sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) ) ?: null
+			sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) ) ?: null,
+			null,
+			get_current_user_id()
 		);
 		return [ 'message' => 'Pengajuan izin/cuti berhasil dikirim.' ];
 	}

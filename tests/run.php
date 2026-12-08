@@ -85,6 +85,12 @@ require_once __DIR__ . '/Core/AuditT7T11T12Test.php';
 // 0.17.18 Kelompok SEDANG batch A (tulis DB kritis, idempotensi submit,
 // penutupan periode, race keputusan/shift)
 require_once __DIR__ . '/Core/AuditSedangATest.php';
+// 0.17.19 Kelompok SEDANG batch B (persetujuan/HR/SyncEngine/error/master)
+require_once __DIR__ . '/Core/AuditSedangBApprovalTest.php';
+require_once __DIR__ . '/HR/AuditSedangBJabatanHrTest.php';
+require_once __DIR__ . '/Frontend/AuditSedangBSyncTest.php';
+require_once __DIR__ . '/Core/AuditSedangBErrorTest.php';
+require_once __DIR__ . '/Core/AuditSedangBMasterTest.php';
 
 // 0.17.11 Gelombang 5 (Payroll — M26)
 require_once __DIR__ . '/Payroll/Gelombang5Test.php';
@@ -185,6 +191,11 @@ $tests = [
     'AuditT4T6T8T9' => new \SagaraBaja\Tests\Core\AuditT4T6T8T9Test(),
     'AuditT7T11T12' => new \SagaraBaja\Tests\Core\AuditT7T11T12Test(),
     'AuditSedangA' => new \SagaraBaja\Tests\Core\AuditSedangATest(),
+    'AuditSedangBApproval' => new \SagaraBaja\Tests\Core\AuditSedangBApprovalTest(),
+    'AuditSedangBJabatanHr' => new \SagaraBaja\Tests\Hr\AuditSedangBJabatanHrTest(),
+    'AuditSedangBSync' => new \SagaraBaja\Tests\Frontend\AuditSedangBSyncTest(),
+    'AuditSedangBError' => new \SagaraBaja\Tests\Core\AuditSedangBErrorTest(),
+    'AuditSedangBMaster' => new \SagaraBaja\Tests\Core\AuditSedangBMasterTest(),
     'Gelombang5Payroll' => new \SagaraBaja\Tests\Payroll\Gelombang5Test(),
     'MarketingPoPrint' => new \SagaraBaja\Tests\Purchasing\MarketingPoPrintTest(),
     'JournalService'       => new \SagaraBaja\Tests\Accounting\JournalServiceTest(),

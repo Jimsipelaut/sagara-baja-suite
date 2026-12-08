@@ -5,6 +5,8 @@ use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Frontend\DataVersion;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -92,6 +94,8 @@ class StockOpnameService {
                 [ 'items_count' => count( $items ), 'warehouse_id' => $warehouse_id ]
             );
 
+            ChangeLog::note( 'stock', "Draf stock opname {$opname_number} dibuat — " . count( $items ) . ' jenis barang.' );
+            DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
             return $opname_id;
@@ -192,6 +196,10 @@ class StockOpnameService {
                 [ 'status' => 'approved', 'approved_by' => $approver_id ]
             );
 
+            // Bump stock juga bila semua selisih 0 (tidak ada
+            // adjust_stock): status opname tetap berubah.
+            ChangeLog::note( 'stock', "Stock opname {$opname['opname_number']} disetujui." );
+            DataVersion::bump( 'stock' );
             Transaction::commit( $this->wpdb );
 
             return true;

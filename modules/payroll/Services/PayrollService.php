@@ -11,7 +11,9 @@ use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -70,6 +72,20 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * - Pencairan kasbon yang disetujui dijurnal Dr Piutang Karyawan
  *   (1105) / Cr Kas (1101) saat putusan disetujui, supaya piutang
  *   itu ada dulu sebelum potongan gaji menguranginya.
+ * - Persetujuan (0.17.19): pembuat pengajuan (requested_by,
+ *   Migration_031) dan pemilik pengajuan (karyawan yang tertaut
+ *   akun login lewat sb_employees.user_id) tidak boleh memutuskan
+ *   pengajuan kasbon/lembur sendiri — penilai harus orang lain,
+ *   tanpa pengecualian Owner (Admin bisa memutuskan lembur Owner,
+ *   Keuangan bisa memutuskan kasbon Owner). Kasbon hanya bisa
+ *   DISETUJUI untuk karyawan yang masih aktif saat diputuskan
+ *   (penolakan tetap boleh). Total lembur satu karyawan dalam
+ *   satu hari (diajukan + disetujui) maksimal 1440 menit, sama
+ *   dengan batas per pengajuan yang sudah ada. Lembur yang
+ *   tanggalnya masuk periode gaji terkunci ditolak saat diajukan
+ *   dan saat disetujui — lembur itu tidak akan pernah terbayar.
+ *   Periode gaji masa depan (setelah bulan berjalan) tidak bisa
+ *   diproses/dikunci.
  * - Aturan lembur ada di konfigurasi, bukan di kode (SOUL 4.5):
  *   tarif per jam = gaji pokok / pembagi (default 173) × pengali
  *   (default 1, atau pengali jenis lembur dari master komponen).
@@ -95,6 +111,9 @@ class PayrollService {
 	public const PPH21_PAYABLE_ACCOUNT       = '2104';
 	public const EMPLOYEE_RECEIVABLE_ACCOUNT = '1105';
 
+	/** Batas total lembur satu karyawan dalam satu hari (menit). */
+	public const MAX_OVERTIME_MINUTES_PER_DAY = 1440;
+
 	public const PERIOD_STATUSES   = [ 'draft', 'terkunci' ];
 	public const ADVANCE_STATUSES  = [ 'diajukan', 'disetujui', 'ditolak', 'dipotong', 'lunas' ];
 	public const OVERTIME_STATUSES = [ 'diajukan', 'disetujui', 'ditolak' ];
@@ -109,8 +128,12 @@ class PayrollService {
 	private string $advances;
 	private string $overtimes;
 
-	public function __construct( ?\wpdb $wpdb = null, ?JournalService $journal = null, ?PayrollComponentService $components = null ) {
+	/** @var callable(): string Penyedia tanggal hari ini (Y-m-d); bisa diinjeksi tes (pola PeriodService). */
+	private $today_provider;
+
+	public function __construct( ?\wpdb $wpdb = null, ?JournalService $journal = null, ?PayrollComponentService $components = null, ?callable $today_provider = null ) {
 		global $wpdb;
+		$this->today_provider  = $today_provider ?? static fn(): string => substr( (string) current_time( 'mysql' ), 0, 10 );
 		$this->wpdb            = $wpdb ?? $GLOBALS['wpdb'];
 		$this->journal         = $journal ?? new JournalService( $this->wpdb, new NumberingService( $this->wpdb ) );
 		$this->components      = $components ?? new PayrollComponentService( $this->wpdb );
@@ -208,14 +231,25 @@ class PayrollService {
 	 *
 	 * @throws \InvalidArgumentException
 	 */
-	public function requestOvertime( int $employeeId, string $workDate, int $minutes, ?string $reason = null, ?int $componentId = null ): int {
+	public function requestOvertime( int $employeeId, string $workDate, int $minutes, ?string $reason = null, ?int $componentId = null, ?int $requestedBy = null ): int {
 		$employee = $this->requireActiveEmployee( $employeeId );
 		$date = $this->normalizeDate( $workDate );
 		if ( $minutes <= 0 ) {
 			throw new \InvalidArgumentException( 'Durasi lembur harus lebih dari 0 menit.' );
 		}
-		if ( $minutes > 1440 ) {
+		if ( $minutes > self::MAX_OVERTIME_MINUTES_PER_DAY ) {
 			throw new \InvalidArgumentException( 'Durasi lembur tidak boleh lebih dari 24 jam dalam sehari.' );
+		}
+		// 0.17.19: lembur pada periode gaji terkunci tidak akan
+		// pernah terbayar — tolak di muka dengan pesan jelas,
+		// bukan diterima lalu hilang diam-diam.
+		$this->assertOvertimePeriodNotLocked( $date );
+		// 0.17.19: batas 24 jam berlaku kumulatif per hari, bukan
+		// per pengajuan — dua pengajuan 20 jam di hari yang sama
+		// tidak boleh lolos berdua.
+		$existing_minutes = $this->overtimeMinutesForDay( $employeeId, $date, [ 'diajukan', 'disetujui' ] );
+		if ( $existing_minutes + $minutes > self::MAX_OVERTIME_MINUTES_PER_DAY ) {
+			throw new \InvalidArgumentException( "Total lembur karyawan pada {$date} akan menjadi " . ( $existing_minutes + $minutes ) . ' menit (sudah ada ' . $existing_minutes . ' menit diajukan/disetujui) — melebihi batas ' . self::MAX_OVERTIME_MINUTES_PER_DAY . ' menit (24 jam) dalam sehari.' );
 		}
 		if ( $componentId !== null ) {
 			$component = $this->components->getComponent( $componentId );
@@ -231,7 +265,7 @@ class PayrollService {
 		}
 
 		$now    = $this->now();
-		$result = $this->wpdb->insert( $this->overtimes, [
+		$data   = [
 			'employee_id'  => $employeeId,
 			'work_date'    => $date,
 			'minutes'      => $minutes,
@@ -242,10 +276,14 @@ class PayrollService {
 			'decided_at'   => null,
 			'created_at'   => $now,
 			'updated_at'   => $now,
-		] );
+		];
+		if ( $requestedBy !== null && $requestedBy > 0 ) {
+			$data['requested_by'] = $requestedBy;
+		}
+		$result = $this->wpdb->insert( $this->overtimes, $data );
 
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal menyimpan pengajuan lembur: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan pengajuan lembur.' );
 		}
 		ChangeLog::note( 'payroll', 'Pengajuan lembur atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . " ({$date}, {$minutes} menit) diajukan." );
 		DataVersion::bump( 'payroll' );
@@ -266,6 +304,21 @@ class PayrollService {
 		}
 		if ( (string) ( $row['status'] ?? '' ) !== 'diajukan' ) {
 			throw new \RuntimeException( 'Pengajuan lembur sudah diputuskan sebelumnya.' );
+		}
+		$this->assertNotSelfDecision( $row, $decidedBy, 'lembur' );
+		if ( $decision === 'disetujui' ) {
+			// Periode gaji tanggal lembur bisa terkunci SESUDAH
+			// pengajuan dibuat — persetujuan sesudah itu tidak
+			// akan terbayar, jadi ditolak (penolakan tetap boleh).
+			$this->assertOvertimePeriodNotLocked( (string) ( $row['work_date'] ?? '' ) );
+			// Batas kumulatif harian juga dijaga saat menyetujui,
+			// untuk baris lama yang masuk sebelum batas kumulatif
+			// ada: yang dihitung total yang DISETUJUI hari itu
+			// (yang akan dibayar) termasuk pengajuan ini.
+			$approved_minutes = $this->overtimeMinutesForDay( (int) ( $row['employee_id'] ?? 0 ), (string) ( $row['work_date'] ?? '' ), [ 'disetujui' ] );
+			if ( $approved_minutes + (int) ( $row['minutes'] ?? 0 ) > self::MAX_OVERTIME_MINUTES_PER_DAY ) {
+				throw new \RuntimeException( "Total lembur yang disetujui pada {$row['work_date']} akan menjadi " . ( $approved_minutes + (int) ( $row['minutes'] ?? 0 ) ) . ' menit — melebihi batas ' . self::MAX_OVERTIME_MINUTES_PER_DAY . ' menit (24 jam) dalam sehari.' );
+			}
 		}
 
 		// 0.17.18: guard status atomik — keputusan kedua ditolak.
@@ -368,7 +421,7 @@ class PayrollService {
 	/**
 	 * @throws \InvalidArgumentException
 	 */
-	public function requestCashAdvance( int $employeeId, int $amount, string $requestDate, ?string $reason = null ): int {
+	public function requestCashAdvance( int $employeeId, int $amount, string $requestDate, ?string $reason = null, ?int $requestedBy = null ): int {
 		$employee = $this->requireActiveEmployee( $employeeId );
 		$date = $this->normalizeDate( $requestDate );
 		if ( $amount <= 0 ) {
@@ -376,7 +429,7 @@ class PayrollService {
 		}
 
 		$now    = $this->now();
-		$result = $this->wpdb->insert( $this->advances, [
+		$data   = [
 			'employee_id'     => $employeeId,
 			'amount'          => $amount,
 			'deducted_amount' => 0,
@@ -388,10 +441,14 @@ class PayrollService {
 			'deducted_period' => null,
 			'created_at'      => $now,
 			'updated_at'      => $now,
-		] );
+		];
+		if ( $requestedBy !== null && $requestedBy > 0 ) {
+			$data['requested_by'] = $requestedBy;
+		}
+		$result = $this->wpdb->insert( $this->advances, $data );
 
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal menyimpan pengajuan kasbon: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan pengajuan kasbon.' );
 		}
 		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . ' sebesar ' . MoneyFormat::rupiah( $amount ) . ' diajukan.' );
 		DataVersion::bump( 'payroll' );
@@ -412,6 +469,20 @@ class PayrollService {
 		}
 		if ( (string) ( $row['status'] ?? '' ) !== 'diajukan' ) {
 			throw new \RuntimeException( 'Pengajuan kasbon sudah diputuskan sebelumnya.' );
+		}
+		$this->assertNotSelfDecision( $row, $decidedBy, 'kasbon' );
+		if ( $decision === 'disetujui' ) {
+			// 0.17.19: karyawan bisa nonaktif SESUDAH mengajukan —
+			// kasbonnya tidak boleh dicairkan (tidak ada gaji
+			// berikutnya untuk memotongnya). Penolakan tetap boleh
+			// agar pengajuan lama bisa dibersihkan.
+			$employee = ( new EmployeeRepository( $this->wpdb ) )->find( (int) ( $row['employee_id'] ?? 0 ) );
+			if ( ! $employee ) {
+				throw new \InvalidArgumentException( 'Karyawan pengaju kasbon tidak ditemukan.' );
+			}
+			if ( (int) ( $employee['is_active'] ?? 0 ) !== 1 ) {
+				throw new \RuntimeException( 'Kasbon tidak dapat disetujui: karyawan sudah tidak aktif.' );
+			}
 		}
 		$amount      = max( 0, (int) ( $row['amount'] ?? 0 ) );
 		$ca_employee = ( new EmployeeRepository( $this->wpdb ) )->find( (int) ( $row['employee_id'] ?? 0 ) );
@@ -559,7 +630,7 @@ class PayrollService {
 		[ $from, $to ] = $this->monthRange( $period );
 
 		$items = [];
-		foreach ( $this->activeEmployees() as $employee ) {
+		foreach ( $this->employeesForPeriod( $from, $to ) as $employee ) {
 			$computed = $this->computeEmployeePay( $employee, $from, $to, [] );
 			$sim      = $this->simulateCashAdvanceDeduction(
 				(int) $employee['id'],
@@ -596,6 +667,7 @@ class PayrollService {
 	 */
 	public function process( string $period, int $createdBy = 0 ): array {
 		$period       = $this->normalizePeriod( $period );
+		$this->assertPeriodNotFuture( $period );
 		[ $from, $to ] = $this->monthRange( $period );
 
 		Transaction::begin( $this->wpdb );
@@ -638,12 +710,12 @@ class PayrollService {
 					'updated_at'       => $now,
 				] );
 				if ( $result === false ) {
-					throw new \RuntimeException( 'Gagal membuat periode gaji: ' . $this->wpdb->last_error );
+					throw SafeError::dbException( $this->wpdb, 'Gagal membuat periode gaji.' );
 				}
 				$period_id = (int) $this->wpdb->insert_id;
 			}
 
-			foreach ( $this->activeEmployees() as $employee ) {
+			foreach ( $this->employeesForPeriod( $from, $to ) as $employee ) {
 				$computed = $this->computeEmployeePay(
 					$employee,
 					$from,
@@ -698,6 +770,7 @@ class PayrollService {
 	 */
 	public function lock( string $period, int $lockedBy = 0 ): array {
 		$period = $this->normalizePeriod( $period );
+		$this->assertPeriodNotFuture( $period );
 		[ , $to ] = $this->monthRange( $period );
 
 		Transaction::begin( $this->wpdb );
@@ -1201,7 +1274,7 @@ class PayrollService {
 			'updated_at'             => $now,
 		] );
 		if ( $result === false ) {
-			throw new \RuntimeException( 'Gagal menyimpan item gaji: ' . $this->wpdb->last_error );
+			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan item gaji.' );
 		}
 		$item_id = (int) $this->wpdb->insert_id;
 		$this->insertItemComponents( $item_id, $computed['components'] ?? [] );
@@ -1218,7 +1291,7 @@ class PayrollService {
 				'amount'         => (int) $row['amount'],
 			] );
 			if ( $result === false ) {
-				throw new \RuntimeException( 'Gagal menyimpan rincian komponen gaji: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan rincian komponen gaji.' );
 			}
 		}
 	}
@@ -1495,11 +1568,125 @@ class PayrollService {
 	}
 
 	/**
-	 * @return array<int, array> Karyawan aktif, urut nama.
+	 * Peserta gaji satu periode, urut nama: karyawan aktif +
+	 * karyawan yang dinonaktifkan tengah/sesudah periode ini
+	 * (gaji hari aktifnya bulan itu tetap terproses — sebelumnya
+	 * mereka hilang dari payroll begitu dinonaktifkan).
+	 * Karyawan yang nonaktif sebelum periode tidak masuk.
+	 * Karyawan nonaktif lama tanpa tanggal nonaktif yang
+	 * diketahui (data sebelum Migration_032, tanpa riwayat)
+	 * hanya masuk bila ada bukti aktivitas di periode ini
+	 * (absensi tercatat atau lembur disetujui); tanpa bukti ia
+	 * dianggap sudah lama nonaktif.
+	 *
+	 * CATATAN: gaji pokok tetap penuh seperti model existing
+	 * (tidak ada prorata per hari aktif di sistem ini — karyawan
+	 * baru tengah bulan pun penuh). Prorata adalah keputusan
+	 * kebijakan Owner, bukan perbaikan diam-diam di sini.
+	 *
+	 * @return array<int, array>
 	 */
-	private function activeEmployees(): array {
-		$repo = new EmployeeRepository( $this->wpdb );
-		return $repo->list( '', 1000, 0 );
+	private function employeesForPeriod( string $from, string $to ): array {
+		$repo       = new EmployeeRepository( $this->wpdb );
+		$attendance = new AttendanceService( $this->wpdb );
+		$rows       = [];
+		foreach ( $repo->listForPeriod( $from ) as $employee ) {
+			if ( (int) ( $employee['is_active'] ?? 1 ) !== 1
+				&& ( $employee['deactivated_date'] ?? null ) === null
+			) {
+				$eid = (int) $employee['id'];
+				$has_evidence = $attendance->listMonthAttendances( $eid, $from, $to ) !== []
+					|| $this->approvedOvertimeMinutes( $eid, $from, $to ) > 0;
+				if ( ! $has_evidence ) {
+					continue;
+				}
+			}
+			$rows[] = $employee;
+		}
+		return $rows;
+	}
+
+	/**
+	 * 0.17.19: pembuat pengajuan (requested_by, Migration_031) dan
+	 * pemilik pengajuan (karyawan tertaut akun login lewat
+	 * sb_employees.user_id — satu-satunya penanda pemilik untuk
+	 * pengajuan lama tanpa requested_by) tidak boleh memutuskan
+	 * pengajuannya sendiri, disetujui maupun ditolak. Tanpa
+	 * pengecualian Owner: lembur/izin Owner diputuskan Admin
+	 * (sb_approve_overtime/sb_approve_leave), kasbon Owner
+	 * diputuskan Keuangan (sb_process_payroll). Penilai 0 (tidak
+	 * dikenal, pola PO M7) tidak bisa dibuktikan sebagai pembuat/
+	 * pemilik sehingga tidak ditolak di sini — handler selalu
+	 * mengirim get_current_user_id() sesudah cek capability.
+	 *
+	 * @throws \RuntimeException
+	 */
+	private function assertNotSelfDecision( array $row, int $decidedBy, string $label ): void {
+		if ( $decidedBy <= 0 ) {
+			return;
+		}
+		$requested_by = (int) ( $row['requested_by'] ?? 0 );
+		if ( $requested_by > 0 && $decidedBy === $requested_by ) {
+			throw new \RuntimeException( "Pengajuan {$label} harus diputuskan orang lain — pembuat pengajuan tidak boleh memutuskan pengajuannya sendiri." );
+		}
+		$employee = ( new EmployeeRepository( $this->wpdb ) )->find( (int) ( $row['employee_id'] ?? 0 ) );
+		if ( $employee && (int) ( $employee['user_id'] ?? 0 ) === $decidedBy ) {
+			throw new \RuntimeException( "Pengajuan {$label} harus diputuskan orang lain — karyawan pemilik pengajuan tidak boleh memutuskan pengajuannya sendiri." );
+		}
+	}
+
+	/**
+	 * 0.17.19: lembur yang tanggalnya masuk periode gaji yang
+	 * sudah terkunci tidak akan pernah masuk gaji mana pun.
+	 *
+	 * @throws \InvalidArgumentException
+	 */
+	private function assertOvertimePeriodNotLocked( string $workDate ): void {
+		$period = substr( $this->normalizeDate( $workDate ), 0, 7 );
+		$row    = $this->findPeriod( $period );
+		if ( $row !== null && (string) ( $row['status'] ?? '' ) === 'terkunci' ) {
+			throw new \InvalidArgumentException( "Lembur tanggal {$workDate} masuk periode gaji {$period} yang sudah terkunci — lembur itu tidak akan terbayar, jadi tidak dapat diajukan/disetujui. Catat koreksinya di periode gaji berikutnya yang belum terkunci." );
+		}
+	}
+
+	/**
+	 * Total menit lembur satu karyawan pada satu tanggal untuk
+	 * status tertentu.
+	 *
+	 * @param array<int,string> $statuses
+	 */
+	private function overtimeMinutesForDay( int $employeeId, string $workDate, array $statuses ): int {
+		$rows  = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT * FROM {$this->overtimes} WHERE employee_id = %d AND work_date = %s ORDER BY id ASC",
+				$employeeId, $workDate
+			),
+			ARRAY_A
+		);
+		$total = 0;
+		foreach ( $rows as $row ) {
+			if ( in_array( (string) ( $row['status'] ?? '' ), $statuses, true ) ) {
+				$total += (int) ( $row['minutes'] ?? 0 );
+			}
+		}
+		return $total;
+	}
+
+	/**
+	 * 0.17.19: periode gaji setelah bulan berjalan (waktu lokal
+	 * Asia/Jakarta lewat current_time('mysql'), sama dengan
+	 * konvensi repo) tidak bisa diproses/dikunci — gaji bulan yang
+	 * belum berjalan tidak boleh jadi draft apalagi terkunci
+	 * berjurnal. Pratinjau tetap boleh (murni hitung).
+	 *
+	 * @throws \InvalidArgumentException
+	 */
+	private function assertPeriodNotFuture( string $period ): void {
+		$today         = (string) ( $this->today_provider )();
+		$current_month = substr( $today, 0, 7 );
+		if ( $period > $current_month ) {
+			throw new \InvalidArgumentException( "Periode gaji {$period} masih di masa depan (bulan berjalan {$current_month}) — periode yang belum berjalan tidak dapat diproses atau dikunci." );
+		}
 	}
 
 	private function requireActiveEmployee( int $employeeId ): array {

@@ -361,10 +361,14 @@ class PurchasingFrontend {
 		$can_pay_cap     = current_user_can( 'sb_pay_supplier' );
 		$is_draft   = $po['status'] === 'draft';
 		$can_receive = $can_receive_cap && in_array( $po['status'], [ 'disetujui', 'diterima_sebagian' ], true );
+		// Nilai awal form = max_payable (batas barang diterima), bukan
+		// sisa hutang penuh yang pasti ditolak server pada PO diterima
+		// sebagian. Bila barang diterima sudah terbayar penuh
+		// (max_payable 0) form tidak ditampilkan sama sekali.
 		$can_pay     = $can_pay_cap
 			&& in_array( $po['status'], [ 'disetujui', 'diterima_sebagian', 'diterima' ], true )
 			&& count( $receipts ) > 0
-			&& $out['outstanding'] > 0;
+			&& (int) $out['max_payable'] > 0;
 		$pay_label = $out['status'] === 'lunas' ? 'Lunas' : ( $out['status'] === 'sebagian' ? 'Sebagian' : 'Belum Bayar' );
 
 		ob_start();
@@ -434,7 +438,7 @@ class PurchasingFrontend {
 				);
 			} elseif ( $can_pay ) {
 				echo AppShell::next_action(
-					'Catat pembayaran hutang ke supplier — sisa Rp ' . number_format( (int) $out['outstanding'], 0, ',', '.' ),
+					'Catat pembayaran hutang ke supplier — bisa dibayar sekarang Rp ' . number_format( (int) $out['max_payable'], 0, ',', '.' ) . ( (int) $out['max_payable'] < (int) $out['outstanding'] ? ' (sisa hutang Rp ' . number_format( (int) $out['outstanding'], 0, ',', '.' ) . ', sisanya menunggu barang diterima)' : '' ),
 					'<a class="sb-btn sb-btn-primary" href="#sb-po-pay">Catat Pembayaran</a>'
 				);
 			} elseif ( self::po_stage( $po, $out ) === 5 ) {
@@ -531,8 +535,8 @@ class PurchasingFrontend {
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_supplier_payment' ) ); ?>">
 				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
-				<label style="font-size:13px;display:block;margin-bottom:10px;">Jumlah Bayar (Rp) — sisa hutang Rp <?php echo esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ); ?><br>
-					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $out['outstanding'] ) ); ?>" required style="width:100%;"></label>
+				<label style="font-size:13px;display:block;margin-bottom:10px;">Jumlah Bayar (Rp) — sisa hutang Rp <?php echo esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ); ?><?php if ( (int) $out['max_payable'] < (int) $out['outstanding'] ) : ?>, yang bisa dibayar sekarang maks. Rp <?php echo esc_html( number_format( (int) $out['max_payable'], 0, ',', '.' ) ); ?> (nilai barang yang sudah diterima dan belum dibayar; sisanya dibayar setelah barang diterima)<?php endif; ?><br>
+					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $out['max_payable'] ) ); ?>" required style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Metode<br>
 					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Tanggal Bayar<br>
@@ -549,6 +553,8 @@ class PurchasingFrontend {
 			<p style="font-size:14px;color:#64748b;">Anda hanya bisa melihat — pencatatan pembayaran hutang supplier adalah tugas Keuangan.</p>
 		<?php elseif ( ! $receipts ) : ?>
 			<p style="font-size:14px;color:#64748b;">Pembayaran baru bisa dicatat setelah ada penerimaan barang.</p>
+		<?php elseif ( (int) $out['outstanding'] > 0 ) : ?>
+			<p style="font-size:14px;color:#64748b;">Nilai barang yang sudah diterima sudah terbayar penuh — sisa hutang Rp <?php echo esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ); ?> baru bisa dibayar setelah sisa barang diterima.</p>
 		<?php endif; ?>
 		<?php
 		return (string) ob_get_clean();

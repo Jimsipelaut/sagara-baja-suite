@@ -2,8 +2,10 @@
 namespace SagaraBaja\Modules\Inventory\Repositories;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -87,7 +89,7 @@ class VehicleRepository {
             'is_active' => 1,
         ] );
         if ( $ok === false ) {
-            throw new \RuntimeException( 'Gagal menyimpan kendaraan: ' . $this->wpdb->last_error );
+            throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan kendaraan.' );
         }
         $id = (int) $this->wpdb->insert_id;
         AuditLogger::log( 'create_vehicle', 'vehicle', (string) $id, null, [ 'name' => $name, 'plate_no' => $plate ] );
@@ -120,7 +122,7 @@ class VehicleRepository {
             'is_active' => $is_active ? 1 : 0,
         ], [ 'id' => $id ] );
         if ( $ok === false ) {
-            throw new \RuntimeException( 'Gagal mengubah kendaraan: ' . $this->wpdb->last_error );
+            throw SafeError::dbException( $this->wpdb, 'Gagal mengubah kendaraan.' );
         }
         AuditLogger::log( 'update_vehicle', 'vehicle', (string) $id, [ 'plate_no' => $existing['plate_no'] ], [ 'name' => $name, 'plate_no' => $plate, 'is_active' => $is_active ? 1 : 0 ] );
         ChangeLog::note( 'stock', "Kendaraan '{$name}' ({$plate}) diubah." );
@@ -138,7 +140,7 @@ class VehicleRepository {
         if ( $used > 0 ) {
             throw new \RuntimeException( 'Kendaraan sudah dipakai surat jalan — nonaktifkan saja, jangan dihapus.' );
         }
-        $this->wpdb->delete( $this->table_vehicles, [ 'id' => $id ] );
+        WriteGuard::mustAffect( $this->wpdb->delete( $this->table_vehicles, [ 'id' => $id ] ), $this->wpdb, 'Gagal menghapus kendaraan' );
         AuditLogger::log( 'delete_vehicle', 'vehicle', (string) $id, [ 'plate_no' => $existing['plate_no'] ], null );
         ChangeLog::note( 'stock', "Kendaraan '{$existing['plate_no']}' dihapus." );
         DataVersion::bump( 'stock' );

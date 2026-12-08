@@ -24,6 +24,7 @@ class ProductRepository {
     private string $table_stock_moves;
     private string $table_sale_items;
     private string $table_purchase_items;
+    private string $table_conversions;
 
     public function __construct( ?\wpdb $wpdb = null ) {
         global $wpdb;
@@ -36,6 +37,7 @@ class ProductRepository {
         $this->table_stock_moves    = $prefix . 'stock_moves';
         $this->table_sale_items     = $prefix . 'sale_items';
         $this->table_purchase_items = $prefix . 'purchase_items';
+        $this->table_conversions    = $prefix . 'unit_conversions';
     }
 
     /**
@@ -165,6 +167,39 @@ class ProductRepository {
             if ( $base_unit_id <= 0 ) {
                 throw new \InvalidArgumentException( "Satuan dasar barang wajib dipilih." );
             }
+            // Satuan dasar adalah acuan SEMUA qty tersimpan (saldo,
+            // mutasi, baris penjualan/pembelian, konversi produk,
+            // avg_cost per satuan dasar). Menggantinya pada produk
+            // berstok/berriwayat membuat seluruh angka lama terbaca
+            // dalam satuan lain — ditolak; buat produk baru bila
+            // satuan dasarnya memang salah sejak awal berriwayat.
+            if ( $base_unit_id !== (int) ( $existing['base_unit_id'] ?? 0 ) ) {
+                $history = [];
+                foreach ( [
+                    [ $this->table_balances, 'saldo stok' ],
+                    [ $this->table_stock_moves, 'pergerakan stok' ],
+                    [ $this->table_sale_items, 'penjualan' ],
+                    [ $this->table_purchase_items, 'pembelian' ],
+                    [ $this->table_conversions, 'konversi satuan produk' ],
+                ] as [ $table, $label ] ) {
+                    $used = (int) $this->wpdb->get_var(
+                        $this->wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE product_id = %d", $id )
+                    );
+                    if ( $used > 0 ) {
+                        $history[] = "{$used} baris {$label}";
+                    }
+                }
+                if ( ( $existing['avg_cost'] ?? null ) !== null && ( $existing['avg_cost'] ?? '' ) !== '' ) {
+                    $history[] = 'harga pokok rata-rata tercatat';
+                }
+                if ( $history !== [] ) {
+                    throw new \RuntimeException(
+                        "Satuan dasar '{$existing['sku']}' tidak bisa diganti — produk sudah berstok/berriwayat ("
+                        . implode( ', ', $history )
+                        . '). Qty dan harga pokok lama tercatat per satuan dasar saat ini.'
+                    );
+                }
+            }
             $changes['base_unit_id'] = $base_unit_id;
             $formats[] = '%d';
         }
@@ -288,11 +323,19 @@ class ProductRepository {
      *   4. 0 — tidak ada dasar biaya sama sekali, HPP baris itu 0.
      * Nilai NULL dibedakan dari 0: barang yang pernah diterima gratis
      * (avg_cost 0) tetap ber-HPP 0, bukan jatuh ke cadangan.
+     *
+     * $for_update: baca dengan FOR UPDATE — WAJIB dipakai jalur yang
+     * memposting jurnal HPP di dalam transaksi (penjualan, retur,
+     * penyesuaian stok) agar avg_cost yang dipakai tidak berubah di
+     * tengah transaksi oleh penerimaan barang bersamaan
+     * (applyReceiptCost mengunci baris produk yang sama). Urutan kunci
+     * konsisten dengan jalur stok: saldo gudang dulu, baru produk.
+     * Di luar transaksi kunci langsung lepas, jadi jangan pakai di sana.
      */
-    public function unitCostForCogs( int $product_id ): float {
+    public function unitCostForCogs( int $product_id, bool $for_update = false ): float {
         $row = $this->wpdb->get_row(
             $this->wpdb->prepare(
-                "SELECT avg_cost, last_purchase_cost, cost_price FROM `{$this->table_products}` WHERE id = %d",
+                "SELECT avg_cost, last_purchase_cost, cost_price FROM `{$this->table_products}` WHERE id = %d" . ( $for_update ? ' FOR UPDATE' : '' ),
                 $product_id
             ),
             \ARRAY_A

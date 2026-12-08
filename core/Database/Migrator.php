@@ -1,6 +1,8 @@
 <?php
 namespace SagaraBaja\Core\Database;
 
+use SagaraBaja\Core\Helpers\SafeError;
+
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
 }
@@ -11,8 +13,9 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * 0.17.14 (T10 audit logika 8 Des 2026): migrasi yang gagal SQL kini
  * GAGAL KERAS — sesudah tiap up() last_error diperiksa; bila ada error,
  * migrasi TIDAK dicatat terpasang dan run() berhenti dengan
- * RuntimeException (nama migrasi + pesan SQL), sehingga aktivasi
- * berikutnya mencoba lagi. Sebelumnya migrasi gagal tetap dicatat
+ * RuntimeException (nama migrasi; pesan SQL mentah hanya ke
+ * error_log, bukan ke pesan yang tampil — batch error mentah),
+ * sehingga aktivasi berikutnya mencoba lagi. Sebelumnya migrasi gagal tetap dicatat
  * sukses dan tidak pernah dicoba lagi (akar kelas error
  * "Unknown column 'created_by'").
  *
@@ -99,9 +102,10 @@ class Migrator {
             // kosong bila up() bersih.
             $error = trim( (string) ( $this->wpdb->last_error ?? '' ) );
             if ( $error !== '' ) {
+                SafeError::logDbError( $this->wpdb, "Migrasi {$class_name} gagal dan TIDAK dicatat terpasang" );
                 throw new \RuntimeException(
-                    "Migrasi {$class_name} gagal dan TIDAK dicatat terpasang: {$error} "
-                    . 'Perbaiki penyebabnya lalu nonaktifkan dan aktifkan lagi plugin untuk mencoba ulang.'
+                    "Migrasi {$class_name} gagal dan TIDAK dicatat terpasang. "
+                    . 'Perbaiki penyebabnya (detail di log server) lalu nonaktifkan dan aktifkan lagi plugin untuk mencoba ulang.'
                 );
             }
 
@@ -142,9 +146,7 @@ class Migrator {
 
         $error = trim( (string) ( $this->wpdb->last_error ?? '' ) );
         if ( $error !== '' ) {
-            throw new \RuntimeException(
-                "Gagal membuat tabel pelacak migrasi {$table_name}: {$error}"
-            );
+            throw SafeError::dbException( $this->wpdb, 'Gagal membuat tabel pelacak migrasi.' );
         }
     }
 
@@ -182,10 +184,9 @@ class Migrator {
             [ '%s', '%s' ]
         );
         if ( $result === false ) {
-            $error = trim( (string) ( $this->wpdb->last_error ?? '' ) );
-            throw new \RuntimeException(
-                "Migrasi {$version} sudah dijalankan tetapi gagal dicatat terpasang"
-                . ( $error !== '' ? ": {$error}" : '.' )
+            throw SafeError::dbException(
+                $this->wpdb,
+                "Migrasi {$version} sudah dijalankan tetapi gagal dicatat terpasang."
             );
         }
     }

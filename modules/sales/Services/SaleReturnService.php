@@ -10,6 +10,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Core\Helpers\SafeError;
 
 /**
  * SaleReturnService
@@ -173,7 +174,7 @@ class SaleReturnService {
 			if ( $idem_key !== null ) {
 				$existing = $this->findByIdempotencyKey( $sale_id, $idem_key );
 				if ( $existing !== null ) {
-					DataVersion::bump( 'sales' );
+					// Replay: tidak ada tulisan baru, tidak ada bump.
 					Transaction::commit( $this->wpdb );
 					return (int) $existing['id'];
 				}
@@ -318,12 +319,11 @@ class SaleReturnService {
 				if ( $idem_key !== null && stripos( (string) $this->wpdb->last_error, 'Duplicate' ) !== false ) {
 					$existing = $this->findByIdempotencyKey( $sale_id, $idem_key );
 					if ( $existing !== null ) {
-						DataVersion::bump( 'sales' );
 						Transaction::commit( $this->wpdb );
 						return (int) $existing['id'];
 					}
 				}
-				throw new \RuntimeException( 'Gagal mencatat retur: ' . $this->wpdb->last_error );
+				throw SafeError::dbException( $this->wpdb, 'Gagal mencatat retur.' );
 			}
 			$return_id = (int) $this->wpdb->insert_id;
 
@@ -332,7 +332,7 @@ class SaleReturnService {
 				unset( $row['_gross'], $row['_share'] );
 				$ok = $this->wpdb->insert( $this->t_return_items, array_merge( [ 'return_id' => $return_id ], $row ) );
 				if ( $ok === false ) {
-					throw new \RuntimeException( 'Gagal menyimpan baris retur: ' . $this->wpdb->last_error );
+					throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan baris retur.' );
 				}
 			}
 
@@ -356,7 +356,13 @@ class SaleReturnService {
 				);
 				$base_qty = (float) ( $added['qty_added'] ?? $line['qty'] );
 				if ( $base_qty > 0 ) {
-					$cogs_total += (int) round( $base_qty * $this->products->unitCostForCogs( $line['product_id'] ) );
+					// Keputusan terdokumentasi tetap: HPP retur = harga
+					// pokok rata-rata SAAT RETUR. Yang berubah hanya
+					// cara bacanya — FOR UPDATE di dalam transaksi
+					// retur (sesudah kunci saldo dari add_stock) agar
+					// avg_cost tidak berubah di tengah retur oleh GR
+					// bersamaan.
+					$cogs_total += (int) round( $base_qty * $this->products->unitCostForCogs( $line['product_id'], true ) );
 				}
 			}
 			if ( $cogs_total > 0 ) {

@@ -266,6 +266,15 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Faktur resmi penjualan batal menampilkan cap BATAL.** Seperti nota yang sudah menampilkan badge BATAL, faktur resmi kini menampilkan cap BATAL merah beserta alasan pembatalan; cap status bayar (LUNAS/BELUM BAYAR) tetap dihitung dari uang nyata.
 - **Batasan yang perlu diketahui.** Penjualan Kasbon dari POS yang dibuat sebelum perubahan ini tidak punya baris pembayaran Kasbon tercatat, jadi gerbang menolak surat jalannya sampai Kasbon dicatat sekali lewat Catat Pembayaran di back-office. Retur penuh tidak membatalkan surat jalan — barangnya memang sudah dikirim, retur adalah koreksi tersendiri; surat jalan baru juga tidak bisa dibuat dari penjualan yang sudah diretur penuh.
 
+### Persetujuan, jabatan, sinkron, dan error (sejak 0.17.19)
+
+- **Pengajuan tidak bisa diputuskan sendiri.** Izin, lembur, dan kasbon harus diputuskan orang lain dari pembuat/pemiliknya. Kasbon karyawan nonaktif tidak bisa disetujui; lembur maks kumulatif 1.440 menit/hari dan tidak bisa masuk periode gaji terkunci; periode gaji masa depan tidak bisa diproses/dikunci. Kode komponen `bpjs`/`pph21` terkunci agar potongannya selalu masuk hutang titipan yang benar.
+- **Rename jabatan mengikuti karyawan.** Mengganti nama jabatan memperbarui semua karyawan pemakainya sekaligus, jabatan terpakai tidak bisa dihapus, karyawan nonaktif tengah bulan tetap masuk rekap/gaji masa aktifnya, check-out lewat tengah malam menutup hari check-in, dan rentang izin maks 366 hari.
+- **Sinkron ber-nonce dan tidak bocor.** Endpoint versi/fragmen/notifikasi wajib nonce + capability; peristiwa HR hanya untuk peran berhak data karyawan. Notifikasi perubahan diterbitkan sesudah transaksi commit dan menjangkau modul hilir (mis. jurnal membump akuntansi).
+- **Error bersih.** Kegagalan database/server tampil sebagai pesan yang bisa ditindaklanjuti; detail SQL teknis hanya masuk log server, bukan layar user.
+- **Form bayar supplier menyodorkan nominal yang memang bisa dibayar** (terkecil antara sisa hutang dan nilai barang diterima belum dibayar). Gudang/satuan dasar/konversi yang masih dirujuk tidak bisa diubah merusak referensi berjalan.
+- **Update ke 0.17.19 wajib deaktivasi-reaktivasi plugin sekali** agar Migration_031 (`requested_by`) dan Migration_032 (`deactivated_at`) terpasang.
+
 ### Anti submit dobel + penutupan periode + shift (sejak 0.17.18)
 
 - **Klik ganda tidak lagi menggandakan dokumen.** Penerimaan barang, transfer stok, penyesuaian stok, buat PO, dan biaya operasional membawa token tersembunyi per form: submit yang sama (klik ganda, retry jaringan, kirim ulang tanpa JavaScript) mengembalikan dokumen asal — stok, hutang, dan jurnal tidak dobel. Form yang dimuat ulang mendapat token baru untuk transaksi berikutnya yang sah.

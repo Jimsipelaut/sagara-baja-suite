@@ -98,7 +98,10 @@ PHP );
 		}
 		assert( $thrown !== null, 'run() harus berhenti keras saat migrasi gagal SQL.' );
 		assert( str_contains( $thrown->getMessage(), 'Migration_902_Gagal' ), 'Pesan error harus menyebut migrasi yang gagal. Dapat: ' . $thrown->getMessage() );
-		assert( str_contains( $thrown->getMessage(), "Unknown column 'created_by'" ), 'Pesan error harus menyertakan pesan SQL-nya.' );
+		// Batch error mentah (0.17.19): pesan SQL mentah TIDAK lagi
+		// disertakan ke pesan exception (detailnya ke error_log,
+		// dibuktikan AuditSedangBErrorTest); nama migrasinya tetap.
+		assert( ! str_contains( $thrown->getMessage(), "Unknown column 'created_by'" ), 'Pesan error tidak boleh menyertakan pesan SQL mentah.' );
 
 		$applied = $migrator->get_applied_migrations();
 		assert( in_array( 'Migration_901_Baik', $applied, true ), 'Migrasi baik sebelum yang gagal tetap tercatat.' );

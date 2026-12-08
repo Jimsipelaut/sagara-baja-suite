@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Hr\Admin;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeHistoryRepository;
@@ -53,8 +54,19 @@ class HrAdmin {
 
 		check_admin_referer( 'sb_seed_employees_action', 'sb_seed_employees_nonce' );
 
-		$seeder = new EmployeeSeeder();
-		$result = $seeder->run();
+		// Kegagalan seeder (termasuk TypeError) tidak boleh menjadi
+		// halaman error WordPress: kembali ke daftar dengan pesan
+		// bersih, detail teknisnya ke error_log (batch error mentah).
+		try {
+			$result = ( new EmployeeSeeder() )->run();
+		} catch ( \Throwable $e ) {
+			SafeError::logThrowable( $e, 'Gagal memuat data contoh karyawan' );
+			wp_safe_redirect( add_query_arg(
+				[ 'page' => 'sb-employees', 'error' => SafeError::publicMessage( $e, 'Gagal memuat data contoh karyawan. Coba lagi; bila berulang, hubungi pengelola.' ) ],
+				admin_url( 'admin.php' )
+			) );
+			exit;
+		}
 
 		AuditLogger::log(
 			'seed_employees',
@@ -627,6 +639,9 @@ class HrAdmin {
 
 			<?php if ( isset( $_GET['seeded'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php echo esc_html( sprintf( __( 'Data karyawan berhasil dimuat: %d baru, %d sudah ada.', 'sagara-baja-suite' ), (int) ( $_GET['created'] ?? 0 ), (int) ( $_GET['skipped'] ?? 0 ) ) ); ?></p></div>
+			<?php endif; ?>
+			<?php if ( isset( $_GET['error'] ) ) : ?>
+				<div class="notice notice-error is-dismissible"><p><?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['error'] ) ) ); ?></p></div>
 			<?php endif; ?>
 			<?php if ( isset( $_GET['saved'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Data karyawan berhasil disimpan.', 'sagara-baja-suite' ); ?></p></div>

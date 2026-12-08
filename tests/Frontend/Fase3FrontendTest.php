@@ -135,7 +135,10 @@ class Fase3FrontendTest {
 	}
 
 	private function test_ajax_versions_endpoint(): void {
-		$this->loginWithCaps( [] );
+		// Endpoint sinkron wajib capability staf + nonce sb_sync
+		// (batch SEDANG B) — login saja tidak lagi cukup.
+		$this->loginWithCaps( [ 'sb_view_purchasing' ] );
+		$_POST = $_REQUEST = [ '_ajax_nonce' => wp_create_nonce( SyncEngine::NONCE_ACTION ) ];
 		try {
 			SyncEngine::ajax_versions();
 			assert( false, 'ajax_versions harus menjawab lewat wp_send_json_success (pengecualian mock).' );

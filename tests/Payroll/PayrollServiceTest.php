@@ -53,7 +53,8 @@ class PayrollServiceTest {
 		$migration_deductions->up();
 
 		$this->journal   = new JournalService( $wpdb, new NumberingService( $wpdb ) );
-		$this->service   = new PayrollService( $wpdb, $this->journal );
+		// Skenario memakai periode 2027-01/02: injeksi 'hari ini' sesudahnya (0.17.19 menolak proses/kunci periode masa depan).
+		$this->service   = new PayrollService( $wpdb, $this->journal, null, static fn(): string => '2027-03-01' );
 		$this->employees = new EmployeeRepository( $wpdb );
 
 		$this->a = $this->employees->create( [ 'name' => 'Karyawan A', 'position' => 'Kenek', 'base_salary' => 3000000 ] );
@@ -560,15 +561,15 @@ class PayrollServiceTest {
 	}
 
 	public function test_late_overtime_approval_not_in_locked_period(): void {
-		$id = $this->service->requestOvertime( $this->a, '2026-12-20', 60, 'Disetujui terlambat' );
-		$this->service->decideOvertime( $id, 'disetujui', 1 );
-
-		$preview = $this->service->preview( '2026-12' );
-		$by_id   = [];
-		foreach ( $preview['items'] as $item ) {
-			$by_id[ (int) $item['employee_id'] ] = $item;
+		// 0.17.19: lembur bertanggal di periode gaji yang sudah
+		// terkunci ditolak saat diajukan (dulu diterima + disetujui
+		// tetapi tidak pernah terbayar).
+		try {
+			$this->service->requestOvertime( $this->a, '2026-12-20', 60, 'Disetujui terlambat' );
+			assert( false, 'Lembur pada periode gaji terkunci harus ditolak saat diajukan.' );
+		} catch ( \InvalidArgumentException $e ) {
+			assert( str_contains( $e->getMessage(), 'terkunci' ), 'Pesan penolakan lembur periode terkunci harus menyebut periode terkunci.' );
 		}
-		assert( (int) $by_id[ $this->a ]['overtime_minutes'] === 180, 'Pratinjau menghitung lembur yang baru disetujui (180 menit).' );
 
 		$stored = $this->service->listItems( $this->period_id_2026_12 );
 		$by_id  = [];

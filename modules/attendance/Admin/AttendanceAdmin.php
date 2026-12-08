@@ -128,7 +128,7 @@ class AttendanceAdmin {
 
 		try {
 			$attachment = self::handle_leave_attachment();
-			$leave_id   = $service->recordLeave( $employee_id, $type, $start_date, $end_date, $reason, $attachment );
+			$leave_id   = $service->recordLeave( $employee_id, $type, $start_date, $end_date, $reason, $attachment, get_current_user_id() );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'leaves' ] );
 		}

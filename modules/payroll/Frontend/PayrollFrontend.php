@@ -879,7 +879,7 @@ class PayrollFrontend {
 		$minutes      = (int) ( $post['minutes'] ?? 0 );
 		$reason       = sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) );
 		$component_id = isset( $post['component_id'] ) && (int) $post['component_id'] > 0 ? (int) $post['component_id'] : null;
-		$id = ( new PayrollService() )->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id );
+		$id = ( new PayrollService() )->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id() );
 		AuditLogger::log( 'overtime_create', 'overtime', (string) $id, null, [ 'employee_id' => $employee_id, 'work_date' => $work_date, 'minutes' => $minutes, 'component_id' => $component_id ] );
 		return [ 'message' => 'Pengajuan lembur berhasil dikirim.' ];
 	}
@@ -905,7 +905,7 @@ class PayrollFrontend {
 		$amount       = MoneyFormat::parse_post_money( $post['amount'] ?? 0 );
 		$request_date = sanitize_text_field( wp_unslash( $post['request_date'] ?? '' ) );
 		$reason       = sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) );
-		$id = ( new PayrollService() )->requestCashAdvance( $employee_id, $amount, $request_date, $reason );
+		$id = ( new PayrollService() )->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id() );
 		AuditLogger::log( 'cash_advance_create', 'cash_advance', (string) $id, null, [ 'employee_id' => $employee_id, 'amount' => $amount, 'request_date' => $request_date ] );
 		return [ 'message' => 'Pengajuan kasbon berhasil dikirim.' ];
 	}
