@@ -106,6 +106,8 @@ class RolesTest {
     /**
      * 0.17.3 — Marketing: Dashboard + Penjualan (lihat) + Pembelian
      * (lihat + kelola PO) + absensi/data diri — dan hanya itu.
+     * 0.17.20 — ditambah VIEW_INVENTORY (lihat stok saja) agar PO
+     * tidak dibuat "buta" tanpa tahu sisa stok.
      */
     private function test_marketing_caps(): void {
         $roles = Roles::get_role_definitions();
@@ -114,6 +116,7 @@ class RolesTest {
         foreach ( [
             Capabilities::ACCESS_DASHBOARD,
             Capabilities::VIEW_SALES,
+            Capabilities::VIEW_INVENTORY,
             Capabilities::VIEW_PURCHASING,
             Capabilities::MANAGE_PURCHASING,
             Capabilities::RECORD_ATTENDANCE,
@@ -126,8 +129,10 @@ class RolesTest {
 
     /**
      * 0.17.3 — Marketing TIDAK boleh memegang cap admin/super-admin
-     * maupun cap modul lain (POS/kasir, inventory, akuntansi, payroll,
-     * kelola karyawan, void, edit harga POS).
+     * maupun cap modul lain (POS/kasir, kelola inventory, akuntansi,
+     * payroll, kelola karyawan, void, edit harga POS).
+     * 0.17.20 — VIEW_INVENTORY (lihat stok) kini BOLEH; yang tetap
+     * dilarang adalah MANAGE_INVENTORY dan kawan-kawannya.
      */
     private function test_marketing_no_admin_caps(): void {
         $roles = Roles::get_role_definitions();
@@ -142,7 +147,6 @@ class RolesTest {
             Capabilities::CREATE_INVOICE_RESMI,
             Capabilities::CREATE_NOTA_NONRESMI,
             Capabilities::VOID_TRANSACTION,
-            Capabilities::VIEW_INVENTORY,
             Capabilities::MANAGE_INVENTORY,
             Capabilities::MANAGE_PRODUCTS,
             Capabilities::VIEW_ACCOUNTING,
@@ -170,6 +174,9 @@ class RolesTest {
     /**
      * 0.17.7 — label peran tanpa 'SB': Admin, Kasir, Driver, Kenek;
      * slug tetap sb_*.
+     * 0.17.20 — Gudang dan Keuangan ikut diselaraskan (sebelumnya
+     * 'SB Petugas Gudang' / 'SB Keuangan & Akunting') karena kini
+     * muncul di pemilih peran.
      */
     private function test_role_labels_admin_cashier_driver_kenek(): void {
         $roles = Roles::get_role_definitions();
@@ -182,6 +189,10 @@ class RolesTest {
         assert( $roles[ Roles::ROLE_DRIVER ]['label'] === 'Driver', "Gagal: label peran Driver harus 'Driver'." );
         assert( Roles::ROLE_KENEK === 'sb_kenek', 'Gagal: slug peran Kenek harus sb_kenek.' );
         assert( $roles[ Roles::ROLE_KENEK ]['label'] === 'Kenek', "Gagal: label peran Kenek harus 'Kenek'." );
+        assert( Roles::ROLE_WAREHOUSE === 'sb_warehouse', 'Gagal: slug peran Gudang harus tetap sb_warehouse.' );
+        assert( $roles[ Roles::ROLE_WAREHOUSE ]['label'] === 'Gudang', "Gagal: label peran Gudang harus 'Gudang'." );
+        assert( Roles::ROLE_FINANCE === 'sb_finance', 'Gagal: slug peran Keuangan harus tetap sb_finance.' );
+        assert( $roles[ Roles::ROLE_FINANCE ]['label'] === 'Keuangan', "Gagal: label peran Keuangan harus 'Keuangan'." );
         echo "  [PASS] test_role_labels_admin_cashier_driver_kenek\n";
     }
 
@@ -205,7 +216,7 @@ class RolesTest {
     }
 
     /**
-     * 0.17.7 — keenam peran yang bisa diberikan wajib bisa scan
+     * 0.17.7 — semua peran yang bisa diberikan wajib bisa scan
      * absensi (sb_record_attendance).
      */
     private function test_assignable_roles_can_record_attendance(): void {
@@ -246,12 +257,14 @@ class RolesTest {
     }
 
     /**
-     * 0.17.7 — assignable_role_keys() mengembalikan tepat 6 slug
-     * peran yang bisa diberikan, urut Owner, Admin, Kasir, Marketing,
-     * Driver, Kenek.
+     * 0.17.7 — assignable_role_keys() mengembalikan slug peran yang
+     * bisa diberikan, urut Owner, Admin, Kasir, Marketing, Driver,
+     * Kenek. 0.17.20 — Gudang dan Keuangan masuk di antara
+     * Marketing dan Driver (tepat 8 slug) agar terima barang dan
+     * bayar supplier bisa ditempelkan ke akun yang ada.
      */
     private function test_assignable_role_keys(): void {
-        assert( Roles::assignable_role_keys() === [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_MARKETING, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ], 'Gagal: assignable_role_keys() wajib mengembalikan tepat 6 slug peran yang bisa diberikan, urut Owner, Admin, Kasir, Marketing, Driver, Kenek.' );
+        assert( Roles::assignable_role_keys() === [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_MARKETING, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ], 'Gagal: assignable_role_keys() wajib mengembalikan tepat 8 slug peran yang bisa diberikan, urut Owner, Admin, Kasir, Marketing, Gudang, Keuangan, Driver, Kenek.' );
         echo "  [PASS] test_assignable_role_keys\n";
     }
 }

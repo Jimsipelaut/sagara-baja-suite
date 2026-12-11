@@ -14,7 +14,8 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *
  * Satu akun boleh memegang beberapa peran sekaligus (dipilih lewat
  * centang di halaman profil/pengguna), dan daftar peran yang bisa
- * diberikan dibatasi hanya ke 6 peran assignable.
+ * diberikan dibatasi hanya ke 8 peran assignable (sejak 0.17.20
+ * termasuk Gudang dan Keuangan).
  *
  * Urutan simpan yang benar (terverifikasi dari WordPress inti):
  * di wp-admin/user-edit.php, action 'edit_user_profile_update' /
@@ -42,8 +43,8 @@ class UserRolesAdmin {
 
     /**
      * Saring daftar peran yang bisa diberikan/dipilih hanya ke
-     * 6 peran assignable (Owner, Admin, Kasir, Marketing, Driver,
-     * Kenek). Berlaku untuk semua pengguna, termasuk saat pembuatan
+     * 8 peran assignable (Owner, Admin, Kasir, Marketing, Gudang,
+     * Keuangan, Driver, Kenek). Berlaku untuk semua pengguna, termasuk saat pembuatan
      * pengguna baru (dropdown user-new.php).
      */
     public static function editable_roles( array $roles ): array {
@@ -65,9 +66,9 @@ class UserRolesAdmin {
     }
 
     /**
-     * Daftar centang 6 peran di halaman profil/pengguna.
+     * Daftar centang 8 peran di halaman profil/pengguna.
      * Hanya tampil untuk pemegang sb_manage_settings (praktisnya
-     * hanya Owner). Peran di luar 6 itu tidak diubah di sini dan
+     * hanya Owner). Peran di luar 8 itu tidak diubah di sini dan
      * dicatat agar tidak hilang diam-diam.
      */
     public static function render_role_checkboxes( \WP_User $user ): void {

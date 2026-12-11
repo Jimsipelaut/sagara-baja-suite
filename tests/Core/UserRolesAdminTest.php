@@ -9,7 +9,7 @@ class UserRolesAdminTest {
     public function run(): void {
         $GLOBALS['_mock_users'] = [];
 
-        $this->test_editable_roles_returns_only_six_assignable();
+        $this->test_editable_roles_returns_only_eight_assignable();
         $this->test_register_hooks();
         $this->test_render_only_for_owner();
         $this->test_render_shows_extra_roles_note();
@@ -53,15 +53,19 @@ class UserRolesAdminTest {
         $_POST = [];
     }
 
-    private function test_editable_roles_returns_only_six_assignable(): void {
+    /**
+     * 0.17.20 — Gudang dan Keuangan ikut assignable (tepat 8 peran);
+     * administrator/subscriber/sb_employee tetap di luar.
+     */
+    private function test_editable_roles_returns_only_eight_assignable(): void {
         $input = [
             'administrator' => [ 'name' => 'Administrator', 'capabilities' => [] ],
             'subscriber'    => [ 'name' => 'Subscriber', 'capabilities' => [] ],
             'sb_owner'      => [ 'name' => 'Super Admin', 'capabilities' => [] ],
             'sb_admin'      => [ 'name' => 'SB Admin', 'capabilities' => [] ],
             'sb_cashier'    => [ 'name' => 'SB Kasir / Sales', 'capabilities' => [] ],
-            'sb_warehouse'  => [ 'name' => 'SB Petugas Gudang', 'capabilities' => [] ],
-            'sb_finance'    => [ 'name' => 'SB Keuangan & Akunting', 'capabilities' => [] ],
+            'sb_warehouse'  => [ 'name' => 'Gudang', 'capabilities' => [] ],
+            'sb_finance'    => [ 'name' => 'Keuangan', 'capabilities' => [] ],
             'sb_employee'   => [ 'name' => 'SB Karyawan', 'capabilities' => [] ],
             'sb_marketing'  => [ 'name' => 'Marketing', 'capabilities' => [] ],
             'sb_driver'     => [ 'name' => 'Driver', 'capabilities' => [] ],
@@ -70,16 +74,18 @@ class UserRolesAdminTest {
 
         $out = UserRolesAdmin::editable_roles( $input );
 
-        assert( array_keys( $out ) === [ 'sb_owner', 'sb_admin', 'sb_cashier', 'sb_marketing', 'sb_driver', 'sb_kenek' ], 'Gagal: editable_roles harus mengembalikan tepat 6 peran assignable.' );
+        assert( array_keys( $out ) === [ 'sb_owner', 'sb_admin', 'sb_cashier', 'sb_marketing', 'sb_warehouse', 'sb_finance', 'sb_driver', 'sb_kenek' ], 'Gagal: editable_roles harus mengembalikan tepat 8 peran assignable.' );
         assert( $out['sb_owner']['name'] === 'Owner', "Gagal: label sb_owner harus 'Owner'." );
         assert( $out['sb_admin']['name'] === 'Admin', "Gagal: label sb_admin harus 'Admin'." );
         assert( $out['sb_cashier']['name'] === 'Kasir', "Gagal: label sb_cashier harus 'Kasir'." );
         assert( $out['sb_marketing']['name'] === 'Marketing', "Gagal: label sb_marketing harus 'Marketing'." );
+        assert( $out['sb_warehouse']['name'] === 'Gudang', "Gagal: label sb_warehouse harus 'Gudang'." );
+        assert( $out['sb_finance']['name'] === 'Keuangan', "Gagal: label sb_finance harus 'Keuangan'." );
         assert( $out['sb_driver']['name'] === 'Driver', "Gagal: label sb_driver harus 'Driver'." );
         assert( $out['sb_kenek']['name'] === 'Kenek', "Gagal: label sb_kenek harus 'Kenek'." );
-        assert( ! isset( $out['administrator'] ) && ! isset( $out['sb_warehouse'] ) && ! isset( $out['sb_employee'] ) && ! isset( $out['sb_finance'] ), 'Gagal: administrator/sb_warehouse/sb_employee/sb_finance tidak boleh masuk editable_roles.' );
+        assert( ! isset( $out['administrator'] ) && ! isset( $out['subscriber'] ) && ! isset( $out['sb_employee'] ), 'Gagal: administrator/subscriber/sb_employee tidak boleh masuk editable_roles.' );
 
-        echo "  [PASS] test_editable_roles_returns_only_six_assignable\n";
+        echo "  [PASS] test_editable_roles_returns_only_eight_assignable\n";
     }
 
     private function test_register_hooks(): void {

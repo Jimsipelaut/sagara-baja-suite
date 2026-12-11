@@ -266,6 +266,15 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Faktur resmi penjualan batal menampilkan cap BATAL.** Seperti nota yang sudah menampilkan badge BATAL, faktur resmi kini menampilkan cap BATAL merah beserta alasan pembatalan; cap status bayar (LUNAS/BELUM BAYAR) tetap dihitung dari uang nyata.
 - **Batasan yang perlu diketahui.** Penjualan Kasbon dari POS yang dibuat sebelum perubahan ini tidak punya baris pembayaran Kasbon tercatat, jadi gerbang menolak surat jalannya sampai Kasbon dicatat sekali lewat Catat Pembayaran di back-office. Retur penuh tidak membatalkan surat jalan — barangnya memang sudah dikirim, retur adalah koreksi tersendiri; surat jalan baru juga tidak bisa dibuat dari penjualan yang sudah diretur penuh.
 
+### Marketing bisa lihat stok + peran Gudang/Keuangan bisa diberikan (sejak 0.17.20)
+
+Penyesuaian untuk skenario tim kecil saat live (2 Marketing + 1 Kasir + Owner sebagai super admin):
+
+- **Marketing kini bisa melihat stok** (halaman Stok & Gudang, tile dashboard, dan ringkasan Stok Menipis) — lihat saja, sama seperti Kasir. Marketing tetap tidak bisa mengubah stok, transfer, penyesuaian, atau master data, dan tetap tidak punya akses POS. Tujuannya supaya PO tidak dibuat "buta" tanpa tahu sisa stok.
+- **Peran Gudang dan Keuangan kini muncul di pemilih peran** (centang peran di halaman pengguna wp-admin, hanya Owner yang bisa mengubahnya). Sebelumnya dua peran ini ada di sistem tapi tidak bisa diberikan lewat UI, sehingga terima barang (GR) dan bayar hutang supplier praktis hanya bisa Owner/Admin. Sekarang peran Gudang (terima barang) atau Keuangan (bayar supplier) bisa ditempelkan ke akun yang ada — satu akun boleh memegang beberapa peran — supaya toko tidak berhenti saat Owner pergi. Labelnya diselaraskan menjadi "Gudang" dan "Keuangan".
+- **Segregasi tugas tidak berubah**: Marketing tetap hanya PO (tidak bisa terima barang/bayar supplier dari perannya sendiri); yang berubah hanya Owner kini bisa mendelegasikan dua langkah itu secara eksplisit.
+- **Update ke 0.17.20 wajib deaktivasi-reaktivasi plugin sekali** agar hak lihat stok Marketing dan label peran baru tersinkron ke peran yang sudah ada. Tidak ada migrasi database baru.
+
 ### Persetujuan, jabatan, sinkron, dan error (sejak 0.17.19)
 
 - **Pengajuan tidak bisa diputuskan sendiri.** Izin, lembur, dan kasbon harus diputuskan orang lain dari pembuat/pemiliknya. Kasbon karyawan nonaktif tidak bisa disetujui; lembur maks kumulatif 1.440 menit/hari dan tidak bisa masuk periode gaji terkunci; periode gaji masa depan tidak bisa diproses/dikunci. Kode komponen `bpjs`/`pph21` terkunci agar potongannya selalu masuk hutang titipan yang benar.

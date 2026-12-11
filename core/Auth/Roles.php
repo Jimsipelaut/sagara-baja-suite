@@ -172,7 +172,7 @@ class Roles {
                 ] ),
             ],
             self::ROLE_WAREHOUSE => [
-                'label' => __( 'SB Petugas Gudang', 'sagara-baja-suite' ),
+                'label' => __( 'Gudang', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::MANAGE_INVENTORY       => true,
@@ -185,7 +185,7 @@ class Roles {
                 ] ),
             ],
             self::ROLE_FINANCE => [
-                'label' => __( 'SB Keuangan & Akunting', 'sagara-baja-suite' ),
+                'label' => __( 'Keuangan', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
                     Capabilities::VIEW_AUDIT_LOGS        => true,
@@ -220,14 +220,19 @@ class Roles {
             // 0.17.17 (T11): Marketing HANYA PO — menerima barang
             // (sb_receive_goods, Gudang) dan membayar hutang supplier
             // (sb_pay_supplier, Keuangan) bukan haknya.
+            // 0.17.20: Marketing mendapat VIEW_INVENTORY (lihat stok
+            // saja, pola yang sama seperti Kasir) agar PO tidak dibuat
+            // "buta" tanpa tahu sisa stok — skenario live 2 Marketing
+            // + 1 Kasir + Owner. Mutasi stok tetap MANAGE_INVENTORY.
             // TANPA cap admin/super-admin: tanpa sb_manage_settings,
-            // tanpa sb_edit_pos_price, tanpa POS/kasir, tanpa inventory,
-            // akuntansi, payroll, dan kelola karyawan.
+            // tanpa sb_edit_pos_price, tanpa POS/kasir, tanpa kelola
+            // inventory, akuntansi, payroll, dan kelola karyawan.
             self::ROLE_MARKETING => [
                 'label' => __( 'Marketing', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
                     Capabilities::VIEW_SALES             => true,
+                    Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::MANAGE_PURCHASING      => true,
                     Capabilities::RECORD_ATTENDANCE      => true,
@@ -257,7 +262,13 @@ class Roles {
 
     /**
      * Peran yang bisa diberikan ke pengguna (dipakai Grup 2/3).
-     * Urutan tampil: Owner, Admin, Kasir, Marketing, Driver, Kenek.
+     * Urutan tampil: Owner, Admin, Kasir, Marketing, Gudang,
+     * Keuangan, Driver, Kenek.
+     * 0.17.20: Gudang + Keuangan ikut bisa diberikan lewat UI —
+     * sebelumnya terima barang (GR) dan bayar supplier praktis
+     * hanya bisa Owner/Admin karena dua peran ini tidak muncul
+     * di pemilih peran (skenario live 2 Marketing + 1 Kasir +
+     * Owner: peran ini ditempelkan ke akun yang ada seperlunya).
      */
     public static function assignable_role_keys(): array {
         return [
@@ -265,6 +276,8 @@ class Roles {
             self::ROLE_ADMIN,
             self::ROLE_CASHIER,
             self::ROLE_MARKETING,
+            self::ROLE_WAREHOUSE,
+            self::ROLE_FINANCE,
             self::ROLE_DRIVER,
             self::ROLE_KENEK,
         ];

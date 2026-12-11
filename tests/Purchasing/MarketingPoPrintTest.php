@@ -323,23 +323,25 @@ class MarketingPoPrintTest {
 		$GLOBALS['_mock_caps']      = array_fill_keys( $caps, true );
 
 		$keys = array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
-		// Penjualan + Pembelian (cap intinya) — Karyawan & Scan Absensi
-		// ikut tampil lewat sb_record_attendance, sama seperti peran
-		// karyawan lain (absensi diri sendiri, bukan kelola karyawan).
-		assert( $keys === [ 'penjualan', 'pembelian', 'karyawan', 'scan' ], 'Tile Marketing harus penjualan, pembelian, karyawan, scan — berurutan. Dapat: ' . implode( ',', $keys ) );
+		// Penjualan + Stok + Pembelian (cap intinya; Stok sejak
+		// 0.17.20 lewat sb_view_inventory, lihat saja) — Karyawan &
+		// Scan Absensi ikut tampil lewat sb_record_attendance, sama
+		// seperti peran karyawan lain (absensi diri sendiri, bukan
+		// kelola karyawan).
+		assert( $keys === [ 'penjualan', 'stok', 'pembelian', 'karyawan', 'scan' ], 'Tile Marketing harus penjualan, stok, pembelian, karyawan, scan — berurutan. Dapat: ' . implode( ',', $keys ) );
 
 		$nav_keys = array_column( AppShell::nav_items(), 'key' );
-		assert( $nav_keys === [ 'dashboard', 'penjualan', 'pembelian', 'karyawan', 'scan' ], 'Nav AppShell harus mengikuti tile (Dashboard + tile). Dapat: ' . implode( ',', $nav_keys ) );
+		assert( $nav_keys === [ 'dashboard', 'penjualan', 'stok', 'pembelian', 'karyawan', 'scan' ], 'Nav AppShell harus mengikuti tile (Dashboard + tile). Dapat: ' . implode( ',', $nav_keys ) );
 
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'Penjualan' ) && str_contains( $html, 'Pembelian' ), 'Dashboard Marketing harus menampilkan tile Penjualan + Pembelian.' );
 		assert( ! str_contains( $html, 'POS Kasir' ), 'Marketing TIDAK boleh melihat tile POS.' );
-		assert( ! str_contains( $html, 'Stok &amp; Gudang' ), 'Marketing TIDAK boleh melihat tile Stok.' );
+		assert( str_contains( $html, 'Stok &amp; Gudang' ), 'Marketing kini melihat tile Stok (0.17.20, lihat saja).' );
 		assert( ! str_contains( $html, 'Pembukuan' ), 'Marketing TIDAK boleh melihat tile Pembukuan.' );
 		assert( ! str_contains( $html, 'Penggajian' ), 'Marketing TIDAK boleh melihat tile Penggajian.' );
 		assert( ! str_contains( $html, 'Pengaturan' ), 'Marketing TIDAK boleh melihat tile Pengaturan.' );
 		assert( str_contains( $html, 'Penjualan Hari Ini' ), 'Ringkasan penjualan hari ini tampil untuk sb_view_sales.' );
-		assert( ! str_contains( $html, 'Stok Menipis' ), 'Ringkasan stok TIDAK tampil tanpa sb_view_inventory.' );
+		assert( str_contains( $html, 'Stok Menipis' ), 'Ringkasan stok tampil untuk sb_view_inventory (0.17.20).' );
 		assert( ! str_contains( $html, 'Shift Kasir Saya' ), 'Ringkasan shift TIDAK tampil tanpa sb_manage_shifts.' );
 		echo "  [PASS] test_marketing_tiles_and_nav\n";
 	}

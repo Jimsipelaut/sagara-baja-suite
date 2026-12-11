@@ -260,6 +260,16 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 
 ## 6. Changelog
 
+### 0.17.20-marketing-lihat-stok-peran-gudang-keuangan (2026-12-11)
+
+Penyesuaian peran kecil untuk skenario live tim kecil (2 Marketing + 1 Kasir + Ramdan Owner), disetujui user 11 Des 2026 sesudah analisis bottleneck use case. **Tanpa migrasi baru; setelah update WAJIB deaktivasi-reaktivasi plugin sekali** agar `register_roles()` menyinkronkan capability + label ke peran yang sudah ada.
+
+- **Marketing dapat `sb_view_inventory`** (`core/Auth/Roles.php`): halaman /stok baca-saja, tile Stok & Gudang, ringkasan Stok Menipis, dan notifikasi stok — pola yang sama seperti Kasir. Mutasi stok/transfer/adjust/master tetap `sb_manage_inventory`; POS, terima barang, dan bayar supplier tetap bukan hak Marketing. Alasan: sebelumnya Marketing membuat PO "buta" tanpa hak lihat stok.
+- **Gudang (`sb_warehouse`) + Keuangan (`sb_finance`) masuk `assignable_role_keys()`** (urutan: Owner, Admin, Kasir, Marketing, Gudang, Keuangan, Driver, Kenek). Semua pemakai daftar ini generik sehingga ikut konsisten: filter `editable_roles`, centang peran di profil pengguna (`UserRolesAdmin`, docblock 6→8 peran), dan salin-peran di master Jabatan (`PositionsAdmin`, Owner tetap tidak boleh disalin). Sebelumnya GR dan bayar supplier praktis hanya bisa Owner/Admin karena dua peran ini tidak muncul di pemilih peran.
+- **Label peran diselaraskan**: 'SB Petugas Gudang' → 'Gudang', 'SB Keuangan & Akunting' → 'Keuangan' (slug tidak berubah; nama tampilan lama diperbarui `sync_existing_roles()` saat reaktivasi). Label 'SB Karyawan' dibiarkan karena peran itu tidak assignable.
+- **Tes:** asersi diperbarui di `RolesTest` (cap Marketing + label + 8 slug assignable), `UserRolesAdminTest` (editable_roles tepat 8), `MarketingPoPrintTest` (tile/nav Marketing kini memuat stok). Satu perbaikan tes di luar dua perubahan ini: `AttendanceAdminHandlerTest::test_checkin_manual_manajer_boleh` memakai tanggal tetap 2026-12-11 untuk check-in manual Sari, yang bertabrakan dengan check-in scan Sari "hari ini" tepat pada 11 Des 2026 — kegagalan lama yang terbukti juga di pohon 0.17.19 bersih; tanggal diganti 2026-12-09 (lampau, tidak dipakai tes lain). Suite **808/808 lulus** dengan assert aktif (exit 0).
+- **Sisa yang sengaja tidak disentuh:** kelompok RENDAH audit 8 Des, retur pembelian, reopen periode, dan bottleneck lain skenario tim kecil (kasir tunggal tanpa cadangan POS, persetujuan pengajuan Owner sendiri tidak ada penilainya) — menunggu keputusan Owner.
+
 ### 0.17.19-persetujuan-jabatan-sync-error-master (2026-12-08)
 
 Batch B kelompok SEDANG audit logika backend 8 Des 2026 (persetujuan/HR/SyncEngine/error/master). **MIGRASI BARU: Migration_031_ApprovalRequestedBy + Migration_032_EmployeeDeactivatedAt — setelah update WAJIB deaktivasi-reaktivasi plugin sekali** agar kolom `requested_by` (izin/kasbon/lembur) dan `deactivated_at` karyawan terpasang.
