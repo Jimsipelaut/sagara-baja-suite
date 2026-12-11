@@ -148,6 +148,12 @@ class Roles {
                     Capabilities::MANAGE_PURCHASING      => true,
                     Capabilities::RECEIVE_GOODS          => true,
                     Capabilities::PAY_SUPPLIER           => true,
+                    // 0.17.21 (RENDAH): Admin ikut memegang jurnal
+                    // agar koreksi jurnal (pembalik) bisa dilakukan
+                    // Owner/Admin/Keuangan, bukan Owner saja saat
+                    // Keuangan tidak ada orangnya.
+                    Capabilities::VIEW_ACCOUNTING        => true,
+                    Capabilities::MANAGE_JOURNAL         => true,
                     Capabilities::VIEW_EMPLOYEES         => true,
                     Capabilities::MANAGE_EMPLOYEES       => true,
                     Capabilities::RECORD_ATTENDANCE      => true,

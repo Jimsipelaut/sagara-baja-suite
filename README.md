@@ -266,6 +266,20 @@ Atas laporan user 7 Des 2026 (judul banner biru tidak terbaca, tombol Keluar pud
 - **Faktur resmi penjualan batal menampilkan cap BATAL.** Seperti nota yang sudah menampilkan badge BATAL, faktur resmi kini menampilkan cap BATAL merah beserta alasan pembatalan; cap status bayar (LUNAS/BELUM BAYAR) tetap dihitung dari uang nyata.
 - **Batasan yang perlu diketahui.** Penjualan Kasbon dari POS yang dibuat sebelum perubahan ini tidak punya baris pembayaran Kasbon tercatat, jadi gerbang menolak surat jalannya sampai Kasbon dicatat sekali lewat Catat Pembayaran di back-office. Retur penuh tidak membatalkan surat jalan — barangnya memang sudah dikirim, retur adalah koreksi tersendiri; surat jalan baru juga tidak bisa dibuat dari penjualan yang sudah diretur penuh.
 
+### Kelompok RENDAH audit tuntas (sejak 0.17.21)
+
+Sisa terakhir audit logika backend 8 Des 2026 selesai — dengan ini kelompok KRITIS, TINGGI, SEDANG, dan RENDAH semuanya tuntas:
+
+- **Kartu stok membawa nilai.** Tiap mutasi kini mencatat nilai Rupiah dan saldo nilai berjalan (kolom Nilai Mutasi + Saldo Nilai di kartu stok), sehingga valuasi persediaan bisa direkonsiliasi dari kartu terhadap akun Persediaan. Baris lama tampil "—" (nilainya tidak ditebak).
+- **Koreksi jurnal lewat jurnal pembalik.** Jurnal biaya operasional, pembayaran supplier, penerimaan barang, kasbon, payroll, dan pelunasan titipan yang salah kini bisa dibalik dari daftar Jurnal (Owner/Admin/Keuangan) dengan alasan wajib — jurnal asal tidak diubah/dihapus, dan jurnal yang sudah dibalik tidak bisa dibalik lagi. Jurnal penjualan/retur tetap dikoreksi lewat void dokumennya.
+- **Surat jalan wajib master.** Driver dan kendaraan surat jalan baru harus dipilih dari master karyawan (jabatan Driver) dan master kendaraan; teks bebas ditolak. Surat jalan lama tetap terbaca. Plat kendaraan dinormalisasi ("B9413FUD" = "B 9413 FUD").
+- **Tanggal dokumen divalidasi.** Tanggal PO dan tanggal pembayaran supplier harus valid dan tidak di masa depan; perkiraan terima tidak boleh mendahului tanggal PO.
+- **Absensi lebih adil.** Perangkat hanya terikat sesudah scan lolos validasi jarak — scan yang gagal tidak lagi mengikat HP.
+- **Potongan manual tidak lenyap.** Hitung ulang gaji mempertahankan potongan manual yang sudah diinput (termasuk komponen yang masternya dinonaktifkan); bila bruto turun di bawah potongan tersimpan, hitung ulang ditolak dengan pesan jelas, bukan menolkan diam-diam.
+- **Kasbon bisa dari Bank.** Saat menyetujui kasbon, sumber pencairan bisa dipilih Kas (default) atau Bank.
+- **Gaji pokok terlindungi.** Admin tidak bisa mengubah gaji pokoknya sendiri (minta Owner), dan setiap perubahan gaji pokok tercatat di audit log. Penautan akun login karyawan divalidasi: akun harus ada, belum tertaut, dan bukan Owner/Administrator.
+- **Update ke 0.17.21 wajib deaktivasi-reaktivasi plugin sekali** agar Migration_033 (kolom nilai kartu stok) terpasang dan capability jurnal Admin tersinkron.
+
 ### Marketing bisa lihat stok + peran Gudang/Keuangan bisa diberikan (sejak 0.17.20)
 
 Penyesuaian untuk skenario tim kecil saat live (2 Marketing + 1 Kasir + Owner sebagai super admin):

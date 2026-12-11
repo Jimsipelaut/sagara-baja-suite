@@ -26,7 +26,8 @@ class FailingSecondAddStockService extends StockService {
 		?int $unit_id = null,
 		int $unit_cost = 0,
 		?string $notes = null,
-		?int $user_id = null
+		?int $user_id = null,
+		?int $value_override = null
 	): array {
 		$this->calls++;
 		if ( $this->calls >= 2 ) {

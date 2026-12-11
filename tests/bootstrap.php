@@ -83,7 +83,9 @@ if ( ! function_exists( 'current_time' ) ) {
 
 if ( ! function_exists( 'get_current_user_id' ) ) {
     function get_current_user_id() {
-        return 1;
+        // 0.17.21: tes bisa mengganti aktor lewat global ini
+        // (mis. Admin yang mencoba mengubah gaji pokoknya sendiri).
+        return (int) ( $GLOBALS['_mock_current_user_id'] ?? 1 );
     }
 }
 
@@ -112,6 +114,11 @@ if ( ! function_exists( 'get_userdata' ) ) {
         }
         if ( isset( $GLOBALS['_mock_users'][ $id ] ) && is_array( $GLOBALS['_mock_users'][ $id ] ) ) {
             $mock = $GLOBALS['_mock_users'][ $id ];
+            // 0.17.21: 'exists' => false mensimulasikan akun yang
+            // tidak ada (get_userdata WP mengembalikan false).
+            if ( isset( $mock['exists'] ) && $mock['exists'] === false ) {
+                return false;
+            }
             return (object) [
                 'ID' => $id,
                 'display_name' => $mock['display_name'] ?? ( 'User #' . $id ),
@@ -257,6 +264,12 @@ if ( ! function_exists( 'get_option' ) ) {
 
 if ( ! function_exists( 'update_option' ) ) {
     function update_option( $name, $value ) {
+        // 0.17.21: option BARU di WP adalah INSERT ke wp_options,
+        // yang menimpa $wpdb->insert_id — mock meniru itu agar bug
+        // insert_id tertimpa ChangeLog/DataVersion terdeteksi tes.
+        if ( ! array_key_exists( $name, $GLOBALS['_mock_options'] ) && isset( $GLOBALS['wpdb'] ) ) {
+            $GLOBALS['wpdb']->insert_id = (int) $GLOBALS['wpdb']->insert_id + 100000;
+        }
         $GLOBALS['_mock_options'][ $name ] = $value;
         return true;
     }
@@ -1036,6 +1049,25 @@ class MockWPDB extends wpdb {
             return null;
         }
 
+        // Mutasi kartu stok terakhir per produk+gudang (0.17.21:
+        // saldo nilai berjalan StockService::move_value/reconcile)
+        if ( preg_match( "/FROM [`]?wp_sb_stock_moves[`]? WHERE product_id = (\d+) AND warehouse_id = (\d+) ORDER BY id DESC/i", $query, $m ) ) {
+            $pid = (int) $m[1];
+            $wid = (int) $m[2];
+            $last = null;
+            foreach ( $this->tables['wp_sb_stock_moves'] as $row ) {
+                if ( (int) $row['product_id'] === $pid && (int) $row['warehouse_id'] === $wid ) {
+                    if ( $last === null || (int) $row['id'] > (int) $last['id'] ) {
+                        $last = $row;
+                    }
+                }
+            }
+            if ( $last === null ) {
+                return null;
+            }
+            return $output === 'ARRAY_A' ? $last : (object) $last;
+        }
+
         // Stock Balance by product_id and warehouse_id
         if ( preg_match( "/FROM `wp_sb_stock_balances` WHERE product_id = (\d+) AND warehouse_id = (\d+)/i", $query, $m ) ) {
             $pid = (int) $m[1];
@@ -1594,6 +1626,19 @@ class MockWPDB extends wpdb {
             return $sum;
         }
 
+        // Stock moves value sum (0.17.21: rekonsiliasi nilai kartu)
+        if ( preg_match( "/SELECT COALESCE\(SUM\(value_change\), 0\) FROM `wp_sb_stock_moves` WHERE product_id = (\d+) AND warehouse_id = (\d+)/i", $query, $m ) ) {
+            $pid = (int) $m[1];
+            $wid = (int) $m[2];
+            $sum = 0;
+            foreach ( $this->tables['wp_sb_stock_moves'] as $row ) {
+                if ( (int) $row['product_id'] === $pid && (int) $row['warehouse_id'] === $wid ) {
+                    $sum += (int) ( $row['value_change'] ?? 0 );
+                }
+            }
+            return $sum;
+        }
+
         // Stock moves sum
         if ( preg_match( "/SELECT COALESCE\(SUM\(qty_change\), 0\) FROM `wp_sb_stock_moves` WHERE product_id = (\d+) AND warehouse_id = (\d+)/i", $query, $m ) ) {
             $pid = (int) $m[1];
@@ -2001,6 +2046,12 @@ class MockWPDB extends wpdb {
             }
             usort( $list, fn( $a, $b ) => (int) $a['id'] <=> (int) $b['id'] );
             return array_map( fn( $w ) => $output === 'ARRAY_A' ? $w : (object) $w, $list );
+        }
+
+        // Plat semua kendaraan (0.17.21: cek duplikat ternormalisasi)
+        if ( preg_match( "/SELECT id, plate_no FROM [`]?wp_sb_vehicles[`]?$/i", trim( $query ) ) ) {
+            $rows = array_values( $this->tables['wp_sb_vehicles'] );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
         // Daftar kendaraan, urut nama (VehicleRepository::list)

@@ -64,7 +64,8 @@ class StockService {
         ?int $unit_id = null,
         int $unit_cost = 0,
         ?string $notes = null,
-        ?int $user_id = null
+        ?int $user_id = null,
+        ?int $value_override = null
     ): array {
         if ( $qty <= 0 ) {
             throw new \InvalidArgumentException( "Kuantitas masuk harus lebih besar dari 0." );
@@ -97,7 +98,8 @@ class StockService {
                 $unit_id,
                 $unit_cost,
                 $notes,
-                $user_id
+                $user_id,
+                $value_override
             );
 
             // Catat audit log untuk penelusuran akuntansi
@@ -142,7 +144,8 @@ class StockService {
         int $unit_cost = 0,
         ?string $notes = null,
         ?int $user_id = null,
-        bool $allow_negative = false
+        bool $allow_negative = false,
+        ?int $value_override = null
     ): array {
         if ( $qty <= 0 ) {
             throw new \InvalidArgumentException( "Kuantitas keluar harus lebih besar dari 0." );
@@ -186,7 +189,8 @@ class StockService {
                 $unit_id,
                 $unit_cost,
                 $notes,
-                $user_id
+                $user_id,
+                $value_override
             );
 
             // Audit log
@@ -548,13 +552,33 @@ class StockService {
         $diff = round( abs( $balance - $total_moves ), 4 );
         $is_balanced = ( $diff === 0.0 );
 
+        // 0.17.21: rekonsiliasi nilai dari kartu (Migration_033).
+        // moves_value_sum hanya menjumlah baris yang bernilai;
+        // balance_value adalah saldo nilai mutasi terakhir (null
+        // bila belum ada mutasi bernilai, mis. data lama).
+        $moves_value_sum = (int) $this->wpdb->get_var( $this->wpdb->prepare(
+            "SELECT COALESCE(SUM(value_change), 0) FROM `{$this->table_moves}` WHERE product_id = %d AND warehouse_id = %d",
+            $product_id,
+            $warehouse_id
+        ) );
+        $last = $this->wpdb->get_row( $this->wpdb->prepare(
+            "SELECT balance_value_after FROM `{$this->table_moves}` WHERE product_id = %d AND warehouse_id = %d ORDER BY id DESC LIMIT 1",
+            $product_id,
+            $warehouse_id
+        ), \ARRAY_A );
+        $balance_value = ( $last && $last['balance_value_after'] !== null && $last['balance_value_after'] !== '' )
+            ? (int) $last['balance_value_after']
+            : null;
+
         return [
-            'product_id'   => $product_id,
-            'warehouse_id' => $warehouse_id,
-            'balance_qty'  => $balance,
-            'moves_sum'    => $total_moves,
-            'difference'   => $diff,
-            'is_balanced'  => $is_balanced,
+            'product_id'      => $product_id,
+            'warehouse_id'    => $warehouse_id,
+            'balance_qty'     => $balance,
+            'moves_sum'       => $total_moves,
+            'difference'      => $diff,
+            'is_balanced'     => $is_balanced,
+            'moves_value_sum' => $moves_value_sum,
+            'balance_value'   => $balance_value,
         ];
     }
 
@@ -622,6 +646,23 @@ class StockService {
 
     /**
      * Catat histori kartu stok di sb_stock_moves.
+     *
+     * 0.17.21 (RENDAH audit 8 Des 2026): kartu membawa NILAI
+     * (Migration_033) — value_change bertanda + balance_value_after
+     * saldo nilai berjalan per produk+gudang, agar valuasi bisa
+     * direkonsiliasi dari kartu terhadap akun 1104. Dasar nilai:
+     * - $value_override (nilai bersih baris penerimaan GR, sesudah
+     *   diskon) bila pemanggil memberikannya;
+     * - unit_cost pemanggil (per satuan terpilih) dikonversi ke
+     *   per satuan dasar;
+     * - selain itu harga pokok rata-rata bergerak yang berlaku
+     *   (ProductRepository::unitCostForCogs, dibaca FOR UPDATE —
+     *   urutan kunci saldo→produk yang sama dengan penjualan/
+     *   retur/adjust, dan dasar yang sama dengan jurnal HPP).
+     * Saldo nilai sebelumnya diambil dari mutasi terakhir produk+
+     * gudang ini; baris lama tanpa nilai (NULL, sebelum migrasi)
+     * menyemai saldo awal = saldo qty sebelum mutasi × harga
+     * pokok berlaku — nilai historis tidak ditebak per baris.
      */
     private function record_move(
         int $product_id,
@@ -633,28 +674,100 @@ class StockService {
         int $unit_id,
         int $unit_cost,
         ?string $notes,
-        ?int $user_id
+        ?int $user_id,
+        ?int $value_override = null
     ): int {
+        [ $value_change, $balance_value_after ] = $this->move_value(
+            $product_id,
+            $warehouse_id,
+            $qty_change,
+            $balance_after,
+            $unit_id,
+            $unit_cost,
+            $value_override
+        );
+
         WriteGuard::mustSucceed( $this->wpdb->insert(
             $this->table_moves,
             [
-                'move_date'     => current_time( 'mysql', true ),
-                'ref_type'      => $ref_type,
-                'ref_id'        => $ref_id,
-                'product_id'    => $product_id,
-                'warehouse_id'  => $warehouse_id,
-                'qty_change'    => $qty_change,
-                'unit_id'       => $unit_id,
-                'unit_cost'     => $unit_cost,
-                'balance_after' => $balance_after,
-                'notes'         => $notes,
-                'user_id'       => $user_id ?? get_current_user_id(),
-                'created_at'    => current_time( 'mysql', true ),
+                'move_date'           => current_time( 'mysql', true ),
+                'ref_type'            => $ref_type,
+                'ref_id'              => $ref_id,
+                'product_id'          => $product_id,
+                'warehouse_id'        => $warehouse_id,
+                'qty_change'          => $qty_change,
+                'unit_id'             => $unit_id,
+                'unit_cost'           => $unit_cost,
+                'balance_after'       => $balance_after,
+                'value_change'        => $value_change,
+                'balance_value_after' => $balance_value_after,
+                'notes'               => $notes,
+                'user_id'             => $user_id ?? get_current_user_id(),
+                'created_at'          => current_time( 'mysql', true ),
             ],
-            [ '%s', '%s', '%s', '%d', '%d', '%f', '%d', '%d', '%f', '%s', '%d', '%s' ]
+            [ '%s', '%s', '%s', '%d', '%d', '%f', '%d', '%d', '%f', '%d', '%d', '%s', '%d', '%s' ]
         ), $this->wpdb, 'Gagal mencatat kartu stok' );
 
         return (int) $this->wpdb->insert_id;
+    }
+
+    /**
+     * Nilai satu mutasi + saldo nilai sesudahnya (lihat record_move).
+     *
+     * @return array{0:int, 1:int} [value_change, balance_value_after]
+     */
+    private function move_value(
+        int $product_id,
+        int $warehouse_id,
+        float $qty_change,
+        float $balance_after,
+        int $unit_id,
+        int $unit_cost,
+        ?int $value_override
+    ): array {
+        $base_unit_id = $this->get_product_base_unit( $product_id );
+
+        if ( $value_override !== null ) {
+            $value_change  = ( $qty_change < 0 ? -1 : 1 ) * abs( $value_override );
+            $cost_per_base = abs( $qty_change ) > 0 ? abs( $value_override ) / abs( $qty_change ) : 0.0;
+        } elseif ( $unit_cost > 0 ) {
+            $factor        = $unit_id === $base_unit_id
+                ? 1.0
+                : $this->conversion_service->convert( 1, $unit_id, $base_unit_id, $product_id );
+            $cost_per_base = $factor > 0 ? $unit_cost / $factor : (float) $unit_cost;
+            $value_change  = (int) round( $qty_change * $cost_per_base );
+        } else {
+            $cost_per_base = ( new ProductRepository( $this->wpdb ) )->unitCostForCogs( $product_id, true );
+            $value_change  = (int) round( $qty_change * $cost_per_base );
+        }
+
+        $prev = $this->wpdb->get_row( $this->wpdb->prepare(
+            "SELECT balance_after, balance_value_after FROM `{$this->table_moves}` WHERE product_id = %d AND warehouse_id = %d ORDER BY id DESC LIMIT 1",
+            $product_id,
+            $warehouse_id
+        ), \ARRAY_A );
+
+        // Harga pokok rata-rata bisa 0 (stok awal manual belum
+        // membentuk rata-rata) — pakai biaya tersirat saldo kartu
+        // terakhir agar mutasi keluar tidak bernilai 0.
+        if ( $cost_per_base <= 0 && $value_override === null
+            && $prev && $prev['balance_value_after'] !== null && $prev['balance_value_after'] !== ''
+            && (float) ( $prev['balance_after'] ?? 0 ) > 0
+        ) {
+            $cost_per_base = (int) $prev['balance_value_after'] / (float) $prev['balance_after'];
+            $value_change  = (int) round( $qty_change * $cost_per_base );
+        }
+
+        if ( $prev && $prev['balance_value_after'] !== null && $prev['balance_value_after'] !== '' ) {
+            $balance_value_after = (int) $prev['balance_value_after'] + $value_change;
+        } else {
+            // Mutasi pertama / baris lama tanpa nilai: semai dari
+            // saldo qty sebelum mutasi ini pada harga pokok berlaku.
+            $balance_before      = $balance_after - $qty_change;
+            $balance_value_after = (int) round( $balance_before * $cost_per_base ) + $value_change;
+        }
+
+        return [ $value_change, $balance_value_after ];
     }
 
     private function get_product_base_unit( int $product_id ): int {

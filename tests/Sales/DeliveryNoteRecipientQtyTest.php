@@ -93,9 +93,12 @@ class DeliveryNoteRecipientQtyTest {
 		// hanya untuk Kasbon/Mitra; penjualan uji ini Kasbon penuh.
 		$sales->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => 250000, 'created_by' => 1 ] );
 
+		// 0.17.21: SJ wajib ID master — seed kendaraan + Driver.
+		$wpdb->insert( $wpdb->prefix . 'sb_vehicles', [ 'id' => 1, 'name' => 'Pickup', 'type' => 'Pickup', 'plate_no' => 'B 1234 CD', 'is_active' => 1 ] );
+		$wpdb->insert( $wpdb->prefix . 'sb_employees', [ 'id' => 1, 'employee_code' => 'KRY-0001', 'name' => 'Budi', 'position' => 'Driver', 'is_active' => 1 ] );
 		$note = $notes->create( $sale_id, [
-			'vehicle_no'        => 'B 1234 CD',
-			'driver_name'       => 'Budi',
+			'vehicle_id'         => 1,
+			'driver_employee_id' => 1,
 			'recipient_name'    => 'Pak Haji Slamet',
 			'recipient_address' => 'Proyek Griya Asri Blok C2, Cikarang',
 			'recipient_phone'   => '081298765432',

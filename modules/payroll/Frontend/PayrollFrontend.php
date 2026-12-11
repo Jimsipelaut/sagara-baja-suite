@@ -613,6 +613,7 @@ class PayrollFrontend {
 										<?php wp_nonce_field( 'sb_fe_overtime_decide_action' ); ?>
 										<input type="hidden" name="overtime_id" value="<?php echo esc_attr( (int) $r['id'] ); ?>">
 										<input type="hidden" name="decision" value="<?php echo esc_attr( $decision ); ?>">
+										<?php if ( $decision === 'disetujui' ) : ?><label style="font-size:12px;color:#64748b;">dari <select name="source_account"><option value="kas">Kas</option><option value="bank">Bank</option></select></label><?php endif; ?>
 										<button type="submit" class="sb-btn<?php echo $decision === 'disetujui' ? '' : ' sb-btn-danger'; ?>" style="padding:7px 12px;"><?php echo esc_html( $label ); ?></button>
 									</form>
 								<?php endforeach; ?>
@@ -678,6 +679,7 @@ class PayrollFrontend {
 										<?php wp_nonce_field( 'sb_fe_cash_advance_decide_action' ); ?>
 										<input type="hidden" name="advance_id" value="<?php echo esc_attr( (int) $r['id'] ); ?>">
 										<input type="hidden" name="decision" value="<?php echo esc_attr( $decision ); ?>">
+										<?php if ( $decision === 'disetujui' ) : ?><label style="font-size:12px;color:#64748b;">dari <select name="source_account"><option value="kas">Kas</option><option value="bank">Bank</option></select></label><?php endif; ?>
 										<button type="submit" class="sb-btn<?php echo $decision === 'disetujui' ? '' : ' sb-btn-danger'; ?>" style="padding:7px 12px;"><?php echo esc_html( $label ); ?></button>
 									</form>
 								<?php endforeach; ?>
@@ -917,8 +919,9 @@ class PayrollFrontend {
 	public static function processCashAdvanceDecide( array $post ): array {
 		$advance_id = (int) ( $post['advance_id'] ?? 0 );
 		$decision   = sanitize_text_field( wp_unslash( $post['decision'] ?? '' ) );
-		( new PayrollService() )->decideCashAdvance( $advance_id, $decision, get_current_user_id() );
-		AuditLogger::log( 'cash_advance_decide', 'cash_advance', (string) $advance_id, [ 'status' => 'diajukan' ], [ 'status' => $decision ] );
+		$source     = sanitize_text_field( wp_unslash( $post['source_account'] ?? 'kas' ) );
+		( new PayrollService() )->decideCashAdvance( $advance_id, $decision, get_current_user_id(), $source );
+		AuditLogger::log( 'cash_advance_decide', 'cash_advance', (string) $advance_id, [ 'status' => 'diajukan' ], [ 'status' => $decision, 'source_account' => $source ] );
 		return [ 'message' => 'Keputusan kasbon berhasil disimpan.' ];
 	}
 

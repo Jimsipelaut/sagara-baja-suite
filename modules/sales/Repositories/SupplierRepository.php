@@ -57,9 +57,13 @@ class SupplierRepository {
 			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan supplier.' );
 		}
 
+		// 0.17.21 (RENDAH audit 8 Des): tangkap insert_id SEBELUM
+		// ChangeLog/DataVersion menulis — penulisan itu menimpa
+		// insert_id sehingga ID yang dikembalikan bisa salah.
+		$new_id = (int) $this->wpdb->insert_id;
 		ChangeLog::note( 'purchasing', "Supplier baru ditambahkan: {$name}." );
 		DataVersion::bump( 'purchasing' );
-		return (int) $this->wpdb->insert_id;
+		return $new_id;
 	}
 
 	public function find( int $id ): ?array {

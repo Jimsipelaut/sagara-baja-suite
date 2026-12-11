@@ -148,7 +148,7 @@ class DeliveryNoteService {
 			// alternatif Fase C) — tolak karyawan bukan Driver /
 			// nonaktif dan kendaraan nonaktif / tidak ada, walau
 			// pemanggil tidak lewat resolveTransport().
-			self::validateTransportRefs( $data, new VehicleRepository( $this->wpdb ), new EmployeeRepository( $this->wpdb ) );
+			$transport = self::validateTransportRefs( $data, new VehicleRepository( $this->wpdb ), new EmployeeRepository( $this->wpdb ) );
 
 			$doc_no    = $this->numbering->generate( 'delivery_note' );
 			$issued_at = current_time( 'mysql' );
@@ -157,8 +157,8 @@ class DeliveryNoteService {
 				'doc_number'         => $doc_no,
 				'sale_id'            => $sale_id,
 				'issued_at'          => $issued_at,
-				'vehicle_no'         => self::cleanText( $data['vehicle_no'] ?? null ),
-				'driver_name'        => self::cleanText( $data['driver_name'] ?? null ),
+				'vehicle_no'         => $transport['vehicle_no'],
+				'driver_name'        => $transport['driver_name'],
 				'vehicle_id'         => ! empty( $data['vehicle_id'] ) ? (int) $data['vehicle_id'] : null,
 				'driver_employee_id' => ! empty( $data['driver_employee_id'] ) ? (int) $data['driver_employee_id'] : null,
 				'recipient_name'     => self::cleanText( $data['recipient_name'] ?? null ),
@@ -197,9 +197,9 @@ class DeliveryNoteService {
 					'doc_number'      => $doc_no,
 					'sale_id'         => $sale_id,
 					'sale_doc'        => $sale['doc_number'],
-					'vehicle_no'      => self::cleanText( $data['vehicle_no'] ?? null ),
+					'vehicle_no'      => $transport['vehicle_no'],
 					'vehicle_id'      => ! empty( $data['vehicle_id'] ) ? (int) $data['vehicle_id'] : null,
-					'driver_name'     => self::cleanText( $data['driver_name'] ?? null ),
+					'driver_name'     => $transport['driver_name'],
 					'driver_employee_id' => ! empty( $data['driver_employee_id'] ) ? (int) $data['driver_employee_id'] : null,
 					'recipient_name'  => self::cleanText( $data['recipient_name'] ?? null ),
 					'recipient_phone' => self::cleanText( $data['recipient_phone'] ?? null ),
@@ -675,8 +675,11 @@ class DeliveryNoteService {
 	 * Form mengirim ID master (vehicle_id / driver_employee_id) bila
 	 * pemilih tersedia; bila ID diisi, nama/plat diambil dari master
 	 * dan disimpan sebagai snapshot teks vehicle_no / driver_name.
-	 * Bila ID kosong, teks bebas lama dipakai apa adanya (kompatibel
-	 * dengan surat jalan lama dan bila master belum terdaftar).
+	 * 0.17.21 (RENDAH audit 8 Des 2026): teks bebas vehicle_no /
+	 * driver_name TANPA ID master yang valid DITOLAK — surat jalan
+	 * baru tidak lagi bisa menyebut driver/kendaraan yang tidak
+	 * terdaftar. Keduanya boleh kosong sama sekali (SJ tanpa info
+	 * angkutan); SJ lama berteks bebas tetap terbaca seperti biasa.
 	 *
 	 * @param array $data Data mentah form (vehicle_id, driver_employee_id, vehicle_no, driver_name, ...).
 	 * @return array Data yang sama dengan vehicle_id / driver_employee_id
@@ -698,7 +701,11 @@ class DeliveryNoteService {
 			$data['vehicle_id'] = $vehicle_id;
 			$data['vehicle_no'] = (string) ( $vehicle['plate_no'] ?? '' );
 		} else {
+			if ( trim( (string) ( $data['vehicle_no'] ?? '' ) ) !== '' ) {
+				throw new \InvalidArgumentException( 'Nomor kendaraan teks bebas tidak diterima — pilih kendaraan dari master kendaraan.' );
+			}
 			$data['vehicle_id'] = null;
+			$data['vehicle_no'] = '';
 		}
 
 		$driver_id = (int) ( $data['driver_employee_id'] ?? 0 );
@@ -716,7 +723,11 @@ class DeliveryNoteService {
 			$data['driver_employee_id'] = $driver_id;
 			$data['driver_name']        = (string) ( $driver['name'] ?? '' );
 		} else {
+			if ( trim( (string) ( $data['driver_name'] ?? '' ) ) !== '' ) {
+				throw new \InvalidArgumentException( 'Nama driver teks bebas tidak diterima — pilih driver dari master karyawan (jabatan Driver).' );
+			}
 			$data['driver_employee_id'] = null;
+			$data['driver_name']        = '';
 		}
 
 		return $data;
@@ -736,7 +747,14 @@ class DeliveryNoteService {
 	 *
 	 * @throws \InvalidArgumentException bila referensi tidak valid.
 	 */
-	private static function validateTransportRefs( array $data, VehicleRepository $vehicles, EmployeeRepository $employees ): void {
+	/**
+	 * @return array{vehicle_no:?string, driver_name:?string} Snapshot
+	 *         teks DARI MASTER (bukan teks kiriman pemanggil).
+	 */
+	private static function validateTransportRefs( array $data, VehicleRepository $vehicles, EmployeeRepository $employees ): array {
+		$vehicle_no  = null;
+		$driver_name = null;
+
 		$vehicle_id = (int) ( $data['vehicle_id'] ?? 0 );
 		if ( $vehicle_id > 0 ) {
 			$vehicle = $vehicles->find( $vehicle_id );
@@ -746,6 +764,11 @@ class DeliveryNoteService {
 			if ( (int) ( $vehicle['is_active'] ?? 1 ) !== 1 ) {
 				throw new \InvalidArgumentException( "Kendaraan '{$vehicle['name']}' ({$vehicle['plate_no']}) sudah nonaktif — tidak bisa dipilih." );
 			}
+			$vehicle_no = self::cleanText( $vehicle['plate_no'] ?? null );
+		} elseif ( trim( (string) ( $data['vehicle_no'] ?? '' ) ) !== '' ) {
+			// 0.17.21 (RENDAH): teks bebas tanpa ID master ditolak
+			// di titik simpan, walau pemanggil melewati form.
+			throw new \InvalidArgumentException( 'Nomor kendaraan teks bebas tidak diterima — pilih kendaraan dari master kendaraan.' );
 		}
 
 		$driver_id = (int) ( $data['driver_employee_id'] ?? 0 );
@@ -760,7 +783,12 @@ class DeliveryNoteService {
 			if ( strtolower( trim( (string) ( $driver['position'] ?? '' ) ) ) !== 'driver' ) {
 				throw new \InvalidArgumentException( "Karyawan '{$driver['name']}' bukan driver (jabatan: {$driver['position']}) — pemilih driver hanya untuk jabatan Driver." );
 			}
+			$driver_name = self::cleanText( $driver['name'] ?? null );
+		} elseif ( trim( (string) ( $data['driver_name'] ?? '' ) ) !== '' ) {
+			throw new \InvalidArgumentException( 'Nama driver teks bebas tidak diterima — pilih driver dari master karyawan (jabatan Driver).' );
 		}
+
+		return [ 'vehicle_no' => $vehicle_no, 'driver_name' => $driver_name ];
 	}
 
 	private static function cleanText( $value ): ?string {

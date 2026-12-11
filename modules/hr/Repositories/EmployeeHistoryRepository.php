@@ -79,8 +79,11 @@ class EmployeeHistoryRepository {
 			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan riwayat karyawan.' );
 		}
 
+		// 0.17.21 (RENDAH): insert_id ditangkap sebelum bump
+		// DataVersion menulis option yang menimpanya.
+		$new_id = (int) $this->wpdb->insert_id;
 		DataVersion::bump( 'hr' );
-		return (int) $this->wpdb->insert_id;
+		return $new_id;
 	}
 
 	public function find( int $id ): ?array {
