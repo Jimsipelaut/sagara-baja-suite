@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Purchasing\Services;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\DateValidator;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\IdempotencyRegistry;
@@ -466,7 +467,7 @@ class PurchaseOrderService {
 		return count( $this->getReceipts( $po_id ) ) > 0;
 	}
 
-	private function validateHeader( array $data ): void {
+	private function validateHeader( array &$data ): void {
 		if ( empty( $data['supplier_id'] ) ) {
 			throw new \InvalidArgumentException( 'Supplier wajib dipilih.' );
 		}
@@ -489,6 +490,22 @@ class PurchaseOrderService {
 		}
 		if ( empty( $data['po_date'] ) ) {
 			throw new \InvalidArgumentException( 'Tanggal PO wajib diisi.' );
+		}
+		// 0.17.21 (RENDAH audit 8 Des 2026): tanggal PO harus
+		// format Y-m-d yang nyata dan tidak di masa depan;
+		// tanggal perkiraan terima (bila diisi) harus valid dan
+		// tidak mendahului tanggal PO. Nilai ternormalisasi
+		// ditulis balik ke $data agar yang tersimpan bersih.
+		$data['po_date'] = DateValidator::normalizeDate( (string) $data['po_date'], 'Tanggal PO' );
+		DateValidator::assertNotFuture( $data['po_date'], 'Tanggal PO' );
+		$expected = $data['expected_date'] ?? null;
+		if ( $expected !== null && trim( (string) $expected ) !== '' ) {
+			$data['expected_date'] = DateValidator::normalizeDate( (string) $expected, 'Tanggal perkiraan terima' );
+			if ( $data['expected_date'] < $data['po_date'] ) {
+				throw new \InvalidArgumentException( "Tanggal perkiraan terima {$data['expected_date']} mendahului tanggal PO {$data['po_date']} — periksa tanggalnya." );
+			}
+		} else {
+			$data['expected_date'] = null;
 		}
 	}
 

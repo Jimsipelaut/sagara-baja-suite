@@ -255,7 +255,11 @@ class AttendanceAdminHandlerTest {
 
 	public function test_checkin_manual_manajer_boleh(): void {
 		// Manajer mencatat manual untuk Budi (2026-12-10) dan Sari
-		// (2026-12-11) — jam bebas memang hak manajer/HR.
+		// (2026-12-09) — jam bebas memang hak manajer/HR. Tanggal
+		// Sari sengaja lampau dan tidak dipakai tes lain: tes scan
+		// manajer mencatat Sari masuk "hari ini", jadi tanggal tetap
+		// yang suatu hari sama dengan hari ini (dulu 2026-12-11)
+		// membuat check-in manual ini ditolak duplikat.
 		$this->resetRequest();
 		$this->loginAsManager();
 		$out = $this->post_checkin( [ 'checkin_at' => '2026-12-10T07:30' ] );
@@ -268,12 +272,12 @@ class AttendanceAdminHandlerTest {
 
 		$this->resetRequest();
 		$this->loginAsManager();
-		$out = $this->post_checkin( [ 'employee_id' => $this->other_id, 'checkin_at' => '2026-12-11T07:30' ] );
+		$out = $this->post_checkin( [ 'employee_id' => $this->other_id, 'checkin_at' => '2026-12-09T07:30' ] );
 		assert( isset( $out['redirect'] ), 'Check-in manajer untuk orang lain harus redirect, bukan wp_die.' );
 		$params = $this->redirect_params( $out['redirect'] );
 		assert( ( $params['notice'] ?? '' ) === 'checkedin', 'Check-in Sari oleh manajer harus notice=checkedin. Didapat: ' . $out['redirect'] );
-		$day = $this->service->getDay( $this->other_id, '2026-12-11' );
-		assert( $day !== null && $day['check_in'] === '2026-12-11 07:30:00', 'Jam masuk Sari 2026-12-11 harus tersimpan.' );
+		$day = $this->service->getDay( $this->other_id, '2026-12-09' );
+		assert( $day !== null && $day['check_in'] === '2026-12-09 07:30:00', 'Jam masuk Sari 2026-12-09 harus tersimpan.' );
 		echo "  [PASS] test_checkin_manual_manajer_boleh\n";
 	}
 

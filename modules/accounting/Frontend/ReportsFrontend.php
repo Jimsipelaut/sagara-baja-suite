@@ -60,6 +60,8 @@ class ReportsFrontend {
 		add_action( 'wp_ajax_sb_fe_record_expense',    [ self::class, 'ajaxRecordExpense' ] );
 		add_action( 'admin_post_sb_fe_pay_payable', [ self::class, 'handlePayPayable' ] );
 		add_action( 'wp_ajax_sb_fe_pay_payable',    [ self::class, 'ajaxPayPayable' ] );
+		add_action( 'admin_post_sb_fe_reverse_journal', [ self::class, 'handleReverseJournal' ] );
+		add_action( 'wp_ajax_sb_fe_reverse_journal',    [ self::class, 'ajaxReverseJournal' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -496,16 +498,39 @@ class ReportsFrontend {
 	}
 
 	private static function render_journals(): string {
-		$journals = self::journal()->listJournals( 50 );
+		$journals   = self::journal()->listJournals( 50 );
+		$can_manage = current_user_can( Capabilities::MANAGE_JOURNAL );
+		// Jurnal yang sudah punya pembalik di daftar ini ditandai —
+		// koreksi kedua ditolak service, tombolnya tidak ditawarkan.
+		$reversed_ids = [];
+		foreach ( $journals as $j ) {
+			if ( ! empty( $j['reversal_of'] ) ) {
+				$reversed_ids[ (int) $j['reversal_of'] ] = (string) $j['journal_no'];
+			}
+		}
 		ob_start();
 		?>
 		<h3>Jurnal Terbaru</h3>
+		<?php if ( $can_manage ) : ?><p style="font-size:13px;color:#64748b;">Jurnal yang salah (biaya, pembayaran supplier, penerimaan barang, kasbon, payroll, pelunasan titipan) dikoreksi dengan <strong>jurnal pembalik</strong> — jurnal asal tidak diubah/dihapus. Isi alasan lalu klik Balik; sesudahnya catat ulang yang benar bila perlu.</p><?php endif; ?>
 		<?php echo self::table_open(); ?>
-			<thead><tr><th>No. Jurnal</th><th>Tanggal</th><th>Referensi</th><th>Keterangan</th></tr></thead>
+			<thead><tr><th>No. Jurnal</th><th>Tanggal</th><th>Referensi</th><th>Keterangan</th><?php if ( $can_manage ) : ?><th>Koreksi</th><?php endif; ?></tr></thead>
 			<tbody>
-				<?php if ( ! $journals ) : ?><tr><td colspan="4" style="padding:12px;color:#64748b;">Belum ada jurnal.</td></tr><?php endif; ?>
+				<?php if ( ! $journals ) : ?><tr><td colspan="<?php echo $can_manage ? 5 : 4; ?>" style="padding:12px;color:#64748b;">Belum ada jurnal.</td></tr><?php endif; ?>
 				<?php foreach ( $journals as $j ) : ?>
-					<tr><td><strong><?php echo esc_html( $j['journal_no'] ); ?></strong></td><td><?php echo esc_html( $j['journal_date'] ); ?></td><td><?php echo esc_html( (string) ( $j['ref_type'] ?? '' ) ); ?></td><td><?php echo esc_html( $j['description'] ?? '-' ); ?></td></tr>
+					<tr><td><strong><?php echo esc_html( $j['journal_no'] ); ?></strong></td><td><?php echo esc_html( $j['journal_date'] ); ?></td><td><?php echo esc_html( (string) ( $j['ref_type'] ?? '' ) ); ?></td><td><?php echo esc_html( $j['description'] ?? '-' ); ?></td>
+					<?php if ( $can_manage ) : ?><td>
+						<?php if ( ! empty( $j['reversal_of'] ) ) : ?><span style="color:#64748b;font-size:12px;">jurnal pembalik</span>
+						<?php elseif ( isset( $reversed_ids[ (int) $j['id'] ] ) ) : ?><span style="color:#64748b;font-size:12px;">sudah dibalik (<?php echo esc_html( $reversed_ids[ (int) $j['id'] ] ); ?>)</span>
+						<?php elseif ( in_array( (string) ( $j['ref_type'] ?? '' ), JournalService::CORRECTABLE_REF_TYPES, true ) ) : ?>
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Balik jurnal <?php echo esc_attr( $j['journal_no'] ); ?>? Jurnal pembalik akan dibuat; jurnal asal tetap ada." style="display:flex;gap:6px;">
+							<input type="hidden" name="action" value="sb_fe_reverse_journal">
+							<?php wp_nonce_field( 'sb_reverse_journal' ); ?>
+							<input type="hidden" name="journal_id" value="<?php echo esc_attr( (int) $j['id'] ); ?>">
+							<input type="text" name="reason" required placeholder="Alasan koreksi" style="flex:1;min-width:140px;">
+							<button type="submit">Balik</button>
+						</form>
+						<?php else : ?><span style="color:#94a3b8;font-size:12px;">—</span><?php endif; ?>
+					</td><?php endif; ?></tr>
 				<?php endforeach; ?>
 			</tbody>
 		</table></div>
@@ -683,6 +708,36 @@ class ReportsFrontend {
 		return [ 'message' => 'Pembayaran hutang berhasil dicatat.' ];
 	}
 
+	/**
+	 * Koreksi jurnal manual (0.17.21): jurnal pembalik beralasan.
+	 * Gerbang cap sb_manage_journal (Owner/Admin/Keuangan) dijaga
+	 * handler; service menegakkan jenis jurnal + belum pernah dibalik.
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processReverseJournal( array $post ): array {
+		$journal = self::journal()->reverseManual(
+			(int) ( $post['journal_id'] ?? 0 ),
+			sanitize_text_field( wp_unslash( $post['date'] ?? '' ) ) ?: date( 'Y-m-d' ),
+			sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) ),
+			get_current_user_id()
+		);
+		return [ 'message' => 'Jurnal pembalik ' . (string) $journal['journal_no'] . ' berhasil dibuat.' ];
+	}
+
+	public static function handleReverseJournal(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_JOURNAL ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_reverse_journal' );
+		try {
+			self::processReverseJournal( $_POST );
+			wp_safe_redirect( self::page_url() . '?journal_reversed=1' );
+		} catch ( \Throwable $e ) {
+			wp_safe_redirect( self::page_url() . '?close_error=' . urlencode( $e->getMessage() ) );
+		}
+		exit;
+	}
+
 	public static function handlePayPayable(): void {
 		if ( ! current_user_can( Capabilities::MANAGE_JOURNAL ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_pay_payable' );
@@ -719,5 +774,9 @@ class ReportsFrontend {
 
 	public static function ajaxPayPayable(): void {
 		SyncEngine::handle_ajax( Capabilities::MANAGE_JOURNAL, 'sb_pay_payable', static fn (): array => self::processPayPayable( $_POST ), 'accounting' );
+	}
+
+	public static function ajaxReverseJournal(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_JOURNAL, 'sb_reverse_journal', static fn (): array => self::processReverseJournal( $_POST ), 'accounting' );
 	}
 }

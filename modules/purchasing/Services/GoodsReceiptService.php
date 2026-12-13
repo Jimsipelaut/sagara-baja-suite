@@ -205,7 +205,11 @@ class GoodsReceiptService {
 					(int) $po_item['unit_id'],
 					(int) $po_item['unit_cost'],
 					'Penerimaan PO ' . $po['doc_number'],
-					$received_by
+					$received_by,
+					// 0.17.21: nilai kartu stok = nilai BERSIH baris
+					// (sesudah diskon), sama dengan dasar jurnal GR —
+					// bukan qty × harga kotor.
+					(int) $nets[ $line['po_item_id'] ]
 				);
 
 				// S4/C-07: harga pokok rata-rata bergerak diperbarui dari

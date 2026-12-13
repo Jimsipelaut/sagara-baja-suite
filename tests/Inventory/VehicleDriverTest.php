@@ -227,12 +227,22 @@ class VehicleDriverTest {
 		}
 		assert( $thrown && str_contains( $msg, 'nonaktif' ), 'Kendaraan nonaktif tidak boleh dipilih.' );
 
-		$legacy = DeliveryNoteService::resolveTransport( [
+		// 0.17.21 (RENDAH): teks bebas tanpa ID master DITOLAK.
+		$thrown = false;
+		try {
+			DeliveryNoteService::resolveTransport( [
+				'vehicle_id' => 0, 'driver_employee_id' => 0,
+				'vehicle_no' => 'B 0000 AA', 'driver_name' => 'Driver Lepas',
+			], $this->vehicles, $this->employees );
+		} catch ( \InvalidArgumentException $e ) {
+			$thrown = true;
+		}
+		assert( $thrown, 'Teks bebas kendaraan/driver tanpa ID master harus ditolak.' );
+		$empty = DeliveryNoteService::resolveTransport( [
 			'vehicle_id' => 0, 'driver_employee_id' => 0,
-			'vehicle_no' => 'B 0000 AA', 'driver_name' => 'Driver Lepas',
+			'vehicle_no' => '', 'driver_name' => '',
 		], $this->vehicles, $this->employees );
-		assert( $legacy['vehicle_no'] === 'B 0000 AA' && $legacy['driver_name'] === 'Driver Lepas', 'Tanpa ID master, teks bebas lama harus tetap dipakai.' );
-		assert( $legacy['vehicle_id'] === null && $legacy['driver_employee_id'] === null, 'Tanpa ID master, referensi harus null.' );
+		assert( $empty['vehicle_id'] === null && $empty['driver_employee_id'] === null, 'Tanpa info angkutan sama sekali tetap boleh.' );
 		echo "  [PASS] test_resolve_transport\n";
 	}
 
@@ -281,7 +291,6 @@ class VehicleDriverTest {
 		$this->vehicles->update( $dead_vehicle, 'Truk Mati Dua', 'Truk', 'B 0000 ZY', false );
 
 		$base = [
-			'vehicle_no' => 'B 7777 TT', 'driver_name' => 'Budi Driver',
 			'recipient_name' => 'Pak Proyek', 'recipient_address' => 'Jl. Proyek 5', 'recipient_phone' => '0819',
 		];
 

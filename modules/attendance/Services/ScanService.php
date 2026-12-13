@@ -21,11 +21,14 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * checkIn admin tetap seperti semula supaya admin boleh mencatat
  * susulan di luar jam mesin.
  *
- * Urutan validasi scanCheckIn (sama seperti referensi):
+ * Urutan validasi scanCheckIn:
  *   1. GPS karyawan ada; 2. barcode dikenal dan punya lat/lng;
- *   3. device binding (scan pertama mengikat perangkat, scan dari
- *   perangkat lain ditolak); 4. jarak haversine ≤ radius barcode;
- *   5. jam buka mesin; 6. satu absen masuk per hari.
+ *   3. perangkat yang SUDAH terikat harus cocok (tanpa menulis);
+ *   4. jarak haversine ≤ radius barcode; 5. jam buka mesin;
+ *   6. satu absen masuk per hari. Pengikatan perangkat BARU
+ *   (0.17.21, RENDAH audit 8 Des 2026) hanya ditulis sesudah
+ *   SEMUA validasi di atas lulus — scan yang gagal (terlalu
+ *   jauh, sebelum jam buka, dsb.) tidak lagi mengikat HP.
  * Scan KEDUA di hari yang sama = pulang (check-out) — keputusan
  * koordinator, karena referensi tidak punya alur check-out.
  * Scan pulang lintas tengah malam: check-in hari D, scan lagi
@@ -118,7 +121,7 @@ class ScanService {
 
 		$this->requireActiveEmployee( $employeeId );
 
-		$this->checkDeviceBinding( $employeeId, $deviceToken );
+		$this->assertDeviceAllowed( $employeeId, $deviceToken );
 
 		$distance = self::haversineMeters( $latitude, $longitude, (float) $barcode['latitude'], (float) $barcode['longitude'] );
 		$radius   = (int) $barcode['radius'];
@@ -156,6 +159,7 @@ class ScanService {
 			throw new \RuntimeException( "Karyawan sudah tercatat pulang pada tanggal {$work_date}." );
 		}
 		if ( $is_checkout ) {
+			$this->bindDevice( $employeeId, $deviceToken );
 			// checkOut() menutup baris hari ini yang terbuka, atau
 			// baris kemarin untuk pulang lintas tengah malam.
 			$row = $service->checkOut( $employeeId, $when->format( 'Y-m-d H:i:s' ) );
@@ -177,6 +181,7 @@ class ScanService {
 			}
 		}
 
+		$this->bindDevice( $employeeId, $deviceToken );
 		$row = $service->checkIn( $employeeId, $when->format( 'Y-m-d H:i:s' ), 'qr' );
 		$this->wpdb->update( $this->attendances, [
 			'barcode_id' => (int) $barcode['id'],
@@ -221,11 +226,28 @@ class ScanService {
 		return $deleted;
 	}
 
-	private function checkDeviceBinding( int $employeeId, ?string $deviceToken ): void {
+	/**
+	 * Periksa perangkat TANPA menulis apa pun: token wajib ada dan,
+	 * bila karyawan sudah terikat, harus cocok. Dipanggil sebelum
+	 * validasi jarak agar titip absen tetap ditolak dini.
+	 */
+	private function assertDeviceAllowed( int $employeeId, ?string $deviceToken ): void {
 		if ( $deviceToken === null || trim( $deviceToken ) === '' ) {
 			throw new \InvalidArgumentException( 'Token perangkat wajib diisi.' );
 		}
-		$hash    = hash( 'sha256', trim( $deviceToken ) );
+		$current = $this->findDevice( $employeeId );
+		if ( $current && ! hash_equals( (string) $current['device_token_hash'], hash( 'sha256', trim( $deviceToken ) ) ) ) {
+			throw new \RuntimeException( 'Akun Anda sudah terikat di perangkat lain. Dilarang titip absen!' );
+		}
+	}
+
+	/**
+	 * Ikat perangkat (scan pertama yang lolos semua validasi) atau
+	 * perbarui last_seen_at perangkat yang sudah terikat. Hanya
+	 * dipanggil tepat sebelum check-in/check-out dicatat.
+	 */
+	private function bindDevice( int $employeeId, ?string $deviceToken ): void {
+		$hash    = hash( 'sha256', trim( (string) $deviceToken ) );
 		$current = $this->findDevice( $employeeId );
 		$now     = $this->now();
 		if ( ! $current ) {
@@ -241,9 +263,6 @@ class ScanService {
 			ChangeLog::note( 'hr', 'Perangkat absensi karyawan terikat.' );
 			DataVersion::bump( 'hr' );
 			return;
-		}
-		if ( ! hash_equals( (string) $current['device_token_hash'], $hash ) ) {
-			throw new \RuntimeException( 'Akun Anda sudah terikat di perangkat lain. Dilarang titip absen!' );
 		}
 		$this->wpdb->update( $this->devices, [ 'last_seen_at' => $now ], [ 'id' => (int) $current['id'] ] );
 	}

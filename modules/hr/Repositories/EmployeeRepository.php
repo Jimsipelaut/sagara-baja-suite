@@ -6,6 +6,7 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -69,12 +70,7 @@ class EmployeeRepository {
 
 		// Satu akun login hanya untuk satu karyawan (dipakai halaman
 		// Scan Absensi front-end untuk mengenali pegawai yang login).
-		if ( $user_id !== null ) {
-			$existing = $this->findByUserId( $user_id );
-			if ( $existing ) {
-				throw new \InvalidArgumentException( 'Akun login sudah ditautkan ke karyawan lain.' );
-			}
-		}
+		$this->validate_linked_user( $user_id, null );
 
 		if ( $code === '' ) {
 			$numbering = new NumberingService( $this->wpdb );
@@ -424,14 +420,21 @@ class EmployeeRepository {
 		}
 		if ( array_key_exists( 'user_id', $data ) ) {
 			$user_id = $this->normalize_user_id( $data['user_id'] );
-			if ( $user_id !== null ) {
-				$existing = $this->findByUserId( $user_id );
-				if ( $existing && (int) $existing['id'] !== $id ) {
-					throw new \InvalidArgumentException( 'Akun login sudah ditautkan ke karyawan lain.' );
-				}
-			}
+			$this->validate_linked_user( $user_id, $id );
 			// null = lepas tautan akun login dari karyawan ini.
 			$payload['user_id'] = $user_id;
+		}
+		// 0.17.21 (RENDAH audit 8 Des 2026): Admin tidak bisa
+		// mengubah gaji pokoknya SENDIRI — perubahan gaji sendiri
+		// harus lewat Owner/Administrator. Berlaku untuk form
+		// karyawan maupun jalur payroll yang mendelegasikan ke sini.
+		if ( $current && isset( $payload['base_salary'] )
+			&& (int) $payload['base_salary'] !== (int) ( $current['base_salary'] ?? 0 )
+			&& (int) ( $current['user_id'] ?? 0 ) > 0
+			&& (int) $current['user_id'] === $this->current_user_id()
+			&& ! $this->actor_is_owner_or_admin()
+		) {
+			throw new \InvalidArgumentException( 'Anda tidak bisa mengubah gaji pokok sendiri — minta Owner mengubahnya.' );
 		}
 		$status_change = null;
 		if ( isset( $data['is_active'] ) ) {
@@ -491,6 +494,15 @@ class EmployeeRepository {
 			}
 			if ( isset( $changes['base_salary'] ) ) {
 				$history->record( $id, EmployeeHistoryRepository::EVENT_SALARY_CHANGED, $changes['base_salary'][0], $changes['base_salary'][1], null, $by );
+				// 0.17.21 (RENDAH): perubahan gaji pokok juga tercatat
+				// di audit log (siapa, lama, baru).
+				AuditLogger::log(
+					'employee_base_salary_changed',
+					'employee',
+					(string) ( $current['employee_code'] ?? $id ),
+					[ 'base_salary' => (int) $changes['base_salary'][0] ],
+					[ 'base_salary' => (int) $changes['base_salary'][1], 'changed_by' => $by ]
+				);
 			}
 		}
 
@@ -535,6 +547,42 @@ class EmployeeRepository {
 		}
 		ChangeLog::note( 'hr', 'Karyawan ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
 		DataVersion::bump( 'hr' );
+	}
+
+	/**
+	 * Validasi penautan akun login (0.17.21, RENDAH audit 8 Des
+	 * 2026): akun harus benar-benar ada, belum tertaut ke karyawan
+	 * lain, dan bukan akun Owner/Administrator WordPress — akun
+	 * berkuasa penuh tidak boleh menyamar sebagai karyawan biasa
+	 * (absensi/payroll atas nama karyawan itu).
+	 */
+	private function validate_linked_user( ?int $user_id, ?int $except_employee_id ): void {
+		if ( $user_id === null || $user_id <= 0 ) {
+			return;
+		}
+		$user = function_exists( 'get_userdata' ) ? get_userdata( $user_id ) : false;
+		if ( ! $user ) {
+			throw new \InvalidArgumentException( "Akun login ID {$user_id} tidak ditemukan — pilih akun yang ada." );
+		}
+		$roles = (array) ( $user->roles ?? [] );
+		if ( in_array( 'sb_owner', $roles, true ) || in_array( 'administrator', $roles, true ) ) {
+			throw new \InvalidArgumentException( 'Akun Owner/Administrator tidak boleh ditautkan ke data karyawan.' );
+		}
+		$linked = $this->findByUserId( $user_id );
+		if ( $linked !== null && (int) $linked['id'] !== (int) $except_employee_id ) {
+			throw new \InvalidArgumentException( "Akun login sudah ditautkan ke karyawan {$linked['name']}." );
+		}
+	}
+
+	/** Aktor saat ini Owner (sb_owner) atau Administrator WordPress? */
+	private function actor_is_owner_or_admin(): bool {
+		$actor = $this->current_user_id();
+		if ( $actor <= 0 || ! function_exists( 'get_userdata' ) ) {
+			return false;
+		}
+		$user  = get_userdata( $actor );
+		$roles = $user ? (array) ( $user->roles ?? [] ) : [];
+		return in_array( 'sb_owner', $roles, true ) || in_array( 'administrator', $roles, true );
 	}
 
 	private function current_user_id(): int {

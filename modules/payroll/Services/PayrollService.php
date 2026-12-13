@@ -285,9 +285,11 @@ class PayrollService {
 		if ( $result === false ) {
 			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan pengajuan lembur.' );
 		}
+		// 0.17.21 (RENDAH): insert_id sebelum ChangeLog/DataVersion.
+		$new_id = (int) $this->wpdb->insert_id;
 		ChangeLog::note( 'payroll', 'Pengajuan lembur atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . " ({$date}, {$minutes} menit) diajukan." );
 		DataVersion::bump( 'payroll' );
-		return (int) $this->wpdb->insert_id;
+		return $new_id;
 	}
 
 	/**
@@ -450,19 +452,39 @@ class PayrollService {
 		if ( $result === false ) {
 			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan pengajuan kasbon.' );
 		}
+		// 0.17.21 (RENDAH): insert_id sebelum ChangeLog/DataVersion.
+		$new_id = (int) $this->wpdb->insert_id;
 		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . ' sebesar ' . MoneyFormat::rupiah( $amount ) . ' diajukan.' );
 		DataVersion::bump( 'payroll' );
-		return (int) $this->wpdb->insert_id;
+		return $new_id;
 	}
 
 	/**
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
-	public function decideCashAdvance( int $advanceId, string $decision, int $decidedBy ): void {
+	public function decideCashAdvance( int $advanceId, string $decision, int $decidedBy, string $sourceAccount = 'kas' ): void {
 		if ( $decision !== 'disetujui' && $decision !== 'ditolak' ) {
 			throw new \InvalidArgumentException( 'Keputusan harus disetujui atau ditolak.' );
 		}
+		// 0.17.21 (RENDAH audit 8 Des 2026): sumber pencairan
+		// kasbon bisa dipilih Kas (1101, default seperti dulu)
+		// atau Bank (1102) — sebelumnya selalu Kas walau uangnya
+		// ditransfer dari bank.
+		$source_code = match ( strtolower( trim( $sourceAccount ) ) ) {
+			'kas'  => '1101',
+			'bank' => '1102',
+			default => throw new \InvalidArgumentException( 'Sumber pencairan kasbon harus kas atau bank.' ),
+		};
+		// 0.17.21 (RENDAH audit 8 Des 2026): sumber pencairan
+		// kasbon bisa dipilih Kas (1101, default seperti dulu)
+		// atau Bank (1102) — sebelumnya selalu Kas walau uangnya
+		// ditransfer dari bank.
+		$source_code = match ( strtolower( trim( $sourceAccount ) ) ) {
+			'kas'  => '1101',
+			'bank' => '1102',
+			default => throw new \InvalidArgumentException( 'Sumber pencairan kasbon harus kas atau bank.' ),
+		};
 		$row = $this->findCashAdvance( $advanceId );
 		if ( ! $row ) {
 			throw new \InvalidArgumentException( 'Pengajuan kasbon tidak ditemukan.' );
@@ -522,7 +544,7 @@ class PayrollService {
 					substr( $this->now(), 0, 10 ),
 					[
 						[ 'account_code' => self::EMPLOYEE_RECEIVABLE_ACCOUNT, 'debit' => $amount, 'credit' => 0 ],
-						[ 'account_code' => '1101', 'debit' => 0, 'credit' => $amount ],
+						[ 'account_code' => $source_code, 'debit' => 0, 'credit' => $amount ],
 					],
 					"Pencairan kasbon {$emp_name}",
 					$decidedBy
@@ -534,7 +556,7 @@ class PayrollService {
 			throw $e;
 		}
 
-		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . $emp_name . ' sebesar ' . MoneyFormat::rupiah( $amount ) . " {$decision}." );
+		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . $emp_name . ' sebesar ' . MoneyFormat::rupiah( $amount ) . " {$decision}" . ( $decision === 'disetujui' ? ' (dicairkan dari ' . ( $source_code === '1102' ? 'Bank' : 'Kas' ) . ')' : '' ) . '.' );
 		DataVersion::bump( 'payroll' );
 	}
 
@@ -1197,20 +1219,42 @@ class PayrollService {
 		$pph21  = max( 0, (int) ( $manual['pph21_amount'] ?? 0 ) );
 		$other  = max( 0, (int) ( $manual['other_deduction'] ?? 0 ) );
 		$others = $bpjs + $pph21 + $other;
+		// 0.17.21 (RENDAH audit 8 Des 2026): potongan manual yang
+		// sudah diinput TIDAK lagi dinolkan diam-diam saat hitung
+		// ulang. Bila bruto kini lebih kecil dari potongan manual
+		// tersimpan, hitung ulang ditolak dengan pesan jelas —
+		// manusia yang memutuskan penyesuaiannya, bukan sistem
+		// yang menghapusnya senyap.
 		if ( $others > $gross ) {
-			$bpjs = 0;
-			$pph21 = 0;
-			$other = 0;
-			$others = 0;
+			throw new \InvalidArgumentException(
+				'Potongan manual tersimpan untuk ' . (string) ( $employee['name'] ?? 'karyawan' )
+				. ' (BPJS ' . MoneyFormat::rupiah( $bpjs ) . ' + PPh 21 ' . MoneyFormat::rupiah( $pph21 )
+				. ' + potongan lain ' . MoneyFormat::rupiah( $other ) . ' = ' . MoneyFormat::rupiah( $others )
+				. ') melebihi bruto hasil hitung ulang ' . MoneyFormat::rupiah( $gross )
+				. '. Kecilkan potongan manualnya dulu di item draft, lalu proses ulang.'
+			);
 		}
 
-		$dynamic   = 0;
-		$remaining = $gross - $others;
+		$dynamic        = 0;
+		$remaining      = $gross - $others;
+		$manual_kept    = is_array( $manual['components'] ?? null ) ? $manual['components'] : [];
+		$seen_component = [];
 		foreach ( $this->components->listComponents( 'potongan', true ) as $component ) {
 			$calc_type = (string) ( $component['calc_type'] ?? '' );
 			$amount    = 0;
 			if ( $calc_type === 'manual' ) {
-				$amount = max( 0, (int) ( $manual['components'][ (int) $component['id'] ] ?? 0 ) );
+				$kept   = $manual_kept[ (int) $component['id'] ] ?? null;
+				$amount = max( 0, (int) ( is_array( $kept ) ? ( $kept['amount'] ?? 0 ) : ( $kept ?? 0 ) ) );
+				$seen_component[ (int) $component['id'] ] = true;
+				// Nilai manual tidak dipotong diam-diam ke sisa bruto.
+				if ( $amount > $remaining ) {
+					throw new \InvalidArgumentException(
+						"Potongan manual '" . (string) ( $component['name'] ?? '' ) . "' untuk "
+						. (string) ( $employee['name'] ?? 'karyawan' ) . ' sebesar ' . MoneyFormat::rupiah( $amount )
+						. ' melebihi sisa bruto hasil hitung ulang ' . MoneyFormat::rupiah( max( 0, $remaining ) )
+						. '. Kecilkan potongan manualnya dulu di item draft, lalu proses ulang.'
+					);
+				}
 			} elseif ( $calc_type === 'tetap' ) {
 				$amount = max( 0, (int) ( $component['calc_value'] ?? 0 ) );
 			} elseif ( $calc_type === 'persen_gaji' ) {
@@ -1225,6 +1269,35 @@ class PayrollService {
 			$components[] = [
 				'component_id'   => (int) $component['id'],
 				'component_name' => (string) ( $component['name'] ?? '' ),
+				'component_kind' => 'potongan',
+				'amount'         => $amount,
+			];
+		}
+		// Komponen manual tersimpan yang masternya kini nonaktif /
+		// terhapus tetap dipertahankan dengan nama snapshotnya —
+		// uang yang sudah diinput tidak lenyap karena master berubah.
+		foreach ( $manual_kept as $cid => $kept ) {
+			if ( isset( $seen_component[ (int) $cid ] ) ) {
+				continue;
+			}
+			$amount = max( 0, (int) ( is_array( $kept ) ? ( $kept['amount'] ?? 0 ) : $kept ) );
+			if ( $amount <= 0 ) {
+				continue;
+			}
+			$name = is_array( $kept ) ? (string) ( $kept['name'] ?? '' ) : '';
+			if ( $amount > $remaining ) {
+				throw new \InvalidArgumentException(
+					"Potongan manual '" . ( $name !== '' ? $name : 'komponen #' . (int) $cid ) . "' untuk "
+					. (string) ( $employee['name'] ?? 'karyawan' ) . ' sebesar ' . MoneyFormat::rupiah( $amount )
+					. ' melebihi sisa bruto hasil hitung ulang ' . MoneyFormat::rupiah( max( 0, $remaining ) )
+					. '. Kecilkan potongan manualnya dulu di item draft, lalu proses ulang.'
+				);
+			}
+			$remaining   -= $amount;
+			$dynamic     += $amount;
+			$components[] = [
+				'component_id'   => (int) $cid,
+				'component_name' => $name !== '' ? $name : 'Komponen #' . (int) $cid,
 				'component_kind' => 'potongan',
 				'amount'         => $amount,
 			];
@@ -1307,10 +1380,16 @@ class PayrollService {
 	/**
 	 * Nilai komponen potongan 'manual' dari item lama yang dipertahankan
 	 * saat hitung ulang draft. Komponen 'tetap'/'persen_gaji' tidak
-	 * dipertahankan — selalu dihitung ulang dari master saat itu;
-	 * komponen yang sudah dinonaktifkan juga tidak dipertahankan.
+	 * dipertahankan — selalu dihitung ulang dari master saat itu.
+	 * 0.17.21 (RENDAH): komponen manual yang masternya kini
+	 * dinonaktifkan/terhapus TETAP dipertahankan (nama snapshot
+	 * ikut) — sebelumnya nilainya lenyap diam-diam saat hitung
+	 * ulang. Baris lama tanpa master yang bisa dibaca calc_type-nya
+	 * diperlakukan manual karena hanya komponen manual yang nilainya
+	 * diinput per item; komponen otomatis selalu punya master aktif
+	 * saat nilainya dihitung.
 	 *
-	 * @return array<int, int> [component_id => amount]
+	 * @return array<int, array{amount:int, name:string}>
 	 */
 	private function preservedManualComponents( int $itemId ): array {
 		$kept = [];
@@ -1319,13 +1398,13 @@ class PayrollService {
 				continue;
 			}
 			$component = $this->components->getComponent( (int) $row['component_id'] );
-			if ( $component === null ) {
+			if ( $component !== null && (string) ( $component['calc_type'] ?? '' ) !== 'manual' ) {
 				continue;
 			}
-			if ( (string) ( $component['calc_type'] ?? '' ) !== 'manual' ) {
-				continue;
-			}
-			$kept[ (int) $row['component_id'] ] = (int) ( $row['amount'] ?? 0 );
+			$kept[ (int) $row['component_id'] ] = [
+				'amount' => (int) ( $row['amount'] ?? 0 ),
+				'name'   => (string) ( $row['component_name'] ?? ( $component['name'] ?? '' ) ),
+			];
 		}
 		return $kept;
 	}

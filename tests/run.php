@@ -87,6 +87,7 @@ require_once __DIR__ . '/Core/AuditT7T11T12Test.php';
 require_once __DIR__ . '/Core/AuditSedangATest.php';
 // 0.17.19 Kelompok SEDANG batch B (persetujuan/HR/SyncEngine/error/master)
 require_once __DIR__ . '/Core/AuditSedangBApprovalTest.php';
+require_once __DIR__ . '/Core/AuditRendahTest.php';
 require_once __DIR__ . '/HR/AuditSedangBJabatanHrTest.php';
 require_once __DIR__ . '/Frontend/AuditSedangBSyncTest.php';
 require_once __DIR__ . '/Core/AuditSedangBErrorTest.php';
@@ -192,6 +193,7 @@ $tests = [
     'AuditT7T11T12' => new \SagaraBaja\Tests\Core\AuditT7T11T12Test(),
     'AuditSedangA' => new \SagaraBaja\Tests\Core\AuditSedangATest(),
     'AuditSedangBApproval' => new \SagaraBaja\Tests\Core\AuditSedangBApprovalTest(),
+    'AuditRendah' => new \SagaraBaja\Tests\Core\AuditRendahTest(),
     'AuditSedangBJabatanHr' => new \SagaraBaja\Tests\Hr\AuditSedangBJabatanHrTest(),
     'AuditSedangBSync' => new \SagaraBaja\Tests\Frontend\AuditSedangBSyncTest(),
     'AuditSedangBError' => new \SagaraBaja\Tests\Core\AuditSedangBErrorTest(),

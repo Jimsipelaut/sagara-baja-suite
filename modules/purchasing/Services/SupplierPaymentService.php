@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Purchasing\Services;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\DateValidator;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
@@ -142,6 +143,11 @@ class SupplierPaymentService {
 		if ( trim( (string) $payment_date ) === '' ) {
 			$payment_date = current_time( 'mysql' );
 		}
+		// 0.17.21 (RENDAH audit 8 Des 2026): tanggal pembayaran
+		// harus valid dan tidak di masa depan — jurnal pembayaran
+		// memakai tanggal ini.
+		$payment_date = DateValidator::normalizeDateTime( (string) $payment_date, 'Tanggal pembayaran' );
+		DateValidator::assertNotFuture( $payment_date, 'Tanggal pembayaran' );
 
 		// Cek cepat sebelum transaksi (PO harus ada dan punya penerimaan).
 		$po = $this->po_service->find( $po_id );
