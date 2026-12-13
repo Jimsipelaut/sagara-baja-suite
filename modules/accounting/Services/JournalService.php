@@ -5,6 +5,7 @@ use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\DateValidator;
 use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -185,6 +186,74 @@ class JournalService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
+	}
+
+	/**
+	 * Jenis jurnal yang boleh dikoreksi manual lewat jurnal pembalik
+	 * (0.17.21, RENDAH audit 8 Des 2026): biaya operasional,
+	 * pembayaran hutang supplier, penerimaan barang, kasbon,
+	 * payroll, dan pelunasan hutang titipan. Jurnal penjualan/
+	 * retur TIDAK di sini — koreksinya lewat void dokumen sumber
+	 * (yang juga membalik stok/piutang), bukan membalik jurnalnya
+	 * saja. Jurnal penutup periode juga tidak.
+	 */
+	public const CORRECTABLE_REF_TYPES = [
+		'manual_expense',
+		'supplier_payment',
+		'goods_receipt',
+		'cash_advance',
+		'payroll',
+		'payable_payment',
+	];
+
+	/**
+	 * Koreksi manual satu jurnal: buat jurnal pembalik bertanggal
+	 * $date dengan alasan wajib. Jurnal asal tidak diubah/dihapus.
+	 * Berbeda dari reverse() internal (idempoten untuk jalur void),
+	 * koreksi manual atas jurnal yang SUDAH punya pembalik DITOLAK
+	 * — pembalik kedua akan menggandakan koreksi.
+	 *
+	 * Gerbang capability (sb_manage_journal: Owner/Admin/Keuangan)
+	 * dijaga handler pemanggil; service menegakkan jenis jurnal,
+	 * alasan, dan tanggal.
+	 *
+	 * @return array Baris jurnal pembalik ditambah kunci 'lines'.
+	 * @throws \InvalidArgumentException Alasan kosong / tanggal tidak
+	 *         valid / masa depan / jenis jurnal tidak bisa dikoreksi.
+	 * @throws \RuntimeException Jurnal tidak ada / jurnal pembalik /
+	 *         sudah pernah dibalik / periode tertutup.
+	 */
+	public function reverseManual( int $journal_id, string $date, string $reason, int $created_by = 0 ): array {
+		$reason = trim( $reason );
+		if ( $reason === '' ) {
+			throw new \InvalidArgumentException( 'Alasan koreksi jurnal wajib diisi.' );
+		}
+		$date = DateValidator::normalizeDate( $date, 'Tanggal koreksi jurnal' );
+		DateValidator::assertNotFuture( $date, 'Tanggal koreksi jurnal' );
+
+		$original = $this->getJournal( $journal_id );
+		if ( $original === null ) {
+			throw new \RuntimeException( "Jurnal ID {$journal_id} tidak ditemukan." );
+		}
+		if ( ! empty( $original['reversal_of'] ) ) {
+			throw new \RuntimeException( "Jurnal {$original['journal_no']} adalah jurnal pembalik — tidak bisa dibalik lagi." );
+		}
+		if ( ! in_array( (string) ( $original['ref_type'] ?? '' ), self::CORRECTABLE_REF_TYPES, true ) ) {
+			throw new \InvalidArgumentException(
+				"Jurnal {$original['journal_no']} (jenis {$original['ref_type']}) tidak bisa dikoreksi manual — koreksi lewat dokumen sumbernya (mis. void penjualan/retur)."
+			);
+		}
+		$existing = $this->findReversalOf( $journal_id );
+		if ( $existing !== null ) {
+			throw new \RuntimeException( "Jurnal {$original['journal_no']} sudah pernah dibalik oleh jurnal {$existing['journal_no']} — tidak bisa dibalik lagi." );
+		}
+
+		return $this->reverse(
+			$journal_id,
+			$date,
+			'Koreksi jurnal ' . $original['journal_no'] . ': ' . $reason,
+			$created_by
+		);
 	}
 
 	// ── Baca ─────────────────────────────────────────────────────────────────

@@ -234,13 +234,14 @@ class PayrollAdmin {
 		$decision   = isset( $_POST['decision'] ) ? sanitize_text_field( wp_unslash( $_POST['decision'] ) ) : '';
 		$service    = new PayrollService();
 
+		$source = isset( $_POST['source_account'] ) ? sanitize_text_field( wp_unslash( $_POST['source_account'] ) ) : 'kas';
 		try {
-			$service->decideCashAdvance( $advance_id, $decision, get_current_user_id() );
+			$service->decideCashAdvance( $advance_id, $decision, get_current_user_id(), $source );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'advances' ] );
 		}
 
-		AuditLogger::log( 'cash_advance_decide', 'cash_advance', (string) $advance_id, [ 'status' => 'diajukan' ], [ 'status' => $decision ] );
+		AuditLogger::log( 'cash_advance_decide', 'cash_advance', (string) $advance_id, [ 'status' => 'diajukan' ], [ 'status' => $decision, 'source_account' => $source ] );
 
 		self::redirect_with_notice( 'advancedecided', [ 'view' => 'advances' ] );
 	}

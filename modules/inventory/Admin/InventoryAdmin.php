@@ -474,12 +474,14 @@ class InventoryAdmin {
                         <th style="width: 120px;"><?php esc_html_e( 'Tipe Transaksi', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 100px;"><?php esc_html_e( 'Mutasi', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 110px;"><?php esc_html_e( 'Saldo Akhir', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 130px;"><?php esc_html_e( 'Nilai Mutasi', 'sagara-baja-suite' ); ?></th>
+                        <th style="width: 130px;"><?php esc_html_e( 'Saldo Nilai', 'sagara-baja-suite' ); ?></th>
                         <th><?php esc_html_e( 'Keterangan', 'sagara-baja-suite' ); ?></th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if ( empty( $moves ) ) : ?>
-                        <tr><td colspan="8"><?php esc_html_e( 'Belum ada transaksi mutasi stok.', 'sagara-baja-suite' ); ?></td></tr>
+                        <tr><td colspan="10"><?php esc_html_e( 'Belum ada transaksi mutasi stok.', 'sagara-baja-suite' ); ?></td></tr>
                     <?php else : ?>
                         <?php foreach ( $moves as $m ) : ?>
                             <?php $delta = (float) $m['qty_change']; ?>
@@ -493,6 +495,8 @@ class InventoryAdmin {
                                     <?php echo ( $delta > 0 ? '+' : '' ) . MoneyFormat::qty( $delta ); ?>
                                 </td>
                                 <td><strong><?php echo MoneyFormat::qty( (float) $m['balance_after'] ); ?></strong></td>
+                                <td><?php echo isset( $m['value_change'] ) && $m['value_change'] !== null && $m['value_change'] !== '' ? esc_html( MoneyFormat::rupiah( (int) $m['value_change'] ) ) : '—'; ?></td>
+                                <td><?php echo isset( $m['balance_value_after'] ) && $m['balance_value_after'] !== null && $m['balance_value_after'] !== '' ? esc_html( MoneyFormat::rupiah( (int) $m['balance_value_after'] ) ) : '—'; ?></td>
                                 <td><?php echo esc_html( $m['notes'] ?? '-' ); ?></td>
                             </tr>
                         <?php endforeach; ?>

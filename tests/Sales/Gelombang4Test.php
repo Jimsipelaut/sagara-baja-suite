@@ -147,7 +147,15 @@ class Gelombang4Test {
 	}
 
 	private function note_data( ?array $items = null ): array {
-		$data = [ 'vehicle_no' => 'B 9413 FUD', 'driver_name' => 'Aziz' ];
+		// 0.17.21: SJ wajib ID master kendaraan + Driver.
+		global $wpdb;
+		if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sb_vehicles WHERE id = %d", 1 ), ARRAY_A ) ) {
+			$wpdb->insert( $wpdb->prefix . 'sb_vehicles', [ 'id' => 1, 'name' => 'Truk Engkel', 'type' => 'Truk', 'plate_no' => 'B 9413 FUD', 'is_active' => 1 ] );
+		}
+		if ( ! $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sb_employees WHERE id = %d", 1 ), ARRAY_A ) ) {
+			$wpdb->insert( $wpdb->prefix . 'sb_employees', [ 'id' => 1, 'employee_code' => 'KRY-0001', 'name' => 'Aziz', 'position' => 'Driver', 'is_active' => 1 ] );
+		}
+		$data = [ 'vehicle_id' => 1, 'driver_employee_id' => 1 ];
 		if ( $items !== null ) {
 			$data['items'] = $items;
 		}

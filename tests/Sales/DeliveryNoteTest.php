@@ -57,6 +57,21 @@ class DeliveryNoteServiceTest {
 		$this->notes = new DeliveryNoteService( $wpdb, $numbering );
 		$stock->add_stock( 1, 1, 100.0, 'initial_stock', 'SEED/SJ', 1, 45000, 'Stok Awal Testing' );
 
+		// 0.17.21: SJ baru wajib ID master kendaraan + Driver
+		// (teks bebas ditolak) — seed keduanya.
+		$wpdb->insert( $wpdb->prefix . 'sb_vehicles', [
+			'id' => 1, 'name' => 'Truk Engkel', 'type' => 'Truk',
+			'plate_no' => 'B 9413 FUD', 'is_active' => 1,
+		] );
+		$wpdb->insert( $wpdb->prefix . 'sb_vehicles', [
+			'id' => 2, 'name' => 'Pickup', 'type' => 'Pickup',
+			'plate_no' => 'B 1234 CD', 'is_active' => 1,
+		] );
+		$wpdb->insert( $wpdb->prefix . 'sb_employees', [
+			'id' => 1, 'employee_code' => 'KRY-0001', 'name' => 'Aziz',
+			'position' => 'Driver', 'is_active' => 1,
+		] );
+
 		$this->published_sale = $this->makePublishedSale();
 		$this->second_sale    = $this->makePublishedSale();
 
@@ -95,9 +110,9 @@ class DeliveryNoteServiceTest {
 
 	private function test_create_from_published_sale(): void {
 		$note = $this->notes->create( $this->published_sale, [
-			'vehicle_no'  => 'B 9413 FUD',
-			'driver_name' => 'Aziz',
-			'notes'       => 'PENGAMBILAN BARANG',
+			'vehicle_id'         => 1,
+			'driver_employee_id' => 1,
+			'notes'              => 'PENGAMBILAN BARANG',
 		], 1 );
 		assert( (int) $note['id'] > 0, 'ID surat jalan harus positif.' );
 		assert( preg_match( '/^SJ-SB\/\d{4}\/00001$/', (string) $note['doc_number'] ) === 1, "Nomor harus SJ-SB/<tahun>/00001. Dapat: {$note['doc_number']}." );
@@ -172,7 +187,7 @@ class DeliveryNoteServiceTest {
 		assert( $voided['void_reason'] === 'Supir berhalangan, ganti jadwal', 'Alasan void harus tersimpan.' );
 		assert( $this->notes->findActiveBySale( $this->published_sale ) === null, 'Tidak boleh ada surat jalan aktif setelah void.' );
 
-		$new = $this->notes->create( $this->published_sale, [ 'vehicle_no' => 'B 1234 CD' ], 1 );
+		$new = $this->notes->create( $this->published_sale, [ 'vehicle_id' => 2 ], 1 );
 		assert( preg_match( '/^SJ-SB\/\d{4}\/00003$/', (string) $new['doc_number'] ) === 1, "Surat jalan pengganti harus bernomor baru 00003. Dapat: {$new['doc_number']}." );
 		assert( count( $this->notes->listBySale( $this->published_sale ) ) === 2, 'Riwayat penjualan harus memuat 2 surat jalan (void + aktif).' );
 		echo "  [PASS] test_void_then_recreate\n";
