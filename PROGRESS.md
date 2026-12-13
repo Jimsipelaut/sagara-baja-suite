@@ -260,6 +260,16 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 
 ## 6. Changelog
 
+### catatan-uji-multi-user-untuk-jim (2026-12-13)
+
+Catatan tindak lanjut untuk Jim dari uji multi-user 13 Des 2026 — **dokumentasi saja, tanpa perubahan kode dan tanpa kenaikan versi** (tetap 0.17.21). Uji dijalankan di VM lokal atas kode develop `54d8e61` (0.17.21) dengan data dummy dan 4 user bersamaan (Owner, Admin, Kasir, Marketing): 108 request dalam 46 detik, 104 berhasil. Alur lengkap keempat peran lolos (Kasir buka shift + checkout tunai/transfer/QRIS/kasbon + cetak nota + pelunasan kasbon; Marketing lihat stok + buat PO; Admin setujui PO + terima barang sebagian lalu penuh + bayar hutang + surat jalan sebagian + retur; Owner dashboard + laporan). Integritas data sesudah uji sempurna: 29 penjualan bernomor unik, stok negatif 0, selisih saldo–mutasi 0, jurnal seimbang Rp8.029.000, 0 slow query. Checkout paralel rata-rata 708 ms (serialisasi kunci stok/nomor yang disengaja); polling sinkron rata-rata 27 ms.
+
+- **BUG NYATA — pembuatan draft PO bersamaan gagal.** Reproduksi: 4 pembuatan draft PO paralel hanya 1 yang berhasil. Diulang dengan 3 user berbeda yang masing-masing memakai kunci idempotensi unik, tetap hanya Owner yang berhasil; Marketing dan Admin gagal dengan pesan "Gagal mencatat kunci idempotensi." Jadi ini bukan klik dobel dan bukan kunci yang sama.
+- **Dugaan penyebab (BELUM terbukti):** deadlock/lock di `IdempotencyRegistry::claim`. Dugaan ini belum dibuktikan dari log MariaDB — perlu pemeriksaan log/transaksi saat reproduksi sebelum disimpulkan.
+- **Dampak:** dua orang menyimpan draft PO pada detik yang sama, yang kalah menerima error dan harus mengulang. Data tidak rusak (tidak ada PO dobel, jurnal, atau stok yang salah).
+- **Saran perbaikan (untuk dipertimbangkan Jim):** retry terbatas saat deadlock terdeteksi, atau pola insert-or-ignore lalu baca ulang baris kunci yang sudah ada di `IdempotencyRegistry::claim`, disertai tes konkurensi pembuatan PO. Layak diperbaiki sebelum go-live.
+- **Batasan uji:** VM lokal, data dummy kecil, jumlah worker PHP tidak tercatat — angka milidetik absolut bukan janji performa hosting; yang valid adalah pola relatifnya dan benar/salahnya perilaku. Tes Laragon 819 + cek manual WordPress tetap terpisah dari uji ini.
+
 ### 0.17.21-kelompok-rendah-audit-tuntas (2026-12-11)
 
 Kelompok RENDAH audit logika backend 8 Des 2026 selesai seluruhnya (11 butir) — audit kini tuntas semua kelompok (KRITIS/TINGGI/SEDANG di 0.17.12–0.17.19, RENDAH di sini). **MIGRASI BARU: Migration_033_StockMoveValue — setelah update WAJIB deaktivasi-reaktivasi plugin sekali** agar kolom `value_change` + `balance_value_after` di `sb_stock_moves` terpasang dan capability jurnal Admin tersinkron. Suite 819 tes lulus (11 tes baru `AuditRendahTest`, satu per butir; fixture SJ lama diperbarui ke ID master).
