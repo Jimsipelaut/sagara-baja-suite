@@ -861,8 +861,13 @@ class MockWPDB extends wpdb {
         return '';
     }
 
-    public function query( string $query ): bool {
+    // Mengembalikan jumlah baris terdampak seperti wpdb asli
+    // (int|false), bukan bool: pemanggil membedakan gagal lewat
+    // === false (WriteGuard::mustSucceed), dan 0 adalah hasil sah
+    // (transaksi/DDL, upsert duplicate tanpa perubahan nilai).
+    public function query( string $query ): int|false {
         $this->queries[] = $query;
+        $affected = 0;
         // C-01: simulasikan semantik transaksi MySQL agar tes regresi
         // rollback bermakna — sebelumnya START/COMMIT/ROLLBACK di sini
         // tidak berbuat apa-apa sehingga kegagalan di tengah transaksi
@@ -887,6 +892,31 @@ class MockWPDB extends wpdb {
                     'id' => $this->insert_id, 'product_id' => (int) $m[1], 'warehouse_id' => (int) $m[2],
                     'qty' => (float) $m[3], 'updated_at' => $m[4],
                 ];
+                $affected = 1;
+            }
+        } elseif ( preg_match( "/INSERT INTO [`]?wp_sb_idempotency_keys[`]? \(scope, idem_key, result_id, actor_user_id, created_at, updated_at\) VALUES \('([^']+)', '([^']+)', NULL, (NULL|\d+), '([^']+)', '([^']+)'\) ON DUPLICATE KEY UPDATE result_id = IF\(result_id IS NULL, 0, result_id\)/i", $query, $m ) ) {
+            // 0.17.22: upsert sentinel klaim idempotensi
+            // (IdempotencyRegistry::claim). Baris baru result_id NULL
+            // (affected 1); duplicate NULL -> 0 (affected 2, semantik
+            // MySQL untuk update baris lama); duplicate 0/>0 tidak
+            // berubah (affected 0). Kolom lain baris lama tidak
+            // disentuh, sama seperti SQL aslinya.
+            $found_key = null;
+            foreach ( $this->tables['wp_sb_idempotency_keys'] as $row_key => $row ) {
+                if ( ( $row['scope'] ?? '' ) === $m[1] && ( $row['idem_key'] ?? '' ) === $m[2] ) { $found_key = $row_key; break; }
+            }
+            if ( $found_key === null ) {
+                $this->insert_id++;
+                $this->tables['wp_sb_idempotency_keys'][ $this->insert_id ] = [
+                    'id' => $this->insert_id, 'scope' => $m[1], 'idem_key' => $m[2],
+                    'result_id' => null,
+                    'actor_user_id' => strtoupper( $m[3] ) === 'NULL' ? null : (int) $m[3],
+                    'created_at' => $m[4], 'updated_at' => $m[5],
+                ];
+                $affected = 1;
+            } elseif ( ( $this->tables['wp_sb_idempotency_keys'][ $found_key ]['result_id'] ?? null ) === null ) {
+                $this->tables['wp_sb_idempotency_keys'][ $found_key ]['result_id'] = 0;
+                $affected = 2;
             }
         } elseif ( $q === 'ROLLBACK' ) {
             $snap = array_pop( $this->tx_stack );
@@ -896,7 +926,7 @@ class MockWPDB extends wpdb {
                 $this->sequences =& $this->tables['wp_sb_document_sequences'];
             }
         }
-        return true;
+        return $affected;
     }
 
     public function prepare( string $query, ...$args ): string {

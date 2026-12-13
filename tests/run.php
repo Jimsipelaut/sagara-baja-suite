@@ -85,6 +85,8 @@ require_once __DIR__ . '/Core/AuditT7T11T12Test.php';
 // 0.17.18 Kelompok SEDANG batch A (tulis DB kritis, idempotensi submit,
 // penutupan periode, race keputusan/shift)
 require_once __DIR__ . '/Core/AuditSedangATest.php';
+// 0.17.22 Perbaikan deadlock klaim idempotensi bersamaan (upsert sentinel)
+require_once __DIR__ . '/Core/IdempotencyRegistryTest.php';
 // 0.17.19 Kelompok SEDANG batch B (persetujuan/HR/SyncEngine/error/master)
 require_once __DIR__ . '/Core/AuditSedangBApprovalTest.php';
 require_once __DIR__ . '/Core/AuditRendahTest.php';
@@ -192,6 +194,7 @@ $tests = [
     'AuditT4T6T8T9' => new \SagaraBaja\Tests\Core\AuditT4T6T8T9Test(),
     'AuditT7T11T12' => new \SagaraBaja\Tests\Core\AuditT7T11T12Test(),
     'AuditSedangA' => new \SagaraBaja\Tests\Core\AuditSedangATest(),
+    'IdempotencyRegistry' => new \SagaraBaja\Tests\Core\IdempotencyRegistryTest(),
     'AuditSedangBApproval' => new \SagaraBaja\Tests\Core\AuditSedangBApprovalTest(),
     'AuditRendah' => new \SagaraBaja\Tests\Core\AuditRendahTest(),
     'AuditSedangBJabatanHr' => new \SagaraBaja\Tests\Hr\AuditSedangBJabatanHrTest(),
