@@ -303,6 +303,32 @@ class CustomerRepository {
 	}
 
 	/**
+	 * Gerbang otorisasi batas kredit (T-02 audit menyeluruh
+	 * Naufal, 0.17.23): menetapkan/mengubah credit_limit hanya
+	 * boleh pemegang sb_manage_special_customers (Owner/Admin) —
+	 * pola yang sama dengan jenis Mitra/diskon (K4). Kasir tetap
+	 * boleh membuat/mengubah data dasar pelanggan SELAMA batas
+	 * kreditnya tidak berubah (form mengembalikan nilai yang
+	 * sama; pelanggan baru dari kasir selalu limit 0).
+	 *
+	 * @param array|null $current Baris pelanggan saat ini; null = buat baru.
+	 * @throws \InvalidArgumentException bila perubahan limit tanpa capability.
+	 */
+	public static function assertCreditLimitChangeAllowed( ?array $current, int $new_limit, bool $can_manage_special ): void {
+		if ( $can_manage_special ) {
+			return;
+		}
+		$cur_limit = max( 0, (int) ( $current['credit_limit'] ?? 0 ) );
+		if ( max( 0, $new_limit ) === $cur_limit ) {
+			return;
+		}
+		throw new \InvalidArgumentException(
+			'Menetapkan atau mengubah batas kredit pelanggan hanya boleh Owner/Admin. '
+			. 'Minta Owner/Admin yang mengubah batas kredit pelanggan ini.'
+		);
+	}
+
+	/**
 	 * Non-aktifkan pelanggan (soft delete). Data tidak dihapus.
 	 */
 	public function deactivate( int $id ): void {

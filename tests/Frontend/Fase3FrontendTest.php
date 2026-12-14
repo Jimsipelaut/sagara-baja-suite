@@ -301,6 +301,9 @@ class Fase3FrontendTest {
 	// ── Master pelanggan / karyawan / komponen gaji ─────────────────────────
 
 	private function test_customer_save_via_frontend(): void {
+		// T-02 (0.17.23): menetapkan batas kredit hanya
+		// Owner/Admin — tes ini bertindak sebagai Admin.
+		$this->loginWithCaps( [ 'sb_process_sale', 'sb_manage_special_customers' ] );
 		SalesFrontend::processCustomerSave( [
 			'code' => 'CUST-001', 'name' => 'CV Maju Bersama', 'phone' => '0812', 'address' => 'Depok',
 			'credit_limit' => '10000000', 'notes' => '',

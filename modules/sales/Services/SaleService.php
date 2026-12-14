@@ -374,9 +374,17 @@ class SaleService {
 			// kena. Komponen diskon Mitra dicatat terpisah; penjualan
 			// yang hanya berdiskon Mitra (diskon kasir 0) tidak
 			// menghasilkan entri ini.
+			// T-03 (0.17.23, audit menyeluruh Naufal): diskon PER
+			// BARIS ikut memicu audit yang sama — dulu diskon baris
+			// 100% menghasilkan penjualan Rp0 tanpa jejak audit
+			// diskon sama sekali. Kedua komponen dicatat terpisah
+			// (nominal + persen); penjualan hanya-Mitra tetap
+			// tanpa entri karena diskon Mitra bukan keputusan kasir.
 			$cashier_discount = (int) $sale['discount_amount'] - (int) ( $sale['special_discount_amount'] ?? 0 );
-			if ( $cashier_discount > 0 ) {
-				$subtotal = (int) $sale['subtotal'];
+			$line_discount    = (int) array_sum( array_column( $items, 'discount_amount' ) );
+			if ( $cashier_discount > 0 || $line_discount > 0 ) {
+				$subtotal   = (int) $sale['subtotal'];
+				$line_gross = $subtotal + $line_discount;
 				( new AuditLogger( $this->wpdb ) )->record(
 					'sale_discount',
 					'sale',
@@ -389,7 +397,8 @@ class SaleService {
 						'cashier_discount_amount' => $cashier_discount,
 						'cashier_discount_pct'    => $subtotal > 0 ? round( $cashier_discount * 100 / $subtotal, 2 ) : 0,
 						'special_discount_amount' => (int) ( $sale['special_discount_amount'] ?? 0 ),
-						'line_discount_amount'    => (int) array_sum( array_column( $items, 'discount_amount' ) ),
+						'line_discount_amount'    => $line_discount,
+						'line_discount_pct'       => $line_gross > 0 ? round( $line_discount * 100 / $line_gross, 2 ) : 0,
 						'grand_total'             => (int) $sale['grand_total'],
 					]
 				);

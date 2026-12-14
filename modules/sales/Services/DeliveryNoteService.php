@@ -33,7 +33,11 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    SISA tagihan (grand_total − paid_amount; paid_amount hanya
  *    uang nyata) tertutup oleh kasbon tercatat (jumlah baris
  *    pembayaran metode 'kasbon' di sb_payments) ditambah batas
- *    kredit pelanggan (sb_customers.credit_limit). Kasbon Rp1
+ *    kredit pelanggan (sb_customers.credit_limit). Sejak
+ *    0.17.23 (T-02) batas kredit itu berlaku untuk TOTAL
+ *    piutang tak tertutup pelanggan (Σ max(0, sisa − kasbon)
+ *    seluruh penjualan 'terbit'), bukan per penjualan — limit
+ *    yang sama tidak bisa dipakai berulang. Kasbon Rp1
  *    untuk tagihan besar TIDAK lagi membuka gerbang. Pelanggan
  *    Mitra (is_special = 1) yang batas kreditnya belum diatur
  *    (0) tetap boleh kirim sebelum lunas — kepercayaan eksplisit
@@ -497,7 +501,24 @@ class DeliveryNoteService {
 		$customer = $this->customerCreditInfo( (int) ( $sale['customer_id'] ?? 0 ) );
 		$limit    = $customer['credit_limit'];
 
-		if ( $sisa <= $kasbon + $limit ) {
+		// T-02 (0.17.23): batas kredit berlaku untuk TOTAL
+		// piutang tak tertutup pelanggan, bukan per penjualan.
+		// Paparan = Σ max(0, sisa − kasbon tercatat) seluruh
+		// penjualan 'terbit' pelanggan ini (penjualan ini
+		// dihitung dari barisnya sendiri agar tepat sekali).
+		// Dulu tiap penjualan dibandingkan dengan limit penuh,
+		// jadi limit yang sama bisa dipakai berulang-ulang.
+		$uncovered = max( 0, $sisa - $kasbon );
+		if ( $uncovered === 0 ) {
+			// Sisa penjualan ini tertutup kasbon penuh — kirim
+			// tidak menambah paparan, piutang lama pelanggan
+			// tidak menghalangi pengiriman yang sudah dijamin.
+			return;
+		}
+		$exposure = $uncovered
+			+ $this->otherOpenExposure( (int) ( $sale['customer_id'] ?? 0 ), $sale_id );
+
+		if ( $exposure <= $limit ) {
 			return;
 		}
 		if ( $customer['is_special'] && $limit <= 0 ) {
@@ -508,9 +529,43 @@ class DeliveryNoteService {
 			"Penjualan {$sale['doc_number']} belum lunas (sisa Rp " . number_format( $sisa, 0, ',', '.' )
 			. '). Surat jalan sebelum lunas hanya untuk penjualan Kasbon yang menutup sisa tagihan '
 			. 'atau pelanggan Mitra dalam batas kredit — kasbon tercatat Rp ' . number_format( $kasbon, 0, ',', '.' )
+			. ', total piutang tak tertutup pelanggan Rp ' . number_format( $exposure, 0, ',', '.' )
 			. ', batas kredit pelanggan Rp ' . number_format( $limit, 0, ',', '.' )
-			. '. Catat Kasbon sebesar sisa tagihan lewat Catat Pembayaran, naikkan batas kredit pelanggan, atau lunasi dulu.'
+			. '. Catat Kasbon sebesar sisa tagihan lewat Catat Pembayaran, minta Owner/Admin menaikkan batas kredit pelanggan, atau lunasi dulu.'
 		);
+	}
+
+	/**
+	 * Piutang tak tertutup pelanggan dari penjualan 'terbit' LAIN
+	 * (T-02, 0.17.23): Σ max(0, grand_total − paid_amount −
+	 * kasbon tercatat) per penjualan. Draft/batal/lunas tidak
+	 * dihitung; kasbon penjualan lain menutup paparannya sendiri
+	 * sama seperti penjualan ini.
+	 */
+	private function otherOpenExposure( int $customer_id, int $exclude_sale_id ): int {
+		if ( $customer_id <= 0 ) {
+			return 0;
+		}
+		$rows = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT id, grand_total, paid_amount FROM {$this->t_sales} WHERE customer_id = %d AND status = 'terbit'",
+				$customer_id
+			),
+			ARRAY_A
+		);
+		$total = 0;
+		foreach ( $rows as $row ) {
+			$other_id = (int) $row['id'];
+			if ( $other_id === $exclude_sale_id ) {
+				continue;
+			}
+			$other_sisa = (int) $row['grand_total'] - (int) $row['paid_amount'];
+			if ( $other_sisa <= 0 ) {
+				continue;
+			}
+			$total += max( 0, $other_sisa - $this->kasbonRecordedAmount( $other_id ) );
+		}
+		return $total;
 	}
 
 	/**

@@ -16,6 +16,12 @@ final class Capabilities {
 
     // Inventory & Gudang
     public const VIEW_INVENTORY       = 'sb_view_inventory';
+    // 0.17.23 (T-01 audit menyeluruh Naufal): nilai stok/Harga
+    // Pokok (kolom Nilai Mutasi + Saldo Nilai kartu stok) adalah
+    // data margin — hanya Owner/Admin/Keuangan. sb_view_inventory
+    // (Kasir/Marketing/Gudang) hanya melihat JUMLAH; server tidak
+    // mengirim data nilai ke peran tanpa cap ini.
+    public const VIEW_STOCK_VALUE     = 'sb_view_stock_value';
     public const MANAGE_INVENTORY     = 'sb_manage_inventory';
     public const MANAGE_PRODUCTS      = 'sb_manage_products';
 

@@ -2189,6 +2189,18 @@ class MockWPDB extends wpdb {
             return $payments;
         }
 
+        // Paparan piutang pelanggan (DeliveryNoteService::otherOpenExposure, T-02 0.17.23)
+        if ( preg_match( "/SELECT id, grand_total, paid_amount FROM [`]?wp_sb_sales[`]? WHERE customer_id = (\d+) AND status = 'terbit'/i", $query, $m ) ) {
+            $cid = (int) $m[1];
+            $rows = [];
+            foreach ( $this->tables['wp_sb_sales'] as $sale ) {
+                if ( (int) ( $sale['customer_id'] ?? 0 ) === $cid && ( $sale['status'] ?? '' ) === 'terbit' ) {
+                    $rows[] = $output === 'ARRAY_A' ? $sale : (object) $sale;
+                }
+            }
+            return $rows;
+        }
+
         // Umur Piutang: penjualan terbit yang belum lunas (JOIN pelanggan).
         if ( preg_match( "/FROM [`]?wp_sb_sales[`]? s\\b.*?WHERE s\\.status = 'terbit'/is", $query, $m ) ) {
             $customer_id = null;

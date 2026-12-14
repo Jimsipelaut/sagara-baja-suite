@@ -317,6 +317,17 @@ class StockFrontend {
 	 */
 	private static function render_moves_section(): string {
 		$moves = self::recent_moves();
+		// T-01 (0.17.23): kolom nilai kartu stok = qty × Harga
+		// Pokok — hanya pemegang sb_view_stock_value (Owner/
+		// Admin/Keuangan). Untuk peran lain datanya dibuang di
+		// server sebelum render, bukan sekadar disembunyikan.
+		$can_value = current_user_can( Capabilities::VIEW_STOCK_VALUE );
+		if ( ! $can_value ) {
+			foreach ( $moves as &$m ) {
+				unset( $m['value_change'], $m['balance_value_after'] );
+			}
+			unset( $m );
+		}
 
 		ob_start();
 		?>
@@ -324,7 +335,7 @@ class StockFrontend {
 		<div class="sb-table-wrap">
 			<table>
 				<thead><tr>
-					<th>Tanggal</th><th>Gudang</th><th>Barang</th><th>Tipe</th><th>Mutasi</th><th>Saldo Akhir</th><th>Nilai Mutasi</th><th>Saldo Nilai</th><th>Keterangan</th>
+					<th>Tanggal</th><th>Gudang</th><th>Barang</th><th>Tipe</th><th>Mutasi</th><th>Saldo Akhir</th><?php if ( $can_value ) : ?><th>Nilai Mutasi</th><th>Saldo Nilai</th><?php endif; ?><th>Keterangan</th>
 				</tr></thead>
 				<tbody>
 				<?php foreach ( $moves as $m ) : ?>
@@ -336,12 +347,14 @@ class StockFrontend {
 						<td><code><?php echo esc_html( $m['ref_type'] ); ?></code></td>
 						<td style="color:<?php echo $delta >= 0 ? '#059669' : '#dc2626'; ?>;font-weight:600;"><?php echo esc_html( ( $delta > 0 ? '+' : '' ) . MoneyFormat::qty( $delta ) ); ?></td>
 						<td><strong><?php echo esc_html( MoneyFormat::qty( (float) $m['balance_after'] ) ); ?></strong></td>
+						<?php if ( $can_value ) : ?>
 						<td><?php echo isset( $m['value_change'] ) && $m['value_change'] !== null && $m['value_change'] !== '' ? esc_html( MoneyFormat::rupiah( (int) $m['value_change'] ) ) : '—'; ?></td>
 						<td><?php echo isset( $m['balance_value_after'] ) && $m['balance_value_after'] !== null && $m['balance_value_after'] !== '' ? esc_html( MoneyFormat::rupiah( (int) $m['balance_value_after'] ) ) : '—'; ?></td>
+						<?php endif; ?>
 						<td><?php echo esc_html( $m['notes'] ?? '-' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $moves ) : ?><tr><td colspan="9" style="padding:20px;text-align:center;color:#64748b;">Belum ada mutasi stok.</td></tr><?php endif; ?>
+				<?php if ( ! $moves ) : ?><tr><td colspan="<?php echo $can_value ? 9 : 7; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum ada mutasi stok.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>

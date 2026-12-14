@@ -526,7 +526,12 @@ class SalesFrontend {
 					<label style="font-size:13px;">Nama<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Telepon<br><input type="text" name="phone" value="<?php echo esc_attr( (string) ( $editing['phone'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Alamat<br><textarea name="address" rows="2" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $editing['address'] ?? '' ) ); ?></textarea></label>
-					<label style="font-size:13px;">Batas Kredit (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<?php if ( $can_special ) : ?>
+					<label style="font-size:13px;">Batas Kredit (Rp) — hanya Owner/Admin<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<?php else : ?>
+					<input type="hidden" name="credit_limit" value="<?php echo esc_attr( (string) ( $editing ? (int) ( $editing['credit_limit'] ?? 0 ) : 0 ) ); ?>">
+					<p style="font-size:13px;margin:0;">Batas Kredit: <strong><?php echo esc_html( MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) ); ?></strong> <span style="color:#64748b;">(diubah hanya oleh Owner/Admin)</span></p>
+					<?php endif; ?>
 					<?php if ( $can_special ) : ?>
 <label style="font-size:13px;">Jenis Pelanggan<br><select name="is_special" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 						<option value="0"<?php echo $editing_special ? '' : ' selected'; ?>>Biasa</option>
@@ -722,19 +727,41 @@ class SalesFrontend {
 			'discount_pct' => (float) str_replace( ',', '.', (string) ( $post['discount_pct'] ?? 0 ) ),
 		];
 		$repo = self::customers();
+		$current = $customer_id > 0 ? $repo->find( $customer_id ) : null;
+		$can_special = current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS );
 		// K4 (0.17.13): jenis Mitra/persen diskon hanya Owner/Admin.
 		CustomerRepository::assertSpecialChangeAllowed(
-			$customer_id > 0 ? $repo->find( $customer_id ) : null,
+			$current,
 			(int) $data['is_special'],
 			(float) $data['discount_pct'],
-			current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS )
+			$can_special
+		);
+		// T-02 (0.17.23): batas kredit hanya Owner/Admin.
+		CustomerRepository::assertCreditLimitChangeAllowed(
+			$current,
+			(int) $data['credit_limit'],
+			$can_special
 		);
 		if ( $customer_id > 0 ) {
 			$repo->update( $customer_id, $data );
+			$saved_id = $customer_id;
 			$message = 'Pelanggan berhasil diubah.';
 		} else {
-			$repo->create( $data );
+			$saved_id = $repo->create( $data );
 			$message = 'Pelanggan baru berhasil ditambahkan.';
+		}
+		// T-02 (0.17.23): perubahan batas kredit tercatat audit
+		// nilai lama→baru (pelaku tercatat otomatis AuditLogger).
+		$old_limit = max( 0, (int) ( $current['credit_limit'] ?? 0 ) );
+		$new_limit = max( 0, (int) $data['credit_limit'] );
+		if ( $new_limit !== $old_limit ) {
+			\SagaraBaja\Core\Audit\AuditLogger::log(
+				'customer_credit_limit_changed',
+				'customer',
+				(string) $saved_id,
+				[ 'credit_limit' => $old_limit ],
+				[ 'credit_limit' => $new_limit, 'customer_name' => (string) $data['name'] ]
+			);
 		}
 		return [ 'message' => $message, 'frag_params' => [ 'view' => 'customers', 'customer_edit' => 0 ] ];
 	}

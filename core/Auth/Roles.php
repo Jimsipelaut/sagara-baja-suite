@@ -134,6 +134,7 @@ class Roles {
                     Capabilities::ACCESS_DASHBOARD       => true,
                     Capabilities::VIEW_AUDIT_LOGS        => true,
                     Capabilities::VIEW_INVENTORY         => true,
+                    Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::MANAGE_INVENTORY       => true,
                     Capabilities::ACCESS_POS             => true,
                     Capabilities::VIEW_SALES             => true,
@@ -194,6 +195,13 @@ class Roles {
                 'label' => __( 'Keuangan', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
+                    // 0.17.23 (T-01): Keuangan membuka halaman Stok
+                    // baca-saja + kolom nilai kartu stok untuk
+                    // rekonsiliasi Persediaan vs jurnal — tanpa
+                    // cap ini VIEW_STOCK_VALUE tidak terjangkau
+                    // karena halaman digerbangi VIEW_INVENTORY.
+                    Capabilities::VIEW_INVENTORY         => true,
+                    Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::VIEW_AUDIT_LOGS        => true,
                     Capabilities::VIEW_ACCOUNTING        => true,
                     Capabilities::MANAGE_JOURNAL         => true,

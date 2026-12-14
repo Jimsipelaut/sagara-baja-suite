@@ -287,7 +287,15 @@ class SalesAdmin {
 		echo '<p><label>Nama:</label><br><input type="text" name="name" required style="width:400px" value="' . esc_attr( (string) ( $editing['name'] ?? '' ) ) . '"></p>';
 		echo '<p><label>Telepon:</label><br><input type="text" name="phone" value="' . esc_attr( (string) ( $editing['phone'] ?? '' ) ) . '"></p>';
 		echo '<p><label>Alamat:</label><br><textarea name="address" rows="2" style="width:400px">' . esc_textarea( (string) ( $editing['address'] ?? '' ) ) . '</textarea></p>';
-		echo '<p><label>Limit Kredit (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="' . esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : 'Rp 0' ) . '"></p>';
+		// T-02 (0.17.23): batas kredit hanya diubah Owner/Admin;
+		// peran lain melihat nilainya dan form mengembalikan
+		// nilai yang sama (gerbang server menolak perubahan).
+		if ( $can_special ) {
+			echo '<p><label>Limit Kredit (Rp) — hanya Owner/Admin:</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="' . esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : 'Rp 0' ) . '"></p>';
+		} else {
+			echo '<input type="hidden" name="credit_limit" value="' . esc_attr( (string) ( $editing ? (int) ( $editing['credit_limit'] ?? 0 ) : 0 ) ) . '">';
+			echo '<p>Limit Kredit: <strong>' . esc_html( MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) ) . '</strong> (diubah hanya oleh Owner/Admin)</p>';
+		}
 		if ( $can_special ) {
 		echo '<p><label>Jenis Pelanggan:</label><br><select name="is_special"><option value="0"' . ( $editing_special ? '' : ' selected' ) . '>Biasa</option><option value="1"' . ( $editing_special ? ' selected' : '' ) . '>Mitra (diskon otomatis)</option></select></p>';
 		echo '<p><label>Diskon Mitra (%) — hanya berlaku bila jenis Mitra:</label><br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="' . esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ) . '"></p>';
@@ -757,21 +765,43 @@ class SalesAdmin {
 				'is_special'   => ( ( $_POST['is_special'] ?? '' ) === '1' ) ? 1 : 0,
 				'discount_pct' => (float) str_replace( ',', '.', (string) ( $_POST['discount_pct'] ?? 0 ) ),
 			];
+			$current = $customer_id > 0 ? $this->customers->find( $customer_id ) : null;
+			$can_special = current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS );
 			// K4 (0.17.13): jenis Mitra/persen diskon hanya Owner/Admin
 			// (sb_manage_special_customers) — kasir tidak bisa
 			// menjadikan pelanggan Mitra diskon 100% sendiri.
 			CustomerRepository::assertSpecialChangeAllowed(
-				$customer_id > 0 ? $this->customers->find( $customer_id ) : null,
+				$current,
 				(int) $data['is_special'],
 				(float) $data['discount_pct'],
-				current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS )
+				$can_special
+			);
+			// T-02 (0.17.23): batas kredit hanya Owner/Admin.
+			CustomerRepository::assertCreditLimitChangeAllowed(
+				$current,
+				(int) $data['credit_limit'],
+				$can_special
 			);
 			if ( $customer_id > 0 ) {
 				$this->customers->update( $customer_id, $data );
+				$saved_id = $customer_id;
 				$this->audit->log( 'customer_updated', 'sb_customers', $customer_id, null, [] );
 			} else {
-				$id = $this->customers->create( $data );
-				$this->audit->log( 'customer_created', 'sb_customers', $id, null, [] );
+				$saved_id = $this->customers->create( $data );
+				$this->audit->log( 'customer_created', 'sb_customers', $saved_id, null, [] );
+			}
+			// T-02 (0.17.23): perubahan batas kredit tercatat audit
+			// nilai lama→baru (pelaku tercatat otomatis AuditLogger).
+			$old_limit = max( 0, (int) ( $current['credit_limit'] ?? 0 ) );
+			$new_limit = max( 0, (int) $data['credit_limit'] );
+			if ( $new_limit !== $old_limit ) {
+				$this->audit->log(
+					'customer_credit_limit_changed',
+					'customer',
+					(string) $saved_id,
+					[ 'credit_limit' => $old_limit ],
+					[ 'credit_limit' => $new_limit, 'customer_name' => (string) $data['name'] ]
+				);
 			}
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );

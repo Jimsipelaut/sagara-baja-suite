@@ -90,6 +90,8 @@ require_once __DIR__ . '/Core/IdempotencyRegistryTest.php';
 // 0.17.19 Kelompok SEDANG batch B (persetujuan/HR/SyncEngine/error/master)
 require_once __DIR__ . '/Core/AuditSedangBApprovalTest.php';
 require_once __DIR__ . '/Core/AuditRendahTest.php';
+// 0.17.23 Perbaikan T-01/T-02/T-03 audit menyeluruh Naufal
+require_once __DIR__ . '/Core/AuditT01T02T03Test.php';
 require_once __DIR__ . '/HR/AuditSedangBJabatanHrTest.php';
 require_once __DIR__ . '/Frontend/AuditSedangBSyncTest.php';
 require_once __DIR__ . '/Core/AuditSedangBErrorTest.php';
@@ -197,6 +199,7 @@ $tests = [
     'IdempotencyRegistry' => new \SagaraBaja\Tests\Core\IdempotencyRegistryTest(),
     'AuditSedangBApproval' => new \SagaraBaja\Tests\Core\AuditSedangBApprovalTest(),
     'AuditRendah' => new \SagaraBaja\Tests\Core\AuditRendahTest(),
+    'AuditT01T02T03' => new \SagaraBaja\Tests\Core\AuditT01T02T03Test(),
     'AuditSedangBJabatanHr' => new \SagaraBaja\Tests\Hr\AuditSedangBJabatanHrTest(),
     'AuditSedangBSync' => new \SagaraBaja\Tests\Frontend\AuditSedangBSyncTest(),
     'AuditSedangBError' => new \SagaraBaja\Tests\Core\AuditSedangBErrorTest(),
