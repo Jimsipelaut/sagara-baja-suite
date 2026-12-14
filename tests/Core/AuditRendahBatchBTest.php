@@ -36,7 +36,9 @@ class AuditRendahBatchBTest {
 				if ( ! $file->isFile() || $file->getExtension() !== 'php' ) {
 					continue;
 				}
-				$rel = substr( $file->getPathname(), strlen( $root ) + 1 );
+				// Normalisasi '\' Windows ke '/' agar pola jalur tampil
+				// tetap cocok; tanpa ini pemindai diam-diam kosong di Windows.
+				$rel = str_replace( '\\', '/', substr( $file->getPathname(), strlen( $root ) + 1 ) );
 				if ( ! preg_match( '#/(Frontend|Admin)/#', $rel ) && ! str_starts_with( $rel, 'core/Admin/' ) ) {
 					continue;
 				}

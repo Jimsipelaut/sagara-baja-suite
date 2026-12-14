@@ -22,10 +22,34 @@ use SagaraBaja\Core\Auth\Roles;
 class AuditRendahBatchATest {
 
 	public function run(): void {
+		$this->test_normalisasi_path_windows();
 		$this->test_semua_file_produksi_berguard_abspath();
 		$this->test_cookie_device_token_aman();
 		$this->test_capability_tidak_mati_kecuali_cadangan();
 		$this->test_cap_khusus_owner_terjangkau_tanpa_bocor();
+	}
+
+	/**
+	 * Normalisasi pemisah direktori ke '/': di Windows getPathname()
+	 * memakai '\', sehingga pencocokan awalan 'tests/' dan perbandingan
+	 * path persis ('core/Auth/...') gagal semua — file tes ikut
+	 * terlaporkan sebagai file produksi tanpa guard (temuan Laragon
+	 * Windows 14 Des 2026).
+	 */
+	private static function normalizeRelPath( string $path ): string {
+		return str_replace( '\\', '/', $path );
+	}
+
+	private function test_normalisasi_path_windows(): void {
+		// Simulasi path Windows: pengecualian tests/ harus tetap kena.
+		$rel_test = self::normalizeRelPath( 'tests\Core\AuditRendahBatchATest.php' );
+		assert( $rel_test === 'tests/Core/AuditRendahBatchATest.php', 'Normalisasi path Windows gagal.' );
+		assert( str_starts_with( $rel_test, 'tests/' ), 'File tes Windows harus terkecuali dari pemindai produksi.' );
+		// File produksi Windows TIDAK boleh ikut terkecuali.
+		$rel_prod = self::normalizeRelPath( 'modules\sales\Services\SaleService.php' );
+		assert( ! str_starts_with( $rel_prod, 'tests/' ), 'File produksi tidak boleh terkecuali.' );
+		assert( self::normalizeRelPath( 'core\Auth\Roles.php' ) === 'core/Auth/Roles.php', 'Perbandingan path persis harus cocok sesudah normalisasi.' );
+		echo "  [PASS] test_normalisasi_path_windows\n";
 	}
 
 	/** @return string[] path relatif file PHP produksi */
@@ -39,7 +63,7 @@ class AuditRendahBatchATest {
 			if ( ! $file->isFile() || $file->getExtension() !== 'php' ) {
 				continue;
 			}
-			$rel = substr( $file->getPathname(), strlen( $root ) + 1 );
+			$rel = self::normalizeRelPath( substr( $file->getPathname(), strlen( $root ) + 1 ) );
 			if ( str_starts_with( $rel, 'tests/' ) || str_starts_with( $rel, '.git/' ) ) {
 				continue;
 			}
