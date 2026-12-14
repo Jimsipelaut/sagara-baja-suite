@@ -821,6 +821,9 @@ class PurchasingFrontend {
 		$po_id = (int) ( $post['po_id'] ?? 0 );
 		$data  = self::po_data_from_post( $post );
 		if ( $po_id > 0 ) {
+			// T-04 (0.17.24): pengedit terakhir dicatat untuk
+			// segregasi persetujuan PO.
+			$data['updated_by'] = get_current_user_id();
 			self::po_service()->updateDraft( $po_id, $data );
 			return [
 				'message'     => 'Draft PO berhasil diubah.',

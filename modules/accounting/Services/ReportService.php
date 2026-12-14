@@ -62,7 +62,12 @@ class ReportService {
 	public function incomeStatement( string $from, string $to ): array {
 		$from = substr( $from, 0, 10 );
 		$to   = substr( $to, 0, 10 );
-		$agg  = $this->aggregateByAccount( $from, $to );
+		// T-05 (0.17.24): jurnal penutup (period_close) dikecualikan
+		// — jurnal itu menolkan akun pendapatan/beban ke Laba
+		// Ditahan pada tanggal period_end, jadi laba rugi periode
+		// yang sudah ditutup tampil nol bila ikut teragregasi.
+		// Neraca tetap memasukkannya (labanya sudah di ekuitas).
+		$agg  = $this->aggregateByAccount( $from, $to, [ 'period_close' ] );
 
 		$revenues       = [];
 		$total_revenue  = 0;
@@ -294,9 +299,16 @@ class ReportService {
 	 *
 	 * @return array<int, int> account_id => saldo mentah
 	 */
-	private function aggregateByAccount( ?string $from, ?string $to ): array {
+	/**
+	 * @param string[] $exclude_ref_types ref_type jurnal yang
+	 *                                    dikecualikan dari agregasi.
+	 */
+	private function aggregateByAccount( ?string $from, ?string $to, array $exclude_ref_types = [] ): array {
 		$agg = [];
 		foreach ( $this->fetchLines( $from, $to ) as $row ) {
+			if ( in_array( (string) ( $row['ref_type'] ?? '' ), $exclude_ref_types, true ) ) {
+				continue;
+			}
 			$account_id = (int) $row['account_id'];
 			$agg[ $account_id ] = ( $agg[ $account_id ] ?? 0 ) + (int) $row['debit'] - (int) $row['credit'];
 		}

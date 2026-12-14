@@ -200,7 +200,15 @@ class PurchaseOrderService {
 				throw new \RuntimeException( 'PO yang sudah ada penerimaan barang tidak bisa diubah.' );
 			}
 
+			// T-04 (0.17.24): pengedit terakhir dicatat — approve()
+			// menolak penyetuju = pembuat ATAU pengedit terakhir,
+			// jadi segregasi tidak bisa diakali edit-lalu-setujui.
+			$updated_by = (int) ( $data['updated_by'] ?? 0 );
+			if ( $updated_by <= 0 && function_exists( 'get_current_user_id' ) ) {
+				$updated_by = (int) get_current_user_id();
+			}
 			$ok = $this->wpdb->update( $this->t_pos, [
+				'updated_by'      => $updated_by > 0 ? $updated_by : null,
 				'supplier_id'     => (int) $data['supplier_id'],
 				'warehouse_id'    => (int) $data['warehouse_id'],
 				'po_date'         => $data['po_date'],
@@ -271,6 +279,13 @@ class PurchaseOrderService {
 			$created_by = (int) ( $po['created_by'] ?? 0 );
 			if ( $created_by > 0 && $approved_by > 0 && $approved_by === $created_by ) {
 				throw new \RuntimeException( 'Penyetuju PO harus berbeda dari pembuat PO — pembuat tidak boleh menyetujui PO buatannya sendiri.' );
+			}
+			// T-04 (0.17.24): pengedit terakhir juga tidak boleh
+			// menyetujui — isi draft yang disetujui adalah hasil
+			// editannya, sama seperti pembuat.
+			$updated_by = (int) ( $po['updated_by'] ?? 0 );
+			if ( $updated_by > 0 && $approved_by > 0 && $approved_by === $updated_by ) {
+				throw new \RuntimeException( 'Penyetuju PO harus berbeda dari pengedit terakhir draft PO — pengedit terakhir tidak boleh menyetujui PO hasil editannya sendiri.' );
 			}
 
 			WriteGuard::mustAffect(
