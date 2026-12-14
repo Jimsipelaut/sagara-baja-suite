@@ -999,6 +999,15 @@ class MockWPDB extends wpdb {
                 $this->tables['wp_sb_idempotency_keys'][ $found_key ]['result_id'] = 0;
                 $affected = 2;
             }
+        } elseif ( preg_match( "/DELETE FROM [`]?wp_sb_idempotency_keys[`]? WHERE result_id IS NOT NULL AND result_id > 0 AND created_at < '([^']+)'/i", $query, $m ) ) {
+            // 0.17.40: retensi kunci idempotensi — hanya klaim
+            // selesai (result_id > 0) yang lebih tua dari cutoff.
+            foreach ( $this->tables['wp_sb_idempotency_keys'] as $row_key => $row ) {
+                if ( (int) ( $row['result_id'] ?? 0 ) > 0 && (string) ( $row['created_at'] ?? '' ) < $m[1] ) {
+                    unset( $this->tables['wp_sb_idempotency_keys'][ $row_key ] );
+                    $affected++;
+                }
+            }
         } elseif ( $q === 'ROLLBACK' ) {
             $snap = array_pop( $this->tx_stack );
             if ( $snap !== null ) {

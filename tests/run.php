@@ -160,6 +160,8 @@ require_once __DIR__ . '/Frontend/AuditSedangTema9Test.php';
 require_once __DIR__ . '/Core/AuditRendahBatchATest.php';
 // 0.17.39 RENDAH Batch B: SELECT * kolom eksplisit, validasi form
 require_once __DIR__ . '/Core/AuditRendahBatchBTest.php';
+// 0.17.40 RENDAH Batch C: retensi kunci idempotensi
+require_once __DIR__ . '/Core/AuditRendahBatchCTest.php';
 require_once __DIR__ . '/Payroll/PayrollReportServiceTest.php';
 
 // Fase 1 Dashboard Depan Test Suites (0.9.0)
@@ -269,6 +271,7 @@ $tests = [
     'AuditSedangTema9'     => new \SagaraBaja\Tests\Frontend\AuditSedangTema9Test(),
     'AuditRendahBatchA'    => new \SagaraBaja\Tests\Core\AuditRendahBatchATest(),
     'AuditRendahBatchB'    => new \SagaraBaja\Tests\Core\AuditRendahBatchBTest(),
+    'AuditRendahBatchC'    => new \SagaraBaja\Tests\Core\AuditRendahBatchCTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
     'AuditT10T2T1'         => new \SagaraBaja\Tests\Core\AuditT10T2T1Test(),
