@@ -857,6 +857,7 @@ class StockFrontend {
 						<?php if ( $can_manage ) : ?>
 							<td style="white-space:nowrap;text-align:right;">
 								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => $tab, 'master_edit' => (int) $r['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'master', 'tab' => 'stok', 'master_tab' => $tab, 'product_edit' => 0, 'master_edit' => (int) $r['id'], 'warehouse_id' => 0 ] ); ?>>Ubah</a>
+								<?php if ( current_user_can( Capabilities::DELETE_MASTER ) ) : ?>
 								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Hapus data ini?" style="display:inline;margin-left:8px;">
 									<input type="hidden" name="action" value="sb_fe_master_delete">
 									<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_master_delete' ) ); ?>">
@@ -864,6 +865,7 @@ class StockFrontend {
 									<input type="hidden" name="master_id" value="<?php echo esc_attr( (int) $r['id'] ); ?>">
 									<button type="submit" style="background:none;border:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;">Hapus</button>
 								</form>
+								<?php endif; ?>
 							</td>
 						<?php endif; ?>
 					</tr>
@@ -939,7 +941,9 @@ class StockFrontend {
 	}
 
 	public static function handleMasterDelete(): void {
-		if ( ! current_user_can( Capabilities::MANAGE_INVENTORY ) ) wp_die( 'Akses ditolak.' );
+		// SEDANG Tema 6 (0.17.34): hapus master hanya Owner/Admin
+		// (sb_delete_master), bukan Gudang.
+		if ( ! current_user_can( Capabilities::DELETE_MASTER ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_master_delete' );
 		try {
 			self::processMasterDelete( $_POST );
@@ -973,6 +977,6 @@ class StockFrontend {
 	}
 
 	public static function ajaxMasterDelete(): void {
-		SyncEngine::handle_ajax( Capabilities::MANAGE_INVENTORY, 'sb_master_delete', static fn (): array => self::processMasterDelete( $_POST ), 'stock' );
+		SyncEngine::handle_ajax( Capabilities::DELETE_MASTER, 'sb_master_delete', static fn (): array => self::processMasterDelete( $_POST ), 'stock' );
 	}
 }

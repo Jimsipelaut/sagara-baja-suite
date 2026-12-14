@@ -135,7 +135,7 @@ class SalesAdmin {
 	public function addMenus(): void {
 		add_submenu_page( 'sagara-baja', 'Penjualan',  'Penjualan',  'sb_view_sales',     'sb-sales',     [ $this, 'pageSaleList' ] );
 		add_submenu_page( 'sagara-baja', 'Kasir / POS', 'Kasir / POS', 'sb_process_sale', 'sb-pos',       [ $this, 'pagePOS' ] );
-		add_submenu_page( 'sagara-baja', 'Pelanggan',  'Pelanggan',  'sb_view_sales',     'sb-customers', [ $this, 'pageCustomers' ] );
+		add_submenu_page( 'sagara-baja', 'Pelanggan',  'Pelanggan',  'sb_process_sale',   'sb-customers', [ $this, 'pageCustomers' ] ); // SEDANG Tema 6: master pelanggan bukan untuk sb_view_sales saja (Marketing)
 		add_submenu_page( 'sagara-baja', 'Supplier',   'Supplier',   'sb_view_sales',     'sb-suppliers', [ $this, 'pageSuppliers' ] );
 		add_submenu_page( 'sagara-baja', 'Shift Kasir','Shift Kasir','sb_manage_shifts',  'sb-shifts',    [ $this, 'pageShifts' ] );
 		add_submenu_page( 'sagara-baja', 'Surat Jalan','Surat Jalan','sb_view_sales',     'sb-delivery-notes', [ $this, 'pageDeliveryNotes' ] );
@@ -261,7 +261,9 @@ class SalesAdmin {
 	// ── Halaman: Pelanggan ────────────────────────────────────────────────────
 
 	public function pageCustomers(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) {
+		// SEDANG Tema 6 (0.17.34): sama seperti front-end — master
+		// pelanggan sensitif hanya sb_process_sale.
+		if ( ! current_user_can( 'sb_process_sale' ) ) {
 			wp_die( 'Akses ditolak.' );
 		}
 		$search = sanitize_text_field( $_GET['s'] ?? '' );

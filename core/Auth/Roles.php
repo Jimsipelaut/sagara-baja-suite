@@ -136,6 +136,7 @@ class Roles {
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::MANAGE_INVENTORY       => true,
+                    Capabilities::DELETE_MASTER          => true,
                     Capabilities::ACCESS_POS             => true,
                     Capabilities::VIEW_SALES             => true,
                     Capabilities::PROCESS_SALE           => true,
@@ -146,6 +147,7 @@ class Roles {
                     Capabilities::VOID_TRANSACTION       => true,
                     Capabilities::MANAGE_SPECIAL_CUSTOMERS => true,
                     Capabilities::VIEW_PURCHASING        => true,
+                    Capabilities::VIEW_PURCHASE_PRICE    => true,
                     Capabilities::MANAGE_PURCHASING      => true,
                     Capabilities::RECEIVE_GOODS          => true,
                     Capabilities::PAY_SUPPLIER           => true,
@@ -210,6 +212,7 @@ class Roles {
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
                     Capabilities::VIEW_PURCHASING        => true,
+                    Capabilities::VIEW_PURCHASE_PRICE    => true,
                     // 0.17.17 (T11): Keuangan membayar hutang supplier —
                     // tanpa cap PO dan tanpa cap terima barang.
                     Capabilities::PAY_SUPPLIER           => true,
@@ -248,6 +251,7 @@ class Roles {
                     Capabilities::VIEW_SALES             => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_PURCHASING        => true,
+                    Capabilities::VIEW_PURCHASE_PRICE    => true,
                     Capabilities::MANAGE_PURCHASING      => true,
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,

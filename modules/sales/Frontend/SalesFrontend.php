@@ -188,6 +188,14 @@ class SalesFrontend {
 			return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Akun Anda tidak memiliki wewenang melihat penjualan.</p></div>';
 		}
 		if ( ( $params['view'] ?? '' ) === 'customers' ) {
+			// SEDANG Tema 6 (0.17.34): master pelanggan (telepon,
+			// batas kredit, diskon Mitra) hanya sb_process_sale —
+			// tombolnya memang sudah digerbangi cap itu, tetapi URL
+			// langsung ?view=customers dulu terbuka untuk semua
+			// pemegang sb_view_sales (termasuk Marketing).
+			if ( ! current_user_can( 'sb_process_sale' ) ) {
+				return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Master pelanggan hanya untuk kasir/Admin/Owner.</p></div>';
+			}
 			return self::render_customers_inner( (int) ( $params['customer_edit'] ?? 0 ), (string) ( $params['s'] ?? '' ) );
 		}
 		$sale_id = (int) ( $params['sale_id'] ?? 0 );
