@@ -39,6 +39,8 @@ require_once __DIR__ . '/Inventory/VehicleDriverTest.php';
 // Sprint 2 Sales Test Suites
 require_once __DIR__ . '/Sales/SalesTest.php';
 require_once __DIR__ . '/Sales/KasbonShiftCheckoutTest.php';
+// 0.17.32 SEDANG Tema 4: transfer/QRIS checkout wajib lunas penuh di server
+require_once __DIR__ . '/Sales/AuditSedangTema4Test.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
@@ -189,6 +191,7 @@ $tests = [
     'ShiftService'         => new \SagaraBaja\Tests\Sales\ShiftServiceTest(),
     'SaleService'          => new \SagaraBaja\Tests\Sales\SaleServiceTest(),
     'KasbonShiftCheckout'  => new \SagaraBaja\Tests\Sales\KasbonShiftCheckoutTest(),
+    'AuditSedangTema4'     => new \SagaraBaja\Tests\Sales\AuditSedangTema4Test(),
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),

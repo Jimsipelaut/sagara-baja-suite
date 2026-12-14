@@ -1086,6 +1086,14 @@ class PosFrontend {
 			if ( ( method === 'transfer' || method === 'qris' ) && paid === 0 ) {
 				paid = grand; // default otomatis lunas untuk transfer / qris
 			}
+			// 0.17.32 (SEDANG Tema 4): cermin aturan server —
+			// transfer/QRIS sebagian ditolak di sini juga agar kasir
+			// tidak menunggu error server; piutang lewat Kasbon atau
+			// tunai sebagian berkonfirmasi.
+			if ( ( method === 'transfer' || method === 'qris' ) && grand > 0 && paid !== grand ) {
+				SbNotify.show('Pembayaran transfer/QRIS wajib lunas penuh sesuai total belanja. Untuk piutang/tempo gunakan metode Kasbon.', { variant: 'error', title: 'Transfer/QRIS Wajib Lunas' });
+				return;
+			}
 
 			if (method === 'tunai' && paid < grand) {
 				// 0.17.2: konfirmasi lewat modal terpusat SbConfirm (tengah

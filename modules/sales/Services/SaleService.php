@@ -485,6 +485,28 @@ class SaleService {
 			$amount = (int) ( $payment['amount'] ?? 0 );
 			$method = $payment['method'] ?? 'tunai';
 			$grand_total = (int) ( $this->find( $sale_id )['grand_total'] ?? 0 );
+			// SEDANG Tema 4 (0.17.32): "transfer/QRIS otomatis lunas"
+			// dulu hanya aturan JS POS — server menerima nominal
+			// sebagian/nol sehingga piutang tersamar sebagai
+			// pembayaran transfer/QRIS. Invariant di service:
+			// pembayaran AWAL checkout dengan transfer/QRIS wajib
+			// persis grand_total (lunas penuh). Piutang yang sah
+			// tetap lewat jalur eksplisitnya: tunai sebagian
+			// (konfirmasi kasir) atau kasbon; pelunasan piutang
+			// sebagian sesudahnya tetap boleh via addPayment()
+			// (form pembayaran penjualan), tidak disentuh di sini.
+			// Penolakan di dalam transaksi = rollback total.
+			if ( ! in_array( $method, [ 'tunai', 'transfer', 'qris', 'kasbon' ], true ) ) {
+				throw new \InvalidArgumentException( "Metode bayar '{$method}' tidak dikenali." );
+			}
+			if ( $grand_total > 0 && in_array( $method, [ 'transfer', 'qris' ], true ) && $amount !== $grand_total ) {
+				throw new \InvalidArgumentException(
+					'Pembayaran ' . ( $method === 'qris' ? 'QRIS' : 'transfer' )
+					. ' di kasir wajib lunas penuh sebesar Rp ' . number_format( $grand_total, 0, ',', '.' )
+					. ' (diterima Rp ' . number_format( $amount, 0, ',', '.' ) . ').'
+					. ' Untuk piutang/tempo gunakan metode Kasbon, atau tunai sebagian dengan konfirmasi.'
+				);
+			}
 			// 0.17.11 Gel.4: kasbon POS (nominal 0) tetap DICATAT sebagai
 			// baris pembayaran sebesar grand_total — janji bayar, bukan
 			// uang masuk (aturan S1: paid_amount/status/jurnal tidak
