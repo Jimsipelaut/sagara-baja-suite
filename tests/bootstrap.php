@@ -331,6 +331,74 @@ if ( ! function_exists( 'add_action' ) ) {
 if ( ! function_exists( 'add_filter' ) ) {
     function add_filter( $tag, $callback = null, $priority = 10, $args = 1 ) {
         $GLOBALS['_mock_hooks'][] = [ 'filter', $tag, $callback ];
+        // 0.17.30: simpan callback per tag agar mock wp_handle_upload
+        // bisa menerapkan filter upload_dir seperti WordPress nyata.
+        if ( $callback !== null ) {
+            $GLOBALS['_mock_filter_callbacks'][ $tag ][] = $callback;
+        }
+        return true;
+    }
+}
+
+if ( ! function_exists( 'remove_filter' ) ) {
+    function remove_filter( $tag, $callback = null, $priority = 10 ) {
+        if ( isset( $GLOBALS['_mock_filter_callbacks'][ $tag ] ) ) {
+            $GLOBALS['_mock_filter_callbacks'][ $tag ] = array_values( array_filter(
+                $GLOBALS['_mock_filter_callbacks'][ $tag ],
+                static fn( $cb ) => $cb !== $callback
+            ) );
+        }
+        return true;
+    }
+}
+
+// Mock unggahan (0.17.30, SEDANG Tema 2): folder uploads di temp
+// yang bisa diatur tes lewat $GLOBALS['_mock_upload_basedir'].
+if ( ! function_exists( 'wp_upload_dir' ) ) {
+    function wp_upload_dir() {
+        $base = $GLOBALS['_mock_upload_basedir'] ?? ( sys_get_temp_dir() . '/sb-test-uploads' );
+        return [
+            'basedir' => $base,
+            'baseurl' => 'http://example.test/wp-content/uploads',
+            'path'    => $base,
+            'url'     => 'http://example.test/wp-content/uploads',
+            'subdir'  => '',
+        ];
+    }
+}
+
+if ( ! function_exists( 'wp_handle_upload' ) ) {
+    function wp_handle_upload( $file, $overrides = [] ) {
+        $dirs = wp_upload_dir();
+        foreach ( (array) ( $GLOBALS['_mock_filter_callbacks']['upload_dir'] ?? [] ) as $cb ) {
+            $dirs = $cb( $dirs );
+        }
+        if ( ! is_dir( $dirs['path'] ) ) {
+            mkdir( $dirs['path'], 0777, true );
+        }
+        $name = basename( (string) ( $file['name'] ?? 'file' ) );
+        $dest = rtrim( (string) $dirs['path'], '/' ) . '/' . $name;
+        if ( ! copy( (string) $file['tmp_name'], $dest ) ) {
+            return [ 'error' => 'Gagal memindahkan berkas unggahan (mock).' ];
+        }
+        $ext  = strtolower( pathinfo( $name, PATHINFO_EXTENSION ) );
+        $mime = [ 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png', 'pdf' => 'application/pdf' ][ $ext ] ?? 'application/octet-stream';
+        return [
+            'file' => $dest,
+            'url'  => rtrim( (string) $dirs['url'], '/' ) . '/' . $name,
+            'type' => $mime,
+        ];
+    }
+}
+
+if ( ! function_exists( 'sanitize_file_name' ) ) {
+    function sanitize_file_name( $name ) {
+        return preg_replace( '/[^A-Za-z0-9._-]/', '-', (string) $name );
+    }
+}
+
+if ( ! function_exists( 'nocache_headers' ) ) {
+    function nocache_headers() {
         return true;
     }
 }
@@ -531,6 +599,12 @@ if ( ! function_exists( 'wp_nonce_field' ) ) {
             echo $field;
         }
         return $field;
+    }
+}
+
+if ( ! function_exists( 'wp_nonce_url' ) ) {
+    function wp_nonce_url( $url, $action = -1, $name = '_wpnonce' ) {
+        return add_query_arg( [ $name => wp_create_nonce( $action ) ], $url );
     }
 }
 

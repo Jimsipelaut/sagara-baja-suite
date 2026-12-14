@@ -7,6 +7,7 @@ use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\ProtectedUpload;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Attendance\Frontend\ScanFrontend;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
@@ -369,6 +370,11 @@ class HrFrontend {
 		// untuk non-manajer, dan pesan bila akun belum ditautkan.
 		$can_act_for_others = $can_approve || current_user_can( Capabilities::MANAGE_EMPLOYEES );
 		$linked             = $can_act_for_others ? null : ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
+		// SEDANG Tema 2 (0.17.30): alasan izin hanya manajer/
+		// penyetuju atau pemilik pengajuan sendiri.
+		$own_employee_id    = $can_act_for_others
+			? 0
+			: ( $linked ? (int) $linked['id'] : 0 );
 		$leave_employees    = [];
 		if ( $can_act_for_others ) {
 			foreach ( ( new EmployeeRepository() )->list( '', 1000, 0 ) as $emp ) {
@@ -418,7 +424,7 @@ class HrFrontend {
 						<td><?php echo esc_html( $names[ (int) $leave['employee_id'] ] ?? ( '#' . (int) $leave['employee_id'] ) ); ?></td>
 						<td><?php echo esc_html( self::leave_type_label( (string) $leave['type'] ) ); ?></td>
 						<td><?php echo esc_html( $leave['start_date'] . ' s.d. ' . $leave['end_date'] ); ?></td>
-						<td><?php echo esc_html( $leave['reason'] ?? '-' ); ?></td>
+						<td><?php echo ( $can_act_for_others || (int) $leave['employee_id'] === $own_employee_id ) ? esc_html( $leave['reason'] ?? '-' ) : '—'; ?></td>
 						<td><?php echo esc_html( self::leave_status_label( (string) $leave['status'] ) ); ?></td>
 						<td style="white-space:nowrap;">
 							<?php if ( $can_approve && (string) $leave['status'] === 'diajukan' ) : ?>
@@ -829,6 +835,8 @@ class HrFrontend {
 		if ( ! in_array( $ext, [ 'jpg', 'jpeg', 'png', 'pdf' ], true ) ) {
 			throw new \InvalidArgumentException( 'Dokumen harus berupa file pdf, jpg, jpeg, atau png.' );
 		}
+		// SEDANG Tema 2 (0.17.30): nama berkas acak, bukan nama asli.
+		$file['name'] = ProtectedUpload::random_file_name( $ext );
 		add_filter( 'upload_dir', [ HrAdmin::class, 'employee_document_upload_dir' ] );
 		$moved = wp_handle_upload( $file, [
 			'test_form' => false,
@@ -848,19 +856,10 @@ class HrFrontend {
 		];
 	}
 
-	/** Samakan perlindungan folder dokumen dengan HrAdmin. */
+	/** Perlindungan folder dokumen (index/.htaccess/web.config). */
 	private static function ensure_docs_protection(): void {
 		$uploads = wp_upload_dir();
-		$dir     = rtrim( (string) $uploads['basedir'], '/' ) . '/sb-employee-docs';
-		if ( ! is_dir( $dir ) ) {
-			return;
-		}
-		if ( ! file_exists( $dir . '/index.php' ) ) {
-			file_put_contents( $dir . '/index.php', "<?php\n// Mencegah penelusuran isi folder.\n" );
-		}
-		if ( ! file_exists( $dir . '/.htaccess' ) ) {
-			file_put_contents( $dir . '/.htaccess', "Options -Indexes\n<Files *>\n\tOrder Deny,Allow\n\tDeny from all\n</Files>\n" );
-		}
+		ProtectedUpload::protect_directory( rtrim( (string) $uploads['basedir'], '/' ) . '/sb-employee-docs' );
 	}
 
 	/**
@@ -988,11 +987,12 @@ class HrFrontend {
 		if ( ! $doc ) {
 			wp_die( 'Dokumen tidak ditemukan.' );
 		}
-		$uploads = wp_upload_dir();
-		$base    = realpath( rtrim( (string) $uploads['basedir'], '/' ) );
-		$path    = rtrim( (string) $uploads['basedir'], '/' ) . '/' . ltrim( (string) $doc['file_path'], '/' );
-		$real    = realpath( $path );
-		if ( $real === false || $base === false || strpos( $real, $base ) !== 0 || ! is_file( $real ) ) {
+		$uploads  = wp_upload_dir();
+		$relative = ltrim( (string) $doc['file_path'], '/' );
+		$real     = str_starts_with( $relative, 'sb-employee-docs/' )
+			? ProtectedUpload::resolve_inside( (string) $uploads['basedir'], $relative )
+			: null;
+		if ( $real === null ) {
 			wp_die( 'Berkas dokumen tidak ditemukan.' );
 		}
 		nocache_headers();

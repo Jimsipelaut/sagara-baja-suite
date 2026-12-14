@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Attendance\Admin;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\ProtectedUpload;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Attendance\Services\BarcodeService;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
@@ -50,6 +51,7 @@ class AttendanceAdmin {
 		add_action( 'admin_post_sb_barcode_delete', [ self::class, 'handle_barcode_delete' ] );
 		add_action( 'admin_post_sb_attendance_export', [ self::class, 'handle_export' ] );
 		add_action( 'admin_post_sb_attendance_correct', [ self::class, 'handle_correct' ] );
+		add_action( 'admin_post_sb_leave_attachment_download', [ self::class, 'handle_leave_attachment_download' ] );
 	}
 
 	public static function add_menus(): void {
@@ -194,6 +196,68 @@ class AttendanceAdmin {
 		);
 
 		self::redirect_with_notice( 'corrected', self::posted_redirect_context() );
+	}
+
+	/**
+	 * Boleh melihat alasan + lampiran izin karyawan ini?
+	 * (SEDANG Tema 2, 0.17.30) Manajer/HR/Owner/Admin
+	 * (sb_approve_leave / sb_manage_employees /
+	 * sb_view_employees — ketiganya Owner/Admin) atau karyawan
+	 * pemilik pengajuan sendiri. Pemegang sb_record_attendance
+	 * lain (termasuk Driver/Kenek) hanya melihat jenis/tanggal/
+	 * status, bukan alasan sakit dan bukan lampirannya.
+	 */
+	public static function can_view_leave_details( int $employee_id ): bool {
+		if ( current_user_can( Capabilities::APPROVE_LEAVE )
+			|| current_user_can( Capabilities::MANAGE_EMPLOYEES )
+			|| current_user_can( Capabilities::VIEW_EMPLOYEES ) ) {
+			return true;
+		}
+		$linked = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
+		return $linked !== null && (int) $linked['id'] === $employee_id;
+	}
+
+	private static function leave_attachment_url( int $attendance_id ): string {
+		return wp_nonce_url(
+			add_query_arg( [ 'action' => 'sb_leave_attachment_download', 'attendance_id' => $attendance_id ], admin_url( 'admin-post.php' ) ),
+			'sb_leave_attachment_download_action',
+			'sb_leave_attachment_download_nonce'
+		);
+	}
+
+	/**
+	 * Unduh lampiran izin lewat handler ber-capability + nonce
+	 * (SEDANG Tema 2, 0.17.30) — menggantikan URL publik
+	 * uploads/sb-leaves/. Berkas lama pun hanya keluar lewat
+	 * jalur ini dari aplikasi.
+	 */
+	public static function handle_leave_attachment_download(): void {
+		check_admin_referer( 'sb_leave_attachment_download_action', 'sb_leave_attachment_download_nonce' );
+
+		$attendance_id = isset( $_GET['attendance_id'] ) ? (int) $_GET['attendance_id'] : 0;
+		$row           = ( new AttendanceService() )->findAttendance( $attendance_id );
+		if ( ! $row || empty( $row['attachment'] ) ) {
+			wp_die( esc_html__( 'Lampiran tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+		if ( ! self::can_view_leave_details( (int) $row['employee_id'] ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+		$relative = ltrim( (string) $row['attachment'], '/' );
+		if ( ! str_starts_with( $relative, 'sb-leaves/' ) ) {
+			wp_die( esc_html__( 'Lampiran tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+		$uploads = wp_upload_dir();
+		$real    = ProtectedUpload::resolve_inside( (string) $uploads['basedir'], $relative );
+		if ( $real === null ) {
+			wp_die( esc_html__( 'Berkas lampiran tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+		$ext = strtolower( pathinfo( $real, PATHINFO_EXTENSION ) );
+		nocache_headers();
+		header( 'Content-Type: ' . ProtectedUpload::mime_for_extension( $ext ) );
+		header( 'Content-Disposition: attachment; filename="lampiran-izin.' . $ext . '"' );
+		header( 'Content-Length: ' . (string) filesize( $real ) );
+		readfile( $real );
+		exit;
 	}
 
 	public static function handle_leave_save(): void {
@@ -681,13 +745,15 @@ class AttendanceAdmin {
 		$leaves    = $service->listLeaves();
 		$names     = self::employee_names( array_column( $leaves, 'employee_id' ) );
 		$can_decide = current_user_can( Capabilities::APPROVE_LEAVE );
-		$uploads   = function_exists( 'wp_upload_dir' ) ? wp_upload_dir() : [ 'baseurl' => '' ];
+		// SEDANG Tema 2 (0.17.30): lampiran dirujuk per baris
+		// absensi untuk handler unduh ber-capability, bukan URL
+		// publik uploads/.
 		$leave_attachments = [];
 		foreach ( $leaves as $leave ) {
-			$leave_attachments[ (int) $leave['id'] ] = '';
+			$leave_attachments[ (int) $leave['id'] ] = 0;
 			foreach ( $service->listMonthAttendances( (int) $leave['employee_id'], (string) $leave['start_date'], (string) $leave['end_date'] ) as $att ) {
 				if ( ! empty( $att['attachment'] ) ) {
-					$leave_attachments[ (int) $leave['id'] ] = (string) $att['attachment'];
+					$leave_attachments[ (int) $leave['id'] ] = (int) $att['id'];
 					break;
 				}
 			}
@@ -763,8 +829,9 @@ class AttendanceAdmin {
 							<td><?php echo esc_html( $names[ (int) $leave['employee_id'] ] ?? ( '#' . (int) $leave['employee_id'] ) ); ?></td>
 							<td><?php echo esc_html( (string) $leave['type'] ); ?></td>
 							<td><?php echo esc_html( (string) $leave['start_date'] . ' s.d. ' . (string) $leave['end_date'] ); ?></td>
-							<td><?php echo esc_html( (string) ( $leave['reason'] ?? '-' ) ); ?></td>
-							<td><?php echo ! empty( $leave_attachments[ (int) $leave['id'] ] ) ? '<a href="' . esc_url( rtrim( (string) $uploads['baseurl'], '/' ) . '/' . ltrim( $leave_attachments[ (int) $leave['id'] ], '/' ) ) . '" target="_blank">' . esc_html__( 'Lihat', 'sagara-baja-suite' ) . '</a>' : '-'; ?></td>
+							<?php $can_details = self::can_view_leave_details( (int) $leave['employee_id'] ); ?>
+							<td><?php echo $can_details ? esc_html( (string) ( $leave['reason'] ?? '-' ) ) : '—'; ?></td>
+							<td><?php echo $can_details && ! empty( $leave_attachments[ (int) $leave['id'] ] ) ? '<a href="' . esc_url( self::leave_attachment_url( $leave_attachments[ (int) $leave['id'] ] ) ) . '" target="_blank">' . esc_html__( 'Lihat', 'sagara-baja-suite' ) . '</a>' : '-'; ?></td>
 							<td><?php echo esc_html( (string) $leave['status'] ); ?></td>
 							<td>
 								<?php if ( $leave['status'] === 'diajukan' && $can_decide ) : ?>
@@ -953,7 +1020,6 @@ class AttendanceAdmin {
 		$rows      = $service->listReport( [ 'from' => $range['from'], 'to' => $range['to'], 'employee_id' => $employee_id ] );
 		$names     = self::employee_names( array_column( $rows, 'employee_id' ) );
 		$barcodes  = self::barcode_names( array_column( $rows, 'barcode_id' ) );
-		$uploads   = function_exists( 'wp_upload_dir' ) ? wp_upload_dir() : [ 'baseurl' => '' ];
 		$mode      = $range['mode'];
 		$date      = $range['date'];
 		$year      = $range['year'];
@@ -1024,7 +1090,8 @@ class AttendanceAdmin {
 							<td><?php echo esc_html( self::status_label( (string) ( $row['status'] ?? '' ) ) ); ?></td>
 							<td><?php echo esc_html( (string) $row['method'] ); ?></td>
 							<td><?php echo esc_html( $barcodes[ (int) ( $row['barcode_id'] ?? 0 ) ] ?? '-' ); ?></td>
-							<td><?php echo esc_html( (string) ( $row['note'] ?? $row['notes'] ?? '' ) ); ?><?php echo ! empty( $row['attachment'] ) ? ' <a href="' . esc_url( rtrim( (string) $uploads['baseurl'], '/' ) . '/' . ltrim( (string) $row['attachment'], '/' ) ) . '" target="_blank">' . esc_html__( 'Lampiran', 'sagara-baja-suite' ) . '</a>' : ''; ?></td>
+							<?php $can_details = self::can_view_leave_details( (int) $row['employee_id'] ); ?>
+							<td><?php echo $can_details ? esc_html( (string) ( $row['note'] ?? $row['notes'] ?? '' ) ) : '—'; ?><?php echo $can_details && ! empty( $row['attachment'] ) ? ' <a href="' . esc_url( self::leave_attachment_url( (int) $row['id'] ) ) . '" target="_blank">' . esc_html__( 'Lampiran', 'sagara-baja-suite' ) . '</a>' : ''; ?></td>
 						</tr>
 					<?php endforeach; ?>
 				<?php endif; ?>
@@ -1124,9 +1191,10 @@ class AttendanceAdmin {
 
 	/**
 	 * Unggah lampiran izin ke subdirektori uploads/sb-leaves.
-	 * Repo belum punya pola upload: pola baru ini memakai
-	 * wp_handle_upload + filter upload_dir sementara + validasi
-	 * tipe (jpg/jpeg/png/pdf) dan ukuran (maks 3 MB).
+	 * SEDANG Tema 2 (0.17.30): nama berkas diganti acak 128-bit
+	 * (nama asli tidak bisa ditebak jadi URL) dan folder diberi
+	 * perlindungan index/.htaccess/web.config; unduhan hanya
+	 * lewat handle_leave_attachment_download().
 	 */
 	private static function handle_leave_attachment(): ?string {
 		if ( empty( $_FILES['attachment'] ) || ! is_array( $_FILES['attachment'] ) ) {
@@ -1146,6 +1214,7 @@ class AttendanceAdmin {
 		if ( ! in_array( $ext, [ 'jpg', 'jpeg', 'png', 'pdf' ], true ) ) {
 			throw new \InvalidArgumentException( 'Lampiran harus berupa file jpg, jpeg, png, atau pdf.' );
 		}
+		$file['name'] = ProtectedUpload::random_file_name( $ext );
 		add_filter( 'upload_dir', [ self::class, 'leave_upload_dir' ] );
 		$moved = wp_handle_upload( $file, [
 			'test_form' => false,
@@ -1156,6 +1225,7 @@ class AttendanceAdmin {
 			throw new \RuntimeException( (string) $moved['error'] );
 		}
 		$uploads = wp_upload_dir();
+		ProtectedUpload::protect_directory( rtrim( (string) $uploads['basedir'], '/' ) . '/sb-leaves' );
 		$base    = rtrim( (string) $uploads['basedir'], '/' ) . '/';
 		return ltrim( str_replace( $base, '', (string) $moved['file'] ), '/' );
 	}

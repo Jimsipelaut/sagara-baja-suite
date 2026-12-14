@@ -599,6 +599,18 @@ class AttendanceService {
 	}
 
 	/**
+	 * Baris absensi berdasarkan ID (handler unduh lampiran izin,
+	 * 0.17.30), null bila tidak ada.
+	 */
+	public function findAttendance( int $attendanceId ): ?array {
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->attendances} WHERE id = %d", $attendanceId ),
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
+	/**
 	 * Cari pengajuan izin/cuti berdasarkan ID.
 	 */
 	public function findLeave( int $leaveId ): ?array {
