@@ -30,17 +30,8 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * - Hanya pemilik shift (atau Owner/Admin lewat $can_close_others)
  *   yang bisa menutup shift; closing_cash tercatat di audit log
  *   dalam transaksi yang sama (0.17.18).
- * - 0.17.43: hitung pecahan — rincian lembar/keping per pecahan
- *   saat buka/tutup shift disimpan JSON (opening_denominations /
- *   closing_denominations, Migration_037). Rincian opsional (alur
- *   lama tanpa rincian tetap jalan), tapi bila dikirim harus
- *   menjumlah persis ke total kasnya; pecahan asing, jumlah
- *   negatif, atau bukan bilangan bulat ditolak server.
  */
 class ShiftService {
-
-	/** Pecahan rupiah yang dihitung di laci, terbesar ke terkecil. */
-	public const DENOMINATIONS = [ 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100 ];
 
 	private \wpdb $wpdb;
 	private string $table;
@@ -51,112 +42,14 @@ class ShiftService {
 	}
 
 	/**
-	 * Normalisasi + validasi rincian pecahan dari form.
-	 *
-	 * @param mixed $raw Array {pecahan: jumlah} (kunci/nilai boleh
-	 *        string angka dari POST), atau null/kosong = tanpa rincian.
-	 * @param int $expected_total Total kas yang harus sama persis
-	 *        dengan jumlah rincian.
-	 * @return array<int,int>|null Rincian bersih {pecahan: jumlah>0}
-	 *         terurut terbesar ke terkecil, atau null bila tidak ada
-	 *         rincian (semua nol / tidak dikirim).
-	 * @throws \InvalidArgumentException Pecahan tidak dikenal,
-	 *         jumlah negatif/bukan bilangan bulat, atau jumlah
-	 *         rincian tidak sama dengan total.
-	 */
-	public static function normalizeDenominations( mixed $raw, int $expected_total ): ?array {
-		if ( $raw === null || $raw === '' || $raw === [] ) {
-			return null;
-		}
-		if ( ! is_array( $raw ) ) {
-			throw new \InvalidArgumentException( 'Rincian pecahan tidak valid.' );
-		}
-		$clean = [];
-		foreach ( $raw as $denomination => $count ) {
-			if ( ! is_numeric( $denomination ) || (int) $denomination != $denomination
-				|| ! in_array( (int) $denomination, self::DENOMINATIONS, true ) ) {
-				throw new \InvalidArgumentException( 'Pecahan uang tidak dikenal: ' . $denomination . '.' );
-			}
-			if ( is_string( $count ) ) {
-				$count = trim( $count );
-				if ( $count === '' ) {
-					$count = 0;
-				}
-			}
-			if ( ! is_numeric( $count ) || (int) $count != $count ) {
-				throw new \InvalidArgumentException( 'Jumlah lembar pecahan Rp ' . number_format( (int) $denomination, 0, ',', '.' ) . ' harus bilangan bulat.' );
-			}
-			$count = (int) $count;
-			if ( $count < 0 ) {
-				throw new \InvalidArgumentException( 'Jumlah lembar pecahan tidak boleh negatif.' );
-			}
-			if ( $count > 0 ) {
-				$clean[ (int) $denomination ] = $count;
-			}
-		}
-		if ( $clean === [] ) {
-			// Semua nol = kasir tidak mengisi rincian (cara cepat:
-			// total manual saja, mis. mengikuti modal kas tetap).
-			// Bukan kesalahan — rincian memang opsional.
-			return null;
-		}
-		$total = self::denominationsTotal( $clean );
-		if ( $total !== $expected_total ) {
-			throw new \InvalidArgumentException( 'Jumlah rincian pecahan (Rp ' . number_format( $total, 0, ',', '.' ) . ') tidak sama dengan total kas (Rp ' . number_format( $expected_total, 0, ',', '.' ) . '). Hitung ulang isi laci.' );
-		}
-		// Urut terbesar ke terkecil mengikuti DENOMINATIONS.
-		$ordered = [];
-		foreach ( self::DENOMINATIONS as $denomination ) {
-			if ( isset( $clean[ $denomination ] ) ) {
-				$ordered[ $denomination ] = $clean[ $denomination ];
-			}
-		}
-		return $ordered;
-	}
-
-	/** Total rupiah dari rincian pecahan bersih. */
-	public static function denominationsTotal( array $denominations ): int {
-		$total = 0;
-		foreach ( $denominations as $denomination => $count ) {
-			$total += (int) $denomination * (int) $count;
-		}
-		return $total;
-	}
-
-	/**
-	 * Baca rincian pecahan tersimpan (JSON) kembali jadi array.
-	 * NULL/kosong/rusak (data lama) = null, tidak pernah error.
-	 *
-	 * @return array<int,int>|null
-	 */
-	public static function decodeDenominations( mixed $json ): ?array {
-		if ( is_array( $json ) ) {
-			$decoded = $json;
-		} elseif ( is_string( $json ) && trim( $json ) !== '' ) {
-			$decoded = json_decode( $json, true );
-		} else {
-			return null;
-		}
-		if ( ! is_array( $decoded ) || $decoded === [] ) {
-			return null;
-		}
-		try {
-			return self::normalizeDenominations( $decoded, self::denominationsTotal( $decoded ) );
-		} catch ( \InvalidArgumentException ) {
-			return null;
-		}
-	}
-
-	/**
 	 * Buka shift baru. Tolak jika kasir sudah punya shift terbuka di gudang yang sama.
 	 *
 	 * @throws \RuntimeException
 	 */
-	public function open( int $cashier_user_id, int $warehouse_id, int $opening_cash = 0, string $notes = '', ?array $opening_denominations = null ): int {
+	public function open( int $cashier_user_id, int $warehouse_id, int $opening_cash = 0, string $notes = '' ): int {
 		if ( $opening_cash < 0 ) {
 			throw new \InvalidArgumentException( 'Modal kas awal tidak boleh negatif.' );
 		}
-		$opening_denominations = self::normalizeDenominations( $opening_denominations, $opening_cash );
 		// SEDANG Tema 5 (0.17.33): shift tidak bisa dibuka di
 		// gudang fiktif/nonaktif.
 		WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id );
@@ -185,18 +78,14 @@ class ShiftService {
 				throw new \RuntimeException( "Kasir masih memiliki shift terbuka (ID: {$existing}). Tutup shift sebelumnya terlebih dahulu." );
 			}
 
-			$row = [
+			$result = $this->wpdb->insert( $this->table, [
 				'cashier_user_id' => $cashier_user_id,
 				'warehouse_id'    => $warehouse_id,
 				'opened_at'       => current_time( 'mysql' ),
 				'opening_cash'    => $opening_cash,
 				'notes'           => $notes ?: null,
 				'status'          => 'open',
-			];
-			if ( $opening_denominations !== null ) {
-				$row['opening_denominations'] = wp_json_encode( $opening_denominations );
-			}
-			$result = $this->wpdb->insert( $this->table, $row );
+			] );
 
 			if ( $result === false ) {
 				throw SafeError::dbException( $this->wpdb, 'Gagal membuka shift.' );
@@ -221,11 +110,10 @@ class ShiftService {
 	 * @throws \RuntimeException jika shift tidak ditemukan, sudah
 	 *         ditutup, atau penutup bukan pemilik shift.
 	 */
-	public function close( int $shift_id, int $closing_cash, string $notes = '', int $actor_user_id = 0, bool $can_close_others = false, ?array $closing_denominations = null ): void {
+	public function close( int $shift_id, int $closing_cash, string $notes = '', int $actor_user_id = 0, bool $can_close_others = false ): void {
 		if ( $closing_cash < 0 ) {
 			throw new \InvalidArgumentException( 'Uang tunai fisik akhir shift tidak boleh negatif.' );
 		}
-		$closing_denominations = self::normalizeDenominations( $closing_denominations, $closing_cash );
 		if ( $actor_user_id <= 0 && function_exists( 'get_current_user_id' ) ) {
 			$actor_user_id = (int) get_current_user_id();
 		}
@@ -250,17 +138,13 @@ class ShiftService {
 			}
 
 			$closed_at = current_time( 'mysql' );
-			$update = [
-				'status'       => 'closed',
-				'closed_at'    => $closed_at,
-				'closing_cash' => $closing_cash,
-				'notes'        => $notes ?: $shift['notes'],
-			];
-			if ( $closing_denominations !== null ) {
-				$update['closing_denominations'] = wp_json_encode( $closing_denominations );
-			}
 			WriteGuard::mustAffect(
-				$this->wpdb->update( $this->table, $update, [ 'id' => $shift_id, 'status' => 'open' ] ),
+				$this->wpdb->update( $this->table, [
+					'status'       => 'closed',
+					'closed_at'    => $closed_at,
+					'closing_cash' => $closing_cash,
+					'notes'        => $notes ?: $shift['notes'],
+				], [ 'id' => $shift_id, 'status' => 'open' ] ),
 				$this->wpdb,
 				'Gagal menutup shift — statusnya tidak berubah'
 			);

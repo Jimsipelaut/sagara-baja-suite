@@ -196,99 +196,16 @@ class PosFrontend {
 		return ob_get_clean();
 	}
 
-	// ── Hitung pecahan (0.17.43) ────────────────────────────────────────────
-
-	/**
-	 * Baris hitung pecahan untuk form Buka/Tutup Shift: kasir isi
-	 * jumlah lembar/keping tiap pecahan, subtotal + total terhitung
-	 * otomatis (JS sbDenomInit). Boleh dikosongkan semua bila total
-	 * diisi manual. Nama input: {prefix}_denominations[pecahan].
-	 */
-	private static function render_denomination_fields( string $prefix ): string {
-		ob_start();
-		?>
-		<div style="margin-bottom:16px;background:#0b1120;border:1px solid #1e293b;border-radius:8px;padding:12px;">
-			<p style="font-size:13px;color:#e2e8f0;font-weight:600;margin:0 0 4px;">Hitung uang di laci per pecahan</p>
-			<p style="font-size:12px;color:#94a3b8;margin:0 0 10px;">Isi jumlah lembar/keping tiap pecahan — total di bawah terhitung otomatis. Boleh dikosongkan bila total diisi manual.</p>
-			<?php foreach ( ShiftService::DENOMINATIONS as $denomination ) : ?>
-			<div style="display:grid;grid-template-columns:96px 1fr 110px;gap:8px;align-items:center;margin-bottom:6px;">
-				<label style="font-size:13px;color:#cbd5e1;">Rp <?php echo esc_html( number_format( $denomination, 0, ',', '.' ) ); ?></label>
-				<input type="number" inputmode="numeric" min="0" step="1" name="<?php echo esc_attr( $prefix ); ?>_denominations[<?php echo esc_attr( $denomination ); ?>]" class="sb-denom-input" data-denom="<?php echo esc_attr( $denomination ); ?>" placeholder="0" style="width:100%;padding:8px;background:#131c2e;border:1px solid #334155;border-radius:6px;color:#fff;font-size:14px;">
-				<span class="sb-denom-subtotal" data-denom="<?php echo esc_attr( $denomination ); ?>" style="font-size:12px;color:#94a3b8;text-align:right;">Rp 0</span>
-			</div>
-			<?php endforeach; ?>
-			<p class="sb-denom-warning" style="display:none;font-size:12px;color:#fbbf24;margin:8px 0 0;"></p>
-		</div>
-		<?php
-		return (string) ob_get_clean();
-	}
-
-	/**
-	 * JS hitung pecahan: subtotal per baris, total mengikuti jumlah
-	 * pecahan begitu ada yang diisi, peringatan live bila total
-	 * manual tidak sama dengan jumlah pecahan, dan peringatan
-	 * selisih terhadap modal kas tetap (buka shift; tidak memblokir).
-	 */
-	private static function denomination_script(): string {
-		return <<<'JS'
-		<script>
-		function sbDenomInit(formId, totalName, fixedCash) {
-			var form = document.getElementById(formId);
-			if (!form) { return; }
-			var totalInput = form.querySelector('[name="' + totalName + '"]');
-			var warning = form.querySelector('.sb-denom-warning');
-			var fixedWarning = form.querySelector('.sb-fixed-cash-warning');
-			function fmt(n) { return 'Rp ' + n.toLocaleString('id-ID'); }
-			function recalc(fromDenom) {
-				var sum = 0, any = false;
-				form.querySelectorAll('.sb-denom-input').forEach(function (input) {
-					var count = parseInt(input.value, 10);
-					if (isNaN(count) || count < 0) { count = 0; }
-					var subtotal = count * parseInt(input.getAttribute('data-denom'), 10);
-					sum += subtotal;
-					if (count > 0) { any = true; }
-					var span = form.querySelector('.sb-denom-subtotal[data-denom="' + input.getAttribute('data-denom') + '"]');
-					if (span) { span.textContent = fmt(subtotal); }
-				});
-				if (fromDenom && any) { totalInput.value = fmt(sum); }
-				var total = parseRupiah(totalInput.value);
-				if (warning) {
-					if (any && sum !== total) {
-						warning.textContent = 'Jumlah pecahan ' + fmt(sum) + ' belum sama dengan total ' + fmt(total) + '. Samakan dulu sebelum lanjut.';
-						warning.style.display = 'block';
-					} else {
-						warning.style.display = 'none';
-					}
-				}
-				if (fixedWarning && fixedCash > 0) {
-					if (total !== fixedCash) {
-						var diff = total - fixedCash;
-						fixedWarning.textContent = 'Perhatian: total ' + fmt(total) + ' berbeda ' + fmt(Math.abs(diff)) + (diff > 0 ? ' lebih banyak' : ' lebih sedikit') + ' dari modal tetap toko ' + fmt(fixedCash) + '. Pastikan hitungan laci sudah benar.';
-						fixedWarning.style.display = 'block';
-					} else {
-						fixedWarning.style.display = 'none';
-					}
-				}
-				return { sum: sum, any: any, total: total };
-			}
-			form.querySelectorAll('.sb-denom-input').forEach(function (input) {
-				input.addEventListener('input', function () { recalc(true); });
-			});
-			totalInput.addEventListener('input', function () { recalc(false); });
-			recalc(false);
-			return recalc;
-		}
-		</script>
-		JS;
-	}
-
 	// ── 2. Tampilan Buka Shift ──────────────────────────────────────────────
 
 	private static function render_open_shift_view( \WP_User $user ): string {
 		global $wpdb;
 		$warehouses = $wpdb->get_results( "SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC", ARRAY_A );
 		$nonce = wp_create_nonce( 'sb_pos_shift_nonce' );
-		// 0.17.43: modal kas awal tetap dari Pengaturan (Owner).
+		// 0.17.43/0.17.44: modal kas awal tetap dari Pengaturan
+		// (Owner). Kasir cukup mengisi JUMLAH TOTAL uang di laci —
+		// hitung pecahan 0.17.43 dibatalkan user 14 Des 2026
+		// sesudah melihat tampilannya ("cukup jumlah total").
 		$fixed_cash = max( 0, (int) SettingsRepository::get( 'sb_fixed_opening_cash', 0 ) );
 
 		ob_start();
@@ -325,10 +242,8 @@ class PosFrontend {
 					<p style="font-size:13px;color:#e2e8f0;margin:0 0 16px;background:#1e293b;padding:12px;border-radius:8px;border-left:4px solid #10b981;">Modal tetap toko: <strong>Rp <?php echo esc_html( number_format( $fixed_cash, 0, ',', '.' ) ); ?></strong> — hitung isi laci dan cocokkan.</p>
 					<?php endif; ?>
 
-					<?php echo self::render_denomination_fields( 'opening' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- markup internal, nilai ter-escape di dalam. ?>
-
 					<div style="margin-bottom:16px;">
-						<label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">Total Modal Kas Awal di Laci (Rp)</label>
+						<label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">Modal Kas Awal di Laci (Rp)</label>
 						<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="opening_cash" value="<?php echo esc_attr( 'Rp ' . number_format( $fixed_cash, 0, ',', '.' ) ); ?>" required style="width:100%;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:16px;font-weight:600;">
 						<p class="sb-fixed-cash-warning" style="display:none;font-size:12px;color:#fbbf24;margin:8px 0 0;"></p>
 					</div>
@@ -346,23 +261,37 @@ class PosFrontend {
 
 		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css' ); ?>">
 		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js' ); ?>"></script>
-		<?php echo self::denomination_script(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- script internal statis. ?>
 
 		<script>
-		var sbOpenDenomRecalc = sbDenomInit('form-open-shift', 'opening_cash', <?php echo (int) $fixed_cash; ?>);
+		// 0.17.44: peringatan selisih terhadap modal kas tetap
+		// (live, tidak memblokir — kasir tetap bisa membuka shift
+		// dengan total berbeda bila isi laci memang berbeda).
+		(function () {
+			var fixedCash = <?php echo (int) $fixed_cash; ?>;
+			if (fixedCash <= 0) { return; }
+			var form = document.getElementById('form-open-shift');
+			var input = form.querySelector('[name="opening_cash"]');
+			var warning = form.querySelector('.sb-fixed-cash-warning');
+			function fmt(n) { return 'Rp ' + n.toLocaleString('id-ID'); }
+			function check() {
+				var total = parseRupiah(input.value);
+				if (total !== fixedCash) {
+					var diff = total - fixedCash;
+					warning.textContent = 'Perhatian: total ' + fmt(total) + ' berbeda ' + fmt(Math.abs(diff)) + (diff > 0 ? ' lebih banyak' : ' lebih sedikit') + ' dari modal tetap toko ' + fmt(fixedCash) + '. Pastikan hitungan laci sudah benar.';
+					warning.style.display = 'block';
+				} else {
+					warning.style.display = 'none';
+				}
+			}
+			input.addEventListener('input', check);
+			check();
+		})();
 		document.getElementById('form-open-shift').addEventListener('submit', function(e) {
 			e.preventDefault();
 			// SEDANG Tema 9 (0.17.37): kas awal negatif ditolak di UI
 			// (server juga menolak).
 			if (parseRupiah(this.querySelector('[name="opening_cash"]').value) < 0) {
 				SbNotify.show('Modal kas awal tidak boleh negatif.', { variant: 'error', title: 'Kas Awal Tidak Valid' });
-				return;
-			}
-			// 0.17.43: rincian pecahan yang diisi harus menjumlah
-			// persis ke total (server juga menolak yang tidak sama).
-			var denom = sbOpenDenomRecalc(false);
-			if (denom.any && denom.sum !== denom.total) {
-				SbNotify.show('Jumlah pecahan belum sama dengan total modal kas. Hitung ulang isi laci.', { variant: 'error', title: 'Hitungan Pecahan Belum Sama' });
 				return;
 			}
 			const btn = document.getElementById('btn-open-shift');
@@ -657,18 +586,16 @@ class PosFrontend {
 
 		<!-- Modal Tutup Shift -->
 		<div id="modal-close-shift" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.7);align-items:center;justify-content:center;z-index:9999;">
-			<div style="background:#131c2e;padding:30px;border-radius:16px;width:100%;max-width:480px;max-height:92vh;overflow-y:auto;border:1px solid #334155;">
+			<div style="background:#131c2e;padding:30px;border-radius:16px;width:100%;max-width:400px;border:1px solid #334155;">
 				<h3 style="color:#f8fafc;font-size:18px;margin-bottom:12px;">Tutup Shift Kasir #<?php echo esc_html( $shift['id'] ); ?></h3>
-				<p style="font-size:13px;color:#94a3b8;margin-bottom:16px;">Hitung uang tunai fisik di laci kasir saat ini, per pecahan.</p>
+				<p style="font-size:13px;color:#94a3b8;margin-bottom:16px;">Hitung total fisik uang tunai di laci kasir saat ini.</p>
 				<form id="form-close-shift">
 					<input type="hidden" name="action" value="sb_pos_close_shift">
 					<input type="hidden" name="shift_id" value="<?php echo esc_attr( $shift['id'] ); ?>">
 					<input type="hidden" name="_nonce" value="<?php echo esc_attr( $nonce_shift ); ?>">
 
-					<?php echo self::render_denomination_fields( 'closing' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- markup internal, nilai ter-escape di dalam. ?>
-
 					<div style="margin-bottom:16px;">
-						<label style="display:block;font-size:12px;color:#cbd5e1;margin-bottom:6px;">Total Uang Tunai Fisik di Laci (Rp)</label>
+						<label style="display:block;font-size:12px;color:#cbd5e1;margin-bottom:6px;">Uang Tunai Fisik di Laci (Rp)</label>
 						<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="closing_cash" required placeholder="Rp 0" style="width:100%;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:16px;font-weight:bold;">
 					</div>
 
@@ -720,7 +647,6 @@ class PosFrontend {
 		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js' ); ?>"></script>
 
 		<?php echo MoneyFormat::script(); ?>
-		<?php echo self::denomination_script(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- script internal statis. ?>
 
 		<script>
 		let cart = [];
@@ -1413,20 +1339,12 @@ class PosFrontend {
 			document.getElementById('modal-close-shift').style.display = 'none';
 		}
 
-		var sbCloseDenomRecalc = sbDenomInit('form-close-shift', 'closing_cash', 0);
 		document.getElementById('form-close-shift').addEventListener('submit', function(e) {
 			e.preventDefault();
 			// SEDANG Tema 9 (0.17.37): kas akhir negatif ditolak di UI
 			// (server juga menolak).
 			if (parseRupiah(this.querySelector('[name="closing_cash"]').value) < 0) {
 				SbNotify.show('Uang tunai fisik akhir shift tidak boleh negatif.', { variant: 'error', title: 'Kas Akhir Tidak Valid' });
-				return;
-			}
-			// 0.17.43: rincian pecahan yang diisi harus menjumlah
-			// persis ke total (server juga menolak yang tidak sama).
-			var denom = sbCloseDenomRecalc(false);
-			if (denom.any && denom.sum !== denom.total) {
-				SbNotify.show('Jumlah pecahan belum sama dengan total uang di laci. Hitung ulang isi laci.', { variant: 'error', title: 'Hitungan Pecahan Belum Sama' });
 				return;
 			}
 			const form = new FormData(this);
@@ -1469,10 +1387,6 @@ class PosFrontend {
 		$warehouse_id = (int) ( $_POST['warehouse_id'] ?? 1 );
 		$opening_cash = MoneyFormat::parse_post_money( $_POST['opening_cash'] ?? 0 );
 		$notes        = sanitize_text_field( $_POST['notes'] ?? '' );
-		// 0.17.43: rincian pecahan (opsional; divalidasi ShiftService
-		// menjumlah persis ke opening_cash).
-		$opening_denominations = isset( $_POST['opening_denominations'] ) && is_array( $_POST['opening_denominations'] )
-			? wp_unslash( $_POST['opening_denominations'] ) : null;
 
 		$shift_service = new ShiftService( $wpdb );
 
@@ -1481,7 +1395,7 @@ class PosFrontend {
 		// SB_Test_Json_Exception — bila dikirim di dalam try, catch
 		// menangkapnya dan membungkus lagi jadi respons error.
 		try {
-			$shift_id = $shift_service->open( $user_id, $warehouse_id, $opening_cash, $notes, $opening_denominations );
+			$shift_id = $shift_service->open( $user_id, $warehouse_id, $opening_cash, $notes );
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
@@ -1500,10 +1414,6 @@ class PosFrontend {
 		$shift_id     = (int) ( $_POST['shift_id'] ?? 0 );
 		$closing_cash = MoneyFormat::parse_post_money( $_POST['closing_cash'] ?? 0 );
 		$notes        = sanitize_text_field( $_POST['notes'] ?? '' );
-		// 0.17.43: rincian pecahan (opsional; divalidasi ShiftService
-		// menjumlah persis ke closing_cash).
-		$closing_denominations = isset( $_POST['closing_denominations'] ) && is_array( $_POST['closing_denominations'] )
-			? wp_unslash( $_POST['closing_denominations'] ) : null;
 
 		$shift_service = new ShiftService( $wpdb );
 
@@ -1516,8 +1426,7 @@ class PosFrontend {
 				$closing_cash,
 				$notes,
 				get_current_user_id(),
-				current_user_can( 'manage_options' ) || current_user_can( 'sb_edit_pos_price' ),
-				$closing_denominations
+				current_user_can( 'manage_options' ) || current_user_can( 'sb_edit_pos_price' )
 			);
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );

@@ -209,7 +209,7 @@ class AdminMenu {
                         <th scope="row"><label for="sb_fixed_opening_cash"><?php esc_html_e( 'Modal Kas Awal Tetap (Rp)', 'sagara-baja-suite' ); ?></label></th>
                         <td>
                             <input name="sb_fixed_opening_cash" type="text" inputmode="numeric" id="sb_fixed_opening_cash" value="<?php echo esc_attr( 'Rp ' . number_format( (int) ( $settings['sb_fixed_opening_cash'] ?? 0 ), 0, ',', '.' ) ); ?>">
-                            <p class="description"><?php esc_html_e( 'Modal uang di laci yang sama tiap buka shift. Form Buka Shift menampilkan modal tetap ini dan totalnya terisi otomatis; kasir menghitung isi laci per pecahan dan mencocokkannya. Isi Rp 0 bila modal tidak ditetapkan.', 'sagara-baja-suite' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'Modal uang di laci yang sama tiap buka shift. Form Buka Shift menampilkan modal tetap ini dan totalnya terisi otomatis; kasir menghitung total isi laci dan mencocokkannya. Isi Rp 0 bila modal tidak ditetapkan.', 'sagara-baja-suite' ); ?></p>
                         </td>
                     </tr>
                     <tr>

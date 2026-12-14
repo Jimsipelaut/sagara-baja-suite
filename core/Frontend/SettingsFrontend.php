@@ -198,7 +198,7 @@ class SettingsFrontend {
 				<legend style="font-size:14px;font-weight:600;padding:0 6px;">Kasir / Shift</legend>
 				<label style="display:grid;gap:6px;font-size:14px;">Modal Kas Awal Tetap (Rp)
 					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sb_fixed_opening_cash" value="<?php echo esc_attr( 'Rp ' . number_format( (int) ( $s['sb_fixed_opening_cash'] ?? 0 ), 0, ',', '.' ) ); ?>" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
-					<span style="color:#64748b;font-size:12px;">Modal uang di laci yang sama tiap buka shift, mis. Rp 2.000.000. Form Buka Shift akan menampilkan modal tetap ini dan totalnya terisi otomatis — kasir tinggal menghitung isi laci per pecahan dan mencocokkannya. Isi Rp 0 bila modal tidak ditetapkan (kasir mengisi sendiri).</span>
+					<span style="color:#64748b;font-size:12px;">Modal uang di laci yang sama tiap buka shift, mis. Rp 2.000.000. Form Buka Shift akan menampilkan modal tetap ini dan totalnya terisi otomatis — kasir tinggal menghitung total isi laci dan mencocokkannya. Isi Rp 0 bila modal tidak ditetapkan (kasir mengisi sendiri).</span>
 				</label>
 			</fieldset>
 			<p style="margin:4px 0 0;"><button type="submit" class="sb-btn sb-btn-primary">Simpan Pengaturan</button></p>

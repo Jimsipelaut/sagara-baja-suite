@@ -19,8 +19,13 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *
  * NULL = shift lama / kasir tidak mengisi rincian; total kas tetap
  * di opening_cash/closing_cash seperti sebelumnya, data lama tetap
- * terbaca. Rincian yang dikirim divalidasi server menjumlah persis
- * ke totalnya (ShiftService::normalizeDenominations).
+ * terbaca.
+ *
+ * 0.17.44: hitung pecahan DIBATALKAN user 14 Des 2026 sesudah
+ * melihat tampilannya ("cukup jumlah total") — form buka/tutup
+ * shift kembali satu kolom total. Kolom ini dibiarkan ada (tidak
+ * ada migrasi destruktif) tapi tidak lagi diisi kode mana pun;
+ * instalasi yang belum menjalankan migrasi ini tetap aman.
  *
  * Idempoten: kolom hanya ditambah bila belum ada (SHOW COLUMNS).
  *
