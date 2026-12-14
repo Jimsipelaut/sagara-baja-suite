@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Purchasing\Services;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\DateValidator;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\IdempotencyRegistry;
@@ -600,7 +601,7 @@ class PurchaseOrderService {
 			if ( $disc < 0 ) {
 				throw new \InvalidArgumentException( "Baris {$line}: diskon baris tidak boleh negatif." );
 			}
-			$line_total = (int) round( $qty * $cost ) - $disc;
+			$line_total = Decimal::qtyTimesMoney( $row['qty_ordered'] ?? 0, $cost ) - $disc; // Tema 8: berskala, bukan float
 			if ( $line_total < 0 ) {
 				throw new \InvalidArgumentException( "Baris {$line}: total baris tidak boleh negatif." );
 			}

@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Inventory\Services;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -48,16 +49,18 @@ class UnitConversionService {
             return $qty;
         }
 
+        // SEDANG Tema 8 (0.17.36): qty × multiplier DECIMAL
+        // dihitung integer berskala 4 desimal, bukan float.
         // 1. Cek konversi langsung (from -> to)
         $ratio = $this->get_ratio( $from_id, $to_id, $product_id );
         if ( $ratio !== null ) {
-            return round( $qty * $ratio, 4 );
+            return Decimal::fromScaled( Decimal::multiplyScaled( Decimal::toScaled( $qty ), Decimal::toScaled( $ratio ) ) );
         }
 
         // 2. Cek konversi kebalikan (to -> from)
         $reverse_ratio = $this->get_ratio( $to_id, $from_id, $product_id );
         if ( $reverse_ratio !== null && $reverse_ratio > 0 ) {
-            return round( $qty / $reverse_ratio, 4 );
+            return Decimal::fromScaled( Decimal::divideScaled( Decimal::toScaled( $qty ), Decimal::toScaled( $reverse_ratio ) ) );
         }
 
         throw new \InvalidArgumentException( sprintf(

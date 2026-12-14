@@ -1596,6 +1596,16 @@ class MockWPDB extends wpdb {
             return $this->tables['wp_sb_document_sequences'][ $m[1] ]['current_number'] ?? null;
         }
 
+        // Pemilik barcode produk (ProductRepository::assert_barcode_available, Tema 8)
+        if ( preg_match( "/SELECT id FROM [`]?wp_sb_products[`]? WHERE barcode = '([^']+)' AND id <> (\d+)/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_products'] as $p ) {
+                if ( ( $p['barcode'] ?? null ) === $m[1] && (int) ( $p['id'] ?? 0 ) !== (int) $m[2] ) {
+                    return $p['id'];
+                }
+            }
+            return null;
+        }
+
         // Product base_unit_id
         if ( preg_match( "/SELECT base_unit_id FROM [`]?wp_sb_products[`]? WHERE id = (\d+)/i", $query, $m ) ) {
             $id = (int) $m[1];
@@ -1855,45 +1865,80 @@ class MockWPDB extends wpdb {
     public function get_results( string $query, string $output = 'OBJECT' ): array {
         $this->queries[] = $query;
 
-        // Baris jurnal gabungan header untuk laporan (ReportService::fetchLines) —
-        // dibedakan dari buku besar CashBankService oleh kolom j.ref_id AS ref_id
-        // dan TANPA filter l.account_id = N.
-        if ( str_contains( $query, 'wp_sb_journal_lines' ) && str_contains( $query, 'j.ref_id AS ref_id' ) ) {
-            $from = null;
-            $to   = null;
-            if ( preg_match( "/j\.journal_date >= '([^']+)'/", $query, $fm ) ) {
-                $from = $fm[1];
+        // Cek duplikat Migration_036 (unique baru): GROUP BY ... HAVING COUNT(*) > 1
+        if ( str_contains( $query, 'AS dup_key' ) ) {
+            $specs = [
+                'wp_sb_products' => [ 'barcode' ],
+                'wp_sb_unit_conversions' => [ 'product_id', 'from_unit_id', 'to_unit_id' ],
+                'wp_sb_stock_opname_items' => [ 'opname_id', 'product_id' ],
+                'wp_sb_delivery_note_items' => [ 'delivery_note_id', 'sale_item_id' ],
+            ];
+            foreach ( $specs as $table => $cols ) {
+                if ( ! str_contains( $query, $table ) ) { continue; }
+                $counts = [];
+                foreach ( $this->tables[ $table ] ?? [] as $row ) {
+                    $parts = [];
+                    $skip = false;
+                    foreach ( $cols as $col ) {
+                        if ( ( $row[ $col ] ?? null ) === null ) { $skip = true; break; }
+                        $parts[] = (string) $row[ $col ];
+                    }
+                    if ( $skip ) { continue; }
+                    $key = implode( ':', $parts );
+                    $counts[ $key ] = ( $counts[ $key ] ?? 0 ) + 1;
+                }
+                $rows = [];
+                foreach ( $counts as $key => $count ) {
+                    if ( $count > 1 ) { $rows[] = [ 'dup_key' => $key, 'dup_count' => $count ]; }
+                }
+                return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
             }
-            if ( preg_match( "/j\.journal_date <= '([^']+)'/", $query, $tm ) ) {
-                $to = $tm[1];
-            }
-            $rows = [];
+            return [];
+        }
+
+        // Agregasi laporan keuangan di SQL (ReportService, Tema 8
+        // 0.17.36): GROUP BY account_id (saldo mentah) dan GROUP BY
+        // ref_type untuk arus kas Kas/Bank.
+        if ( str_contains( $query, 'wp_sb_journal_lines' ) && str_contains( $query, 'GROUP BY l.account_id' ) ) {
+            $from = preg_match( "/j\.journal_date >= '([^']+)'/", $query, $fm ) ? $fm[1] : null;
+            $to   = preg_match( "/j\.journal_date <= '([^']+)'/", $query, $tm ) ? $tm[1] : null;
+            preg_match_all( "/j\.ref_type <> '([^']+)'/", $query, $excl );
+            $agg = [];
             foreach ( $this->tables['wp_sb_journal_lines'] as $line ) {
                 $j = $this->tables['wp_sb_journals'][ (int) $line['journal_id'] ] ?? null;
-                if ( $j === null ) {
-                    continue;
-                }
-                if ( $from !== null && (string) $j['journal_date'] < $from ) {
-                    continue;
-                }
-                if ( $to !== null && (string) $j['journal_date'] > $to ) {
-                    continue;
-                }
-                $rows[] = [
-                    'line_id'      => $line['id'],
-                    'journal_id'   => $line['journal_id'],
-                    'account_id'   => $line['account_id'],
-                    'debit'        => $line['debit'],
-                    'credit'       => $line['credit'],
-                    'journal_date' => $j['journal_date'],
-                    'journal_no'   => $j['journal_no'],
-                    'description'  => $j['description'] ?? null,
-                    'ref_type'     => $j['ref_type'],
-                    'ref_id'       => $j['ref_id'],
-                ];
+                if ( $j === null ) { continue; }
+                if ( $from !== null && (string) $j['journal_date'] < $from ) { continue; }
+                if ( $to !== null && (string) $j['journal_date'] > $to ) { continue; }
+                if ( in_array( (string) $j['ref_type'], $excl[1], true ) ) { continue; }
+                $aid = (int) $line['account_id'];
+                $agg[ $aid ] = ( $agg[ $aid ] ?? 0 ) + (int) $line['debit'] - (int) $line['credit'];
             }
-            usort( $rows, fn( $a, $b ) => [ $a['journal_date'], (int) $a['journal_id'], (int) $a['line_id'] ] <=> [ $b['journal_date'], (int) $b['journal_id'], (int) $b['line_id'] ] );
+            $rows = [];
+            foreach ( $agg as $aid => $balance ) {
+                $rows[] = [ 'account_id' => $aid, 'balance' => $balance ];
+            }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+        if ( str_contains( $query, 'wp_sb_journal_lines' ) && str_contains( $query, 'GROUP BY j.ref_type' ) ) {
+            $from = preg_match( "/j\.journal_date >= '([^']+)'/", $query, $fm ) ? $fm[1] : null;
+            $to   = preg_match( "/j\.journal_date <= '([^']+)'/", $query, $tm ) ? $tm[1] : null;
+            $ids  = [];
+            if ( preg_match( '/l\.account_id IN \(([0-9,]+)\)/', $query, $im ) ) {
+                $ids = array_map( 'intval', explode( ',', $im[1] ) );
+            }
+            $groups = [];
+            foreach ( $this->tables['wp_sb_journal_lines'] as $line ) {
+                if ( ! in_array( (int) $line['account_id'], $ids, true ) ) { continue; }
+                $j = $this->tables['wp_sb_journals'][ (int) $line['journal_id'] ] ?? null;
+                if ( $j === null ) { continue; }
+                if ( $from !== null && (string) $j['journal_date'] < $from ) { continue; }
+                if ( $to !== null && (string) $j['journal_date'] > $to ) { continue; }
+                $rt = (string) $j['ref_type'];
+                if ( ! isset( $groups[ $rt ] ) ) { $groups[ $rt ] = [ 'ref_type' => $rt, 'inflow' => 0, 'outflow' => 0 ]; }
+                $groups[ $rt ]['inflow']  += (int) $line['debit'];
+                $groups[ $rt ]['outflow'] += (int) $line['credit'];
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, array_values( $groups ) );
         }
 
         // Buku besar akun: baris jurnal JOIN header jurnal (CashBankService::getLedger)

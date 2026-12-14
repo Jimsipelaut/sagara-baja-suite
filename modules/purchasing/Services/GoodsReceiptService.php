@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Purchasing\Services;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\IdempotencyRegistry;
@@ -430,7 +431,7 @@ class GoodsReceiptService {
 		foreach ( $po_items as $id => $item ) {
 			$line_totals[ $id ] = isset( $item['line_total'] )
 				? (int) $item['line_total']
-				: (int) round( (float) $item['qty_ordered'] * (int) $item['unit_cost'] ) - (int) ( $item['discount_amount'] ?? 0 );
+				: Decimal::qtyTimesMoney( $item['qty_ordered'] ?? 0, (int) $item['unit_cost'] ) - (int) ( $item['discount_amount'] ?? 0 );
 		}
 		$shares = self::allocateHeaderDiscount( $line_totals, (int) $po['discount_amount'] );
 

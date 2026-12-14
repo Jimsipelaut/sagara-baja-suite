@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Payroll\Services;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -181,7 +182,8 @@ class PayrollService {
 			return 0;
 		}
 		$config = $this->overtimeRateConfig();
-		return (int) round( $baseSalary / $config['divisor'] * $config['multiplier'] );
+		// SEDANG Tema 8 (0.17.36): pengali desimal berskala.
+		return Decimal::divRoundHalfUp( $baseSalary * Decimal::toScaled( $config['multiplier'] ), $config['divisor'] * Decimal::SCALE );
 	}
 
 	/**
@@ -198,7 +200,7 @@ class PayrollService {
 		if ( $multiplier <= 0 ) {
 			$multiplier = $config['multiplier'];
 		}
-		return (int) round( $baseSalary / $config['divisor'] * $multiplier );
+		return Decimal::divRoundHalfUp( $baseSalary * Decimal::toScaled( $multiplier ), $config['divisor'] * Decimal::SCALE );
 	}
 
 	public function bpjsEnabled(): bool {
@@ -1370,7 +1372,7 @@ class PayrollService {
 			} else {
 				$rate = $this->overtimeHourlyRateForComponent( $base_salary, $component );
 			}
-			$amount    = (int) round( $rate * $group_minutes / 60 );
+			$amount    = Decimal::divRoundHalfUp( $rate * $group_minutes, 60 );
 			$overtime += $amount;
 			if ( $component !== null && $amount > 0 ) {
 				$components[] = [
@@ -1432,7 +1434,7 @@ class PayrollService {
 			} elseif ( $calc_type === 'tetap' ) {
 				$amount = max( 0, (int) ( $component['calc_value'] ?? 0 ) );
 			} elseif ( $calc_type === 'persen_gaji' ) {
-				$amount = (int) round( $base_salary * (float) ( $component['calc_value'] ?? 0 ) / 100 );
+				$amount = Decimal::percentOf( $base_salary, $component['calc_value'] ?? 0 );
 			}
 			if ( $amount <= 0 ) {
 				continue;

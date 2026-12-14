@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Sales\Services;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Database\Transaction;
@@ -238,18 +239,18 @@ class SaleReturnService {
 				// Nilai baris sebelum diskon header: line_total × qty
 				// retur / qty terjual (line_total sudah bersih diskon baris).
 				$gross = $sold_qty > 0
-					? (int) round( (int) $origin['line_total'] * $item['qty'] / $sold_qty )
+					? Decimal::divRoundHalfUp( (int) $origin['line_total'] * Decimal::toScaled( $item['qty'] ), Decimal::toScaled( $sold_qty ) )
 					: 0;
 				// Diskon baris ikut proporsional supaya line_total retur
 				// konsisten dengan nilai yang dikembalikan.
 				$line_disc = $sold_qty > 0
-					? (int) round( (int) ( $origin['discount_amount'] ?? 0 ) * $item['qty'] / $sold_qty )
+					? Decimal::divRoundHalfUp( (int) ( $origin['discount_amount'] ?? 0 ) * Decimal::toScaled( $item['qty'] ), Decimal::toScaled( $sold_qty ) )
 					: 0;
 				// Jatah diskon header baris ini — bagian diskon kasir/Mitra
 				// yang dulu membuat pelanggan membayar lebih murah untuk
 				// baris ini, jadi tidak boleh ikut ter-refund.
 				$share = $doc_subtotal > 0
-					? (int) round( $gross * $doc_discount / $doc_subtotal )
+					? Decimal::divRoundHalfUp( $gross * $doc_discount, $doc_subtotal )
 					: 0;
 				$share = max( 0, min( $share, $gross ) );
 				$net = $gross - $share;
@@ -420,7 +421,7 @@ class SaleReturnService {
 			// rasio diskon tidak berubah untuk retur berikutnya.
 			$doc_special   = (int) ( $sale['special_discount_amount'] ?? 0 );
 			$special_share = $doc_discount > 0
-				? (int) round( $share_total * $doc_special / $doc_discount )
+				? Decimal::divRoundHalfUp( $share_total * $doc_special, $doc_discount )
 				: 0;
 			$special_share = max( 0, min( $special_share, $doc_special ) );
 			$new_grand = $grand_total - $total;
@@ -568,7 +569,7 @@ class SaleReturnService {
 					$origin = $origin_items[ (int) $line['sale_item_id'] ] ?? null;
 					$sold_qty = $origin !== null ? (float) $origin['qty'] : 0.0;
 					$line_disc = ( $origin !== null && $sold_qty > 0 )
-						? (int) round( (int) ( $origin['discount_amount'] ?? 0 ) * (float) $line['qty'] / $sold_qty )
+						? Decimal::divRoundHalfUp( (int) ( $origin['discount_amount'] ?? 0 ) * Decimal::toScaled( $line['qty'] ), Decimal::toScaled( $sold_qty ) )
 						: 0;
 					$share = max( 0, (int) $line['discount_amount'] - $line_disc );
 					$share_total += $share;
@@ -580,7 +581,7 @@ class SaleReturnService {
 				// sehingga rincian Mitra tidak bisa diturunkan lagi
 				// (hanya catatan tampilan di faktur, bukan nilai uang).
 				$special_restore = $doc_discount > 0
-					? (int) round( $share_total * $doc_special / $doc_discount )
+					? Decimal::divRoundHalfUp( $share_total * $doc_special, $doc_discount )
 					: 0;
 				$sale_update['subtotal']                = $doc_subtotal + $gross_total;
 				$sale_update['discount_amount']         = $doc_discount + $share_total;

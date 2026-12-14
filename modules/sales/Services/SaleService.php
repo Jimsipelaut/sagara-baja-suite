@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Sales\Services;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
@@ -1219,7 +1220,9 @@ class SaleService {
 			// C-14: diskon baris tertahan di nilai baris (qty × harga) dan
 			// tidak boleh negatif — total baris mentok di 0, tidak pernah
 			// negatif dan tidak pernah menggelembungkan total.
-			$gross      = (int) round( $qty * $price );
+			// SEDANG Tema 8 (0.17.36): qty DECIMAL × harga dihitung
+			// integer berskala, bukan float biner.
+			$gross      = Decimal::qtyTimesMoney( $row['qty'] ?? 0, $price );
 			$disc       = max( 0, min( (int) ( $row['discount_amount'] ?? 0 ), $gross ) );
 			$line_total = $gross - $disc;
 			$clean[] = [
@@ -1259,11 +1262,11 @@ class SaleService {
 		if ( ! $row || (int) ( $row['is_special'] ?? 0 ) !== 1 ) {
 			return 0;
 		}
-		$pct = (float) ( $row['discount_pct'] ?? 0 );
-		if ( $pct <= 0 ) {
+		if ( Decimal::toScaled( $row['discount_pct'] ?? 0 ) <= 0 ) {
 			return 0;
 		}
-		return (int) round( $subtotal * $pct / 100 );
+		// SEDANG Tema 8 (0.17.36): persen DECIMAL dihitung berskala.
+		return Decimal::percentOf( $subtotal, $row['discount_pct'] ?? 0 );
 	}
 
 	private function insertItems( int $sale_id, array $items ): void {
