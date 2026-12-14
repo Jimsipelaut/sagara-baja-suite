@@ -83,6 +83,19 @@ class PeriodService {
 	/**
 	 * Apakah tanggal ini (10 char Y-m-d) sudah masuk periode terkunci.
 	 */
+	/**
+	 * lockedThrough() versi mengunci untuk di dalam transaksi
+	 * penutupan (T-08, 0.17.25) — query yang sama dengan
+	 * JournalService agar kedua jalur mengunci baris/gap indeks
+	 * period_end yang sama.
+	 */
+	private function lockedThroughForUpdate(): ?string {
+		$val = $this->wpdb->get_var(
+			"SELECT period_end FROM {$this->t_closes} WHERE period_end >= '1970-01-01' ORDER BY period_end DESC LIMIT 1 FOR UPDATE"
+		);
+		return $val !== null && $val !== '' ? substr( (string) $val, 0, 10 ) : null;
+	}
+
 	public function isLocked( string $date ): bool {
 		$locked = $this->lockedThrough();
 		return $locked !== null && substr( $date, 0, 10 ) <= $locked;
@@ -154,6 +167,16 @@ class PeriodService {
 
 		Transaction::begin( $this->wpdb );
 		try {
+			// T-08 (0.17.25): baca ulang MENGUNCI di dalam transaksi
+			// — serialisasi dengan posting jurnal bersamaan (yang
+			// mengunci baris/gap yang sama di JournalService) dan
+			// penutupan bersamaan. Nilai inilah yang dipakai
+			// menghitung saldo penutup, bukan bacaan pra-transaksi.
+			$prev_locked = $this->lockedThroughForUpdate();
+			if ( $prev_locked !== null && $period_end <= $prev_locked ) {
+				throw new \RuntimeException( 'Periode sampai tanggal itu sudah ditutup.' );
+			}
+
 			// a) Catat penutupan dulu (closing_journal_id menyusul) — baris
 			// ini sekaligus mengunci periode bagi jurnal lain.
 			$ok = $this->wpdb->insert( $this->t_closes, [

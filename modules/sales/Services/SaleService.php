@@ -277,6 +277,13 @@ class SaleService {
 			}
 
 			$items = $this->getItems( $sale_id );
+			// T-13 (0.17.25): kunci saldo semua item urutan kanonis
+			// sebelum mutasi pertama — dua penjualan bersamaan
+			// dengan urutan item terbalik tidak deadlock.
+			$this->stock->lockBalancesCanonical( array_map(
+				static fn( $item ) => [ (int) $item['product_id'], (int) $sale['warehouse_id'] ],
+				$items
+			) );
 			$cogs_lines = [];
 			foreach ( $items as $item ) {
 				$deducted = $this->stock->deduct_stock(
@@ -934,6 +941,11 @@ class SaleService {
 			// Balik stok hanya jika sudah diterbitkan (stok sudah berkurang)
 			if ( $was_terbit ) {
 				$items = $this->getItems( $sale_id );
+				// T-13 (0.17.25): kunci kanonis sebelum balik stok.
+				$this->stock->lockBalancesCanonical( array_map(
+					static fn( $item ) => [ (int) $item['product_id'], (int) $sale['warehouse_id'] ],
+					$items
+				) );
 				foreach ( $items as $item ) {
 					$this->stock->add_stock(
 						(int) $item['product_id'],

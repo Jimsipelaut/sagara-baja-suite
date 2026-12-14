@@ -180,6 +180,13 @@ class GoodsReceiptService {
 			}
 			$receipt_id = (int) $this->wpdb->insert_id;
 
+			// T-13 (0.17.25): kunci saldo semua baris penerimaan
+			// urutan kanonis sebelum mutasi pertama.
+			$this->stock->lockBalancesCanonical( array_map(
+				fn( $line ) => [ (int) $po_items[ $line['po_item_id'] ]['product_id'], (int) $po['warehouse_id'] ],
+				$clean
+			) );
+
 			foreach ( $clean as $line ) {
 				$po_item = $po_items[ $line['po_item_id'] ];
 

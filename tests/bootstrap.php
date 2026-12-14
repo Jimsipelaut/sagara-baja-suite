@@ -1362,6 +1362,18 @@ class MockWPDB extends wpdb {
             }
         }
 
+        // Tanggal tutup terbesar versi mengunci (T-08, 0.17.25):
+        // SELECT period_end ... ORDER BY period_end DESC LIMIT 1 FOR UPDATE
+        if ( preg_match( "/SELECT period_end FROM [`]?wp_sb_period_closes[`]? WHERE period_end >= '1970-01-01' ORDER BY period_end DESC LIMIT 1 FOR UPDATE/i", $query, $m ) ) {
+            $max = null;
+            foreach ( $this->tables['wp_sb_period_closes'] as $close ) {
+                if ( $max === null || (string) $close['period_end'] > $max ) {
+                    $max = (string) $close['period_end'];
+                }
+            }
+            return $max;
+        }
+
         // Tanggal tutup terbesar: MAX(period_end) penutupan periode (PeriodService/JournalService Slice C)
         if ( preg_match( "/SELECT MAX\(period_end\) FROM [`]?wp_sb_period_closes[`]?/i", $query, $m ) ) {
             $max = null;

@@ -94,6 +94,8 @@ require_once __DIR__ . '/Core/AuditRendahTest.php';
 require_once __DIR__ . '/Core/AuditT01T02T03Test.php';
 // 0.17.24 Perbaikan T-04/T-05/T-06 audit menyeluruh Naufal
 require_once __DIR__ . '/Core/AuditT04T05T06Test.php';
+// 0.17.25 Perbaikan balapan T-07/T-08/T-13 audit menyeluruh Naufal
+require_once __DIR__ . '/Core/AuditT07T08T13Test.php';
 require_once __DIR__ . '/HR/AuditSedangBJabatanHrTest.php';
 require_once __DIR__ . '/Frontend/AuditSedangBSyncTest.php';
 require_once __DIR__ . '/Core/AuditSedangBErrorTest.php';
@@ -203,6 +205,7 @@ $tests = [
     'AuditRendah' => new \SagaraBaja\Tests\Core\AuditRendahTest(),
     'AuditT01T02T03' => new \SagaraBaja\Tests\Core\AuditT01T02T03Test(),
     'AuditT04T05T06' => new \SagaraBaja\Tests\Core\AuditT04T05T06Test(),
+    'AuditT07T08T13' => new \SagaraBaja\Tests\Core\AuditT07T08T13Test(),
     'AuditSedangBJabatanHr' => new \SagaraBaja\Tests\Hr\AuditSedangBJabatanHrTest(),
     'AuditSedangBSync' => new \SagaraBaja\Tests\Frontend\AuditSedangBSyncTest(),
     'AuditSedangBError' => new \SagaraBaja\Tests\Core\AuditSedangBErrorTest(),

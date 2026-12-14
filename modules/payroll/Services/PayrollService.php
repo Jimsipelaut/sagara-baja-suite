@@ -1072,6 +1072,45 @@ class PayrollService {
 
 		Transaction::begin( $this->wpdb );
 		try {
+			// T-07 (0.17.25): kunci baris periode yang sama dengan
+			// lock()/process() lalu baca ulang item + komponen di
+			// dalam transaksi. Edit yang balapan dengan penguncian
+			// menunggu lock() selesai lalu melihat status terkunci
+			// dan ditolak sebelum menulis apa pun; edit yang
+			// mengunci duluan membuat lock() menunggu dan jurnal
+			// gaji dihitung dari nilai sesudah edit. Total juga
+			// dihitung ulang dari bacaan segar ini.
+			$period_row = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->periods} WHERE id = %d FOR UPDATE", (int) $item['period_id'] ),
+				ARRAY_A
+			);
+			$fresh = $this->findItem( $itemId );
+			if ( ! $fresh
+				|| (string) ( $fresh['status'] ?? '' ) === 'terkunci'
+				|| (string) ( $period_row['status'] ?? '' ) === 'terkunci' ) {
+				throw new \RuntimeException( 'Item gaji periode terkunci tidak dapat diubah.' );
+			}
+			$item   = $fresh;
+			$stored = $this->components->listItemComponents( $itemId );
+			$stored_map = [];
+			foreach ( $stored as $row ) {
+				if ( (string) ( $row['component_kind'] ?? '' ) === 'potongan' ) {
+					$stored_map[ (int) $row['component_id'] ] = (int) ( $row['amount'] ?? 0 );
+				}
+			}
+			foreach ( $component_updates as $cid => $amount ) {
+				$stored_map[ $cid ] = $amount;
+			}
+			$gross = (int) ( $item['gross'] ?? 0 );
+			$total = (int) ( $item['cash_advance_deduction'] ?? 0 )
+				+ ( $payload['bpjs_amount'] ?? (int) ( $item['bpjs_amount'] ?? 0 ) )
+				+ ( $payload['pph21_amount'] ?? (int) ( $item['pph21_amount'] ?? 0 ) )
+				+ ( $payload['other_deduction'] ?? (int) ( $item['other_deduction'] ?? 0 ) )
+				+ array_sum( $stored_map );
+			if ( $total > $gross ) {
+				throw new \InvalidArgumentException( 'Total potongan tidak boleh melebihi bruto.' );
+			}
+
 			foreach ( $component_updates as $cid => $amount ) {
 				$component    = $this->components->getComponent( $cid );
 				$existing_row = null;

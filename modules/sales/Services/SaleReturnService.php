@@ -336,6 +336,13 @@ class SaleReturnService {
 				}
 			}
 
+			// T-13 (0.17.25): kunci saldo item baik urutan kanonis
+			// sebelum mutasi pertama.
+			$this->stock->lockBalancesCanonical( array_map(
+				static fn( $line ) => [ (int) $line['product_id'], (int) $sale['warehouse_id'] ],
+				array_filter( $lines, static fn( $line ) => $line['condition'] === 'baik' )
+			) );
+
 			// Stok kembali hanya untuk kondisi BAIK; HPP dibalik untuk
 			// item baik yang sama (qty satuan dasar dari add_stock).
 			$cogs_total = 0;
@@ -490,8 +497,16 @@ class SaleReturnService {
 				);
 			}
 
+			// T-13 (0.17.25): kunci saldo item baik urutan kanonis
+			// sebelum mutasi pertama.
+			$return_items = $this->getItems( $return_id );
+			$this->stock->lockBalancesCanonical( array_map(
+				static fn( $line ) => [ (int) $line['product_id'], (int) $sale['warehouse_id'] ],
+				array_filter( $return_items, static fn( $line ) => ( $line['condition'] ?? '' ) === 'baik' )
+			) );
+
 			// Balik stok: hanya item 'baik' yang dulu kembali ke stok.
-			foreach ( $this->getItems( $return_id ) as $line ) {
+			foreach ( $return_items as $line ) {
 				if ( ( $line['condition'] ?? '' ) !== 'baik' ) {
 					continue;
 				}

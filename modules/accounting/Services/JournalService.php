@@ -485,8 +485,18 @@ class JournalService {
 	 * catatan desain invariant 7 di docblock kelas (anti-sirkular).
 	 */
 	private function lockedThrough(): ?string {
+		// T-08 (0.17.25): baca MENGUNCI (FOR UPDATE atas indeks
+		// unik period_end), bukan MAX() snapshot. Penutupan
+		// periode menyisipkan baris close di awal transaksinya;
+		// posting jurnal bersamaan yang membaca di sini menunggu
+		// penutupan commit/rollback lalu melihat period_end
+		// terbaru — dan sebaliknya insert close menunggu posting
+		// yang sedang berjalan commit, sehingga jurnal bertanggal
+		// periode tertutup tidak bisa lolos sesudah saldo penutup
+		// dihitung. Di luar transaksi (guard Rp0 mandiri) kunci
+		// lepas seketika (autocommit) dan perilaku = cek biasa.
 		$val = $this->wpdb->get_var(
-			"SELECT MAX(period_end) FROM {$this->t_period_closes}"
+			"SELECT period_end FROM {$this->t_period_closes} WHERE period_end >= '1970-01-01' ORDER BY period_end DESC LIMIT 1 FOR UPDATE"
 		);
 		return $val !== null && $val !== '' ? substr( (string) $val, 0, 10 ) : null;
 	}

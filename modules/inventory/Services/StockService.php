@@ -257,6 +257,13 @@ class StockService {
 
             $transfer_ref = 'TRF-' . uniqid();
 
+            // T-13 (0.17.25): kunci kedua gudang urutan kanonis —
+            // transfer A→B vs B→A bersamaan tidak deadlock.
+            $this->lockBalancesCanonical( [
+                [ $product_id, $from_warehouse_id ],
+                [ $product_id, $to_warehouse_id ],
+            ] );
+
             // 1. Kurangi dari gudang asal
             $out = $this->deduct_stock(
                 $product_id,
@@ -591,6 +598,31 @@ class StockService {
             $product_id, $warehouse_id
         ) );
         return $qty !== null ? (float) $qty : 0.0;
+    }
+
+    /**
+     * Kunci beberapa baris saldo dalam urutan KANONIS
+     * (product_id, warehouse_id) menaik — T-13 audit menyeluruh
+     * Naufal (0.17.25). Mutasi multi-item yang mengunci saldo
+     * mengikuti urutan baris dokumen bisa deadlock antar-dokumen
+     * (dokumen A item [1,2] vs dokumen B item [2,1]; transfer
+     * A→B vs B→A). Pemanggil multi-item mengunci semua pasangan
+     * lewat sini SEBELUM mutasi pertama; add/deduct sesudahnya
+     * mengunci ulang baris yang sudah dipegang transaksi ini.
+     * Wajib di dalam transaksi pemanggil.
+     *
+     * @param array<int, array{0:int,1:int}> $pairs [product_id, warehouse_id]
+     */
+    public function lockBalancesCanonical( array $pairs ): void {
+        $unique = [];
+        foreach ( $pairs as $pair ) {
+            $unique[ (int) $pair[0] . ':' . (int) $pair[1] ] = [ (int) $pair[0], (int) $pair[1] ];
+        }
+        $pairs = array_values( $unique );
+        usort( $pairs, static fn( $a, $b ) => $a <=> $b );
+        foreach ( $pairs as [ $product_id, $warehouse_id ] ) {
+            $this->lock_balance( $product_id, $warehouse_id );
+        }
     }
 
     /**
