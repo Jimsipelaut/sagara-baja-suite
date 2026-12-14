@@ -496,13 +496,9 @@ class PurchaseOrderService {
 		if ( empty( $data['warehouse_id'] ) ) {
 			throw new \InvalidArgumentException( 'Gudang wajib dipilih.' );
 		}
-		$warehouse = $this->wpdb->get_row(
-			$this->wpdb->prepare( "SELECT * FROM {$this->wpdb->prefix}sb_warehouses WHERE id = %d", (int) $data['warehouse_id'] ),
-			ARRAY_A
-		);
-		if ( ! $warehouse ) {
-			throw new \InvalidArgumentException( "Gudang ID {$data['warehouse_id']} tidak ditemukan." );
-		}
+		// SEDANG Tema 5 (0.17.33): PO hanya ke gudang ada + aktif
+		// (sebelumnya gudang nonaktif tetap diterima).
+		\SagaraBaja\Core\Helpers\WarehouseGuard::assertWarehouse( $this->wpdb, (int) $data['warehouse_id'] );
 		if ( empty( $data['po_date'] ) ) {
 			throw new \InvalidArgumentException( 'Tanggal PO wajib diisi.' );
 		}

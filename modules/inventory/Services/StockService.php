@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Inventory\Services;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\WarehouseGuard;
 
 use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
@@ -70,6 +71,10 @@ class StockService {
         if ( $qty <= 0 ) {
             throw new \InvalidArgumentException( "Kuantitas masuk harus lebih besar dari 0." );
         }
+        // SEDANG Tema 5 (0.17.33): gudang fiktif/nonaktif ditolak.
+        // Pembalik dokumen lama (void/retur) cukup gudang ada agar
+        // penonaktifan gudang tidak mengunci pembatalan.
+        WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id, ! in_array( $ref_type, [ 'void_reversal', 'sale_return' ], true ) );
 
         $base_unit_id = $this->get_product_base_unit( $product_id );
         $unit_id = $unit_id ?? $base_unit_id;
@@ -150,6 +155,7 @@ class StockService {
         if ( $qty <= 0 ) {
             throw new \InvalidArgumentException( "Kuantitas keluar harus lebih besar dari 0." );
         }
+        WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id, $ref_type !== 'sale_return_void' );
 
         $base_unit_id = $this->get_product_base_unit( $product_id );
         $unit_id = $unit_id ?? $base_unit_id;
@@ -254,6 +260,11 @@ class StockService {
                 }
             }
             $this->journal()->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+            // SEDANG Tema 5: kedua gudang wajib ada + aktif (sesudah
+            // klaim idempotensi agar replay transfer lama tetap
+            // mengembalikan hasil asal walau gudang kini nonaktif).
+            WarehouseGuard::assertWarehouse( $this->wpdb, $from_warehouse_id );
+            WarehouseGuard::assertWarehouse( $this->wpdb, $to_warehouse_id );
 
             $transfer_ref = 'TRF-' . uniqid();
 

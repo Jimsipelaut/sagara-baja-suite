@@ -874,7 +874,14 @@ class MockWPDB extends wpdb {
             ],
             'wp_sb_categories' => [],
             'wp_sb_units' => [],
-            'wp_sb_warehouses' => [],
+            // SEDANG Tema 5 (0.17.33): gudang 1+2 aktif selalu ada —
+            // fixture lama memakai warehouse_id 1/2 tanpa menyemai
+            // barisnya; guard gudang kini mewajibkan baris aktif.
+            // Tes yang menyemai id sama menimpa baris ini.
+            'wp_sb_warehouses' => [
+                1 => [ 'id' => 1, 'code' => 'GDG-1', 'name' => 'Gudang Utama', 'is_active' => 1 ],
+                2 => [ 'id' => 2, 'code' => 'GDG-2', 'name' => 'Gudang Toko', 'is_active' => 1 ],
+            ],
             'wp_sb_vehicles' => [],
             'wp_sb_products' => [],
             'wp_sb_unit_conversions' => [],

@@ -260,7 +260,9 @@ class SaleService {
 					throw new \RuntimeException( 'Penerbit penjualan tidak dikenal — masuk ulang lalu coba lagi.' );
 				}
 				$shifts = $this->shifts ??= new ShiftService( $this->wpdb );
-				$open   = $shifts->getOpenShift( $actor_id, (int) $sale['warehouse_id'] );
+				// SEDANG Tema 5: kunci baris shift (FOR UPDATE) agar
+				// tutup shift bersamaan tidak mendahului publish ini.
+				$open   = $shifts->lockOpenShift( $actor_id, (int) $sale['warehouse_id'] );
 				if ( $open === null ) {
 					throw new \RuntimeException( 'Tidak ada shift terbuka untuk Anda di gudang ini. Buka shift dulu sebelum menerbitkan penjualan.' );
 				}
@@ -543,11 +545,17 @@ class SaleService {
 	 */
 	public function assertOpenShift( int $cashier_user_id, int $warehouse_id, int $shift_id ): void {
 		$shifts = $this->shifts ??= new ShiftService( $this->wpdb );
-		$open = $shifts->getOpenShift( $cashier_user_id, $warehouse_id );
+		// SEDANG Tema 5 (0.17.33): baris shift dikunci FOR UPDATE
+		// di dalam transaksi checkout (pemanggil checkout() sudah
+		// Transaction::begin) — tutup shift bersamaan menunggu
+		// sampai checkout commit, atau checkout membaca status
+		// 'closed' sesudah tutup commit. Tanpa lock ini penjualan
+		// bisa tercatat di shift yang sudah ditutup.
+		$open = $shift_id > 0 ? $shifts->lockShiftById( $shift_id ) : null;
 		if ( $open === null ) {
 			throw new \RuntimeException( 'Tidak ada shift terbuka untuk kasir dan gudang ini. Buka shift dulu sebelum checkout.' );
 		}
-		if ( (int) ( $open['id'] ?? 0 ) !== $shift_id ) {
+		if ( (int) ( $open['cashier_user_id'] ?? 0 ) !== $cashier_user_id ) {
 			throw new \RuntimeException( 'Shift tidak cocok dengan shift terbuka kasir ini. Buka shift dulu sebelum checkout.' );
 		}
 		if ( (string) ( $open['status'] ?? '' ) !== 'open' ) {
@@ -1137,6 +1145,10 @@ class SaleService {
 		if ( empty( $data['warehouse_id'] ) ) {
 			throw new \InvalidArgumentException( 'Gudang wajib dipilih.' );
 		}
+		// SEDANG Tema 5 (0.17.33): penjualan baru hanya di gudang
+		// yang ada + aktif (draft lama di gudang yang kini nonaktif
+		// juga tertahan di deduct_stock saat publish).
+		\SagaraBaja\Core\Helpers\WarehouseGuard::assertWarehouse( $this->wpdb, (int) $data['warehouse_id'] );
 		if ( empty( $data['cashier_user_id'] ) ) {
 			throw new \InvalidArgumentException( 'Kasir wajib diisi.' );
 		}

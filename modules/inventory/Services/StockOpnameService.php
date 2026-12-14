@@ -7,6 +7,7 @@ use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\WarehouseGuard;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -44,6 +45,8 @@ class StockOpnameService {
         if ( empty( $items ) ) {
             throw new \InvalidArgumentException( "Daftar barang opname tidak boleh kosong." );
         }
+        // SEDANG Tema 5 (0.17.33): opname hanya untuk gudang aktif.
+        WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id );
 
         $opname_number = $this->numbering_service->generate( 'stock_opname' );
         $user_id = $user_id ?? get_current_user_id();
@@ -132,6 +135,10 @@ class StockOpnameService {
         Transaction::begin( $this->wpdb );
 
         try {
+            // SEDANG Tema 5: persetujuan opname di gudang yang kini
+            // nonaktif ditolak juga bila semua selisih 0 (tanpa
+            // adjust_stock yang akan menjaga gudangnya).
+            WarehouseGuard::assertWarehouse( $this->wpdb, (int) $opname['warehouse_id'] );
             foreach ( $items as $item ) {
                 $diff = (float) $item['diff_qty'];
                 $product_id = (int) $item['product_id'];

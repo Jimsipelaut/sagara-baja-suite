@@ -7,6 +7,7 @@ use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\WarehouseGuard;
 
 /**
  * ShiftService
@@ -40,6 +41,9 @@ class ShiftService {
 	 * @throws \RuntimeException
 	 */
 	public function open( int $cashier_user_id, int $warehouse_id, int $opening_cash = 0, string $notes = '' ): int {
+		// SEDANG Tema 5 (0.17.33): shift tidak bisa dibuka di
+		// gudang fiktif/nonaktif.
+		WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id );
 		// Advisory lock per kasir+gudang: cek shift terbuka + insert
 		// berjalan serial terhadap pembukaan bersamaan untuk pasangan
 		// yang sama, tanpa mengubah skema (MySQL tidak punya partial
@@ -179,6 +183,51 @@ class ShiftService {
 				 LIMIT 1",
 				$cashier_user_id, $warehouse_id
 			),
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
+	/**
+	 * Kunci baris shift terbuka milik kasir+gudang (FOR UPDATE) dan
+	 * kembalikan barisnya; null bila tidak ada shift terbuka.
+	 *
+	 * SEDANG Tema 5 (0.17.33) — race tutup shift vs checkout:
+	 * gerbang shift dulu membaca tanpa lock, jadi checkout bisa
+	 * lolos gerbang lalu commit SESUDAH shift ditutup (penjualan
+	 * tercatat di shift tertutup, closing_cash tidak mencakupnya).
+	 * Pemanggil WAJIB berada di dalam transaksi: lock baris ini
+	 * menahan close() (yang mengunci baris yang sama) sampai
+	 * transaksi pemanggil commit/rollback; sebaliknya bila close()
+	 * lebih dulu, SELECT ... FOR UPDATE menunggu lalu membaca
+	 * status 'closed' terbaru dan gerbang menolak. Urutan lock:
+	 * checkout mengunci shift sebelum dokumen barunya; publish
+	 * dokumen lama mengunci dokumen lalu shift; close() hanya
+	 * shift — tidak ada pasangan urutan terbalik pada baris sama.
+	 */
+	public function lockOpenShift( int $cashier_user_id, int $warehouse_id ): ?array {
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare(
+				"SELECT * FROM {$this->table}
+				 WHERE cashier_user_id = %d AND warehouse_id = %d AND status = 'open'
+				 LIMIT 1 FOR UPDATE",
+				$cashier_user_id, $warehouse_id
+			),
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
+	/**
+	 * Kunci baris shift berdasarkan ID (FOR UPDATE) di dalam
+	 * transaksi pemanggil — pasangan close() untuk gerbang
+	 * checkout POS yang menyebut shift_id eksplisit. Null bila
+	 * shift tidak ditemukan; status/pemilik/gudang divalidasi
+	 * pemanggil dari baris terkunci ini.
+	 */
+	public function lockShiftById( int $shift_id ): ?array {
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->table} WHERE id = %d FOR UPDATE", $shift_id ),
 			ARRAY_A
 		);
 		return $row ?: null;

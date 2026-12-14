@@ -29,6 +29,8 @@ require_once __DIR__ . '/Core/AuditT10T2T1Test.php';
 // Sprint 1 Inventory Test Suites
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
 require_once __DIR__ . '/Inventory/StockServiceTest.php';
+// 0.17.33 SEDANG Tema 5: gudang fiktif/nonaktif ditolak + gerbang shift FOR UPDATE
+require_once __DIR__ . '/Inventory/AuditSedangTema5Test.php';
 require_once __DIR__ . '/Inventory/ProductRepositoryTest.php';
 require_once __DIR__ . '/Inventory/InventoryAdminTest.php';
 require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
@@ -180,6 +182,7 @@ $tests = [
     'SettingsRepository'   => new \SagaraBaja\Tests\Core\SettingsRepositoryTest(),
     'UnitConversion'       => new \SagaraBaja\Tests\Inventory\UnitConversionTest(),
     'StockService'         => new \SagaraBaja\Tests\Inventory\StockServiceTest(),
+    'AuditSedangTema5'     => new \SagaraBaja\Tests\Inventory\AuditSedangTema5Test(),
     'ProductRepository'    => new \SagaraBaja\Tests\Inventory\ProductRepositoryTest(),
     'InventoryAdmin'       => new \SagaraBaja\Tests\Inventory\InventoryAdminTest(),
     'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),

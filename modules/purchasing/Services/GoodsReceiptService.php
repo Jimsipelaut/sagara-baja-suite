@@ -152,6 +152,11 @@ class GoodsReceiptService {
 			if ( ! in_array( $po['status'], [ 'disetujui', 'diterima_sebagian' ], true ) ) {
 				throw new \RuntimeException( "Penerimaan hanya bisa dilakukan untuk PO berstatus 'disetujui' atau 'diterima_sebagian'. Status saat ini: {$po['status']}." );
 			}
+			// SEDANG Tema 5 (0.17.33): penerimaan ke gudang PO yang
+			// kini nonaktif/fiktif ditolak sebelum tanda terima
+			// dibuat (sesudah klaim idempotensi: replay penerimaan
+			// lama tetap mengembalikan tanda terima asal).
+			\SagaraBaja\Core\Helpers\WarehouseGuard::assertWarehouse( $this->wpdb, (int) $po['warehouse_id'] );
 			// S5: kunci baris item PO SEBELUM dibaca — baca-ubah-tulis
 			// qty_received dua penerimaan bersamaan tidak boleh saling
 			// mendahului. Baris yang tidak ditemukan dilewati di sini;
