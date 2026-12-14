@@ -5,7 +5,6 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\DateValidator;
 use SagaraBaja\Core\Helpers\Decimal;
-use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
@@ -158,7 +157,8 @@ class PurchaseOrderService {
 				$registry->complete( 'purchase_order_create', $idem_key, $po_id );
 			}
 
-			ChangeLog::note( 'purchasing', "PO {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
+			// 0.17.45: tanpa nominal — peristiwa purchasing juga terlihat Gudang (sb_receive_goods) yang tidak berhak harga beli (sb_view_purchase_price).
+			ChangeLog::note( 'purchasing', "PO {$doc_no} dibuat." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 			return $po_id;
@@ -240,7 +240,7 @@ class PurchaseOrderService {
 				[ 'grand_total' => $grand_total ]
 			);
 
-			ChangeLog::note( 'purchasing', "Draft PO {$po['doc_number']} diubah — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
+			ChangeLog::note( 'purchasing', "Draft PO {$po['doc_number']} diubah." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 
@@ -306,7 +306,7 @@ class PurchaseOrderService {
 				[ 'status' => 'disetujui' ]
 			);
 
-			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} disetujui — total " . MoneyFormat::rupiah( (int) $po['grand_total'] ) . '.' );
+			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} disetujui." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 

@@ -271,7 +271,8 @@ class SupplierPaymentService {
 				[ 'payment_number' => $payment_no, 'amount' => $amount, 'method' => $method, 'paid_amount' => $new_paid, 'outstanding' => $new_outstanding, 'status' => $status ]
 			);
 
-			ChangeLog::note( 'purchasing', 'Pembayaran hutang ' . MoneyFormat::rupiah( $amount ) . " untuk PO {$po['doc_number']} ({$payment_no})" . ( $new_outstanding === 0 ? ' — PO LUNAS.' : ' — sisa hutang ' . MoneyFormat::rupiah( $new_outstanding ) . '.' ) );
+			// 0.17.45: tanpa nominal di modul purchasing (terlihat Gudang); nominal tetap ada di catatan accounting.
+			ChangeLog::note( 'purchasing', "Pembayaran hutang untuk PO {$po['doc_number']} ({$payment_no})" . ( $new_outstanding === 0 ? ' — PO LUNAS.' : ' — masih ada sisa hutang.' ) );
 			ChangeLog::note( 'accounting', "Pembayaran hutang {$payment_no} sebesar " . MoneyFormat::rupiah( $amount ) . " dicatat untuk PO {$po['doc_number']}." );
 			DataVersion::bump( 'purchasing', 'accounting' );
 			Transaction::commit( $this->wpdb );
