@@ -250,6 +250,93 @@ class AttendanceService {
 	}
 
 	/**
+	 * Koreksi jam absensi oleh manajer/HR (SEDANG Tema 1, 0.17.29):
+	 * jalur resmi memperbaiki jam masuk/pulang yang salah (mis.
+	 * lupa scan pulang, scan ganda) tanpa mengedit database.
+	 * Alasan WAJIB; pemanggil (handler) mencatat nilai lama/baru +
+	 * alasan ke audit log. Baris izin/cuti (pending/excused/sick)
+	 * tidak dikoreksi di sini — putuskan pengajuannya dulu.
+	 * Manajer tidak boleh mengoreksi absensinya sendiri (Owner/
+	 * Administrator dikecualikan; akun Owner memang tidak boleh
+	 * ditautkan ke karyawan). Jam koreksi tidak boleh masa depan,
+	 * pulang harus sesudah masuk dan dalam 24 jam sejak masuk.
+	 * $checkOut null mengosongkan jam pulang (kembali terbuka).
+	 *
+	 * @return array{row:array, old:array{check_in:?string, check_out:?string, status:string}}
+	 * @throws \InvalidArgumentException
+	 * @throws \RuntimeException
+	 */
+	public function correctAttendance( int $employeeId, string $workDate, string $checkIn, ?string $checkOut, string $reason, int $actorId ): array {
+		$reason = trim( $reason );
+		if ( $reason === '' ) {
+			throw new \InvalidArgumentException( 'Alasan koreksi jam absensi wajib diisi.' );
+		}
+		$this->requireEmployee( $employeeId );
+		$work_date = $this->normalizeDate( $workDate );
+		$row       = $this->getDay( $employeeId, $work_date );
+		if ( ! $row ) {
+			throw new \InvalidArgumentException( "Tidak ada baris absensi tanggal {$work_date} untuk dikoreksi — catat manual beralasan bila memang belum ada." );
+		}
+		$status = (string) ( $row['status'] ?? '' );
+		if ( empty( $row['check_in'] ) && ( str_starts_with( $status, 'pending_' ) || $status === 'excused' || $status === 'sick' ) ) {
+			throw new \RuntimeException( "Tanggal {$work_date} tercatat izin/cuti — koreksi jam tidak berlaku; putuskan pengajuannya dulu." );
+		}
+		if ( $actorId > 0 && ! $this->actorIsOwnerOrAdministrator( $actorId ) ) {
+			$actor_employee = ( new EmployeeRepository( $this->wpdb ) )->findByUserId( $actorId );
+			if ( $actor_employee && (int) $actor_employee['id'] === $employeeId ) {
+				throw new \RuntimeException( 'Anda tidak boleh mengoreksi jam absensi sendiri — minta Owner/manajer lain.' );
+			}
+		}
+		$in  = $this->normalizeDateTime( $checkIn );
+		$out = $checkOut !== null && trim( $checkOut ) !== '' ? $this->normalizeDateTime( $checkOut ) : null;
+		if ( $in->format( 'Y-m-d' ) !== $work_date ) {
+			throw new \InvalidArgumentException( 'Jam masuk koreksi harus pada tanggal absensi yang dikoreksi.' );
+		}
+		if ( $out !== null && $out <= $in ) {
+			throw new \InvalidArgumentException( 'Jam pulang koreksi harus setelah jam masuk.' );
+		}
+		if ( $out !== null && $out > $in->modify( '+' . self::MAX_CHECKOUT_WINDOW_HOURS . ' hours' ) ) {
+			throw new \InvalidArgumentException( 'Jam pulang koreksi maks ' . self::MAX_CHECKOUT_WINDOW_HOURS . ' jam sejak jam masuk.' );
+		}
+		$now = $this->now();
+		if ( $in->format( 'Y-m-d H:i:s' ) > $now || ( $out !== null && $out->format( 'Y-m-d H:i:s' ) > $now ) ) {
+			throw new \InvalidArgumentException( 'Jam koreksi tidak boleh di masa depan.' );
+		}
+		$old = [
+			'check_in'  => $row['check_in'] ?? null,
+			'check_out' => $row['check_out'] ?? null,
+			'status'    => $status,
+		];
+		WriteGuard::mustSucceed(
+			$this->wpdb->update( $this->attendances, [
+				'check_in'   => $in->format( 'Y-m-d H:i:s' ),
+				'check_out'  => $out !== null ? $out->format( 'Y-m-d H:i:s' ) : null,
+				'method'     => 'manual',
+				'status'     => $in->format( 'H:i:s' ) > $this->startTime() . ':00' ? 'late' : 'present',
+				'updated_at' => $now,
+			], [ 'id' => (int) $row['id'] ] ),
+			$this->wpdb,
+			'Gagal mengoreksi jam absensi'
+		);
+		$updated = $this->getDay( $employeeId, $work_date );
+		if ( ! $updated ) {
+			throw new \RuntimeException( 'Koreksi tersimpan tetapi tidak dapat dibaca kembali.' );
+		}
+		ChangeLog::note( 'hr', "Jam absensi tanggal {$work_date} dikoreksi manajer." );
+		DataVersion::bump( 'hr' );
+		return [ 'row' => $updated, 'old' => $old ];
+	}
+
+	private function actorIsOwnerOrAdministrator( int $actorId ): bool {
+		if ( ! function_exists( 'get_userdata' ) ) {
+			return false;
+		}
+		$user  = get_userdata( $actorId );
+		$roles = $user ? (array) ( $user->roles ?? [] ) : [];
+		return in_array( 'sb_owner', $roles, true ) || in_array( 'administrator', $roles, true );
+	}
+
+	/**
 	 * Baris check-in terbuka (sudah masuk, belum pulang) satu
 	 * karyawan pada satu tanggal, null bila tidak ada. Dipakai
 	 * checkOut() dan ScanService untuk mengenali scan pulang

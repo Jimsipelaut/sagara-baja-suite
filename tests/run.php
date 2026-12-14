@@ -134,6 +134,8 @@ require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
 require_once __DIR__ . '/Attendance/AttendanceServiceTest.php';
 require_once __DIR__ . '/Attendance/BarcodeScanTest.php';
 require_once __DIR__ . '/Attendance/AttendanceAdminHandlerTest.php';
+// 0.17.29 SEDANG Tema 1: titik absen Owner, jeda scan, backdate beralasan, koreksi jam
+require_once __DIR__ . '/Attendance/AuditSedangTema1Test.php';
 
 // Sprint 6 Payroll Test Suites
 require_once __DIR__ . '/Payroll/PayrollServiceTest.php';
@@ -234,6 +236,7 @@ $tests = [
     'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
     'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),
     'AttendanceAdminHandler' => new \SagaraBaja\Tests\Attendance\AttendanceAdminHandlerTest(),
+    'AuditSedangTema1'     => new \SagaraBaja\Tests\Attendance\AuditSedangTema1Test(),
     'PayrollService'       => new \SagaraBaja\Tests\Payroll\PayrollServiceTest(),
     'PayrollComponent'     => new \SagaraBaja\Tests\Payroll\PayrollComponentTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),

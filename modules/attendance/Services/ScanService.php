@@ -45,6 +45,8 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 class ScanService {
 
 	public const COOKIE_NAME        = 'sb_device_token';
+	/** Jeda minimum scan masuk -> scan pulang (menit), anti klik ganda. */
+	public const MIN_CHECKOUT_INTERVAL_MINUTES = 5;
 	public const DEFAULT_OPEN_TIME  = '07:00';
 	public const OPEN_TIME_OPTION   = 'sb_attendance_open_time';
 
@@ -159,6 +161,17 @@ class ScanService {
 			throw new \RuntimeException( "Karyawan sudah tercatat pulang pada tanggal {$work_date}." );
 		}
 		if ( $is_checkout ) {
+			// SEDANG Tema 1 (0.17.29): klik/scan ganda sesaat sesudah
+			// masuk tidak boleh langsung menjadi pulang. Pulang sah
+			// yang lebih cepat dari jeda ini dikoreksi manajer
+			// beralasan (AttendanceService::correctAttendance()).
+			$open_row = ( $day && ! empty( $day['check_in'] ) ) ? $day : $yesterday_open;
+			if ( $open_row && ! empty( $open_row['check_in'] ) ) {
+				$check_in_at = new \DateTimeImmutable( (string) $open_row['check_in'], new \DateTimeZone( 'Asia/Jakarta' ) );
+				if ( $when < $check_in_at->modify( '+' . self::MIN_CHECKOUT_INTERVAL_MINUTES . ' minutes' ) ) {
+					throw new \RuntimeException( 'Scan pulang terlalu cepat sesudah scan masuk (jeda minimum ' . self::MIN_CHECKOUT_INTERVAL_MINUTES . ' menit). Bila ini pulang sah, minta manajer mengoreksi jam absensi.' );
+				}
+			}
 			$this->bindDevice( $employeeId, $deviceToken );
 			// checkOut() menutup baris hari ini yang terbuka, atau
 			// baris kemarin untuk pulang lintas tengah malam.

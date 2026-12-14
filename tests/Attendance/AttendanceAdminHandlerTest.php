@@ -72,6 +72,7 @@ class AttendanceAdminHandlerTest {
 		$this->test_izin_penyetuju_untuk_orang_lain_boleh();
 
 		update_option( 'sb_settings', [] );
+		unset( $GLOBALS['_mock_current_user_id'] );
 	}
 
 	private function resetRequest(): void {
@@ -91,10 +92,15 @@ class AttendanceAdminHandlerTest {
 	}
 
 	private function loginAsEmployee(): void {
+		// Aktor = Budi (user 1, tertaut linked_id).
+		unset( $GLOBALS['_mock_current_user_id'] );
 		$this->loginWithCaps( [ 'sb_record_attendance' ] );
 	}
 
 	private function loginAsManager(): void {
+		// Aktor manajer BUKAN Budi (0.17.29: manajer tidak mencatat
+		// manual untuk dirinya sendiri).
+		$GLOBALS['_mock_current_user_id'] = 99;
 		$this->loginWithCaps( [ 'sb_record_attendance', 'sb_manage_employees' ] );
 	}
 
@@ -138,13 +144,13 @@ class AttendanceAdminHandlerTest {
 	}
 
 	private function post_checkin( array $overrides = [] ): array {
-		$_POST = array_merge( [ 'employee_id' => $this->linked_id ], $overrides );
+		$_POST = array_merge( [ 'employee_id' => $this->linked_id, 'manual_reason' => 'Pencatatan manual oleh manajer (tes)' ], $overrides );
 		$_REQUEST['sb_attendance_checkin_nonce'] = wp_create_nonce( 'sb_attendance_checkin_action' );
 		return $this->callHandler( [ AttendanceAdmin::class, 'handle_checkin' ] );
 	}
 
 	private function post_checkout( array $overrides = [] ): array {
-		$_POST = array_merge( [ 'employee_id' => $this->linked_id ], $overrides );
+		$_POST = array_merge( [ 'employee_id' => $this->linked_id, 'manual_reason' => 'Pencatatan manual oleh manajer (tes)' ], $overrides );
 		$_REQUEST['sb_attendance_checkout_nonce'] = wp_create_nonce( 'sb_attendance_checkout_action' );
 		return $this->callHandler( [ AttendanceAdmin::class, 'handle_checkout' ] );
 	}
