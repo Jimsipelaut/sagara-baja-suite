@@ -87,7 +87,7 @@ class StockFrontend {
 	public static function warehouses(): array {
 		global $wpdb;
 		return (array) $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC",
+			"SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC",
 			ARRAY_A
 		);
 	}

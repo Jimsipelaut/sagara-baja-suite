@@ -118,7 +118,7 @@ class SalesFrontend {
 	public static function list_sales( int $limit = 100 ): array {
 		global $wpdb;
 		return (array) $wpdb->get_results(
-			$wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT %d", $limit ),
+			$wpdb->prepare( "SELECT id, doc_number, invoice_type, sale_date, customer_id, warehouse_id, shift_id, cashier_user_id, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, void_reason, notes, created_at, updated_at FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT %d", $limit ),
 			ARRAY_A
 		);
 	}

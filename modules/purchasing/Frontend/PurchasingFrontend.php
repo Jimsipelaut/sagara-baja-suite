@@ -126,7 +126,7 @@ class PurchasingFrontend {
 	public static function list_pos( string $status_filter = '' ): array {
 		global $wpdb;
 		$rows = (array) $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_purchase_orders ORDER BY po_date DESC, id DESC LIMIT 100",
+			"SELECT id, doc_number, supplier_id, warehouse_id, po_date, expected_date, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, cancel_reason, notes, created_by, approved_by, updated_by, created_at, updated_at FROM {$wpdb->prefix}sb_purchase_orders ORDER BY po_date DESC, id DESC LIMIT 100",
 			ARRAY_A
 		);
 		if ( $status_filter !== '' ) {
@@ -149,7 +149,7 @@ class PurchasingFrontend {
 	private static function active_warehouses(): array {
 		global $wpdb;
 		return (array) $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC",
+			"SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC",
 			ARRAY_A
 		);
 	}
@@ -158,7 +158,7 @@ class PurchasingFrontend {
 	private static function units(): array {
 		global $wpdb;
 		return (array) $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_units ORDER BY code ASC",
+			"SELECT id, code, name, created_at FROM {$wpdb->prefix}sb_units ORDER BY code ASC",
 			ARRAY_A
 		);
 	}

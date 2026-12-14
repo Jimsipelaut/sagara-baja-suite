@@ -154,7 +154,7 @@ class SalesAdmin {
 		}
 		global $wpdb;
 		$sales = $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT 100",
+			"SELECT id, doc_number, invoice_type, sale_date, customer_id, warehouse_id, shift_id, cashier_user_id, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, void_reason, notes, created_at, updated_at FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT 100",
 			ARRAY_A
 		);
 		echo '<div class="wrap"><h1>Daftar Penjualan</h1>';
@@ -199,7 +199,7 @@ class SalesAdmin {
 		global $wpdb;
 		$products  = $wpdb->get_results( "SELECT p.*, u.name as unit_name FROM {$wpdb->prefix}sb_products p LEFT JOIN {$wpdb->prefix}sb_units u ON u.id = p.base_unit_id WHERE p.is_active = 1 ORDER BY p.name", ARRAY_A );
 		$customers = $this->customers->list();
-		$warehouses= $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1", ARRAY_A );
+		$warehouses= $wpdb->get_results( "SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1", ARRAY_A );
 		$nonce     = wp_create_nonce( 'sb_sale_draft' );
 
 		echo '<div class="wrap"><h1>Kasir / POS — Transaksi Baru</h1>';
@@ -410,7 +410,7 @@ class SalesAdmin {
 		global $wpdb;
 		$open_nonce  = wp_create_nonce( 'sb_shift_open' );
 		$close_nonce = wp_create_nonce( 'sb_shift_close' );
-		$warehouses  = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1", ARRAY_A );
+		$warehouses  = $wpdb->get_results( "SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1", ARRAY_A );
 		$uid         = get_current_user_id();
 		$open_shift  = null;
 		if ( ! empty( $warehouses ) ) {

@@ -234,7 +234,7 @@ class AdminMenu {
         $logs = [];
         $check = $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $table ) );
         if ( $check ) {
-            $logs = $wpdb->get_results( "SELECT * FROM `{$table}` ORDER BY id DESC LIMIT 50", \ARRAY_A );
+            $logs = $wpdb->get_results( "SELECT id, created_at, user_name, action, object_type, object_id, new_values, ip_address FROM `{$table}` ORDER BY id DESC LIMIT 50", \ARRAY_A );
         }
         ?>
         <div class="wrap">

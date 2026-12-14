@@ -104,7 +104,7 @@ class PurchasingAdmin {
 		}
 
 		$rows = $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_purchase_orders ORDER BY po_date DESC, id DESC LIMIT 100",
+			"SELECT id, doc_number, supplier_id, warehouse_id, po_date, expected_date, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, cancel_reason, notes, created_by, approved_by, updated_by, created_at, updated_at FROM {$wpdb->prefix}sb_purchase_orders ORDER BY po_date DESC, id DESC LIMIT 100",
 			ARRAY_A
 		);
 
@@ -295,7 +295,7 @@ class PurchasingAdmin {
 		}
 		global $wpdb;
 		$receipts = $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_goods_receipts ORDER BY receipt_date DESC, id DESC LIMIT 100",
+			"SELECT id, po_id, receipt_number, receipt_date, warehouse_id, received_by, notes, created_at FROM {$wpdb->prefix}sb_goods_receipts ORDER BY receipt_date DESC, id DESC LIMIT 100",
 			ARRAY_A
 		);
 

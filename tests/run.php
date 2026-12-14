@@ -158,6 +158,8 @@ require_once __DIR__ . '/Core/AuditSedangTema8Test.php';
 require_once __DIR__ . '/Frontend/AuditSedangTema9Test.php';
 // 0.17.38 RENDAH Batch A: guard ABSPATH, cookie aman, cap mati
 require_once __DIR__ . '/Core/AuditRendahBatchATest.php';
+// 0.17.39 RENDAH Batch B: SELECT * kolom eksplisit, validasi form
+require_once __DIR__ . '/Core/AuditRendahBatchBTest.php';
 require_once __DIR__ . '/Payroll/PayrollReportServiceTest.php';
 
 // Fase 1 Dashboard Depan Test Suites (0.9.0)
@@ -266,6 +268,7 @@ $tests = [
     'AuditSedangTema8'     => new \SagaraBaja\Tests\Core\AuditSedangTema8Test(),
     'AuditSedangTema9'     => new \SagaraBaja\Tests\Frontend\AuditSedangTema9Test(),
     'AuditRendahBatchA'    => new \SagaraBaja\Tests\Core\AuditRendahBatchATest(),
+    'AuditRendahBatchB'    => new \SagaraBaja\Tests\Core\AuditRendahBatchBTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
     'AuditT10T2T1'         => new \SagaraBaja\Tests\Core\AuditT10T2T1Test(),

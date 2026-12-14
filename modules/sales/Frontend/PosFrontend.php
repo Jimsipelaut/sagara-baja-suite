@@ -200,7 +200,7 @@ class PosFrontend {
 
 	private static function render_open_shift_view( \WP_User $user ): string {
 		global $wpdb;
-		$warehouses = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC", ARRAY_A );
+		$warehouses = $wpdb->get_results( "SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC", ARRAY_A );
 		$nonce = wp_create_nonce( 'sb_pos_shift_nonce' );
 
 		ob_start();

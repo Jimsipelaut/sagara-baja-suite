@@ -46,6 +46,7 @@ class CustomerRepository {
 		}
 
 		[ $is_special, $discount_pct ] = self::normalizeSpecial( $data );
+		$credit_limit = self::normalizeCreditLimit( $data['credit_limit'] ?? 0 );
 
 		$existing = $this->wpdb->get_var(
 			$this->wpdb->prepare( "SELECT id FROM {$this->table} WHERE code = %s LIMIT 1", $code )
@@ -59,7 +60,7 @@ class CustomerRepository {
 			'name'         => $name,
 			'phone'        => $data['phone']        ?? null,
 			'address'      => $data['address']      ?? null,
-			'credit_limit' => (int) ( $data['credit_limit'] ?? 0 ),
+			'credit_limit' => $credit_limit,
 			'notes'        => $data['notes']        ?? null,
 			'is_special'   => $is_special,
 			'discount_pct' => $discount_pct,
@@ -224,7 +225,7 @@ class CustomerRepository {
 		$payload = [ 'name' => $name ];
 		if ( isset( $data['phone'] ) )        $payload['phone']        = $data['phone'];
 		if ( isset( $data['address'] ) )      $payload['address']      = $data['address'];
-		if ( isset( $data['credit_limit'] ) ) $payload['credit_limit'] = (int) $data['credit_limit'];
+		if ( isset( $data['credit_limit'] ) ) $payload['credit_limit'] = self::normalizeCreditLimit( $data['credit_limit'] );
 		if ( isset( $data['notes'] ) )        $payload['notes']        = $data['notes'];
 		if ( isset( $data['is_active'] ) )    $payload['is_active']    = (int) $data['is_active'];
 		if ( isset( $data['is_special'] ) || isset( $data['discount_pct'] ) ) {
@@ -252,6 +253,16 @@ class CustomerRepository {
 		ChangeLog::note( 'sales', "Data pelanggan {$name} diubah." );
 		DataVersion::bump( 'sales' );
 		return (int) $result;
+	}
+
+	// RENDAH Batch B (0.17.39): batas kredit negatif mustahil —
+	// tolak di server, jangan simpan diam-diam.
+	private static function normalizeCreditLimit( mixed $value ): int {
+		$limit = (int) $value;
+		if ( $limit < 0 ) {
+			throw new \InvalidArgumentException( 'Batas kredit tidak boleh negatif.' );
+		}
+		return $limit;
 	}
 
 	/**

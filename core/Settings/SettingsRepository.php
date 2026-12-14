@@ -102,10 +102,10 @@ class SettingsRepository {
             'store_email'     => sanitize_email( $data['store_email'] ?? $current['store_email'] ),
             'currency'        => sanitize_text_field( $data['currency'] ?? $current['currency'] ),
             'currency_symbol' => sanitize_text_field( $data['currency_symbol'] ?? $current['currency_symbol'] ),
-            'timezone'        => sanitize_text_field( $data['timezone'] ?? $current['timezone'] ),
+            'timezone'        => self::clean_timezone( $data['timezone'] ?? $current['timezone'], (string) $current['timezone'] ),
             'decimal_places'  => max( 0, min( 4, (int) ( $data['decimal_places'] ?? $current['decimal_places'] ) ) ),
             'vat_enabled'     => ! empty( $data['vat_enabled'] ) ? 1 : 0,
-            'vat_rate_pct'    => max( 0, (float) ( $data['vat_rate_pct'] ?? $current['vat_rate_pct'] ) ),
+            'vat_rate_pct'    => max( 0.0, min( 100.0, (float) ( $data['vat_rate_pct'] ?? $current['vat_rate_pct'] ) ) ),
             'sb_attendance_open_time'  => self::clean_time( $data['sb_attendance_open_time'] ?? $current['sb_attendance_open_time'] ?? '07:00', '07:00' ),
             'sb_attendance_start_time' => self::clean_time( $data['sb_attendance_start_time'] ?? $current['sb_attendance_start_time'] ?? '08:00', '08:00' ),
             'store_logo' => esc_url_raw( $data['store_logo'] ?? $current['store_logo'] ),
@@ -131,6 +131,16 @@ class SettingsRepository {
             DataVersion::bump( 'settings' );
         }
         return $saved;
+    }
+
+    // RENDAH Batch B (0.17.39): zona waktu harus identifier sah;
+    // nilai mustahil jatuh ke nilai sekarang, bukan tersimpan.
+    private static function clean_timezone( mixed $value, string $fallback ): string {
+        $value = is_string( $value ) ? trim( $value ) : '';
+        if ( $value !== '' && in_array( $value, timezone_identifiers_list(), true ) ) {
+            return $value;
+        }
+        return $fallback !== '' ? $fallback : 'Asia/Jakarta';
     }
 
     private static function clean_positive_int( mixed $value, int $fallback ): int {
