@@ -349,7 +349,7 @@ class PayrollFrontend {
 						<?php if ( ! empty( $editable[ (int) $ic['component_id'] ] ) ) : ?>
 						<label style="font-size:13px;"><?php echo esc_html( $names[ (int) $ic['component_id'] ] ?? ( 'Komponen #' . (int) $ic['component_id'] ) ); ?> (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="components[<?php echo esc_attr( (int) $ic['component_id'] ); ?>]" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $ic['amount'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 						<?php else : ?>
-						<div style="font-size:13px;"><?php echo esc_html( $names[ (int) $ic['component_id'] ] ?? ( 'Komponen #' . (int) $ic['component_id'] ) ); ?> (Rp, otomatis)<br><span style="display:block;padding:9px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;color:#475569;"><?php echo esc_html( MoneyFormat::rupiah( (int) ( $ic['amount'] ?? 0 ) ) ); ?></span></div>
+						<div style="font-size:13px;"><?php echo esc_html( $names[ (int) $ic['component_id'] ] ?? ( (string) ( $ic['component_name'] ?? '' ) !== '' ? (string) $ic['component_name'] : 'Komponen #' . (int) $ic['component_id'] ) ); ?> (Rp, otomatis)<br><span style="display:block;padding:9px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;color:#475569;"><?php echo esc_html( MoneyFormat::rupiah( (int) ( $ic['amount'] ?? 0 ) ) ); ?><?php if ( isset( $ic['expected_amount'] ) && $ic['expected_amount'] !== null && (int) $ic['expected_amount'] > (int) ( $ic['amount'] ?? 0 ) ) : ?><br><span style="color:#b45309;">Seharusnya <?php echo esc_html( MoneyFormat::rupiah( (int) $ic['expected_amount'] ) ); ?> — terpotong sebagian karena sisa gaji tidak cukup.</span><?php endif; ?></span></div>
 						<?php endif; ?>
 					<?php endforeach; ?>
 				</div>
@@ -1133,7 +1133,7 @@ class PayrollFrontend {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
 		$store = SettingsRepository::get_all();
-		echo ( new PayslipService() )->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store, $GLOBALS['wpdb'] );
+		echo ( new PayslipService() )->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store, $GLOBALS['wpdb'], $payslip['components'] ?? [] );
 		exit;
 	}
 }

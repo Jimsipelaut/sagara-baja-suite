@@ -44,6 +44,14 @@ class SettingsRepository {
             'vat_rate_pct'    => 11,
             'sb_attendance_open_time'  => '07:00',
             'sb_attendance_start_time' => '08:00',
+            // Konfigurasi payroll (SEDANG Tema 7, 0.17.35): dulu
+            // kunci-kunci ini tidak punya default/UI dan TERHAPUS
+            // setiap simpan pengaturan umum karena update()
+            // membangun ulang array bersih tanpa mereka.
+            'sb_payroll_overtime_divisor'    => 173,
+            'sb_payroll_overtime_multiplier' => 1.0,
+            'sb_payroll_bpjs_enabled'        => 0,
+            'sb_payroll_pph21_enabled'       => 0,
             // Logo toko bawaan (file di repo: assets/images/logo.png).
             // Kosong = logo disembunyikan di semua tempat.
             'store_logo' => defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL . 'assets/images/logo.png' : '',
@@ -72,7 +80,21 @@ class SettingsRepository {
     public static function update( array $data ): bool {
         $current = self::get_all();
 
-        $clean = [
+        // SEDANG Tema 7 (0.17.35): kunci tersimpan yang tidak
+        // dikenal form umum (mis. konfigurasi payroll lama atau
+        // kunci modul lain) dipertahankan apa adanya — simpan
+        // pengaturan umum tidak boleh menghapus konfigurasi lain.
+        $known = [
+            'store_name', 'store_tagline', 'store_address', 'store_phone',
+            'store_email', 'currency', 'currency_symbol', 'timezone',
+            'decimal_places', 'vat_enabled', 'vat_rate_pct',
+            'sb_attendance_open_time', 'sb_attendance_start_time', 'store_logo',
+            'sb_payroll_overtime_divisor', 'sb_payroll_overtime_multiplier',
+            'sb_payroll_bpjs_enabled', 'sb_payroll_pph21_enabled',
+        ];
+        $preserved = array_diff_key( $current, array_flip( $known ) );
+
+        $clean = $preserved + [
             'store_name'      => sanitize_text_field( $data['store_name'] ?? $current['store_name'] ),
             'store_tagline'   => sanitize_text_field( $data['store_tagline'] ?? $current['store_tagline'] ),
             'store_address'   => sanitize_textarea_field( $data['store_address'] ?? $current['store_address'] ),
@@ -87,6 +109,12 @@ class SettingsRepository {
             'sb_attendance_open_time'  => self::clean_time( $data['sb_attendance_open_time'] ?? $current['sb_attendance_open_time'] ?? '07:00', '07:00' ),
             'sb_attendance_start_time' => self::clean_time( $data['sb_attendance_start_time'] ?? $current['sb_attendance_start_time'] ?? '08:00', '08:00' ),
             'store_logo' => esc_url_raw( $data['store_logo'] ?? $current['store_logo'] ),
+            // Konfigurasi payroll: hanya berubah bila form memang
+            // mengirimnya; absen = nilai sekarang dipertahankan.
+            'sb_payroll_overtime_divisor'    => self::clean_positive_int( $data['sb_payroll_overtime_divisor'] ?? null, (int) ( $current['sb_payroll_overtime_divisor'] ?? 173 ) ),
+            'sb_payroll_overtime_multiplier' => self::clean_positive_float( $data['sb_payroll_overtime_multiplier'] ?? null, (float) ( $current['sb_payroll_overtime_multiplier'] ?? 1.0 ) ),
+            'sb_payroll_bpjs_enabled'        => array_key_exists( 'sb_payroll_bpjs_enabled', $data ) ? ( ! empty( $data['sb_payroll_bpjs_enabled'] ) ? 1 : 0 ) : (int) ( $current['sb_payroll_bpjs_enabled'] ?? 0 ),
+            'sb_payroll_pph21_enabled'       => array_key_exists( 'sb_payroll_pph21_enabled', $data ) ? ( ! empty( $data['sb_payroll_pph21_enabled'] ) ? 1 : 0 ) : (int) ( $current['sb_payroll_pph21_enabled'] ?? 0 ),
         ];
 
         // Bump SESUDAH tulis berhasil (sebelumnya bump mendahului
@@ -103,6 +131,23 @@ class SettingsRepository {
             DataVersion::bump( 'settings' );
         }
         return $saved;
+    }
+
+    private static function clean_positive_int( mixed $value, int $fallback ): int {
+        if ( $value === null || $value === '' ) {
+            return $fallback > 0 ? $fallback : 173;
+        }
+        $value = (int) $value;
+        return $value > 0 ? $value : ( $fallback > 0 ? $fallback : 173 );
+    }
+
+    private static function clean_positive_float( mixed $value, float $fallback ): float {
+        if ( $value === null || $value === '' ) {
+            return $fallback > 0 ? $fallback : 1.0;
+        }
+        // Terima koma desimal Indonesia ("1,5").
+        $value = (float) str_replace( ',', '.', (string) $value );
+        return $value > 0 ? $value : ( $fallback > 0 ? $fallback : 1.0 );
     }
 
     private static function clean_time( mixed $value, string $fallback ): string {
