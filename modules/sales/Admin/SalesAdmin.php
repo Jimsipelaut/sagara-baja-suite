@@ -419,7 +419,8 @@ class SalesAdmin {
 			echo '<div style="background:#e7f7e7;padding:12px;border-left:4px solid #46b450;margin-bottom:16px">';
 			echo '<strong>Shift Aktif</strong> — Dibuka: ' . esc_html( $open_shift['opened_at'] ) . ' | Modal: Rp ' . esc_html( number_format( (int) $open_shift['opening_cash'], 0, ',', '.' ) );
 			echo '</div>';
-			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+			// SEDANG Tema 9 (0.17.37): kas akhir negatif ditolak UI + server.
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" onsubmit="if (parseRupiah(this.closing_cash.value) < 0) { alert(\'Uang fisik akhir shift tidak boleh negatif.\'); return false; }">';
 			echo '<input type="hidden" name="action" value="sb_shift_close">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $close_nonce ) . '">';
 			echo '<input type="hidden" name="shift_id" value="' . esc_attr( $open_shift['id'] ) . '">';
@@ -428,7 +429,7 @@ class SalesAdmin {
 			echo '<button type="submit" class="button button-secondary">Tutup Shift</button>';
 			echo '</form>';
 		} else {
-			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" onsubmit="if (parseRupiah(this.opening_cash.value) < 0) { alert(\'Modal awal tidak boleh negatif.\'); return false; }">';
 			echo '<input type="hidden" name="action" value="sb_shift_open">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $open_nonce ) . '">';
 			echo '<p><label>Gudang:</label><br><select name="warehouse_id" required>';

@@ -255,6 +255,12 @@ class PosFrontend {
 		<script>
 		document.getElementById('form-open-shift').addEventListener('submit', function(e) {
 			e.preventDefault();
+			// SEDANG Tema 9 (0.17.37): kas awal negatif ditolak di UI
+			// (server juga menolak).
+			if (parseRupiah(this.querySelector('[name="opening_cash"]').value) < 0) {
+				SbNotify.show('Modal kas awal tidak boleh negatif.', { variant: 'error', title: 'Kas Awal Tidak Valid' });
+				return;
+			}
 			const btn = document.getElementById('btn-open-shift');
 			btn.disabled = true;
 			btn.textContent = 'Membuka shift...';
@@ -621,6 +627,33 @@ class PosFrontend {
 		const customerNonce = '<?php echo esc_attr( $nonce_customer ); ?>';
 		const canEditPrice = <?php echo $can_edit_price ? 'true' : 'false'; ?>;
 
+		// SEDANG Tema 9 (0.17.37): escape semua nilai teks yang masuk
+		// innerHTML keranjang (nama/SKU/satuan produk) — sink ini
+		// dulu mengandalkan sanitasi input saja.
+		function escapeHtml(value) {
+			return String(value ?? '').replace(/[&<>"']/g, function (c) {
+				return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+			});
+		}
+
+		// SEDANG Tema 9 (0.17.37): total baris dihitung integer
+		// berskala 4 desimal persis seperti server
+		// (Decimal::qtyTimesMoney, bulat setengah ke atas) — total
+		// layar tidak lagi selisih Rp1 dari dokumen server untuk
+		// qty pecahan seperti 2,675.
+		function lineGross(item) {
+			return Math.floor((Math.round(item.qty * 10000) * item.unit_price + 5000) / 10000);
+		}
+		function lineTotal(item) {
+			const gross = lineGross(item);
+			return gross - Math.max(0, Math.min(item.discount || 0, gross));
+		}
+		function cartSubtotal() {
+			let subtotal = 0;
+			cart.forEach(i => subtotal += lineTotal(i));
+			return subtotal;
+		}
+
 		// ── Filter Produk & Kategori ─────────────────────────────────────────
 		function filterCategory(catId) {
 			document.querySelectorAll('.cat-pill').forEach(p => {
@@ -706,15 +739,15 @@ class PosFrontend {
 			itemsBox.innerHTML = '';
 
 			cart.forEach((item, index) => {
-				const lineTotal = (item.qty * item.unit_price) - item.discount;
+				const totalBaris = lineTotal(item);
 				const div = document.createElement('div');
 				div.style.cssText = 'background:#131c2e;border:1px solid #1e293b;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;';
 
 				div.innerHTML = `
 					<div style="display:flex;justify-content:space-between;align-items:start;">
 						<div>
-							<div style="font-size:13px;font-weight:600;color:#f8fafc;">${item.name}</div>
-							<div style="font-size:11px;color:#94a3b8;">${item.sku} — Satuan: ${item.unit}</div>
+							<div style="font-size:13px;font-weight:600;color:#f8fafc;">${escapeHtml(item.name)}</div>
+							<div style="font-size:11px;color:#94a3b8;">${escapeHtml(item.sku)} — Satuan: ${escapeHtml(item.unit)}</div>
 						</div>
 						<button onclick="removeFromCart(${index})" style="background:transparent;border:none;color:#ef4444;cursor:pointer;font-size:16px;">✕</button>
 					</div>
@@ -736,7 +769,7 @@ class PosFrontend {
 									: '<span style="font-size:10px;color:#64748b;">✎ harga satuan (Super Admin)</span>'}
 							</div>
 						` : `
-							<div style="font-size:12px;color:#94a3b8;white-space:nowrap;">Rp ${item.unit_price.toLocaleString('id-ID')} <span style="color:#64748b;">/ ${item.unit}</span></div>
+							<div style="font-size:12px;color:#94a3b8;white-space:nowrap;">Rp ${item.unit_price.toLocaleString('id-ID')} <span style="color:#64748b;">/ ${escapeHtml(item.unit)}</span></div>
 						`}
 
 						<!-- Qty Stepper -->
@@ -748,7 +781,7 @@ class PosFrontend {
 
 						<!-- Subtotal baris -->
 						<div style="font-size:13px;font-weight:700;color:#38bdf8;text-align:right;">
-							Rp ${lineTotal.toLocaleString('id-ID')}
+							Rp ${totalBaris.toLocaleString('id-ID')}
 						</div>
 					</div>
 				`;
@@ -816,7 +849,8 @@ class PosFrontend {
 		function specialDiscountFor(subtotal) {
 			const pct = selectedSpecialPct();
 			if (pct <= 0 || subtotal <= 0) { return 0; }
-			return Math.round(subtotal * pct / 100);
+			// Berskala persis server (Decimal::percentOf).
+			return Math.floor((subtotal * Math.round(pct * 10000) + 500000) / 1000000);
 		}
 
 		function onCustomerChange() {
@@ -925,10 +959,7 @@ class PosFrontend {
 		})();
 
 		function recalcTotals() {
-			let subtotal = 0;
-			cart.forEach(i => {
-				subtotal += (i.qty * i.unit_price) - i.discount;
-			});
+			const subtotal = cartSubtotal();
 
 			const discInp = parseRupiah(document.getElementById('inp-discount').value) || 0;
 			// 0.17.2: diskon pelanggan khusus di atas diskon kasir.
@@ -986,8 +1017,7 @@ class PosFrontend {
 		}
 
 		function setQuickCash(val) {
-			let subtotal = 0;
-			cart.forEach(i => subtotal += (i.qty * i.unit_price) - i.discount);
+			const subtotal = cartSubtotal();
 			const disc = parseRupiah(document.getElementById('inp-discount').value) || 0;
 			const grand = Math.max(0, subtotal - disc - specialDiscountFor(subtotal));
 
@@ -1070,8 +1100,7 @@ class PosFrontend {
 				return;
 			}
 
-			let subtotal = 0;
-			cart.forEach(i => subtotal += (i.qty * i.unit_price) - i.discount);
+			const subtotal = cartSubtotal();
 			const disc = parseRupiah(document.getElementById('inp-discount').value) || 0;
 			// 0.17.2: grand total layar sudah termasuk diskon pelanggan khusus.
 			const grand = Math.max(0, subtotal - disc - specialDiscountFor(subtotal));
@@ -1222,6 +1251,12 @@ class PosFrontend {
 
 		document.getElementById('form-close-shift').addEventListener('submit', function(e) {
 			e.preventDefault();
+			// SEDANG Tema 9 (0.17.37): kas akhir negatif ditolak di UI
+			// (server juga menolak).
+			if (parseRupiah(this.querySelector('[name="closing_cash"]').value) < 0) {
+				SbNotify.show('Uang tunai fisik akhir shift tidak boleh negatif.', { variant: 'error', title: 'Kas Akhir Tidak Valid' });
+				return;
+			}
 			const form = new FormData(this);
 			fetch(ajaxUrl, {
 				method: 'POST',

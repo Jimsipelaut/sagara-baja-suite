@@ -21,6 +21,8 @@ use SagaraBaja\Core\Helpers\WarehouseGuard;
  *   bisa menghasilkan dua shift terbuka.
  * - Shift yang sudah ditutup tidak dapat dibuka ulang.
  * - closing_cash dicatat saat tutup shift; bisa nol (kasir menyerahkan semua ke brankas).
+ * - SEDANG Tema 9 (0.17.37): kas buka/tutup negatif ditolak di
+ *   server (uang fisik laci tidak bisa negatif).
  * - Hanya pemilik shift (atau Owner/Admin lewat $can_close_others)
  *   yang bisa menutup shift; closing_cash tercatat di audit log
  *   dalam transaksi yang sama (0.17.18).
@@ -41,6 +43,9 @@ class ShiftService {
 	 * @throws \RuntimeException
 	 */
 	public function open( int $cashier_user_id, int $warehouse_id, int $opening_cash = 0, string $notes = '' ): int {
+		if ( $opening_cash < 0 ) {
+			throw new \InvalidArgumentException( 'Modal kas awal tidak boleh negatif.' );
+		}
 		// SEDANG Tema 5 (0.17.33): shift tidak bisa dibuka di
 		// gudang fiktif/nonaktif.
 		WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id );
@@ -102,6 +107,9 @@ class ShiftService {
 	 *         ditutup, atau penutup bukan pemilik shift.
 	 */
 	public function close( int $shift_id, int $closing_cash, string $notes = '', int $actor_user_id = 0, bool $can_close_others = false ): void {
+		if ( $closing_cash < 0 ) {
+			throw new \InvalidArgumentException( 'Uang tunai fisik akhir shift tidak boleh negatif.' );
+		}
 		if ( $actor_user_id <= 0 && function_exists( 'get_current_user_id' ) ) {
 			$actor_user_id = (int) get_current_user_id();
 		}
