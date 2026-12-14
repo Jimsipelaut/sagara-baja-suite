@@ -6,6 +6,7 @@ use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Document\NumberingService;
@@ -231,7 +232,7 @@ class PayrollService {
 	 *
 	 * @throws \InvalidArgumentException
 	 */
-	public function requestOvertime( int $employeeId, string $workDate, int $minutes, ?string $reason = null, ?int $componentId = null, ?int $requestedBy = null ): int {
+	public function requestOvertime( int $employeeId, string $workDate, int $minutes, ?string $reason = null, ?int $componentId = null, ?int $requestedBy = null, ?string $idempotencyKey = null ): int {
 		$employee = $this->requireActiveEmployee( $employeeId );
 		$date = $this->normalizeDate( $workDate );
 		if ( $minutes <= 0 ) {
@@ -244,6 +245,21 @@ class PayrollService {
 		// pernah terbayar — tolak di muka dengan pesan jelas,
 		// bukan diterima lalu hilang diam-diam.
 		$this->assertOvertimePeriodNotLocked( $date );
+		// T-10 (0.17.26): klaim kunci idempotensi SEBELUM cek
+		// kumulatif — kiriman ulang mengembalikan pengajuan asal,
+		// bukan ditolak batas 24 jam oleh pengajuannya sendiri
+		// atau tercatat dua kali.
+		$idem_key = IdempotencyRegistry::normalizeKey( $idempotencyKey );
+		Transaction::begin( $this->wpdb );
+		try {
+		$registry = new IdempotencyRegistry( $this->wpdb );
+		if ( $idem_key !== null ) {
+			$existing_id = $registry->claim( 'overtime_request', $idem_key, (int) $requestedBy );
+			if ( $existing_id !== null ) {
+				Transaction::commit( $this->wpdb );
+				return $existing_id;
+			}
+		}
 		// 0.17.19: batas 24 jam berlaku kumulatif per hari, bukan
 		// per pengajuan — dua pengajuan 20 jam di hari yang sama
 		// tidak boleh lolos berdua.
@@ -287,6 +303,14 @@ class PayrollService {
 		}
 		// 0.17.21 (RENDAH): insert_id sebelum ChangeLog/DataVersion.
 		$new_id = (int) $this->wpdb->insert_id;
+		if ( $idem_key !== null ) {
+			$registry->complete( 'overtime_request', $idem_key, $new_id );
+		}
+		Transaction::commit( $this->wpdb );
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
 		ChangeLog::note( 'payroll', 'Pengajuan lembur atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . " ({$date}, {$minutes} menit) diajukan." );
 		DataVersion::bump( 'payroll' );
 		return $new_id;
@@ -423,11 +447,25 @@ class PayrollService {
 	/**
 	 * @throws \InvalidArgumentException
 	 */
-	public function requestCashAdvance( int $employeeId, int $amount, string $requestDate, ?string $reason = null, ?int $requestedBy = null ): int {
+	public function requestCashAdvance( int $employeeId, int $amount, string $requestDate, ?string $reason = null, ?int $requestedBy = null, ?string $idempotencyKey = null ): int {
 		$employee = $this->requireActiveEmployee( $employeeId );
 		$date = $this->normalizeDate( $requestDate );
 		if ( $amount <= 0 ) {
 			throw new \InvalidArgumentException( 'Jumlah kasbon harus lebih dari 0.' );
+		}
+
+		// T-10 (0.17.26): submit dobel mengembalikan pengajuan
+		// kasbon asal, bukan dua pengajuan.
+		$idem_key = IdempotencyRegistry::normalizeKey( $idempotencyKey );
+		Transaction::begin( $this->wpdb );
+		try {
+		$registry = new IdempotencyRegistry( $this->wpdb );
+		if ( $idem_key !== null ) {
+			$existing_id = $registry->claim( 'cash_advance_request', $idem_key, (int) $requestedBy );
+			if ( $existing_id !== null ) {
+				Transaction::commit( $this->wpdb );
+				return $existing_id;
+			}
 		}
 
 		$now    = $this->now();
@@ -454,6 +492,14 @@ class PayrollService {
 		}
 		// 0.17.21 (RENDAH): insert_id sebelum ChangeLog/DataVersion.
 		$new_id = (int) $this->wpdb->insert_id;
+		if ( $idem_key !== null ) {
+			$registry->complete( 'cash_advance_request', $idem_key, $new_id );
+		}
+		Transaction::commit( $this->wpdb );
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
 		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . ' sebesar ' . MoneyFormat::rupiah( $amount ) . ' diajukan.' );
 		DataVersion::bump( 'payroll' );
 		return $new_id;

@@ -390,6 +390,7 @@ class SalesFrontend {
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;max-width:520px;">
 						<input type="hidden" name="action" value="sb_fe_delivery_note_create">
 						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_delivery_note_create' ) ); ?>">
+						<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
 						<?php if ( $dn_vehicles ) : ?>
 							<label style="font-size:13px;">Kendaraan<br><select name="vehicle_id" style="width:100%;"><option value="0">— Pilih Kendaraan —</option><?php foreach ( $dn_vehicles as $v ) : ?><option value="<?php echo esc_attr( (int) $v['id'] ); ?>"><?php echo esc_html( $v['name'] . ' — ' . $v['plate_no'] ); ?></option><?php endforeach; ?></select></label>
@@ -659,6 +660,7 @@ class SalesFrontend {
 		if ( $items !== null ) {
 			$data['items'] = $items;
 		}
+		$data['idempotency_key'] = sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null;
 		self::notes()->create( (int) ( $post['sale_id'] ?? 0 ), $data, get_current_user_id() );
 		return [ 'message' => 'Surat jalan berhasil diterbitkan.' ];
 	}

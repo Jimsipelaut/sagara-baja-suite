@@ -390,6 +390,7 @@ class HrFrontend {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 			<input type="hidden" name="action" value="sb_fe_leave_submit">
 			<?php wp_nonce_field( 'sb_fe_leave_submit_action' ); ?>
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<h4 style="margin:0 0 12px;">Ajukan Izin / Cuti / Sakit</h4>
 			<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
 				<label style="font-size:13px;">Karyawan<br>
@@ -693,7 +694,8 @@ class HrFrontend {
 			sanitize_text_field( wp_unslash( $post['end_date'] ?? '' ) ),
 			sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) ) ?: null,
 			null,
-			get_current_user_id()
+			get_current_user_id(),
+			sanitize_text_field( wp_unslash( $post['idempotency_key'] ?? '' ) ) ?: null
 		);
 		return [ 'message' => 'Pengajuan izin/cuti berhasil dikirim.' ];
 	}

@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Sales\Services;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -121,8 +122,24 @@ class DeliveryNoteService {
 	 *                           kumulatif melebihi sisa bersih.
 	 */
 	public function create( int $sale_id, array $data, int $created_by ): array {
+		// T-10 (0.17.26): token per tampilan form — submit dobel
+		// mengembalikan surat jalan asal, bukan menerbitkan SJ
+		// kedua untuk pengiriman yang sama.
+		$idem_key = IdempotencyRegistry::normalizeKey( $data['idempotency_key'] ?? null );
 		Transaction::begin( $this->wpdb );
 		try {
+			$registry = new IdempotencyRegistry( $this->wpdb );
+			if ( $idem_key !== null ) {
+				$existing_id = $registry->claim( 'delivery_note:' . $sale_id, $idem_key, $created_by );
+				if ( $existing_id !== null ) {
+					$existing = $this->find( $existing_id );
+					if ( $existing !== null ) {
+						Transaction::commit( $this->wpdb );
+						return $existing;
+					}
+				}
+			}
+
 			$sale = $this->wpdb->get_row(
 				$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE id = %d FOR UPDATE", $sale_id ),
 				ARRAY_A
@@ -210,6 +227,10 @@ class DeliveryNoteService {
 					'item_count'      => count( $lines ),
 				]
 			);
+
+			if ( $idem_key !== null ) {
+				$registry->complete( 'delivery_note:' . $sale_id, $idem_key, $note_id );
+			}
 
 			ChangeLog::note( 'sales', "Surat jalan {$doc_no} diterbitkan untuk penjualan {$sale['doc_number']}." );
 			DataVersion::bump( 'sales' );

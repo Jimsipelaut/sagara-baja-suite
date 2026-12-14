@@ -167,7 +167,7 @@ class PayrollAdmin {
 		$service     = new PayrollService();
 
 		try {
-			$id = $service->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id() );
+			$id = $service->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id(), sanitize_text_field( wp_unslash( $_POST['idempotency_key'] ?? '' ) ) ?: null );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'overtime' ] );
 		}
@@ -213,7 +213,7 @@ class PayrollAdmin {
 		$service      = new PayrollService();
 
 		try {
-			$id = $service->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id() );
+			$id = $service->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id(), sanitize_text_field( wp_unslash( $_POST['idempotency_key'] ?? '' ) ) ?: null );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'advances' ] );
 		}
@@ -516,6 +516,7 @@ class PayrollAdmin {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<input type="hidden" name="action" value="sb_overtime_save">
 			<?php wp_nonce_field( 'sb_overtime_save_action', 'sb_overtime_save_nonce' ); ?>
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<table class="form-table">
 				<tr>
 					<th scope="row"><label for="sb-ot-employee"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></label></th>
@@ -621,6 +622,7 @@ class PayrollAdmin {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<input type="hidden" name="action" value="sb_cash_advance_save">
 			<?php wp_nonce_field( 'sb_cash_advance_save_action', 'sb_cash_advance_save_nonce' ); ?>
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<table class="form-table">
 				<tr>
 					<th scope="row"><label for="sb-ca-employee"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></label></th>

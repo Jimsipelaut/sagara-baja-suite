@@ -304,6 +304,7 @@ class ReportsFrontend {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:560px;">
 			<input type="hidden" name="action" value="sb_fe_pay_payable">
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_pay_payable' ) ); ?>">
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<div style="display:grid;gap:10px;">
 				<label style="font-size:13px;">Tanggal<br><input type="date" name="date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<label style="font-size:13px;">Akun Hutang<br>
@@ -704,6 +705,7 @@ class ReportsFrontend {
 			'source'       => sanitize_text_field( wp_unslash( $post['source'] ?? '' ) ),
 			'description'  => sanitize_textarea_field( wp_unslash( $post['description'] ?? '' ) ),
 			'created_by'   => get_current_user_id(),
+			'idempotency_key' => sanitize_text_field( wp_unslash( $post['idempotency_key'] ?? '' ) ) ?: null,
 		] );
 		return [ 'message' => 'Pembayaran hutang berhasil dicatat.' ];
 	}

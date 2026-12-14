@@ -229,6 +229,7 @@ class AccountingAdmin {
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:600px;margin-top:12px">';
 			echo '<input type="hidden" name="action" value="sb_pay_payable">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
+			echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( wp_generate_uuid4() ) . '">';
 			echo '<p><label>Tanggal:</label><br><input type="date" name="date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
 			echo '<p><label>Akun Hutang:</label><br><select name="account_code" required>';
 			foreach ( $payable_balances as $entry ) {
@@ -611,6 +612,7 @@ class AccountingAdmin {
 				'source'       => sanitize_text_field( $_POST['source'] ?? '' ),
 				'description'  => sanitize_text_field( $_POST['description'] ?? '' ),
 				'created_by'   => get_current_user_id(),
+				'idempotency_key' => sanitize_text_field( $_POST['idempotency_key'] ?? '' ) ?: null,
 			] );
 			wp_redirect( admin_url( 'admin.php?page=sb-cash-bank&payable=1' ) );
 		} catch ( \Throwable $e ) {

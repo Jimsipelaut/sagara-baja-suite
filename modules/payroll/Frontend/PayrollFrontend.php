@@ -576,6 +576,7 @@ class PayrollFrontend {
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 				<input type="hidden" name="action" value="sb_fe_overtime_save">
 				<?php wp_nonce_field( 'sb_fe_overtime_save_action' ); ?>
+				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<h3>Ajukan Lembur</h3>
 				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
 					<label style="font-size:13px;">Karyawan<br>
@@ -647,6 +648,7 @@ class PayrollFrontend {
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 				<input type="hidden" name="action" value="sb_fe_cash_advance_save">
 				<?php wp_nonce_field( 'sb_fe_cash_advance_save_action' ); ?>
+				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<h3>Ajukan Kasbon</h3>
 				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
 					<label style="font-size:13px;">Karyawan<br>
@@ -881,7 +883,7 @@ class PayrollFrontend {
 		$minutes      = (int) ( $post['minutes'] ?? 0 );
 		$reason       = sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) );
 		$component_id = isset( $post['component_id'] ) && (int) $post['component_id'] > 0 ? (int) $post['component_id'] : null;
-		$id = ( new PayrollService() )->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id() );
+		$id = ( new PayrollService() )->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id(), sanitize_text_field( wp_unslash( $post['idempotency_key'] ?? '' ) ) ?: null );
 		AuditLogger::log( 'overtime_create', 'overtime', (string) $id, null, [ 'employee_id' => $employee_id, 'work_date' => $work_date, 'minutes' => $minutes, 'component_id' => $component_id ] );
 		return [ 'message' => 'Pengajuan lembur berhasil dikirim.' ];
 	}
@@ -907,7 +909,7 @@ class PayrollFrontend {
 		$amount       = MoneyFormat::parse_post_money( $post['amount'] ?? 0 );
 		$request_date = sanitize_text_field( wp_unslash( $post['request_date'] ?? '' ) );
 		$reason       = sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) );
-		$id = ( new PayrollService() )->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id() );
+		$id = ( new PayrollService() )->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id(), sanitize_text_field( wp_unslash( $post['idempotency_key'] ?? '' ) ) ?: null );
 		AuditLogger::log( 'cash_advance_create', 'cash_advance', (string) $id, null, [ 'employee_id' => $employee_id, 'amount' => $amount, 'request_date' => $request_date ] );
 		return [ 'message' => 'Pengajuan kasbon berhasil dikirim.' ];
 	}

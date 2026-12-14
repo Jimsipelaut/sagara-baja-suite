@@ -128,7 +128,7 @@ class AttendanceAdmin {
 
 		try {
 			$attachment = self::handle_leave_attachment();
-			$leave_id   = $service->recordLeave( $employee_id, $type, $start_date, $end_date, $reason, $attachment, get_current_user_id() );
+			$leave_id   = $service->recordLeave( $employee_id, $type, $start_date, $end_date, $reason, $attachment, get_current_user_id(), sanitize_text_field( wp_unslash( $_POST['idempotency_key'] ?? '' ) ) ?: null );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'leaves' ] );
 		}
@@ -584,6 +584,7 @@ class AttendanceAdmin {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" enctype="multipart/form-data">
 			<input type="hidden" name="action" value="sb_leave_save">
 			<?php wp_nonce_field( 'sb_leave_save_action', 'sb_leave_save_nonce' ); ?>
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<table class="form-table">
 				<tr>
 					<th scope="row"><label for="sb-leave-employee"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></label></th>

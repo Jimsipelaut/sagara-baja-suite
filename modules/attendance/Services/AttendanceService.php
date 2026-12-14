@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Attendance\Services;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Settings\SettingsRepository;
@@ -274,7 +275,7 @@ class AttendanceService {
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
-	public function recordLeave( int $employeeId, string $type, string $startDate, string $endDate, ?string $reason = null, ?string $attachmentPath = null, ?int $requestedBy = null ): int {
+	public function recordLeave( int $employeeId, string $type, string $startDate, string $endDate, ?string $reason = null, ?string $attachmentPath = null, ?int $requestedBy = null, ?string $idempotencyKey = null ): int {
 		if ( ! in_array( $type, self::LEAVE_TYPES, true ) ) {
 			throw new \InvalidArgumentException( 'Jenis izin/cuti tidak dikenal.' );
 		}
@@ -308,16 +309,30 @@ class AttendanceService {
 			$attachmentPath = null;
 		}
 
-		$clash = $this->listMonthAttendances( $employeeId, $start, $end );
-		if ( ! empty( $clash ) ) {
-			throw new \RuntimeException( "Tidak dapat mengajukan: tanggal {$clash[0]['work_date']} sudah punya catatan absensi." );
-		}
-
 		$pending_status = self::pendingStatusForType( $type );
 		$now            = $this->now();
 
 		Transaction::begin( $this->wpdb );
 		try {
+			// T-10 (0.17.26): klaim kunci idempotensi SEBELUM cek
+			// bentrok tanggal — kiriman ulang mengembalikan
+			// pengajuan asal, bukan ditolak bentrok oleh baris
+			// absensi pengajuannya sendiri atau tercatat dua kali.
+			$idem_key = IdempotencyRegistry::normalizeKey( $idempotencyKey );
+			$registry = new IdempotencyRegistry( $this->wpdb );
+			if ( $idem_key !== null ) {
+				$existing_id = $registry->claim( 'leave_request', $idem_key, (int) $requestedBy );
+				if ( $existing_id !== null ) {
+					Transaction::commit( $this->wpdb );
+					return $existing_id;
+				}
+			}
+
+			$clash = $this->listMonthAttendances( $employeeId, $start, $end );
+			if ( ! empty( $clash ) ) {
+				throw new \RuntimeException( "Tidak dapat mengajukan: tanggal {$clash[0]['work_date']} sudah punya catatan absensi." );
+			}
+
 			$data = [
 				'employee_id' => $employeeId,
 				'type'        => $type,
@@ -361,6 +376,10 @@ class AttendanceService {
 				if ( $ok === false ) {
 					throw SafeError::dbException( $this->wpdb, "Gagal menyimpan baris pengajuan untuk tanggal {$day}." );
 				}
+			}
+
+			if ( $idem_key !== null ) {
+				$registry->complete( 'leave_request', $idem_key, $leave_id );
 			}
 
 			Transaction::commit( $this->wpdb );

@@ -487,6 +487,7 @@ class SalesAdmin {
 					echo '<h3 style="margin-top:0">Buat Surat Jalan</h3>';
 					echo '<input type="hidden" name="action" value="sb_delivery_note_create">';
 					echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_delivery_note_create' ) ) . '">';
+					echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( wp_generate_uuid4() ) . '">';
 					echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
 					if ( $dn_vehicles ) {
 						echo '<p><label>Kendaraan:</label><br><select name="vehicle_id" style="width:100%"><option value="0">— Pilih Kendaraan —</option>';
@@ -914,6 +915,7 @@ class SalesAdmin {
 			if ( $items !== null ) {
 				$data['items'] = $items;
 			}
+			$data['idempotency_key'] = sanitize_text_field( $_POST['idempotency_key'] ?? '' ) ?: null;
 			$note = $this->delivery_notes->create( $sale_id, $data, get_current_user_id() );
 			wp_redirect( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $sale_id . '&sj_created=' . $note['id'] ) );
 		} catch ( \Throwable $e ) {
