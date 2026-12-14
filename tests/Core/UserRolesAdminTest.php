@@ -146,14 +146,16 @@ class UserRolesAdminTest {
 
     private function test_save_multi_roles(): void {
         $this->as_owner();
-        $this->set_user( 2, [ 'sb_cashier', 'administrator' ] );
+        // T-17 (0.17.28): akun administrator tidak bisa diubah
+        // Owner — peran ekstra di fixture ini subscriber.
+        $this->set_user( 2, [ 'sb_cashier', 'subscriber' ] );
         $this->post_valid_nonce( [ 'sb_owner', 'sb_driver' ] );
 
         UserRolesAdmin::handle_save_roles( 2 );
 
         $roles = $this->user_roles( 2 );
         sort( $roles );
-        assert( $roles === [ 'administrator', 'sb_driver', 'sb_owner' ], 'Gagal: peran dicentang harus ditambah, yang tidak dicentang dihapus, administrator tidak disentuh.' );
+        assert( $roles === [ 'sb_driver', 'sb_owner', 'subscriber' ], 'Gagal: peran dicentang harus ditambah, yang tidak dicentang dihapus, peran non-SB tidak disentuh.' );
 
         $this->reset_post();
 

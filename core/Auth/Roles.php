@@ -285,7 +285,7 @@ class Roles {
      * Owner: peran ini ditempelkan ke akun yang ada seperlunya).
      */
     public static function assignable_role_keys(): array {
-        return [
+        $keys = [
             self::ROLE_OWNER,
             self::ROLE_ADMIN,
             self::ROLE_CASHIER,
@@ -295,6 +295,69 @@ class Roles {
             self::ROLE_DRIVER,
             self::ROLE_KENEK,
         ];
+
+        // T-15 (0.17.28): peran jabatan kustom master Jabatan
+        // (sb_positions.role_key) ikut bisa diberikan — keputusan
+        // 7 Des 2026: jabatan baru muncul di dropdown DAN jadi
+        // peran login. Sebelumnya peran itu dibuat tetapi tidak
+        // ada jalur UI memberikannya ke siapa pun.
+        foreach ( self::position_role_keys() as $key ) {
+            if ( ! in_array( $key, $keys, true ) ) {
+                $keys[] = $key;
+            }
+        }
+        return $keys;
+    }
+
+    /**
+     * role_key jabatan kustom dari master Jabatan (tanpa peran
+     * istimewa administrator/Owner). Tabel belum ada (migrasi
+     * 023 belum jalan) = daftar kosong, bukan error.
+     *
+     * @return string[]
+     */
+    public static function position_role_keys(): array {
+        if ( ! isset( $GLOBALS['wpdb'] ) || ! is_object( $GLOBALS['wpdb'] ) ) {
+            return [];
+        }
+        $wpdb  = $GLOBALS['wpdb'];
+        $table = $wpdb->prefix . 'sb_positions';
+        try {
+            $check = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+            if ( ! $check ) {
+                return [];
+            }
+            $keys = $wpdb->get_col(
+                "SELECT DISTINCT role_key FROM `{$table}` WHERE role_key IS NOT NULL AND role_key <> ''"
+            );
+        } catch ( \Throwable $e ) {
+            return [];
+        }
+        if ( ! is_array( $keys ) ) {
+            return [];
+        }
+        return array_values( array_filter(
+            array_map( static fn( $k ): string => trim( (string) $k ), $keys ),
+            static fn( string $k ): bool => $k !== '' && $k !== 'administrator' && $k !== self::ROLE_OWNER
+        ) );
+    }
+
+    /**
+     * Label tampilan satu peran assignable: definisi bawaan,
+     * atau nama peran WP untuk jabatan kustom, atau kuncinya.
+     */
+    public static function role_label( string $key ): string {
+        $definitions = self::get_role_definitions();
+        if ( isset( $definitions[ $key ] ) ) {
+            return (string) $definitions[ $key ]['label'];
+        }
+        if ( function_exists( 'get_role' ) ) {
+            $role = get_role( $key );
+            if ( $role && isset( $role->name ) && (string) $role->name !== '' ) {
+                return (string) $role->name;
+            }
+        }
+        return $key;
     }
 
     /**

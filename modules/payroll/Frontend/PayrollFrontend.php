@@ -319,8 +319,15 @@ class PayrollFrontend {
 	private static function render_item_edit_forms( array $items, string $period ): string {
 		$component_service = new PayrollComponentService();
 		$names = [];
+		$editable = [];
 		foreach ( $component_service->listComponents() as $c ) {
 			$names[ (int) $c['id'] ] = (string) $c['name'];
+			// T-16 (0.17.28): hanya komponen potongan MANUAL yang
+			// boleh diubah lewat form ini — service menolak
+			// komponen otomatis/lembur, jadi merendernya editable
+			// membuat form selalu gagal pada kasus umum.
+			$editable[ (int) $c['id'] ] = (string) ( $c['kind'] ?? '' ) === 'potongan'
+				&& (string) ( $c['calc_type'] ?? '' ) === 'manual';
 		}
 		ob_start();
 		echo MoneyFormat::script();
@@ -339,7 +346,11 @@ class PayrollFrontend {
 					<label style="font-size:13px;">PPh21 (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="pph21_amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $item['pph21_amount'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Potongan Lain (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="other_deduction" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $item['other_deduction'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<?php foreach ( $item_components as $ic ) : ?>
+						<?php if ( ! empty( $editable[ (int) $ic['component_id'] ] ) ) : ?>
 						<label style="font-size:13px;"><?php echo esc_html( $names[ (int) $ic['component_id'] ] ?? ( 'Komponen #' . (int) $ic['component_id'] ) ); ?> (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="components[<?php echo esc_attr( (int) $ic['component_id'] ); ?>]" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $ic['amount'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<?php else : ?>
+						<div style="font-size:13px;"><?php echo esc_html( $names[ (int) $ic['component_id'] ] ?? ( 'Komponen #' . (int) $ic['component_id'] ) ); ?> (Rp, otomatis)<br><span style="display:block;padding:9px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;color:#475569;"><?php echo esc_html( MoneyFormat::rupiah( (int) ( $ic['amount'] ?? 0 ) ) ); ?></span></div>
+						<?php endif; ?>
 					<?php endforeach; ?>
 				</div>
 				<p style="margin:12px 0 0;"><button type="submit" class="sb-btn">Simpan Item</button></p>

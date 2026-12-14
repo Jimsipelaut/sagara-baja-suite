@@ -35,10 +35,68 @@ class UserRolesAdmin {
 
     public static function register(): void {
         add_filter( 'editable_roles', [ self::class, 'editable_roles' ] );
+        // T-17 (0.17.28): Owner memegang cap inti kelola pengguna
+        // tetapi tidak boleh menyentuh akun administrator WP.
+        add_filter( 'map_meta_cap', [ self::class, 'map_meta_cap' ], 10, 4 );
         add_action( 'show_user_profile', [ self::class, 'render_role_checkboxes' ] );
         add_action( 'edit_user_profile', [ self::class, 'render_role_checkboxes' ] );
         add_action( 'personal_options_update', [ self::class, 'handle_save_roles' ] );
         add_action( 'edit_user_profile_update', [ self::class, 'handle_save_roles' ] );
+    }
+
+    /** Meta-cap yang menyasar satu akun pengguna tertentu. */
+    public const USER_META_CAPS = [ 'edit_user', 'delete_user', 'promote_user', 'remove_user' ];
+
+    /**
+     * Keputusan murni T-17: aktor bukan administrator tidak
+     * boleh mengedit/menghapus/mempromosikan/mengeluarkan akun
+     * yang memegang peran administrator — cap inti Owner
+     * (edit_users dll.) tidak lagi bisa dipakai mengganti
+     * email/kata sandi atau menghapus administrator dan
+     * mengambil alih situs. Kelola pengguna biasa tidak berubah.
+     *
+     * @param string[] $caps         Cap hasil pemetaan inti.
+     * @param string[] $actor_roles  Peran aktor.
+     * @param string[] $target_roles Peran akun sasaran.
+     * @return string[]
+     */
+    public static function meta_cap_guard( array $caps, string $cap, array $actor_roles, array $target_roles ): array {
+        if ( ! in_array( $cap, self::USER_META_CAPS, true ) ) {
+            return $caps;
+        }
+        if ( in_array( 'administrator', $actor_roles, true ) ) {
+            return $caps;
+        }
+        if ( in_array( 'administrator', $target_roles, true ) ) {
+            return [ 'do_not_allow' ];
+        }
+        return $caps;
+    }
+
+    /**
+     * Filter map_meta_cap: terapkan meta_cap_guard() dengan
+     * peran aktor/sasaran dari WordPress.
+     *
+     * @param string[] $caps
+     * @param mixed    $user_id ID aktor.
+     * @param array    $args    Argumen meta-cap (args[0] = ID sasaran).
+     * @return string[]
+     */
+    public static function map_meta_cap( array $caps, string $cap, $user_id, array $args ): array {
+        if ( ! in_array( $cap, self::USER_META_CAPS, true ) || empty( $args[0] ) ) {
+            return $caps;
+        }
+        $actor  = function_exists( 'get_userdata' ) ? get_userdata( (int) $user_id ) : null;
+        $target = function_exists( 'get_userdata' ) ? get_userdata( (int) $args[0] ) : null;
+        if ( ! $actor || ! $target ) {
+            return $caps;
+        }
+        return self::meta_cap_guard(
+            $caps,
+            $cap,
+            is_array( $actor->roles ?? null ) ? $actor->roles : [],
+            is_array( $target->roles ?? null ) ? $target->roles : []
+        );
     }
 
     /**
@@ -52,13 +110,21 @@ class UserRolesAdmin {
         $out         = [];
 
         foreach ( Roles::assignable_role_keys() as $key ) {
-            if ( ! isset( $definitions[ $key ] ) ) {
+            if ( isset( $definitions[ $key ] ) ) {
+                $out[ $key ] = [
+                    'name'         => $definitions[ $key ]['label'],
+                    'capabilities' => $definitions[ $key ]['caps'],
+                ];
                 continue;
             }
-
+            // T-15 (0.17.28): jabatan kustom — label + cap dari
+            // peran WP yang dibuat master Jabatan.
+            $role = function_exists( 'get_role' ) ? get_role( $key ) : null;
             $out[ $key ] = [
-                'name'         => $definitions[ $key ]['label'],
-                'capabilities' => $definitions[ $key ]['caps'],
+                'name'         => Roles::role_label( $key ),
+                'capabilities' => $role && isset( $role->capabilities ) && is_array( $role->capabilities )
+                    ? $role->capabilities
+                    : [ 'read' => true ],
             ];
         }
 
@@ -87,12 +153,8 @@ class UserRolesAdmin {
         wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD );
 
         foreach ( $assignable as $key ) {
-            if ( ! isset( $definitions[ $key ] ) ) {
-                continue;
-            }
-
             $checked = in_array( $key, $held, true ) ? ' checked' : '';
-            echo '<label><input type="checkbox" name="' . esc_attr( self::FIELD ) . '[]" value="' . esc_attr( $key ) . '"' . $checked . ' /> ' . esc_html( $definitions[ $key ]['label'] ) . '</label><br />';
+            echo '<label><input type="checkbox" name="' . esc_attr( self::FIELD ) . '[]" value="' . esc_attr( $key ) . '"' . $checked . ' /> ' . esc_html( Roles::role_label( $key ) ) . '</label><br />';
         }
 
         echo '<p class="description">' . esc_html__( 'Satu akun boleh memegang beberapa peran. Daftar centang inilah yang berlaku saat profil disimpan — pilihan pada daftar peran bawaan WordPress di atas akan ditimpa oleh daftar ini.', 'sagara-baja-suite' ) . '</p>';
@@ -125,6 +187,15 @@ class UserRolesAdmin {
 
         if ( empty( $user->ID ) ) {
             return;
+        }
+
+        // T-17 (0.17.28): peran akun administrator tidak diubah
+        // lewat centang ini oleh aktor bukan administrator.
+        $actor = function_exists( 'get_userdata' ) ? get_userdata( get_current_user_id() ) : null;
+        $actor_roles = $actor && is_array( $actor->roles ?? null ) ? $actor->roles : [];
+        if ( in_array( 'administrator', is_array( $user->roles ) ? $user->roles : [], true )
+            && ! in_array( 'administrator', $actor_roles, true ) ) {
+            wp_die( 'Akun administrator WordPress tidak dapat diubah oleh peran Sagara Baja.' );
         }
 
         $assignable = Roles::assignable_role_keys();

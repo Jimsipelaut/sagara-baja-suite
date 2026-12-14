@@ -484,6 +484,11 @@ class EmployeeRepository {
 				null,
 				$this->current_user_id()
 			);
+			// T-18 (0.17.28): dinonaktifkan lewat form edit juga
+			// mencabut hak akun tertaut.
+			if ( $status_change[1] === 'Nonaktif' && $current ) {
+				$this->revokeLinkedAccountAccess( $current );
+			}
 		}
 
 		if ( $affected > 0 && $changes !== [] ) {
@@ -544,9 +549,48 @@ class EmployeeRepository {
 				null,
 				$this->current_user_id()
 			);
+			// T-18 (0.17.28): hak akun login tertaut dicabut.
+			$this->revokeLinkedAccountAccess( $current );
 		}
 		ChangeLog::note( 'hr', 'Karyawan ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
 		DataVersion::bump( 'hr' );
+	}
+
+	/**
+	 * Cabut hak akun login tertaut saat karyawan dinonaktifkan
+	 * (T-18 audit menyeluruh Naufal, 0.17.28): semua peran
+	 * Sagara Baja (termasuk jabatan kustom) dilepas dan sesi
+	 * login dihancurkan, tercatat di audit log. Akunnya sendiri
+	 * tidak dihapus; pengaktifan kembali TIDAK memulihkan peran
+	 * otomatis — Owner memberi peran lagi secara sadar.
+	 */
+	private function revokeLinkedAccountAccess( array $employee ): void {
+		$user_id = (int) ( $employee['user_id'] ?? 0 );
+		if ( $user_id <= 0 || ! class_exists( '\WP_User' ) ) {
+			return;
+		}
+		$user = new \WP_User( $user_id );
+		if ( empty( $user->ID ) ) {
+			return;
+		}
+		$held    = is_array( $user->roles ) ? $user->roles : [];
+		$revoked = array_values( array_intersect( $held, \SagaraBaja\Core\Auth\Roles::assignable_role_keys() ) );
+		foreach ( $revoked as $role ) {
+			$user->remove_role( $role );
+		}
+		if ( class_exists( '\WP_Session_Tokens' ) ) {
+			\WP_Session_Tokens::get_instance( $user_id )->destroy_all();
+		}
+		if ( $revoked !== [] ) {
+			AuditLogger::log(
+				'employee_account_roles_revoked',
+				'employee',
+				(string) ( $employee['employee_code'] ?? $employee['id'] ?? '' ),
+				[ 'user_id' => $user_id, 'roles' => $revoked ],
+				[ 'roles' => [], 'reason' => 'karyawan dinonaktifkan' ]
+			);
+			ChangeLog::note( 'hr', 'Peran login karyawan ' . (string) ( $employee['name'] ?? '' ) . ' dicabut karena dinonaktifkan (' . implode( ', ', $revoked ) . ').' );
+		}
 	}
 
 	/**

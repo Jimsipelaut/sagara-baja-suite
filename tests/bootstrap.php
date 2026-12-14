@@ -1326,6 +1326,12 @@ class MockWPDB extends wpdb {
             return isset( $this->tables[ $m[1] ] ) ? $m[1] : null;
         }
 
+        // COUNT(*) seluruh tabel tanpa WHERE (T-14, 0.17.28:
+        // penjaga seeder dummy di instalasi bertransaksi).
+        if ( preg_match( "/^SELECT COUNT\\(\\*\\) FROM [`]?wp_(sb_[a-z_]+)[`]?$/i", trim( $query ), $m ) ) {
+            return count( $this->tables[ 'wp_' . $m[1] ] ?? [] );
+        }
+
         // COUNT(*) generik dengan syarat kesetaraan sederhana (Fase 3 —
         // pagar MasterDataRepository: produk per satuan, konversi per satuan).
         if ( preg_match( "/SELECT COUNT\\(\\*\\) FROM [`]?wp_(sb_[a-z_]+)[`]? WHERE (.+)$/i", trim( $query ), $m ) ) {
