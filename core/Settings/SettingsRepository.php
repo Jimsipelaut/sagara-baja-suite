@@ -2,6 +2,7 @@
 namespace SagaraBaja\Core\Settings;
 
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -52,6 +53,13 @@ class SettingsRepository {
             'sb_payroll_overtime_multiplier' => 1.0,
             'sb_payroll_bpjs_enabled'        => 0,
             'sb_payroll_pph21_enabled'       => 0,
+            // Modal kas awal tetap (0.17.43): 0 = tidak ditetapkan,
+            // kasir mengisi sendiri tiap buka shift. > 0 = form Buka
+            // Shift menampilkan modal tetap toko dan total awal
+            // terisi nilai ini (kasir tetap bisa mengubahnya).
+            // Hanya Owner (sb_manage_settings) yang bisa mengubahnya
+            // lewat halaman Pengaturan.
+            'sb_fixed_opening_cash'          => 0,
             // Logo toko bawaan (file di repo: assets/images/logo.png).
             // Kosong = logo disembunyikan di semua tempat.
             'store_logo' => defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL . 'assets/images/logo.png' : '',
@@ -91,6 +99,7 @@ class SettingsRepository {
             'sb_attendance_open_time', 'sb_attendance_start_time', 'store_logo',
             'sb_payroll_overtime_divisor', 'sb_payroll_overtime_multiplier',
             'sb_payroll_bpjs_enabled', 'sb_payroll_pph21_enabled',
+            'sb_fixed_opening_cash',
         ];
         $preserved = array_diff_key( $current, array_flip( $known ) );
 
@@ -115,6 +124,12 @@ class SettingsRepository {
             'sb_payroll_overtime_multiplier' => self::clean_positive_float( $data['sb_payroll_overtime_multiplier'] ?? null, (float) ( $current['sb_payroll_overtime_multiplier'] ?? 1.0 ) ),
             'sb_payroll_bpjs_enabled'        => array_key_exists( 'sb_payroll_bpjs_enabled', $data ) ? ( ! empty( $data['sb_payroll_bpjs_enabled'] ) ? 1 : 0 ) : (int) ( $current['sb_payroll_bpjs_enabled'] ?? 0 ),
             'sb_payroll_pph21_enabled'       => array_key_exists( 'sb_payroll_pph21_enabled', $data ) ? ( ! empty( $data['sb_payroll_pph21_enabled'] ) ? 1 : 0 ) : (int) ( $current['sb_payroll_pph21_enabled'] ?? 0 ),
+            // Modal kas awal tetap: hanya berubah bila form memang
+            // mengirimnya; absen = dipertahankan. Negatif = 0
+            // (tidak ditetapkan). Terima format "Rp 2.000.000".
+            'sb_fixed_opening_cash'          => array_key_exists( 'sb_fixed_opening_cash', $data )
+                ? max( 0, MoneyFormat::parse_post_money( $data['sb_fixed_opening_cash'] ) )
+                : (int) ( $current['sb_fixed_opening_cash'] ?? 0 ),
         ];
 
         // Bump SESUDAH tulis berhasil (sebelumnya bump mendahului

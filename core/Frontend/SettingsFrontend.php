@@ -3,6 +3,7 @@ namespace SagaraBaja\Core\Frontend;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 
@@ -116,6 +117,7 @@ class SettingsFrontend {
 		}
 		$s = SettingsRepository::get_all();
 		ob_start();
+		echo MoneyFormat::script();
 		echo AppShell::head( 'Pengaturan Toko', self::page_url() );
 		?>
 		<?php if ( isset( $_GET['saved'] ) && sanitize_text_field( wp_unslash( $_GET['saved'] ) ) === '1' ) : ?><div class="sb-notice sb-notice-success">Pengaturan berhasil disimpan.</div><?php endif; ?>
@@ -191,6 +193,13 @@ class SettingsFrontend {
 					</label>
 				</div>
 				<span style="color:#64748b;font-size:12px;">Nilai BPJS/PPh 21 tetap diisi manual per item gaji (skema tarif menunggu Owner) — saklar ini hanya menandai potongannya dipakai. Jangan isi BPJS/PPh 21 di kolom dan komponen sekaligus; sistem menolak yang dobel.</span>
+			</fieldset>
+			<fieldset style="border:1px solid #e2e8f0;border-radius:8px;padding:14px;display:grid;gap:12px;">
+				<legend style="font-size:14px;font-weight:600;padding:0 6px;">Kasir / Shift</legend>
+				<label style="display:grid;gap:6px;font-size:14px;">Modal Kas Awal Tetap (Rp)
+					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sb_fixed_opening_cash" value="<?php echo esc_attr( 'Rp ' . number_format( (int) ( $s['sb_fixed_opening_cash'] ?? 0 ), 0, ',', '.' ) ); ?>" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
+					<span style="color:#64748b;font-size:12px;">Modal uang di laci yang sama tiap buka shift, mis. Rp 2.000.000. Form Buka Shift akan menampilkan modal tetap ini dan totalnya terisi otomatis — kasir tinggal menghitung isi laci per pecahan dan mencocokkannya. Isi Rp 0 bila modal tidak ditetapkan (kasir mengisi sendiri).</span>
+				</label>
 			</fieldset>
 			<p style="margin:4px 0 0;"><button type="submit" class="sb-btn sb-btn-primary">Simpan Pengaturan</button></p>
 		</form>

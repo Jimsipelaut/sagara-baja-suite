@@ -164,6 +164,8 @@ require_once __DIR__ . '/Core/AuditRendahBatchBTest.php';
 require_once __DIR__ . '/Core/AuditRendahBatchCTest.php';
 // 0.17.41 alur pembayaran sederhana (metode dicatat, tanpa gateway)
 require_once __DIR__ . '/Sales/PaymentFlowSimpleTest.php';
+// 0.17.43 hitung pecahan shift + kas awal tetap
+require_once __DIR__ . '/Sales/ShiftDenominationsTest.php';
 require_once __DIR__ . '/Payroll/PayrollReportServiceTest.php';
 
 // Fase 1 Dashboard Depan Test Suites (0.9.0)
@@ -275,6 +277,7 @@ $tests = [
     'AuditRendahBatchB'    => new \SagaraBaja\Tests\Core\AuditRendahBatchBTest(),
     'AuditRendahBatchC'    => new \SagaraBaja\Tests\Core\AuditRendahBatchCTest(),
     'PaymentFlowSimple'    => new \SagaraBaja\Tests\Sales\PaymentFlowSimpleTest(),
+    'ShiftDenominations'   => new \SagaraBaja\Tests\Sales\ShiftDenominationsTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
     'AuditT10T2T1'         => new \SagaraBaja\Tests\Core\AuditT10T2T1Test(),
