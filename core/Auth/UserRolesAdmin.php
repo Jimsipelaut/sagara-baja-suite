@@ -4,6 +4,7 @@ namespace SagaraBaja\Core\Auth;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -26,6 +27,19 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * tidak punya lagi input peran untuk diterapkan (edit_user() hanya
  * membaca peran bila $_POST['role'] ada). Hasil akhir = himpunan
  * yang dicentang, apa pun isi dropdown inti.
+ *
+ * Penjaga anti-fatal layar pengguna (0.17.46): temuan pemasangan
+ * staging 14 Des 2026 — pembuatan pengguna menampilkan galat
+ * kritis sesudah akun tersimpan. Di runtime VM (WP 7.2, PHP 8.1,
+ * tema bawaan, id_ID, instalasi segar dari ZIP, seed dummy)
+ * pembuatan 6 akun uji bersih 6/6, dan plugin tidak punya hook
+ * pembuatan pengguna; gejala yang sama persis hanya tereproduksi
+ * bila mailer hosting melempar Error saat notifikasi pengguna
+ * baru dikirim. Apa pun penyebab di hosting, hook layar pengguna
+ * plugin ini tidak boleh ikut menjatuhkan wp-admin: kegagalan
+ * tak terduga dicatat ke log dan dijawab dengan fallback aman
+ * (daftar peran/cap inti apa adanya, centang tidak dirender,
+ * simpan peran dibatalkan berpesan bersih).
  */
 class UserRolesAdmin {
 
@@ -83,6 +97,15 @@ class UserRolesAdmin {
      * @return string[]
      */
     public static function map_meta_cap( array $caps, string $cap, $user_id, array $args ): array {
+        try {
+            return static::map_meta_cap_inner( $caps, $cap, $user_id, $args );
+        } catch ( \Throwable $e ) {
+            SafeError::logThrowable( $e, 'Penjaga meta-cap pengguna gagal; cap inti dipakai apa adanya' );
+            return $caps;
+        }
+    }
+
+    protected static function map_meta_cap_inner( array $caps, string $cap, $user_id, array $args ): array {
         if ( ! in_array( $cap, self::USER_META_CAPS, true ) || empty( $args[0] ) ) {
             return $caps;
         }
@@ -106,6 +129,15 @@ class UserRolesAdmin {
      * pengguna baru (dropdown user-new.php).
      */
     public static function editable_roles( array $roles ): array {
+        try {
+            return static::build_editable_roles( $roles );
+        } catch ( \Throwable $e ) {
+            SafeError::logThrowable( $e, 'Daftar peran assignable gagal dibangun; daftar peran inti dipakai apa adanya' );
+            return $roles;
+        }
+    }
+
+    protected static function build_editable_roles( array $roles ): array {
         $definitions = Roles::get_role_definitions();
         $out         = [];
 
@@ -138,6 +170,17 @@ class UserRolesAdmin {
      * dicatat agar tidak hilang diam-diam.
      */
     public static function render_role_checkboxes( \WP_User $user ): void {
+        ob_start();
+        try {
+            static::render_role_checkboxes_inner( $user );
+            echo ob_get_clean();
+        } catch ( \Throwable $e ) {
+            ob_end_clean();
+            SafeError::logThrowable( $e, 'Centang peran pengguna gagal dirender; bagian peran dilewati' );
+        }
+    }
+
+    protected static function render_role_checkboxes_inner( \WP_User $user ): void {
         if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
             return;
         }
@@ -173,6 +216,20 @@ class UserRolesAdmin {
      * hasil centang sesudahnya.
      */
     public static function handle_save_roles( int $user_id ): void {
+        try {
+            static::handle_save_roles_inner( $user_id );
+        } catch ( \Throwable $e ) {
+            // wp_die() adalah alur kontrol yang disengaja (pesan
+            // bersih sudah dipilih di dalam), bukan kegagalan.
+            if ( false !== stripos( get_class( $e ), 'wp_die' ) || false !== stripos( get_class( $e ), 'wpdie' ) ) {
+                throw $e;
+            }
+            SafeError::logThrowable( $e, 'Simpan peran pengguna gagal tak terduga; perubahan peran dibatalkan' );
+            wp_die( 'Perubahan peran gagal disimpan. Coba lagi; bila berulang, periksa log server.' );
+        }
+    }
+
+    protected static function handle_save_roles_inner( int $user_id ): void {
         if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
             return;
         }

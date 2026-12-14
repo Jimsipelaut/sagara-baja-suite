@@ -19,6 +19,10 @@ class UserRolesAdminTest {
         $this->test_save_rejected_when_zero_roles();
         $this->test_save_rejected_when_removing_own_owner_role();
         $this->test_save_enforces_checked_set_after_core_dropdown();
+        $this->test_guard_editable_roles_fallback_saat_gagal();
+        $this->test_guard_map_meta_cap_fallback_saat_gagal();
+        $this->test_guard_render_tidak_fatal_saat_gagal();
+        $this->test_guard_simpan_gagal_berpesan_bersih();
 
         $GLOBALS['_mock_users'] = [];
     }
@@ -265,5 +269,62 @@ class UserRolesAdminTest {
         $this->reset_post();
 
         echo "  [PASS] test_save_enforces_checked_set_after_core_dropdown\n";
+    }
+
+    // ── Penjaga anti-fatal layar pengguna (0.17.46) ─────────────
+    // Temuan staging 14 Des 2026: pembuatan pengguna menampilkan
+    // galat kritis sesudah akun tersimpan. Hook layar pengguna
+    // plugin tidak boleh menjatuhkan wp-admin walau bagian
+    // dalamnya melempar Error tak terduga.
+
+    private function throwing_admin(): UserRolesAdmin {
+        return new class extends UserRolesAdmin {
+            protected static function build_editable_roles( array $roles ): array {
+                throw new \Error( 'simulasi gagal bangun peran' );
+            }
+            protected static function map_meta_cap_inner( array $caps, string $cap, $user_id, array $args ): array {
+                throw new \Error( 'simulasi gagal meta-cap' );
+            }
+            protected static function render_role_checkboxes_inner( \WP_User $user ): void {
+                echo 'keluaran sebagian';
+                throw new \Error( 'simulasi gagal render' );
+            }
+            protected static function handle_save_roles_inner( int $user_id ): void {
+                throw new \Error( 'simulasi gagal simpan peran' );
+            }
+        };
+    }
+
+    private function test_guard_editable_roles_fallback_saat_gagal(): void {
+        $admin = $this->throwing_admin();
+        $inti  = [ 'administrator' => [ 'name' => 'Administrator', 'capabilities' => [] ] ];
+        $out   = $admin::editable_roles( $inti );
+        assert( $out === $inti, 'Gagal: editable_roles yang gagal harus mengembalikan daftar peran inti apa adanya, bukan fatal.' );
+    }
+
+    private function test_guard_map_meta_cap_fallback_saat_gagal(): void {
+        $admin = $this->throwing_admin();
+        $out   = $admin::map_meta_cap( [ 'edit_users' ], 'edit_user', 1, [ 2 ] );
+        assert( $out === [ 'edit_users' ], 'Gagal: map_meta_cap yang gagal harus mengembalikan cap inti apa adanya, bukan fatal.' );
+    }
+
+    private function test_guard_render_tidak_fatal_saat_gagal(): void {
+        $admin = $this->throwing_admin();
+        ob_start();
+        $admin::render_role_checkboxes( new \WP_User( 2 ) );
+        $html = ob_get_clean();
+        assert( $html === '', 'Gagal: render centang yang gagal tidak boleh mengeluarkan keluaran sebagian maupun fatal.' );
+    }
+
+    private function test_guard_simpan_gagal_berpesan_bersih(): void {
+        $admin = $this->throwing_admin();
+        $pesan = '';
+        try {
+            $admin::handle_save_roles( 2 );
+        } catch ( \SB_Test_Wp_Die_Exception $e ) {
+            $pesan = $e->getMessage();
+        }
+        assert( false !== strpos( $pesan, 'Perubahan peran gagal disimpan' ), 'Gagal: simpan peran yang gagal tak terduga harus berujung wp_die berpesan bersih, bukan galat kritis.' );
+        assert( false === strpos( $pesan, 'simulasi gagal' ), 'Gagal: detail error mentah tidak boleh tampil ke pengguna.' );
     }
 }
