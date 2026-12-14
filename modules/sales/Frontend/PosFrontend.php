@@ -509,15 +509,21 @@ class PosFrontend {
 							<span id="txt-grandtotal" style="color:#38bdf8;">Rp 0</span>
 						</div>
 
-						<!-- Metode Bayar & Nominal Uang -->
-						<div style="display:flex;gap:10px;margin-bottom:12px;">
-							<select id="pos-payment-method" onchange="onPaymentMethodChange()" style="flex:1;padding:10px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:13px;font-weight:600;">
-								<option value="tunai">💵 Tunai (Cash)</option>
-								<option value="transfer">🏦 Transfer Bank</option>
-								<option value="qris">📱 QRIS</option>
-								<option value="kasbon">📝 Kasbon / Tempo</option>
-							</select>
-							<input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="inp-cash-paid" placeholder="Uang Diterima" oninput="formatMoneyInput(this); recalcTotals()" style="flex:1;padding:10px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:15px;font-weight:600;text-align:right;">
+						<!-- 0.17.41: cara bayar = 4 tombol besar, satu pilihan.
+						     Non-tunai cukup dicatat metodenya (tanpa payment
+						     gateway): kasir memastikan uang masuk, lalu selesai. -->
+						<div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">Pelanggan bayar pakai apa?</div>
+						<input type="hidden" id="pos-payment-method" value="tunai">
+						<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+							<button type="button" class="pos-method-btn" data-method="tunai" onclick="setPaymentMethod('tunai')" style="padding:14px 8px;background:#0b1120;border:2px solid #10b981;border-radius:10px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;">💵 Tunai</button>
+							<button type="button" class="pos-method-btn" data-method="transfer" onclick="setPaymentMethod('transfer')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">🏦 Transfer</button>
+							<button type="button" class="pos-method-btn" data-method="qris" onclick="setPaymentMethod('qris')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">📱 QRIS</button>
+							<button type="button" class="pos-method-btn" data-method="kasbon" onclick="setPaymentMethod('kasbon')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">📝 Kasbon / Tempo</button>
+						</div>
+						<div id="payment-hint" style="font-size:13px;color:#94a3b8;margin-bottom:12px;">Terima uang tunai dari pelanggan, lalu ketik jumlahnya di bawah.</div>
+						<div style="margin-bottom:12px;">
+							<label id="lbl-cash-paid" for="inp-cash-paid" style="display:block;font-size:13px;color:#94a3b8;margin-bottom:6px;">Uang diterima dari pelanggan</label>
+							<input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="inp-cash-paid" placeholder="Rp 0" oninput="formatMoneyInput(this); recalcTotals()" style="width:100%;box-sizing:border-box;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:18px;font-weight:700;text-align:right;">
 						</div>
 
 						<!-- Quick Cash Buttons -->
@@ -529,16 +535,16 @@ class PosFrontend {
 							<button type="button" onclick="setQuickCash(500000)" style="flex:1;padding:6px;background:#1e293b;color:#cbd5e1;border:none;border-radius:4px;font-size:11px;cursor:pointer;">500rb</button>
 						</div>
 
-						<!-- Kembalian -->
-						<div style="display:flex;justify-content:space-between;font-size:14px;color:#94a3b8;margin-bottom:16px;">
-							<span>Kembalian</span>
-							<span id="txt-change" style="color:#10b981;font-weight:700;font-size:15px;">Rp 0</span>
+						<!-- Kembalian / sisa piutang / lunas pas, sesuai metode -->
+						<div style="display:flex;justify-content:space-between;align-items:center;font-size:15px;color:#94a3b8;margin-bottom:16px;">
+							<span id="lbl-change">Kembalian</span>
+							<span id="txt-change" style="color:#10b981;font-weight:800;font-size:22px;">Rp 0</span>
 						</div>
 
 						<!-- Tombol Bayar & Proses -->
 						<button id="btn-submit-sale" onclick="submitSale()" style="width:100%;padding:14px;background:#10b981;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;">
 							<span>⚡</span>
-							<span id="btn-submit-text">BAYAR & CETAK STRUK</span>
+							<span id="btn-submit-text">SELESAI — CETAK NOTA</span>
 						</button>
 					</div>
 				</section>
@@ -978,40 +984,86 @@ class PosFrontend {
 			}
 
 			const method = document.getElementById('pos-payment-method').value;
-			const cashPaid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
+			const inp = document.getElementById('inp-cash-paid');
 			const changeTxt = document.getElementById('txt-change');
+			const changeLbl = document.getElementById('lbl-change');
 
-			if (method === 'tunai') {
-				const change = cashPaid - grandTotal;
-				if (cashPaid === 0) {
-					changeTxt.textContent = 'Rp 0';
-					changeTxt.style.color = '#94a3b8';
-				} else if (change >= 0) {
-					changeTxt.textContent = 'Rp ' + change.toLocaleString('id-ID');
-					changeTxt.style.color = '#10b981';
-				} else {
-					changeTxt.textContent = 'Kurang Rp ' + Math.abs(change).toLocaleString('id-ID');
-					changeTxt.style.color = '#ef4444';
-				}
-			} else {
-				changeTxt.textContent = 'Pas (Non-Tunai)';
+			// 0.17.41: transfer/QRIS nominalnya otomatis pas sebesar
+			// total — kasir tidak mengetik apa pun, cukup pastikan
+			// uangnya sudah masuk. Kotak nominal dikunci (readonly).
+			if (method === 'transfer' || method === 'qris') {
+				setMoneyInput(inp, grandTotal);
+				changeLbl.textContent = 'Status';
+				changeTxt.textContent = 'Lunas pas';
 				changeTxt.style.color = '#38bdf8';
+				return;
+			}
+
+			const cashPaid = parseRupiah(inp.value) || 0;
+			if (method === 'kasbon') {
+				// Kasbon: yang tampil sisa piutang, bukan kembalian.
+				changeLbl.textContent = 'Sisa piutang (tempo)';
+				changeTxt.textContent = 'Rp ' + Math.max(0, grandTotal - cashPaid).toLocaleString('id-ID');
+				changeTxt.style.color = '#f59e0b';
+				return;
+			}
+
+			changeLbl.textContent = 'Kembalian';
+			const change = cashPaid - grandTotal;
+			if (cashPaid === 0) {
+				changeTxt.textContent = 'Rp 0';
+				changeTxt.style.color = '#94a3b8';
+			} else if (change >= 0) {
+				changeTxt.textContent = 'Rp ' + change.toLocaleString('id-ID');
+				changeTxt.style.color = '#10b981';
+			} else {
+				changeTxt.textContent = 'Kurang Rp ' + Math.abs(change).toLocaleString('id-ID');
+				changeTxt.style.color = '#ef4444';
 			}
 		}
 
-		function onPaymentMethodChange() {
-			const method = document.getElementById('pos-payment-method').value;
-			const row = document.getElementById('quick-cash-row');
+		// 0.17.41: satu tombol metode = satu pilihan jelas. Teks
+		// petunjuk, label nominal, dan tombol selesai mengikuti
+		// metode supaya kasir tidak menebak langkah berikutnya.
+		function setPaymentMethod(method) {
+			document.getElementById('pos-payment-method').value = method;
+			document.querySelectorAll('.pos-method-btn').forEach(function (btn) {
+				const active = btn.getAttribute('data-method') === method;
+				btn.style.borderColor = active ? '#10b981' : '#334155';
+				btn.style.color = active ? '#fff' : '#cbd5e1';
+				btn.style.background = active ? '#064e3b' : '#0b1120';
+			});
 			const inp = document.getElementById('inp-cash-paid');
-
-			if (method !== 'tunai') {
-				row.style.opacity = '0.3';
-				row.style.pointerEvents = 'none';
-				inp.placeholder = 'Jumlah Transfer/Bayar';
+			const hint = document.getElementById('payment-hint');
+			const lbl = document.getElementById('lbl-cash-paid');
+			const quick = document.getElementById('quick-cash-row');
+			const submitTxt = document.getElementById('btn-submit-text');
+			if (method === 'transfer') {
+				hint.textContent = 'Minta pelanggan transfer sebesar total belanja. Sesudah uang masuk (cek mutasi), tekan tombol selesai di bawah — nominal sudah terisi pas, tidak perlu diketik.';
+				lbl.textContent = 'Jumlah dibayar (otomatis pas)';
+				inp.readOnly = true;
+				quick.style.display = 'none';
+				submitTxt.textContent = 'UANG SUDAH MASUK — SELESAI & CETAK NOTA';
+			} else if (method === 'qris') {
+				hint.textContent = 'Minta pelanggan scan QRIS sebesar total belanja. Sesudah pembayaran berhasil, tekan tombol selesai di bawah — nominal sudah terisi pas, tidak perlu diketik.';
+				lbl.textContent = 'Jumlah dibayar (otomatis pas)';
+				inp.readOnly = true;
+				quick.style.display = 'none';
+				submitTxt.textContent = 'QRIS SUDAH DIBAYAR — SELESAI & CETAK NOTA';
+			} else if (method === 'kasbon') {
+				hint.textContent = 'Pelanggan belum bayar penuh — sisanya jadi piutang/tempo dan ditagih kemudian. Bila ada uang muka, ketik jumlahnya; bila tidak ada, kosongkan saja.';
+				lbl.textContent = 'Uang muka sekarang (boleh kosong)';
+				inp.readOnly = false;
+				inp.value = '';
+				quick.style.display = 'none';
+				submitTxt.textContent = 'SIMPAN KASBON & CETAK NOTA';
 			} else {
-				row.style.opacity = '1';
-				row.style.pointerEvents = 'auto';
-				inp.placeholder = 'Uang Diterima';
+				hint.textContent = 'Terima uang tunai dari pelanggan, lalu ketik jumlahnya di bawah.';
+				lbl.textContent = 'Uang diterima dari pelanggan';
+				inp.readOnly = false;
+				inp.value = '';
+				quick.style.display = 'flex';
+				submitTxt.textContent = 'SELESAI — CETAK NOTA';
 			}
 			recalcTotals();
 		}
@@ -1108,27 +1160,28 @@ class PosFrontend {
 			const method = document.getElementById('pos-payment-method').value;
 			let paid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
 
-			// 0.17.11 (S1): hanya transfer/QRIS yang otomatis lunas bila
-			// nominal dikosongkan. Kasbon dibiarkan 0 — kasbon adalah
-			// piutang, bukan uang masuk; dokumen terbit sebagai 'terbit'
-			// dengan sisa penuh.
-			if ( ( method === 'transfer' || method === 'qris' ) && paid === 0 ) {
-				paid = grand; // default otomatis lunas untuk transfer / qris
+			// 0.17.41: transfer/QRIS selalu pas sebesar total (kotak
+			// nominal terkunci) — kasir tidak bisa salah ketik dan
+			// tidak ada lagi pesan error nominal sebagian. Aturan
+			// server 0.17.32 tetap sama persis.
+			if (method === 'transfer' || method === 'qris') {
+				paid = grand;
 			}
-			// 0.17.32 (SEDANG Tema 4): cermin aturan server —
-			// transfer/QRIS sebagian ditolak di sini juga agar kasir
-			// tidak menunggu error server; piutang lewat Kasbon atau
-			// tunai sebagian berkonfirmasi.
-			if ( ( method === 'transfer' || method === 'qris' ) && grand > 0 && paid !== grand ) {
-				SbNotify.show('Pembayaran transfer/QRIS wajib lunas penuh sesuai total belanja. Untuk piutang/tempo gunakan metode Kasbon.', { variant: 'error', title: 'Transfer/QRIS Wajib Lunas' });
+
+			// Kasbon dengan uang muka menutup total itu bukan kasbon
+			// — arahkan ke Tunai supaya uangnya tercatat masuk kas.
+			if (method === 'kasbon' && grand > 0 && paid >= grand) {
+				SbNotify.show('Uang muka sudah menutup total belanja. Pakai cara bayar Tunai saja supaya uangnya tercatat masuk kas.', { variant: 'error', title: 'Ini Bukan Kasbon' });
 				return;
 			}
 
 			if (method === 'tunai' && paid < grand) {
-				// 0.17.2: konfirmasi lewat modal terpusat SbConfirm (tengah
-				// layar, gaya aplikasi) — bukan dialog bawaan browser.
+				const sisa = grand - paid;
+				const pesan = paid === 0
+					? 'Uang diterima masih kosong. Simpan sebagai piutang/tempo sebesar Rp ' + sisa.toLocaleString('id-ID') + '?'
+					: 'Uang diterima kurang Rp ' + sisa.toLocaleString('id-ID') + ' dari total. Kekurangannya dicatat sebagai piutang/tempo. Lanjutkan?';
 				if (window.SbConfirm && window.SbConfirm.show) {
-					window.SbConfirm.show('Uang yang diterima kurang dari total belanja. Lanjutkan sebagai piutang/sebagian?').then(function (ok) {
+					window.SbConfirm.show(pesan).then(function (ok) {
 						if (ok) { proceedSale(disc, method, paid); }
 					});
 				} else {
@@ -1206,6 +1259,10 @@ class PosFrontend {
 						checkoutKey = null;
 						document.getElementById('inp-discount').value = 'Rp 0';
 						document.getElementById('inp-cash-paid').value = '';
+						// 0.17.41: pelanggan berikutnya mulai lagi dari
+						// Tunai — jangan sampai kasbon/transfer pelanggan
+						// sebelumnya terbawa tanpa disadari kasir.
+						setPaymentMethod('tunai');
 						renderCart();
 					};
 					if (window.SbNotify && window.SbNotify.show) {

@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Sales\Services;
 use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\PaymentMethod;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -200,6 +201,8 @@ class PdfInvoiceService {
 		// 0.17.11: status + "Sudah Dibayar" dihitung dari baris
 		// pembayaran (kasbon diabaikan), bukan dari paid_amount mentah.
 		$pay_status  = self::paymentStatus( $sale, $payments );
+		// 0.17.41: cara bayar tercetak di faktur (sebelumnya tidak ada).
+		$cara_bayar  = esc_html( PaymentMethod::summary( $payments ) );
 		$status_lbl  = esc_html( $pay_status['label'] );
 		$subtotal    = 'Rp ' . number_format( (int) $sale['subtotal'], 0, ',', '.' );
 		$grand_total = 'Rp ' . number_format( (int) $sale['grand_total'], 0, ',', '.' );
@@ -326,6 +329,7 @@ class PdfInvoiceService {
     <tr><td class='label'>Subtotal</td><td style='text-align:right'>{$subtotal}</td></tr>
     {$discount_row}
     <tr><td class='label' style='font-size:14px'>TOTAL</td><td style='text-align:right;font-size:14px'><strong>{$grand_total}</strong></td></tr>
+    <tr><td class='label'>Cara Bayar</td><td style='text-align:right'>{$cara_bayar}</td></tr>
     <tr><td class='label'>Sudah Dibayar</td><td style='text-align:right'>{$paid}</td></tr>
     <tr><td class='label'>Sisa Tagihan</td><td style='text-align:right'><strong>{$sisa}</strong></td></tr>
   </table>
@@ -388,10 +392,12 @@ class PdfInvoiceService {
 		}
 
 		// ── Pembayaran ─────────────────────────────────────────────────────
+		$cara_bayar    = esc_html( PaymentMethod::summary( $payments ) );
 		$payments_html = '';
 		foreach ( $payments as $p ) {
 			$pdate  = esc_html( date( 'd/m/Y H:i', strtotime( $p['payment_date'] ) ) );
-			$method = esc_html( strtoupper( $p['method'] ) );
+			$method = esc_html( PaymentMethod::label( (string) $p['method'] ) )
+				. ( $p['method'] === 'kasbon' ? ' (janji bayar — belum uang masuk)' : '' );
 			$amt    = 'Rp ' . number_format( (int) $p['amount'], 0, ',', '.' );
 			$payments_html .= "<tr><td>{$pdate}</td><td>{$method}</td><td style='text-align:right'>{$amt}</td></tr>";
 		}
@@ -485,6 +491,7 @@ class PdfInvoiceService {
   <tr><td class='label'>Subtotal</td><td style='text-align:right'>{$subtotal}</td></tr>
   <tr><td class='label'>Diskon Dokumen</td><td style='text-align:right'>- {$discount}</td></tr>
   <tr><td class='label' style='font-size:14px'>Total</td><td style='text-align:right;font-size:14px'><strong>{$grand_total}</strong></td></tr>
+  <tr><td class='label'>Cara Bayar</td><td style='text-align:right'>{$cara_bayar}</td></tr>
   <tr><td class='label'>Dibayar</td><td style='text-align:right'>{$paid}</td></tr>
   <tr><td class='label'>Sisa</td><td style='text-align:right'>{$sisa}</td></tr>
 </table>
@@ -492,7 +499,7 @@ class PdfInvoiceService {
 " . ( $payments_html ? "
 <h3 style='margin-top:20px'>Riwayat Pembayaran</h3>
 <table>
-  <thead><tr><th>Tanggal</th><th>Metode</th><th>Jumlah</th></tr></thead>
+  <thead><tr><th>Tanggal</th><th>Cara Bayar</th><th>Jumlah</th></tr></thead>
   <tbody>{$payments_html}</tbody>
 </table>" : '' ) . "
 

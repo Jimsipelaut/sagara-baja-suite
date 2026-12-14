@@ -6,6 +6,7 @@ use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\PaymentMethod;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -117,10 +118,21 @@ class SalesFrontend {
 	 */
 	public static function list_sales( int $limit = 100 ): array {
 		global $wpdb;
-		return (array) $wpdb->get_results(
+		$sales = (array) $wpdb->get_results(
 			$wpdb->prepare( "SELECT id, doc_number, invoice_type, sale_date, customer_id, warehouse_id, shift_id, cashier_user_id, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, void_reason, notes, created_at, updated_at FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT %d", $limit ),
 			ARRAY_A
 		);
+		// 0.17.41: cara bayar terlihat langsung di daftar penjualan
+		// (Tunai/Transfer/QRIS/Kasbon) tanpa membuka detail.
+		foreach ( $sales as &$sale ) {
+			$payments = (array) $wpdb->get_results(
+				$wpdb->prepare( "SELECT method FROM {$wpdb->prefix}sb_payments WHERE sale_id = %d ORDER BY payment_date ASC", (int) $sale['id'] ),
+				ARRAY_A
+			);
+			$sale['payment_methods'] = PaymentMethod::summary( $payments );
+		}
+		unset( $sale );
+		return $sales;
 	}
 
 	// ── Render ───────────────────────────────────────────────────────────────
@@ -230,7 +242,7 @@ class SalesFrontend {
 		<div class="sb-table-wrap">
 			<table>
 				<thead><tr>
-					<th>No. Dokumen</th><th>Jenis</th><th>Tanggal</th><th>Pelanggan</th><th>Total</th><th>Status</th><th>Aksi</th>
+					<th>No. Dokumen</th><th>Jenis</th><th>Tanggal</th><th>Pelanggan</th><th>Total</th><th>Cara Bayar</th><th>Status</th><th>Aksi</th>
 				</tr></thead>
 				<tbody>
 				<?php foreach ( $sales as $s ) : ?>
@@ -241,13 +253,14 @@ class SalesFrontend {
 						<td><?php echo esc_html( $s['sale_date'] ); ?></td>
 						<td><?php echo esc_html( $s['customer_id'] ? ( $customer[ (int) $s['customer_id'] ] ?? ( 'ID#' . $s['customer_id'] ) ) : 'Umum' ); ?></td>
 						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $s['grand_total'], 0, ',', '.' ) ); ?></td>
+						<td><?php echo esc_html( $s['payment_methods'] ?? '—' ); ?></td>
 						<td><?php echo esc_html( $s['status'] ); ?></td>
 						<td style="white-space:nowrap;"><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak</a>
 						<?php if ( in_array( $s['status'], [ 'terbit', 'lunas' ], true ) ) : ?> | <a href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Surat Jalan</a><?php endif; ?>
 						</td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $sales ) : ?><tr><td colspan="7" style="padding:20px;text-align:center;color:#64748b;">Belum ada penjualan.</td></tr><?php endif; ?>
+				<?php if ( ! $sales ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada penjualan.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -335,7 +348,7 @@ class SalesFrontend {
 			<h3>Pembayaran</h3>
 			<div class="sb-card sb-section" style="padding-top:6px;padding-bottom:6px;">
 				<?php foreach ( $payments as $p ) : ?>
-					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><?php echo esc_html( $p['method'] ); ?> — Rp <?php echo esc_html( number_format( (int) $p['amount'], 0, ',', '.' ) ); ?> <span style="color:#64748b;">(<?php echo esc_html( $p['created_at'] ?? '' ); ?>)</span></p>
+					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( PaymentMethod::label( (string) $p['method'] ) ); ?></strong> — Rp <?php echo esc_html( number_format( (int) $p['amount'], 0, ',', '.' ) ); ?><?php echo $p['method'] === 'kasbon' ? ' <span style="color:#b45309;">(janji bayar — belum uang masuk)</span>' : ''; ?> <span style="color:#64748b;">(<?php echo esc_html( $p['created_at'] ?? '' ); ?>)</span></p>
 				<?php endforeach; ?>
 			</div>
 		<?php endif; ?>
@@ -350,8 +363,8 @@ class SalesFrontend {
 				<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Jumlah Bayar (Rp) — sisa tagihan Rp <?php echo esc_html( number_format( $outstanding, 0, ',', '.' ) ); ?><br>
 					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( $outstanding ) ); ?>" required style="width:100%;"></label>
-				<label style="font-size:13px;display:block;margin-bottom:10px;">Metode<br>
-					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option><option value="kasbon">Kasbon / Tempo (janji bayar — bukan uang masuk)</option></select></label>
+				<label style="font-size:13px;display:block;margin-bottom:10px;">Dibayar pakai apa?<br>
+					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option><option value="kasbon">Kasbon / Tempo — catat janji bayar saja (bukan uang masuk, sisa tidak berkurang)</option></select></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Referensi<br>
 					<input type="text" name="reference" style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:12px;">Catatan<br>
