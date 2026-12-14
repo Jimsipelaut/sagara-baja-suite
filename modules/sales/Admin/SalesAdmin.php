@@ -21,6 +21,10 @@ use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
+
 /**
  * SalesAdmin
  *

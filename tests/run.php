@@ -156,6 +156,8 @@ require_once __DIR__ . '/Payroll/AuditSedangTema7Test.php';
 require_once __DIR__ . '/Core/AuditSedangTema8Test.php';
 // 0.17.37 SEDANG Tema 9: escape POS, total berskala, kas shift negatif
 require_once __DIR__ . '/Frontend/AuditSedangTema9Test.php';
+// 0.17.38 RENDAH Batch A: guard ABSPATH, cookie aman, cap mati
+require_once __DIR__ . '/Core/AuditRendahBatchATest.php';
 require_once __DIR__ . '/Payroll/PayrollReportServiceTest.php';
 
 // Fase 1 Dashboard Depan Test Suites (0.9.0)
@@ -263,6 +265,7 @@ $tests = [
     'AuditSedangTema7'     => new \SagaraBaja\Tests\Payroll\AuditSedangTema7Test(),
     'AuditSedangTema8'     => new \SagaraBaja\Tests\Core\AuditSedangTema8Test(),
     'AuditSedangTema9'     => new \SagaraBaja\Tests\Frontend\AuditSedangTema9Test(),
+    'AuditRendahBatchA'    => new \SagaraBaja\Tests\Core\AuditRendahBatchATest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
     'AuditT10T2T1'         => new \SagaraBaja\Tests\Core\AuditT10T2T1Test(),

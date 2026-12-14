@@ -5,6 +5,10 @@ use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
+
 /**
  * PdfInvoiceService
  *

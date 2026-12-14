@@ -340,9 +340,21 @@ class AttendanceAdmin {
 		$token = isset( $_COOKIE[ ScanService::COOKIE_NAME ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ ScanService::COOKIE_NAME ] ) ) : '';
 		if ( $token === '' ) {
 			$token = ScanService::newDeviceToken();
-			setcookie( ScanService::COOKIE_NAME, $token, time() + ( defined( 'YEAR_IN_SECONDS' ) ? YEAR_IN_SECONDS : 31536000 ), defined( 'COOKIEPATH' ) ? COOKIEPATH : '/' );
-			$_COOKIE[ ScanService::COOKIE_NAME ] = $token;
 		}
+		// RENDAH Batch A (0.17.38): cookie token perangkat aman —
+		// HttpOnly (tidak ada JS yang membacanya; hanya handler ini),
+		// SameSite=Lax (form scan same-site), Secure bila situs
+		// HTTPS. Diterbitkan ulang tiap scan dengan token yang sama
+		// supaya cookie lama tanpa flag ikut naik kelas dan masa
+		// berlakunya diperpanjang selama perangkat aktif dipakai.
+		setcookie( ScanService::COOKIE_NAME, $token, [
+			'expires'  => time() + ( defined( 'YEAR_IN_SECONDS' ) ? YEAR_IN_SECONDS : 31536000 ),
+			'path'     => defined( 'COOKIEPATH' ) ? COOKIEPATH : '/',
+			'secure'   => function_exists( 'is_ssl' ) ? is_ssl() : false,
+			'httponly' => true,
+			'samesite' => 'Lax',
+		] );
+		$_COOKIE[ ScanService::COOKIE_NAME ] = $token;
 
 		$service = new ScanService();
 		try {

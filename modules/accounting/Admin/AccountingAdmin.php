@@ -10,6 +10,10 @@ use SagaraBaja\Modules\Accounting\Services\PayablePaymentService;
 use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
 
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
+
 /**
  * AccountingAdmin
  *

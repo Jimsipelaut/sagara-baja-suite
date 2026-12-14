@@ -12,6 +12,10 @@ use SagaraBaja\Modules\Purchasing\Services\SupplierPaymentService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
+
 /**
  * PurchasingAdmin
  *
