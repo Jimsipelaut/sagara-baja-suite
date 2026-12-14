@@ -129,6 +129,8 @@ require_once __DIR__ . '/HR/EmployeeSeederTest.php';
 require_once __DIR__ . '/HR/EmployeeDocumentRepositoryTest.php';
 require_once __DIR__ . '/HR/OrgChartTest.php';
 require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
+// 0.17.31 SEDANG Tema 3: bypass gaji sendiri unlink/relink ditutup
+require_once __DIR__ . '/HR/AuditSedangTema3Test.php';
 
 // Sprint 5 Attendance Test Suites
 require_once __DIR__ . '/Attendance/AttendanceServiceTest.php';
@@ -234,6 +236,7 @@ $tests = [
     'EmployeeSeeder'             => new \SagaraBaja\Tests\Hr\EmployeeSeederTest(),
     'EmployeeDocumentRepository' => new \SagaraBaja\Tests\Hr\EmployeeDocumentRepositoryTest(),
     'EmployeeHistory'            => new \SagaraBaja\Tests\Hr\EmployeeHistoryTest(),
+    'AuditSedangTema3'           => new \SagaraBaja\Tests\Hr\AuditSedangTema3Test(),
     'OrgChart'                   => new \SagaraBaja\Tests\Hr\OrgChartTest(),
     'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
     'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),

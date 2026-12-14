@@ -216,7 +216,7 @@ class PayrollService {
 			'employee',
 			(string) ( $employee['employee_code'] ?? $employeeId ),
 			[ 'base_salary' => (int) ( $employee['base_salary'] ?? 0 ) ],
-			[ 'base_salary' => $amount ]
+			[ 'base_salary' => $amount, 'changed_by' => function_exists( 'get_current_user_id' ) ? get_current_user_id() : 0 ]
 		);
 		ChangeLog::note( 'payroll', 'Gaji pokok ' . (string) ( $employee['name'] ?? 'karyawan' ) . ' diatur ke ' . MoneyFormat::rupiah( $amount ) . '.' );
 		DataVersion::bump( 'payroll' );

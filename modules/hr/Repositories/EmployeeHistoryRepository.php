@@ -24,6 +24,9 @@ class EmployeeHistoryRepository {
 	public const EVENT_STATUS_CHANGED  = 'status_diubah';
 	public const EVENT_DOCUMENT_ADDED  = 'dokumen_diupload';
 	public const EVENT_DOCUMENT_REMOVED = 'dokumen_dihapus';
+	// SEDANG Tema 3 (0.17.31): tautan akun login diubah — jejak
+	// ini yang menutup bypass gaji sendiri lewat unlink/relink.
+	public const EVENT_ACCOUNT_LINK_CHANGED = 'akun_login_diubah';
 
 	public const EVENTS = [
 		self::EVENT_CREATED,
@@ -32,6 +35,7 @@ class EmployeeHistoryRepository {
 		self::EVENT_STATUS_CHANGED,
 		self::EVENT_DOCUMENT_ADDED,
 		self::EVENT_DOCUMENT_REMOVED,
+		self::EVENT_ACCOUNT_LINK_CHANGED,
 	];
 
 	private \wpdb $wpdb;
@@ -117,6 +121,7 @@ class EmployeeHistoryRepository {
 			self::EVENT_STATUS_CHANGED  => 'Status diubah',
 			self::EVENT_DOCUMENT_ADDED  => 'Dokumen diunggah',
 			self::EVENT_DOCUMENT_REMOVED => 'Dokumen dihapus',
+			self::EVENT_ACCOUNT_LINK_CHANGED => 'Akun login diubah',
 			default                      => $event,
 		};
 	}
