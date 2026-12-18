@@ -165,6 +165,22 @@ sagara-baja-suite/
 
 ---
 
+## Hosting terpasang (staging & live)
+
+Sejak 14 Des 2026 plugin terpasang di hosting (Jagoan Hosting):
+
+- **Live:** https://sagarabaja.com — company profile publik (tema `sagara-baja-compro`),
+  aplikasi hanya login, data bersih. Menu **WP Staging** di wp-admin live membuka staging.
+- **Staging:** https://staging.sagarabaja.com — data dummy + akun uji per peran,
+  label merah STAGING. Uji semua rilis di sini dulu; live hanya sesudah persetujuan user.
+- **Email wajib SMTP:** hosting menonaktifkan `mail()` PHP (membuat galat kritis saat
+  membuat pengguna dengan notifikasi email). Pasang FluentSMTP dengan mailbox
+  `noreply@sagarabaja.com` (`mail.sagarabaja.com:465` SSL) sebelum membuat akun.
+- **Halaman depan live:** aktivasi plugin menyetel Dashboard sebagai halaman depan.
+  Sesudah aktivasi/reaktivasi di live, kembalikan Pengaturan → Membaca → **Beranda**.
+- **Migrasi hanya saat aktivasi:** update file saja tidak menjalankan migrasi baru —
+  nonaktifkan lalu aktifkan lagi plugin sekali sesudah update bermigrasi.
+
 ## Troubleshooting
 
 ### Halaman POS menampilkan "Buka Shift" tapi produk tidak muncul setelah shift dibuka
