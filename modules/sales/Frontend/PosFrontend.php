@@ -1278,13 +1278,12 @@ class PosFrontend {
 				txt.textContent = 'BAYAR & CETAK STRUK';
 
 				if (res && res.success) {
-					// Cetak struk otomatis — dipanggil DULU sebelum pop-up
-					// agar modal SbNotify tidak memblokir dialog cetak.
-					printReceipt(res.data.sale_id);
-
-					// Reset keranjang setelah kasir menekan OK (dialog lama
-					// lama memblokir sampai OK ditekan; .then() menjaga
-					// urutan yang sama).
+					// B3 (uji staging 18 Des 2026): keranjang dibersihkan
+					// LANGSUNG begitu transaksi berhasil — dulu reset
+					// menunggu OK dialog, dan bila dialog cetak/modal
+					// macet keranjang lama tertinggal sampai muat ulang
+					// (risiko transaksi dobel). Cetak nota otomatis
+					// sesudah reset, dialog sukses terakhir.
 					const resetAfterSale = function () {
 						cart = [];
 						// K5: transaksi diakui kasir (OK) — keranjang
@@ -1298,6 +1297,8 @@ class PosFrontend {
 						setPaymentMethod('tunai');
 						renderCart();
 					};
+					resetAfterSale();
+					printReceipt(res.data.sale_id);
 					if (window.SbNotify && window.SbNotify.show) {
 						window.SbNotify.show('Transaksi berhasil diterbitkan.', {
 							variant: 'success',
@@ -1306,9 +1307,7 @@ class PosFrontend {
 								'No. Dokumen: ' + res.data.doc_number,
 								'Total: Rp ' + Number(res.data.grand_total).toLocaleString('id-ID')
 							]
-						}).then(resetAfterSale);
-					} else {
-						resetAfterSale();
+						});
 					}
 				} else {
 					SbNotify.show('Transaksi Gagal: ' + (res?.data?.message || 'Terjadi kesalahan sistem.'), { variant: 'error', title: 'Transaksi Gagal' });
@@ -1355,10 +1354,19 @@ class PosFrontend {
 			.then(r => r.json())
 			.then(res => {
 				if (res.success) {
-					// Muat ulang setelah kasir menekan OK (dialog lama
-					// memblokir sampai OK ditekan; .then() menjaga urutan).
+					// B5: tampilkan ringkasan kas + selisih sebelum muat ulang.
+					const sm = res.data && res.data.summary ? res.data.summary : null;
+					const rp = function (n) { return 'Rp ' + Number(n || 0).toLocaleString('id-ID'); };
+					const lines = sm ? [
+						'Modal awal: ' + rp(sm.opening_cash),
+						'Tunai masuk: ' + rp(sm.cash_sales),
+						'Refund tunai: ' + rp(sm.cash_refunds),
+						'Kas seharusnya: ' + rp(sm.expected_cash),
+						'Kas fisik akhir: ' + rp(sm.closing_cash),
+						'Selisih: ' + (sm.difference === 0 ? 'Rp 0 (pas)' : (sm.difference < 0 ? 'kurang ' + rp(-sm.difference) : 'lebih ' + rp(sm.difference)))
+					] : [];
 					if (window.SbNotify && window.SbNotify.show) {
-						window.SbNotify.show('Shift berhasil ditutup.', { variant: 'success', title: 'Shift Ditutup' }).then(function () { window.location.reload(); });
+						window.SbNotify.show('Shift berhasil ditutup.', { variant: 'success', title: 'Shift Ditutup', lines: lines }).then(function () { window.location.reload(); });
 					} else {
 						window.location.reload();
 					}
@@ -1420,8 +1428,9 @@ class PosFrontend {
 		// Respons sukses dikirim SETELAH try/catch (lihat ajaxOpenShift):
 		// wp_send_json_success() di dalam try akan ditangkap catch dan
 		// dibungkus lagi jadi respons error di harness tes.
+		$summary = null;
 		try {
-			$shift_service->close(
+			$summary = $shift_service->close(
 				$shift_id,
 				$closing_cash,
 				$notes,
@@ -1432,7 +1441,7 @@ class PosFrontend {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
 
-		wp_send_json_success();
+		wp_send_json_success( [ 'summary' => $summary ] );
 	}
 
 	/**

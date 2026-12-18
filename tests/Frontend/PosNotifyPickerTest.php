@@ -65,8 +65,10 @@ class PosNotifyPickerTest {
         $notify_at = strpos( $body, 'SbNotify.show' );
         assert( $print_at !== false && $notify_at !== false, 'Checkout sukses harus memanggil printReceipt dan SbNotify.' );
         assert( $print_at < $notify_at, 'Checkout harus memanggil printReceipt() SEBELUM SbNotify.show() agar modal tidak memblokir dialog cetak.' );
-        // Reset keranjang dirangkai setelah OK ditekan, seperti alert() lama.
-        assert( str_contains( $body, '}).then(resetAfterSale)' ), 'Reset keranjang harus dirangkai di .then() SbNotify checkout.' );
+        // B3 (0.17.48): keranjang dibersihkan langsung saat sukses,
+        // tidak menunggu OK dialog (dialog macet = keranjang tertinggal).
+        assert( str_contains( $body, 'resetAfterSale();' ), 'Reset keranjang harus langsung saat checkout sukses.' );
+        assert( ! str_contains( $body, '}).then(resetAfterSale)' ), 'Reset keranjang tidak boleh menunggu OK dialog.' );
         echo "  [PASS] test_checkout_prints_before_notify\n";
     }
 

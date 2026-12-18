@@ -2449,6 +2449,15 @@ class MockWPDB extends wpdb {
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
+        // Penjualan per shift (ShiftService::summaryFor, B5 0.17.48)
+        if ( preg_match( "/FROM [`]?wp_sb_sales[`]? WHERE shift_id = (\d+)/i", $query, $m ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_sales'] as $sale ) {
+                if ( (int) ( $sale['shift_id'] ?? 0 ) === (int) $m[1] ) { $rows[] = $sale; }
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
         // Daftar penjualan terbaru dulu (SalesFrontend::list_sales /
         // pola SalesAdmin::pageSaleList)
         if ( preg_match( "/FROM [`]?wp_sb_sales[`]? ORDER BY created_at DESC/i", $query, $m ) ) {

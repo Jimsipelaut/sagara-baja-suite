@@ -6,8 +6,10 @@ use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Core\Helpers\WarehouseGuard;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -110,7 +112,7 @@ class ShiftService {
 	 * @throws \RuntimeException jika shift tidak ditemukan, sudah
 	 *         ditutup, atau penutup bukan pemilik shift.
 	 */
-	public function close( int $shift_id, int $closing_cash, string $notes = '', int $actor_user_id = 0, bool $can_close_others = false ): void {
+	public function close( int $shift_id, int $closing_cash, string $notes = '', int $actor_user_id = 0, bool $can_close_others = false ): array {
 		if ( $closing_cash < 0 ) {
 			throw new \InvalidArgumentException( 'Uang tunai fisik akhir shift tidak boleh negatif.' );
 		}
@@ -138,6 +140,14 @@ class ShiftService {
 			}
 
 			$closed_at = current_time( 'mysql' );
+			// B5 (uji staging 18 Des 2026): hitung kas yang seharusnya
+			// ada di laci SEBELUM status berubah — modal awal +
+			// pembayaran tunai penjualan shift ini − refund tunai
+			// retur atas penjualan shift ini. Selisih = fisik −
+			// seharusnya; ditampilkan ke kasir, masuk audit, dan
+			// dijurnal ke Kas vs Beban Operasional (5103) supaya
+			// laporan kas-bank mencerminkan uang fisik.
+			$summary = $this->summaryFor( $shift, $closing_cash );
 			WriteGuard::mustAffect(
 				$this->wpdb->update( $this->table, [
 					'status'       => 'closed',
@@ -163,14 +173,39 @@ class ShiftService {
 					'status'          => 'open',
 				],
 				[
-					'closed_by'    => $actor_user_id,
-					'closing_cash' => $closing_cash,
-					'closed_at'    => $closed_at,
-					'status'       => 'closed',
+					'closed_by'     => $actor_user_id,
+					'closing_cash'  => $closing_cash,
+					'expected_cash' => $summary['expected_cash'],
+					'difference'    => $summary['difference'],
+					'closed_at'     => $closed_at,
+					'status'        => 'closed',
 				]
 			);
 			if ( $audit_id === false ) {
 				throw new \RuntimeException( 'Gagal mencatat audit penutupan shift.' );
+			}
+
+			$journal = new JournalService( $this->wpdb, new NumberingService( $this->wpdb ) );
+			if ( $summary['difference'] !== 0
+				&& $journal->getAccountByCode( '1101' ) !== null
+				&& $journal->getAccountByCode( '5103' ) !== null ) {
+				$diff    = $summary['difference'];
+				$journal->post(
+					'shift_close',
+					$shift_id,
+					substr( $closed_at, 0, 10 ),
+					$diff < 0
+						? [
+							[ 'account_code' => '5103', 'debit' => -$diff, 'credit' => 0 ],
+							[ 'account_code' => '1101', 'debit' => 0, 'credit' => -$diff ],
+						]
+						: [
+							[ 'account_code' => '1101', 'debit' => $diff, 'credit' => 0 ],
+							[ 'account_code' => '5103', 'debit' => 0, 'credit' => $diff ],
+						],
+					'Selisih kas tutup shift #' . $shift_id . ' (' . ( $diff < 0 ? 'kurang' : 'lebih' ) . ')',
+					$actor_user_id
+				);
 			}
 
 			Transaction::commit( $this->wpdb );
@@ -181,6 +216,89 @@ class ShiftService {
 		// Sesudah commit: penutupan yang gagal/rollback tidak bump.
 		ChangeLog::note( 'sales', 'Shift kasir ditutup.' );
 		DataVersion::bump( 'sales' );
+		return $summary;
+	}
+
+	/**
+	 * Ringkasan kas satu shift (B5): modal awal, tunai masuk dari
+	 * penjualan shift ini, refund tunai retur, kas seharusnya,
+	 * kas fisik akhir, dan selisihnya. Untuk shift terbuka,
+	 * closing/difference memakai $closing_cash bila diberikan.
+	 *
+	 * @return array{shift_id:int, opening_cash:int, cash_sales:int, cash_refunds:int, expected_cash:int, closing_cash:?int, difference:?int}
+	 */
+	public function summary( int $shift_id, ?int $closing_cash = null ): array {
+		$shift = $this->find( $shift_id );
+		if ( ! $shift ) {
+			throw new \RuntimeException( "Shift ID {$shift_id} tidak ditemukan." );
+		}
+		return $this->summaryFor( $shift, $closing_cash ?? ( isset( $shift['closing_cash'] ) && $shift['closing_cash'] !== null ? (int) $shift['closing_cash'] : null ) );
+	}
+
+	/** Riwayat shift terakhir (terbaru dulu) untuk halaman Shift Kasir. */
+	public function history( int $limit = 50 ): array {
+		$rows = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare( "SELECT * FROM {$this->table} ORDER BY id DESC LIMIT %d", max( 1, $limit ) ),
+			ARRAY_A
+		);
+		foreach ( $rows as &$row ) {
+			$row['summary'] = $this->summaryFor( $row, isset( $row['closing_cash'] ) && $row['closing_cash'] !== null ? (int) $row['closing_cash'] : null );
+		}
+		unset( $row );
+		return $rows;
+	}
+
+	private function summaryFor( array $shift, ?int $closing_cash ): array {
+		$shift_id = (int) $shift['id'];
+		$sales    = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT * FROM {$this->wpdb->prefix}sb_sales WHERE shift_id = %d",
+				$shift_id
+			),
+			ARRAY_A
+		);
+		$cash_sales   = 0;
+		$cash_refunds = 0;
+		foreach ( $sales as $sale ) {
+			if ( ( $sale['status'] ?? '' ) === 'batal' ) {
+				continue;
+			}
+			$payments = (array) $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					"SELECT * FROM {$this->wpdb->prefix}sb_payments WHERE sale_id = %d",
+					(int) $sale['id']
+				),
+				ARRAY_A
+			);
+			foreach ( $payments as $payment ) {
+				if ( ( $payment['method'] ?? '' ) === 'tunai' ) {
+					$cash_sales += (int) $payment['amount'];
+				}
+			}
+			$returns = (array) $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					"SELECT * FROM {$this->wpdb->prefix}sb_sale_returns WHERE sale_id = %d ORDER BY id DESC",
+					(int) $sale['id']
+				),
+				ARRAY_A
+			);
+			foreach ( $returns as $return ) {
+				if ( ( $return['status'] ?? '' ) === 'selesai' && ( $return['refund_method'] ?? '' ) === 'tunai' ) {
+					$cash_refunds += (int) $return['refund_cash_amount'];
+				}
+			}
+		}
+		$opening  = (int) ( $shift['opening_cash'] ?? 0 );
+		$expected = $opening + $cash_sales - $cash_refunds;
+		return [
+			'shift_id'      => $shift_id,
+			'opening_cash'  => $opening,
+			'cash_sales'    => $cash_sales,
+			'cash_refunds'  => $cash_refunds,
+			'expected_cash' => $expected,
+			'closing_cash'  => $closing_cash,
+			'difference'    => $closing_cash !== null ? $closing_cash - $expected : null,
+		];
 	}
 
 	/**

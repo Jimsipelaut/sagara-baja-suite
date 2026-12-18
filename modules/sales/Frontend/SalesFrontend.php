@@ -373,6 +373,17 @@ class SalesFrontend {
 			</form>
 		<?php endif; ?>
 
+		<?php // B4 (uji staging 18 Des 2026): bagian Void selalu terlihat.
+		// 'terbit' bisa di-void langsung; 'lunas' tidak (aturan lama:
+		// koreksinya nota retur) — dijelaskan di sini. ?>
+		<h3>Void Penjualan</h3>
+		<?php if ( $sale['status'] === 'lunas' ) : ?>
+			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah <strong>lunas</strong>, jadi tidak bisa di-void langsung. Bila barang kembali atau ada kesalahan, buat <strong>nota retur</strong> dari wp-admin → Retur Penjualan — stok dan uangnya terkoreksi lewat retur.</p></div>
+		<?php elseif ( $sale['status'] === 'batal' ) : ?>
+			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah dibatalkan (void)<?php echo ! empty( $sale['void_reason'] ) ? ' — alasan: ' . esc_html( $sale['void_reason'] ) : ''; ?>.</p></div>
+		<?php elseif ( $sale['status'] === 'diretur' ) : ?>
+			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah diretur penuh, jadi tidak bisa di-void. Bila returnya yang salah, batalkan nota returnya.</p></div>
+		<?php endif; ?>
 		<?php if ( $can_process && $sale['status'] === 'terbit' ) : ?>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan (void) penjualan ini? Stok akan dikembalikan." class="sb-card sb-section" style="background:#fff7ed;border-color:#fed7aa;max-width:560px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
 				<input type="hidden" name="action" value="sb_fe_sale_void">

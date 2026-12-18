@@ -445,6 +445,21 @@ class SalesAdmin {
 			echo '<button type="submit" class="button button-primary">Buka Shift</button>';
 			echo '</form>';
 		}
+		// B5: riwayat shift + selisih kas (dulu tidak ada sama sekali).
+		echo '<h2 style="margin-top:32px">Riwayat Shift</h2>';
+		$history = $this->shift_service->history( 50 );
+		if ( ! $history ) {
+			echo '<p>Belum ada shift.</p>';
+		} else {
+			echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>Shift</th><th>Kasir</th><th>Dibuka</th><th>Ditutup</th><th>Modal Awal</th><th>Tunai Masuk Bersih</th><th>Kas Seharusnya</th><th>Kas Fisik</th><th>Selisih</th><th>Status</th></tr></thead><tbody>';
+			foreach ( $history as $h ) {
+				$sm = $h['summary'];
+				$diff = $sm['difference'];
+				$diff_label = $diff === null ? '—' : ( $diff === 0 ? 'Rp 0 (pas)' : ( $diff < 0 ? 'kurang ' . MoneyFormat::rupiah( -$diff ) : 'lebih ' . MoneyFormat::rupiah( $diff ) ) );
+				echo '<tr><td>#' . esc_html( $h['id'] ) . '</td><td>' . esc_html( ActorName::forUserId( (int) $h['cashier_user_id'], 'Kasir #' . (int) $h['cashier_user_id'] ) ?? ( 'Kasir #' . (int) $h['cashier_user_id'] ) ) . '</td><td>' . esc_html( $h['opened_at'] ) . '</td><td>' . esc_html( $h['closed_at'] ?? '—' ) . '</td><td>' . esc_html( MoneyFormat::rupiah( $sm['opening_cash'] ) ) . '</td><td>' . esc_html( MoneyFormat::rupiah( $sm['cash_sales'] - $sm['cash_refunds'] ) ) . '</td><td>' . esc_html( MoneyFormat::rupiah( $sm['expected_cash'] ) ) . '</td><td>' . esc_html( $sm['closing_cash'] !== null ? MoneyFormat::rupiah( $sm['closing_cash'] ) : '—' ) . '</td><td>' . esc_html( $diff_label ) . '</td><td>' . esc_html( $h['status'] === 'open' ? 'Terbuka' : 'Ditutup' ) . '</td></tr>';
+			}
+			echo '</tbody></table>';
+		}
 		echo '</div>';
 	}
 
