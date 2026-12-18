@@ -54,7 +54,7 @@ class AuditSedangBApprovalTest {
 	/**
 	 * @return array{0:\MockWPDB,1:PayrollService,2:AttendanceService,3:EmployeeRepository,4:JournalService,5:PayrollComponentService}
 	 */
-	private function freshServices( string $today = '2026-12-08' ): array {
+	private function freshServices( string $today = '2027-01-10' ): array {
 		global $wpdb;
 		$wpdb = new \MockWPDB();
 		$GLOBALS['wpdb'] = $wpdb;
@@ -70,6 +70,17 @@ class AuditSedangBApprovalTest {
 		$employees  = new EmployeeRepository( $wpdb );
 		$components = new PayrollComponentService( $wpdb );
 		return [ $wpdb, $payroll, $attendance, $employees, $journal, $components ];
+	}
+
+	// SEDANG Tema 7 (0.17.35): persetujuan lembur mewajibkan
+	// absensi masuk pada tanggal lembur.
+	private function seedAttendance( $wpdb, int $emp, string $date ): void {
+		$wpdb->insert( $wpdb->prefix . 'sb_attendances', [
+			'employee_id' => $emp, 'work_date' => $date,
+			'check_in' => $date . ' 08:00:00', 'check_out' => $date . ' 17:00:00',
+			'method' => 'manual', 'notes' => null,
+			'created_at' => $date . ' 08:00:00', 'updated_at' => $date . ' 17:00:00',
+		] );
 	}
 
 	private function expectThrows( callable $fn, string $class, string $message ): void {
@@ -102,8 +113,9 @@ class AuditSedangBApprovalTest {
 	}
 
 	private function test_pembuat_tidak_bisa_memutuskan_sendiri(): void {
-		[ , $payroll, $attendance, $employees ] = $this->freshServices();
+		[ $wpdb, $payroll, $attendance, $employees ] = $this->freshServices();
 		$emp = $employees->create( [ 'name' => 'Karyawan Uji', 'position' => 'Kenek', 'base_salary' => 2000000 ] );
+		$this->seedAttendance( $wpdb, $emp, '2026-12-10' );
 
 		// Kasbon dibuat user 7: user 7 tidak bisa menyetujui/menolak,
 		// user 9 bisa.
@@ -133,10 +145,11 @@ class AuditSedangBApprovalTest {
 	}
 
 	private function test_pemilik_tidak_bisa_memutuskan_sendiri(): void {
-		[ , $payroll, $attendance, $employees ] = $this->freshServices();
+		[ $wpdb, $payroll, $attendance, $employees ] = $this->freshServices();
 		// Karyawan tertaut akun login user 5; pengajuan lama tanpa
 		// requested_by (dibuat tanpa parameter pembuat).
 		$emp = $employees->create( [ 'name' => 'Pemilik Uji', 'position' => 'Admin', 'base_salary' => 3000000, 'user_id' => 5 ] );
+		$this->seedAttendance( $wpdb, $emp, '2026-12-10' );
 
 		$adv = $payroll->requestCashAdvance( $emp, 200000, '2026-12-05', 'Keperluan' );
 		$this->expectThrows( fn() => $payroll->decideCashAdvance( $adv, 'disetujui', 5 ), \RuntimeException::class, 'Pemilik kasbon tidak boleh menyetujui kasbonnya sendiri walau tanpa requested_by.' );
@@ -174,6 +187,7 @@ class AuditSedangBApprovalTest {
 	private function test_lembur_kumulatif_harian(): void {
 		[ $wpdb, $payroll, , $employees ] = $this->freshServices();
 		$emp = $employees->create( [ 'name' => 'Karyawan Uji', 'position' => 'Kenek', 'base_salary' => 2000000 ] );
+		$this->seedAttendance( $wpdb, $emp, '2026-12-12' );
 
 		// 1000 + 441 > 1440: pengajuan kedua ditolak walau sendiri
 		// di bawah 24 jam.

@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Sales\Services;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Database\Transaction;
@@ -11,6 +12,11 @@ use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
 
 /**
  * SaleReturnService
@@ -151,8 +157,13 @@ class SaleReturnService {
 		if ( $return_date === '' ) {
 			throw new \InvalidArgumentException( 'Tanggal retur wajib diisi.' );
 		}
-		$refund_method = $data['refund_method'] ?? 'tunai';
-		if ( ! in_array( $refund_method, [ 'tunai', 'transfer' ], true ) ) {
+		// B2 (uji staging 18 Des 2026): refund_method tidak diisi =
+		// ikuti kantong pembayaran asal (ditentukan sesudah penjualan
+		// dimuat di bawah). Dulu bawaannya selalu 'tunai', jadi retur
+		// penjualan transfer mengembalikan uang dari Kas padahal
+		// uangnya masuk Bank.
+		$refund_method = $data['refund_method'] ?? null;
+		if ( $refund_method !== null && ! in_array( $refund_method, [ 'tunai', 'transfer' ], true ) ) {
 			throw new \InvalidArgumentException( "Metode refund '{$refund_method}' tidak dikenali — pilih 'tunai' atau 'transfer'." );
 		}
 		$idem_key = SaleService::normalizeIdempotencyKey( $data['idempotency_key'] ?? null );
@@ -166,6 +177,9 @@ class SaleReturnService {
 			);
 			if ( ! $sale ) {
 				throw new \RuntimeException( "Dokumen penjualan ID {$sale_id} tidak ditemukan." );
+			}
+			if ( $refund_method === null ) {
+				$refund_method = self::suggestedRefundMethod( $this->sales->getPayments( $sale_id ) );
 			}
 
 			// C-13: replay dicek sebelum cek status — retur pertama bisa
@@ -238,18 +252,18 @@ class SaleReturnService {
 				// Nilai baris sebelum diskon header: line_total × qty
 				// retur / qty terjual (line_total sudah bersih diskon baris).
 				$gross = $sold_qty > 0
-					? (int) round( (int) $origin['line_total'] * $item['qty'] / $sold_qty )
+					? Decimal::divRoundHalfUp( (int) $origin['line_total'] * Decimal::toScaled( $item['qty'] ), Decimal::toScaled( $sold_qty ) )
 					: 0;
 				// Diskon baris ikut proporsional supaya line_total retur
 				// konsisten dengan nilai yang dikembalikan.
 				$line_disc = $sold_qty > 0
-					? (int) round( (int) ( $origin['discount_amount'] ?? 0 ) * $item['qty'] / $sold_qty )
+					? Decimal::divRoundHalfUp( (int) ( $origin['discount_amount'] ?? 0 ) * Decimal::toScaled( $item['qty'] ), Decimal::toScaled( $sold_qty ) )
 					: 0;
 				// Jatah diskon header baris ini — bagian diskon kasir/Mitra
 				// yang dulu membuat pelanggan membayar lebih murah untuk
 				// baris ini, jadi tidak boleh ikut ter-refund.
 				$share = $doc_subtotal > 0
-					? (int) round( $gross * $doc_discount / $doc_subtotal )
+					? Decimal::divRoundHalfUp( $gross * $doc_discount, $doc_subtotal )
 					: 0;
 				$share = max( 0, min( $share, $gross ) );
 				$net = $gross - $share;
@@ -336,6 +350,13 @@ class SaleReturnService {
 				}
 			}
 
+			// T-13 (0.17.25): kunci saldo item baik urutan kanonis
+			// sebelum mutasi pertama.
+			$this->stock->lockBalancesCanonical( array_map(
+				static fn( $line ) => [ (int) $line['product_id'], (int) $sale['warehouse_id'] ],
+				array_filter( $lines, static fn( $line ) => $line['condition'] === 'baik' )
+			) );
+
 			// Stok kembali hanya untuk kondisi BAIK; HPP dibalik untuk
 			// item baik yang sama (qty satuan dasar dari add_stock).
 			$cogs_total = 0;
@@ -413,7 +434,7 @@ class SaleReturnService {
 			// rasio diskon tidak berubah untuk retur berikutnya.
 			$doc_special   = (int) ( $sale['special_discount_amount'] ?? 0 );
 			$special_share = $doc_discount > 0
-				? (int) round( $share_total * $doc_special / $doc_discount )
+				? Decimal::divRoundHalfUp( $share_total * $doc_special, $doc_discount )
 				: 0;
 			$special_share = max( 0, min( $special_share, $doc_special ) );
 			$new_grand = $grand_total - $total;
@@ -490,8 +511,16 @@ class SaleReturnService {
 				);
 			}
 
+			// T-13 (0.17.25): kunci saldo item baik urutan kanonis
+			// sebelum mutasi pertama.
+			$return_items = $this->getItems( $return_id );
+			$this->stock->lockBalancesCanonical( array_map(
+				static fn( $line ) => [ (int) $line['product_id'], (int) $sale['warehouse_id'] ],
+				array_filter( $return_items, static fn( $line ) => ( $line['condition'] ?? '' ) === 'baik' )
+			) );
+
 			// Balik stok: hanya item 'baik' yang dulu kembali ke stok.
-			foreach ( $this->getItems( $return_id ) as $line ) {
+			foreach ( $return_items as $line ) {
 				if ( ( $line['condition'] ?? '' ) !== 'baik' ) {
 					continue;
 				}
@@ -510,7 +539,7 @@ class SaleReturnService {
 
 			// Balik jurnal retur + jurnal HPP retur.
 			if ( $this->journal !== null ) {
-				$reversal_date = substr( current_time( 'mysql' ), 0, 10 );
+				$reversal_date = substr( SbTime::now(), 0, 10 );
 				$sale_journal = $this->journal->findByRef( 'sale_return', $return_id );
 				if ( $sale_journal !== null ) {
 					$this->journal->reverse( (int) $sale_journal['id'], $reversal_date, 'Pembatalan retur ' . $retur['doc_number'], $voided_by );
@@ -553,7 +582,7 @@ class SaleReturnService {
 					$origin = $origin_items[ (int) $line['sale_item_id'] ] ?? null;
 					$sold_qty = $origin !== null ? (float) $origin['qty'] : 0.0;
 					$line_disc = ( $origin !== null && $sold_qty > 0 )
-						? (int) round( (int) ( $origin['discount_amount'] ?? 0 ) * (float) $line['qty'] / $sold_qty )
+						? Decimal::divRoundHalfUp( (int) ( $origin['discount_amount'] ?? 0 ) * Decimal::toScaled( $line['qty'] ), Decimal::toScaled( $sold_qty ) )
 						: 0;
 					$share = max( 0, (int) $line['discount_amount'] - $line_disc );
 					$share_total += $share;
@@ -565,7 +594,7 @@ class SaleReturnService {
 				// sehingga rincian Mitra tidak bisa diturunkan lagi
 				// (hanya catatan tampilan di faktur, bukan nilai uang).
 				$special_restore = $doc_discount > 0
-					? (int) round( $share_total * $doc_special / $doc_discount )
+					? Decimal::divRoundHalfUp( $share_total * $doc_special, $doc_discount )
 					: 0;
 				$sale_update['subtotal']                = $doc_subtotal + $gross_total;
 				$sale_update['discount_amount']         = $doc_discount + $share_total;
@@ -685,6 +714,28 @@ class SaleReturnService {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Metode refund yang disarankan dari pembayaran asal (B2):
+	 * kantong uang nyata terbesar menang — tunai → Kas, transfer/
+	 * QRIS → Bank. Baris kasbon (janji bayar) tidak dihitung.
+	 * Seri / belum ada pembayaran nyata → tunai.
+	 *
+	 * @param array<int,array<string,mixed>> $payments Baris sb_sale_payments.
+	 */
+	public static function suggestedRefundMethod( array $payments ): string {
+		$cash = 0;
+		$bank = 0;
+		foreach ( $payments as $p ) {
+			$amount = (int) ( $p['amount'] ?? 0 );
+			if ( ( $p['method'] ?? '' ) === 'tunai' ) {
+				$cash += $amount;
+			} elseif ( in_array( $p['method'] ?? '', [ 'transfer', 'qris' ], true ) ) {
+				$bank += $amount;
+			}
+		}
+		return $bank > $cash ? 'transfer' : 'tunai';
 	}
 
 	// ── Helper Privat ─────────────────────────────────────────────────────────

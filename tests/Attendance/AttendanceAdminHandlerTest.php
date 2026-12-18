@@ -72,6 +72,7 @@ class AttendanceAdminHandlerTest {
 		$this->test_izin_penyetuju_untuk_orang_lain_boleh();
 
 		update_option( 'sb_settings', [] );
+		unset( $GLOBALS['_mock_current_user_id'] );
 	}
 
 	private function resetRequest(): void {
@@ -91,10 +92,15 @@ class AttendanceAdminHandlerTest {
 	}
 
 	private function loginAsEmployee(): void {
+		// Aktor = Budi (user 1, tertaut linked_id).
+		unset( $GLOBALS['_mock_current_user_id'] );
 		$this->loginWithCaps( [ 'sb_record_attendance' ] );
 	}
 
 	private function loginAsManager(): void {
+		// Aktor manajer BUKAN Budi (0.17.29: manajer tidak mencatat
+		// manual untuk dirinya sendiri).
+		$GLOBALS['_mock_current_user_id'] = 99;
 		$this->loginWithCaps( [ 'sb_record_attendance', 'sb_manage_employees' ] );
 	}
 
@@ -138,13 +144,13 @@ class AttendanceAdminHandlerTest {
 	}
 
 	private function post_checkin( array $overrides = [] ): array {
-		$_POST = array_merge( [ 'employee_id' => $this->linked_id ], $overrides );
+		$_POST = array_merge( [ 'employee_id' => $this->linked_id, 'manual_reason' => 'Pencatatan manual oleh manajer (tes)' ], $overrides );
 		$_REQUEST['sb_attendance_checkin_nonce'] = wp_create_nonce( 'sb_attendance_checkin_action' );
 		return $this->callHandler( [ AttendanceAdmin::class, 'handle_checkin' ] );
 	}
 
 	private function post_checkout( array $overrides = [] ): array {
-		$_POST = array_merge( [ 'employee_id' => $this->linked_id ], $overrides );
+		$_POST = array_merge( [ 'employee_id' => $this->linked_id, 'manual_reason' => 'Pencatatan manual oleh manajer (tes)' ], $overrides );
 		$_REQUEST['sb_attendance_checkout_nonce'] = wp_create_nonce( 'sb_attendance_checkout_action' );
 		return $this->callHandler( [ AttendanceAdmin::class, 'handle_checkout' ] );
 	}
@@ -321,12 +327,17 @@ class AttendanceAdminHandlerTest {
 		// F3: pegawai mengajukan izin untuk Sari ditolak.
 		$this->resetRequest();
 		$this->loginAsEmployee();
-		$out = $this->post_leave( [ 'employee_id' => $this->other_id, 'start_date' => '2026-12-14', 'end_date' => '2026-12-15' ] );
+		// Tanggal relatif masa depan: tanggal tetap 2026-12-14
+		// bertabrakan dengan baris absensi Sari "hari ini" tepat
+		// pada hari itu (kelas kegagalan yang sama seperti 0.17.20).
+		$d1 = date( 'Y-m-d', strtotime( '+30 days' ) );
+		$d2 = date( 'Y-m-d', strtotime( '+31 days' ) );
+		$out = $this->post_leave( [ 'employee_id' => $this->other_id, 'start_date' => $d1, 'end_date' => $d2 ] );
 		assert( isset( $out['redirect'] ), 'Penolakan harus redirect dengan pesan error, bukan wp_die.' );
 		$params = $this->redirect_params( $out['redirect'] );
 		assert( str_contains( (string) ( $params['error'] ?? '' ), 'diri sendiri' ), 'Pesan penolakan harus menyebut hanya untuk diri sendiri. Didapat: ' . $out['redirect'] );
-		assert( $this->service->getDay( $this->other_id, '2026-12-14' ) === null, 'Sari tidak boleh punya baris izin 2026-12-14 dari percobaan ini.' );
-		assert( $this->service->getDay( $this->other_id, '2026-12-15' ) === null, 'Sari tidak boleh punya baris izin 2026-12-15 dari percobaan ini.' );
+		assert( $this->service->getDay( $this->other_id, $d1 ) === null, 'Sari tidak boleh punya baris izin dari percobaan ini (hari pertama).' );
+		assert( $this->service->getDay( $this->other_id, $d2 ) === null, 'Sari tidak boleh punya baris izin dari percobaan ini (hari kedua).' );
 		echo "  [PASS] test_izin_untuk_rekan_ditolak\n";
 	}
 
@@ -361,13 +372,14 @@ class AttendanceAdminHandlerTest {
 		// boleh mengajukan izin atas nama karyawan lain.
 		$this->resetRequest();
 		$this->loginWithCaps( [ 'sb_record_attendance', 'sb_approve_leave' ] );
-		$out = $this->post_leave( [ 'employee_id' => $this->third_id, 'start_date' => '2026-12-18', 'end_date' => '2026-12-18' ] );
+		$d = date( 'Y-m-d', strtotime( '+40 days' ) );
+		$out = $this->post_leave( [ 'employee_id' => $this->third_id, 'start_date' => $d, 'end_date' => $d ] );
 		assert( isset( $out['redirect'] ), 'Pengajuan penyetuju harus redirect, bukan wp_die.' );
 		$params = $this->redirect_params( $out['redirect'] );
 		assert( ( $params['notice'] ?? '' ) === 'leavesaved', 'Pengajuan izin Agus oleh penyetuju harus notice=leavesaved. Didapat: ' . $out['redirect'] );
 
-		$day = $this->service->getDay( $this->third_id, '2026-12-18' );
-		assert( $day !== null && $day['status'] === 'pending_excused', 'Izin Agus 2026-12-18 harus pending_excused.' );
+		$day = $this->service->getDay( $this->third_id, $d );
+		assert( $day !== null && $day['status'] === 'pending_excused', 'Izin Agus harus pending_excused.' );
 		echo "  [PASS] test_izin_penyetuju_untuk_orang_lain_boleh\n";
 	}
 }

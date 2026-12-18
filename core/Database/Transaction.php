@@ -49,7 +49,14 @@ class Transaction {
 		$id = spl_object_id( $wpdb );
 		$depth = self::$depths[ $id ] ?? 0;
 		if ( $depth === 0 ) {
-			$wpdb->query( 'START TRANSACTION' );
+			// T-12 (0.17.27): START yang gagal tidak boleh senyap —
+			// tulisan sesudahnya akan auto-commit tanpa atomisitas.
+			$wpdb->last_error = '';
+			$result = $wpdb->query( 'START TRANSACTION' );
+			if ( $result === false || trim( (string) ( $wpdb->last_error ?? '' ) ) !== '' ) {
+				error_log( '[SagaraBaja] START TRANSACTION gagal: ' . (string) ( $wpdb->last_error ?? '' ) );
+				throw new \RuntimeException( 'Gagal memulai transaksi database. Coba lagi; bila berulang, periksa log server.' );
+			}
 		}
 		self::$depths[ $id ] = $depth + 1;
 	}
@@ -63,7 +70,20 @@ class Transaction {
 		$depth--;
 		self::$depths[ $id ] = $depth;
 		if ( $depth === 0 ) {
-			$wpdb->query( 'COMMIT' );
+			// T-12 (0.17.27): COMMIT gagal (mis. deadlock saat
+			// commit) bukan sukses — penanda versi data TIDAK
+			// di-flush, antrean dibuang, dan pemanggil menerima
+			// exception agar tidak mengira tulisan tersimpan.
+			$wpdb->last_error = '';
+			$result = $wpdb->query( 'COMMIT' );
+			if ( $result === false || trim( (string) ( $wpdb->last_error ?? '' ) ) !== '' ) {
+				error_log( '[SagaraBaja] COMMIT gagal: ' . (string) ( $wpdb->last_error ?? '' ) );
+				DataVersion::discard_pending();
+				// Transaksi mungkin masih aktif di server — coba
+				// rollback agar koneksi bersih untuk request ini.
+				$wpdb->query( 'ROLLBACK' );
+				throw new \RuntimeException( 'Gagal menyimpan transaksi database (commit ditolak server). Periksa data lalu coba lagi.' );
+			}
 			DataVersion::flush_pending();
 		}
 	}
@@ -75,8 +95,18 @@ class Transaction {
 			return;
 		}
 		self::$depths[ $id ] = 0;
-		$wpdb->query( 'ROLLBACK' );
+		$wpdb->last_error = '';
+		$result = $wpdb->query( 'ROLLBACK' );
 		DataVersion::discard_pending();
+		if ( $result === false || trim( (string) ( $wpdb->last_error ?? '' ) ) !== '' ) {
+			// T-12 (0.17.27): rollback gagal dicatat keras; exception
+			// dilempar agar keadaan koneksi yang tidak pasti tidak
+			// dianggap bersih. (Dipanggil dari catch pemanggil —
+			// pesan ini menggantikan error asal karena keadaan
+			// database kini lebih penting diketahui.)
+			error_log( '[SagaraBaja] ROLLBACK gagal: ' . (string) ( $wpdb->last_error ?? '' ) );
+			throw new \RuntimeException( 'Gagal membatalkan transaksi database. Periksa log server dan data terakhir.' );
+		}
 	}
 
 	/**

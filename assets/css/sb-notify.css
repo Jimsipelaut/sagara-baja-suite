@@ -84,8 +84,15 @@
 .sb-notify-actions {
     display: flex;
     justify-content: center;
+    gap: 10px;
+    flex-wrap: wrap;
     margin-top: 16px;
 }
+.sb-notify-btn.sb-notify-print {
+    background: #ffffff;
+    color: #0050f0;
+}
+.sb-notify-btn.sb-notify-print:hover { background: #eef4ff; }
 .sb-notify-btn {
     padding: 9px 28px;
     border-radius: 8px;

@@ -184,9 +184,11 @@ class Fase3FrontendTest {
 		// Stub get_current_user_id() selalu 1, jadi processPoSave
 		// mencatat created_by = 1 dan processPoApprove juga memakai
 		// user 1 — fixture ini menandai PO dibuat rekan lain (10)
-		// supaya persetujuan oleh user login (1) sah.
+		// supaya persetujuan oleh user login (1) sah. T-04 (0.17.24):
+		// pengedit terakhir (updated_by) juga ditandai rekan lain,
+		// karena pengedit terakhir pun tidak boleh menyetujui.
 		global $wpdb;
-		$wpdb->update( $wpdb->prefix . 'sb_purchase_orders', [ 'created_by' => 10 ], [ 'id' => $this->po_id ] );
+		$wpdb->update( $wpdb->prefix . 'sb_purchase_orders', [ 'created_by' => 10, 'updated_by' => 10 ], [ 'id' => $this->po_id ] );
 
 		PurchasingFrontend::processPoApprove( [ 'po_id' => $this->po_id ] );
 		$po = $this->po_service()->find( $this->po_id );
@@ -301,6 +303,9 @@ class Fase3FrontendTest {
 	// ── Master pelanggan / karyawan / komponen gaji ─────────────────────────
 
 	private function test_customer_save_via_frontend(): void {
+		// T-02 (0.17.23): menetapkan batas kredit hanya
+		// Owner/Admin — tes ini bertindak sebagai Admin.
+		$this->loginWithCaps( [ 'sb_process_sale', 'sb_manage_special_customers' ] );
 		SalesFrontend::processCustomerSave( [
 			'code' => 'CUST-001', 'name' => 'CV Maju Bersama', 'phone' => '0812', 'address' => 'Depok',
 			'credit_limit' => '10000000', 'notes' => '',

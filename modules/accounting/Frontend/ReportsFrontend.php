@@ -16,6 +16,7 @@ use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Sales\Services\ReceivablesAgingService;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -185,7 +186,7 @@ class ReportsFrontend {
 			$report = 'labarugi';
 		}
 
-		$today = substr( current_time( 'mysql' ), 0, 10 );
+		$today = substr( SbTime::now(), 0, 10 );
 		$from  = (string) ( $params['from'] ?? '' );
 		$to    = (string) ( $params['to'] ?? '' );
 		$as_of = (string) ( $params['as_of'] ?? '' );
@@ -304,6 +305,7 @@ class ReportsFrontend {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:560px;">
 			<input type="hidden" name="action" value="sb_fe_pay_payable">
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_pay_payable' ) ); ?>">
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<div style="display:grid;gap:10px;">
 				<label style="font-size:13px;">Tanggal<br><input type="date" name="date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<label style="font-size:13px;">Akun Hutang<br>
@@ -362,10 +364,10 @@ class ReportsFrontend {
 				<tr style="border-top:2px solid #d3e0f5;"><th>Total Pendapatan</th><th><?php echo esc_html( self::rp( (int) $data['total_revenue'] ) ); ?></th></tr>
 				<tr><th>Harga Pokok Penjualan</th><th><?php echo esc_html( self::rp( (int) $data['total_cogs'] ) ); ?></th></tr>
 				<tr><th>Laba Kotor</th><th><?php echo esc_html( self::rp( (int) $data['gross_profit'] ) ); ?></th></tr>
-				<tr><th colspan="2">Beban</th></tr>
-				<?php if ( ! $data['expenses'] ) : ?><tr><td colspan="2" style="color:#64748b;">Tidak ada beban pada periode ini.</td></tr><?php endif; ?>
-				<?php foreach ( $data['expenses'] as $e ) : ?><tr><td><?php echo esc_html( $e['account']['code'] . ' — ' . $e['account']['name'] ); ?></td><td><?php echo esc_html( self::rp( (int) $e['amount'] ) ); ?></td></tr><?php endforeach; ?>
-				<tr style="border-top:2px solid #d3e0f5;"><th>Total Beban</th><th><?php echo esc_html( self::rp( (int) $data['total_expense'] ) ); ?></th></tr>
+				<tr><th colspan="2">Beban Operasional (di luar HPP)</th></tr>
+				<?php if ( ! $data['operating_expenses'] ) : ?><tr><td colspan="2" style="color:#64748b;">Tidak ada beban operasional pada periode ini.</td></tr><?php endif; ?>
+				<?php foreach ( $data['operating_expenses'] as $e ) : ?><tr><td><?php echo esc_html( $e['account']['code'] . ' — ' . $e['account']['name'] ); ?></td><td><?php echo esc_html( self::rp( (int) $e['amount'] ) ); ?></td></tr><?php endforeach; ?>
+				<tr style="border-top:2px solid #d3e0f5;"><th>Total Beban Operasional</th><th><?php echo esc_html( self::rp( (int) $data['total_operating_expense'] ) ); ?></th></tr>
 				<tr style="border-top:2px solid #0f172a;"><th>Laba/Rugi Bersih</th><th><?php echo esc_html( self::rp( (int) $data['net_profit'] ) ); ?></th></tr>
 			</tbody>
 		</table></div>
@@ -704,6 +706,7 @@ class ReportsFrontend {
 			'source'       => sanitize_text_field( wp_unslash( $post['source'] ?? '' ) ),
 			'description'  => sanitize_textarea_field( wp_unslash( $post['description'] ?? '' ) ),
 			'created_by'   => get_current_user_id(),
+			'idempotency_key' => sanitize_text_field( wp_unslash( $post['idempotency_key'] ?? '' ) ) ?: null,
 		] );
 		return [ 'message' => 'Pembayaran hutang berhasil dicatat.' ];
 	}

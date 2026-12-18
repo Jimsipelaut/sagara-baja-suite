@@ -6,6 +6,10 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\SafeError;
 
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
+
 /**
  * CustomerRepository
  *
@@ -42,6 +46,7 @@ class CustomerRepository {
 		}
 
 		[ $is_special, $discount_pct ] = self::normalizeSpecial( $data );
+		$credit_limit = self::normalizeCreditLimit( $data['credit_limit'] ?? 0 );
 
 		$existing = $this->wpdb->get_var(
 			$this->wpdb->prepare( "SELECT id FROM {$this->table} WHERE code = %s LIMIT 1", $code )
@@ -55,7 +60,7 @@ class CustomerRepository {
 			'name'         => $name,
 			'phone'        => $data['phone']        ?? null,
 			'address'      => $data['address']      ?? null,
-			'credit_limit' => (int) ( $data['credit_limit'] ?? 0 ),
+			'credit_limit' => $credit_limit,
 			'notes'        => $data['notes']        ?? null,
 			'is_special'   => $is_special,
 			'discount_pct' => $discount_pct,
@@ -220,7 +225,7 @@ class CustomerRepository {
 		$payload = [ 'name' => $name ];
 		if ( isset( $data['phone'] ) )        $payload['phone']        = $data['phone'];
 		if ( isset( $data['address'] ) )      $payload['address']      = $data['address'];
-		if ( isset( $data['credit_limit'] ) ) $payload['credit_limit'] = (int) $data['credit_limit'];
+		if ( isset( $data['credit_limit'] ) ) $payload['credit_limit'] = self::normalizeCreditLimit( $data['credit_limit'] );
 		if ( isset( $data['notes'] ) )        $payload['notes']        = $data['notes'];
 		if ( isset( $data['is_active'] ) )    $payload['is_active']    = (int) $data['is_active'];
 		if ( isset( $data['is_special'] ) || isset( $data['discount_pct'] ) ) {
@@ -248,6 +253,16 @@ class CustomerRepository {
 		ChangeLog::note( 'sales', "Data pelanggan {$name} diubah." );
 		DataVersion::bump( 'sales' );
 		return (int) $result;
+	}
+
+	// RENDAH Batch B (0.17.39): batas kredit negatif mustahil —
+	// tolak di server, jangan simpan diam-diam.
+	private static function normalizeCreditLimit( mixed $value ): int {
+		$limit = (int) $value;
+		if ( $limit < 0 ) {
+			throw new \InvalidArgumentException( 'Batas kredit tidak boleh negatif.' );
+		}
+		return $limit;
 	}
 
 	/**
@@ -299,6 +314,32 @@ class CustomerRepository {
 		throw new \InvalidArgumentException(
 			'Menetapkan pelanggan Mitra atau mengubah diskon mitranya hanya boleh Owner/Admin. '
 			. 'Minta Owner/Admin yang mengubah jenis/diskon pelanggan ini.'
+		);
+	}
+
+	/**
+	 * Gerbang otorisasi batas kredit (T-02 audit menyeluruh
+	 * Naufal, 0.17.23): menetapkan/mengubah credit_limit hanya
+	 * boleh pemegang sb_manage_special_customers (Owner/Admin) —
+	 * pola yang sama dengan jenis Mitra/diskon (K4). Kasir tetap
+	 * boleh membuat/mengubah data dasar pelanggan SELAMA batas
+	 * kreditnya tidak berubah (form mengembalikan nilai yang
+	 * sama; pelanggan baru dari kasir selalu limit 0).
+	 *
+	 * @param array|null $current Baris pelanggan saat ini; null = buat baru.
+	 * @throws \InvalidArgumentException bila perubahan limit tanpa capability.
+	 */
+	public static function assertCreditLimitChangeAllowed( ?array $current, int $new_limit, bool $can_manage_special ): void {
+		if ( $can_manage_special ) {
+			return;
+		}
+		$cur_limit = max( 0, (int) ( $current['credit_limit'] ?? 0 ) );
+		if ( max( 0, $new_limit ) === $cur_limit ) {
+			return;
+		}
+		throw new \InvalidArgumentException(
+			'Menetapkan atau mengubah batas kredit pelanggan hanya boleh Owner/Admin. '
+			. 'Minta Owner/Admin yang mengubah batas kredit pelanggan ini.'
 		);
 	}
 

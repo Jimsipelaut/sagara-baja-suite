@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Purchasing\Services;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Database\IdempotencyRegistry;
@@ -13,6 +14,7 @@ use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -143,7 +145,7 @@ class GoodsReceiptService {
 			}
 			// GR Rp0 tidak berjurnal — guard periode eksplisit (0.17.18).
 			if ( $this->journal !== null ) {
-				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+				$this->journal->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
 			}
 			// Kunci baris PO dan validasi ulang terhadap data terbaru di dalam
 			// transaksi — dua penerimaan bersamaan tidak boleh sama-sama lolos
@@ -152,6 +154,11 @@ class GoodsReceiptService {
 			if ( ! in_array( $po['status'], [ 'disetujui', 'diterima_sebagian' ], true ) ) {
 				throw new \RuntimeException( "Penerimaan hanya bisa dilakukan untuk PO berstatus 'disetujui' atau 'diterima_sebagian'. Status saat ini: {$po['status']}." );
 			}
+			// SEDANG Tema 5 (0.17.33): penerimaan ke gudang PO yang
+			// kini nonaktif/fiktif ditolak sebelum tanda terima
+			// dibuat (sesudah klaim idempotensi: replay penerimaan
+			// lama tetap mengembalikan tanda terima asal).
+			\SagaraBaja\Core\Helpers\WarehouseGuard::assertWarehouse( $this->wpdb, (int) $po['warehouse_id'] );
 			// S5: kunci baris item PO SEBELUM dibaca — baca-ubah-tulis
 			// qty_received dua penerimaan bersamaan tidak boleh saling
 			// mendahului. Baris yang tidak ditemukan dilewati di sini;
@@ -165,7 +172,7 @@ class GoodsReceiptService {
 			$nets = $this->calcReceiptNetAmounts( $po, $po_items, $clean );
 
 			$receipt_no   = $this->numbering->generate( 'goods_receipt' );
-			$receipt_date = current_time( 'mysql' );
+			$receipt_date = SbTime::now();
 
 			$ok = $this->wpdb->insert( $this->t_receipts, [
 				'po_id'          => $po_id,
@@ -179,6 +186,13 @@ class GoodsReceiptService {
 				throw SafeError::dbException( $this->wpdb, 'Gagal mencatat tanda terima.' );
 			}
 			$receipt_id = (int) $this->wpdb->insert_id;
+
+			// T-13 (0.17.25): kunci saldo semua baris penerimaan
+			// urutan kanonis sebelum mutasi pertama.
+			$this->stock->lockBalancesCanonical( array_map(
+				fn( $line ) => [ (int) $po_items[ $line['po_item_id'] ]['product_id'], (int) $po['warehouse_id'] ],
+				$clean
+			) );
 
 			foreach ( $clean as $line ) {
 				$po_item = $po_items[ $line['po_item_id'] ];
@@ -418,7 +432,7 @@ class GoodsReceiptService {
 		foreach ( $po_items as $id => $item ) {
 			$line_totals[ $id ] = isset( $item['line_total'] )
 				? (int) $item['line_total']
-				: (int) round( (float) $item['qty_ordered'] * (int) $item['unit_cost'] ) - (int) ( $item['discount_amount'] ?? 0 );
+				: Decimal::qtyTimesMoney( $item['qty_ordered'] ?? 0, (int) $item['unit_cost'] ) - (int) ( $item['discount_amount'] ?? 0 );
 		}
 		$shares = self::allocateHeaderDiscount( $line_totals, (int) $po['discount_amount'] );
 

@@ -87,7 +87,7 @@ class StockFrontend {
 	public static function warehouses(): array {
 		global $wpdb;
 		return (array) $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC",
+			"SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC",
 			ARRAY_A
 		);
 	}
@@ -317,6 +317,17 @@ class StockFrontend {
 	 */
 	private static function render_moves_section(): string {
 		$moves = self::recent_moves();
+		// T-01 (0.17.23): kolom nilai kartu stok = qty × Harga
+		// Pokok — hanya pemegang sb_view_stock_value (Owner/
+		// Admin/Keuangan). Untuk peran lain datanya dibuang di
+		// server sebelum render, bukan sekadar disembunyikan.
+		$can_value = current_user_can( Capabilities::VIEW_STOCK_VALUE );
+		if ( ! $can_value ) {
+			foreach ( $moves as &$m ) {
+				unset( $m['value_change'], $m['balance_value_after'] );
+			}
+			unset( $m );
+		}
 
 		ob_start();
 		?>
@@ -324,7 +335,7 @@ class StockFrontend {
 		<div class="sb-table-wrap">
 			<table>
 				<thead><tr>
-					<th>Tanggal</th><th>Gudang</th><th>Barang</th><th>Tipe</th><th>Mutasi</th><th>Saldo Akhir</th><th>Nilai Mutasi</th><th>Saldo Nilai</th><th>Keterangan</th>
+					<th>Tanggal</th><th>Gudang</th><th>Barang</th><th>Tipe</th><th>Mutasi</th><th>Saldo Akhir</th><?php if ( $can_value ) : ?><th>Nilai Mutasi</th><th>Saldo Nilai</th><?php endif; ?><th>Keterangan</th>
 				</tr></thead>
 				<tbody>
 				<?php foreach ( $moves as $m ) : ?>
@@ -336,12 +347,14 @@ class StockFrontend {
 						<td><code><?php echo esc_html( $m['ref_type'] ); ?></code></td>
 						<td style="color:<?php echo $delta >= 0 ? '#059669' : '#dc2626'; ?>;font-weight:600;"><?php echo esc_html( ( $delta > 0 ? '+' : '' ) . MoneyFormat::qty( $delta ) ); ?></td>
 						<td><strong><?php echo esc_html( MoneyFormat::qty( (float) $m['balance_after'] ) ); ?></strong></td>
+						<?php if ( $can_value ) : ?>
 						<td><?php echo isset( $m['value_change'] ) && $m['value_change'] !== null && $m['value_change'] !== '' ? esc_html( MoneyFormat::rupiah( (int) $m['value_change'] ) ) : '—'; ?></td>
 						<td><?php echo isset( $m['balance_value_after'] ) && $m['balance_value_after'] !== null && $m['balance_value_after'] !== '' ? esc_html( MoneyFormat::rupiah( (int) $m['balance_value_after'] ) ) : '—'; ?></td>
+						<?php endif; ?>
 						<td><?php echo esc_html( $m['notes'] ?? '-' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $moves ) : ?><tr><td colspan="9" style="padding:20px;text-align:center;color:#64748b;">Belum ada mutasi stok.</td></tr><?php endif; ?>
+				<?php if ( ! $moves ) : ?><tr><td colspan="<?php echo $can_value ? 9 : 7; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum ada mutasi stok.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -844,6 +857,7 @@ class StockFrontend {
 						<?php if ( $can_manage ) : ?>
 							<td style="white-space:nowrap;text-align:right;">
 								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => $tab, 'master_edit' => (int) $r['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'master', 'tab' => 'stok', 'master_tab' => $tab, 'product_edit' => 0, 'master_edit' => (int) $r['id'], 'warehouse_id' => 0 ] ); ?>>Ubah</a>
+								<?php if ( current_user_can( Capabilities::DELETE_MASTER ) ) : ?>
 								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Hapus data ini?" style="display:inline;margin-left:8px;">
 									<input type="hidden" name="action" value="sb_fe_master_delete">
 									<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_master_delete' ) ); ?>">
@@ -851,6 +865,7 @@ class StockFrontend {
 									<input type="hidden" name="master_id" value="<?php echo esc_attr( (int) $r['id'] ); ?>">
 									<button type="submit" style="background:none;border:none;color:#dc2626;cursor:pointer;padding:0;font-size:14px;">Hapus</button>
 								</form>
+								<?php endif; ?>
 							</td>
 						<?php endif; ?>
 					</tr>
@@ -926,7 +941,9 @@ class StockFrontend {
 	}
 
 	public static function handleMasterDelete(): void {
-		if ( ! current_user_can( Capabilities::MANAGE_INVENTORY ) ) wp_die( 'Akses ditolak.' );
+		// SEDANG Tema 6 (0.17.34): hapus master hanya Owner/Admin
+		// (sb_delete_master), bukan Gudang.
+		if ( ! current_user_can( Capabilities::DELETE_MASTER ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_master_delete' );
 		try {
 			self::processMasterDelete( $_POST );
@@ -960,6 +977,6 @@ class StockFrontend {
 	}
 
 	public static function ajaxMasterDelete(): void {
-		SyncEngine::handle_ajax( Capabilities::MANAGE_INVENTORY, 'sb_master_delete', static fn (): array => self::processMasterDelete( $_POST ), 'stock' );
+		SyncEngine::handle_ajax( Capabilities::DELETE_MASTER, 'sb_master_delete', static fn (): array => self::processMasterDelete( $_POST ), 'stock' );
 	}
 }

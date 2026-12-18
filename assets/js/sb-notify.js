@@ -18,6 +18,13 @@
  * (atau menutup lewat Escape / klik di luar dialog), sehingga alur
  * yang semula mengandalkan alert() yang memblokir — misalnya muat
  * ulang halaman setelah shift ditutup — bisa dirangkai dengan .then().
+ *
+ * Opsi printUrl (B3 lanjutan, uji staging 0.17.49): dialog menampilkan
+ * tombol "Cetak Nota" yang membuka nota di tab baru dari gestur klik
+ * pengguna. Cetak otomatis lewat iframe tersembunyi TIDAK dipakai lagi:
+ * print() iframe memanggil pratinjau cetak modal Chrome yang memblokir
+ * seluruh halaman — dialog sukses terlihat tapi OK/Enter tidak pernah
+ * sampai ke halaman, dan nota tidak tampil sebagai tab.
  */
 (function () {
     'use strict';
@@ -28,6 +35,8 @@
     var msgEl = null;
     var linesEl = null;
     var okBtn = null;
+    var printBtn = null;
+    var printUrl = null;
     var pendingResolve = null;
     var lastFocused = null;
 
@@ -54,6 +63,7 @@
             '<p class="sb-notify-message"></p>' +
             '<ul class="sb-notify-lines"></ul>' +
             '<div class="sb-notify-actions">' +
+            '<button type="button" class="sb-notify-btn sb-notify-print" style="display:none;">Cetak Nota</button>' +
             '<button type="button" class="sb-notify-btn sb-notify-ok">OK</button>' +
             '</div>' +
             '</div>';
@@ -63,13 +73,30 @@
         msgEl = overlay.querySelector('.sb-notify-message');
         linesEl = overlay.querySelector('.sb-notify-lines');
         okBtn = overlay.querySelector('.sb-notify-ok');
+        printBtn = overlay.querySelector('.sb-notify-print');
 
-        okBtn.addEventListener('click', function () { close(); });
+        // Delegasi di overlay: OK selalu menutup walau tombol diganti
+        // ulang oleh render lain; klik latar juga menutup.
         overlay.addEventListener('click', function (e) {
-            if (e.target === overlay) { close(); }
+            if (e.target.closest && e.target.closest('.sb-notify-print')) {
+                if (printUrl) {
+                    var win = window.open(printUrl, '_blank');
+                    if (!win) { window.location.href = printUrl; }
+                }
+                if (okBtn) { okBtn.focus(); }
+                return;
+            }
+            if (e.target === overlay || (e.target.closest && e.target.closest('.sb-notify-ok'))) {
+                close();
+            }
         });
         document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && overlay && overlay.classList.contains('sb-notify-open')) {
+            if (!overlay || !overlay.classList.contains('sb-notify-open')) { return; }
+            if (e.key === 'Escape') { close(); }
+            // Enter menutup dialog (kecuali fokus di tombol Cetak,
+            // yang Enter-nya memang untuk mencetak).
+            if (e.key === 'Enter' && document.activeElement !== printBtn) {
+                e.preventDefault();
                 close();
             }
         });
@@ -78,6 +105,8 @@
     function close() {
         if (!overlay) { return; }
         overlay.classList.remove('sb-notify-open');
+        overlay.style.display = 'none';
+        printUrl = null;
         var resolve = pendingResolve;
         pendingResolve = null;
         if (lastFocused && lastFocused.focus) { lastFocused.focus(); }
@@ -105,12 +134,18 @@
         });
         linesEl.style.display = lines.length ? '' : 'none';
         okBtn.textContent = opts.okLabel || 'OK';
+        printUrl = opts.printUrl || null;
+        if (printBtn) {
+            printBtn.textContent = opts.printLabel || 'Cetak Nota';
+            printBtn.style.display = printUrl ? '' : 'none';
+        }
+        overlay.style.display = '';
         lastFocused = document.activeElement;
         // Mulai ulang animasi ikon setiap kali dialog dibuka.
         overlay.classList.remove('sb-notify-open');
         void overlay.offsetWidth;
         overlay.classList.add('sb-notify-open');
-        okBtn.focus();
+        setTimeout(function () { if (okBtn) { okBtn.focus(); } }, 0);
         return new Promise(function (resolve) { pendingResolve = resolve; });
     }
 

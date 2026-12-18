@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Hr\Admin;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\ProtectedUpload;
 use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
@@ -288,11 +289,12 @@ class HrAdmin {
 			wp_die( esc_html__( 'Dokumen tidak ditemukan.', 'sagara-baja-suite' ) );
 		}
 
-		$uploads = wp_upload_dir();
-		$base    = realpath( rtrim( (string) $uploads['basedir'], '/' ) );
-		$path    = rtrim( (string) $uploads['basedir'], '/' ) . '/' . ltrim( (string) $doc['file_path'], '/' );
-		$real    = realpath( $path );
-		if ( $real === false || $base === false || strpos( $real, $base ) !== 0 || ! is_file( $real ) ) {
+		$uploads  = wp_upload_dir();
+		$relative = ltrim( (string) $doc['file_path'], '/' );
+		$real     = str_starts_with( $relative, 'sb-employee-docs/' )
+			? ProtectedUpload::resolve_inside( (string) $uploads['basedir'], $relative )
+			: null;
+		if ( $real === null ) {
 			wp_die( esc_html__( 'Berkas dokumen tidak ditemukan.', 'sagara-baja-suite' ) );
 		}
 
@@ -329,6 +331,9 @@ class HrAdmin {
 		if ( ! in_array( $ext, [ 'jpg', 'jpeg', 'png', 'pdf' ], true ) ) {
 			throw new \InvalidArgumentException( 'Dokumen harus berupa file pdf, jpg, jpeg, atau png.' );
 		}
+		// SEDANG Tema 2 (0.17.30): nama berkas acak, bukan nama asli
+		// (KTP/KK tidak bisa ditebak URL-nya).
+		$file['name'] = ProtectedUpload::random_file_name( $ext );
 		add_filter( 'upload_dir', [ self::class, 'employee_document_upload_dir' ] );
 		$moved = wp_handle_upload( $file, [
 			'test_form' => false,
@@ -356,22 +361,15 @@ class HrAdmin {
 	}
 
 	/**
-	 * Dokumen karyawan (KTP/KK/NPWP) sensitif: cegah penelusuran langsung
-	 * isi folder lewat index.php kosong + .htaccess (Apache). Unduhan
-	 * tetap lewat handler yang memeriksa capability + nonce.
+	 * Dokumen karyawan (KTP/KK/NPWP) sensitif: nama berkas acak
+	 * (0.17.30) + folder dilindungi index.php/.htaccess/web.config.
+	 * Unduhan tetap lewat handler capability + nonce. Di Nginx
+	 * .htaccess tidak dibaca — nama acak + handler adalah
+	 * pertahanan sisi plugin (lihat ProtectedUpload).
 	 */
 	private static function ensure_employee_docs_protection(): void {
 		$uploads = wp_upload_dir();
-		$dir     = rtrim( (string) $uploads['basedir'], '/' ) . '/sb-employee-docs';
-		if ( ! is_dir( $dir ) ) {
-			return;
-		}
-		if ( ! file_exists( $dir . '/index.php' ) ) {
-			file_put_contents( $dir . '/index.php', "<?php\n// Mencegah penelusuran isi folder.\n" );
-		}
-		if ( ! file_exists( $dir . '/.htaccess' ) ) {
-			file_put_contents( $dir . '/.htaccess', "Options -Indexes\n<Files *>\n\tOrder Deny,Allow\n\tDeny from all\n</Files>\n" );
-		}
+		ProtectedUpload::protect_directory( rtrim( (string) $uploads['basedir'], '/' ) . '/sb-employee-docs' );
 	}
 
 	private static function render_employee_detail( array $employee ): void {

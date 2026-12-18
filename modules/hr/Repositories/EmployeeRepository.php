@@ -7,6 +7,7 @@ use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\SafeError;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -71,6 +72,11 @@ class EmployeeRepository {
 		// Satu akun login hanya untuk satu karyawan (dipakai halaman
 		// Scan Absensi front-end untuk mengenali pegawai yang login).
 		$this->validate_linked_user( $user_id, null );
+		// SEDANG Tema 3 (0.17.31): Admin tidak menautkan akunnya
+		// sendiri ke data karyawan baru (jalur gaji sendiri).
+		if ( $user_id !== null && $user_id === $this->current_user_id() && $this->actor_is_privileged_non_owner() ) {
+			throw new \InvalidArgumentException( 'Anda tidak boleh menautkan akun login Anda sendiri ke data karyawan — minta Owner.' );
+		}
 
 		if ( $code === '' ) {
 			$numbering = new NumberingService( $this->wpdb );
@@ -111,6 +117,18 @@ class EmployeeRepository {
 			null,
 			$this->current_user_id()
 		);
+		if ( $user_id !== null ) {
+			$this->record_account_link_change( $id, $code, null, $user_id );
+		}
+		if ( $base_salary > 0 ) {
+			AuditLogger::log(
+				'employee_base_salary_changed',
+				'employee',
+				$code,
+				[ 'base_salary' => 0 ],
+				[ 'base_salary' => $base_salary, 'changed_by' => $this->current_user_id() ]
+			);
+		}
 
 		ChangeLog::note( 'hr', "Karyawan baru ditambahkan: {$name}." );
 		DataVersion::bump( 'hr' );
@@ -424,15 +442,33 @@ class EmployeeRepository {
 			// null = lepas tautan akun login dari karyawan ini.
 			$payload['user_id'] = $user_id;
 		}
-		// 0.17.21 (RENDAH audit 8 Des 2026): Admin tidak bisa
-		// mengubah gaji pokoknya SENDIRI — perubahan gaji sendiri
-		// harus lewat Owner/Administrator. Berlaku untuk form
-		// karyawan maupun jalur payroll yang mendelegasikan ke sini.
+		$actor_id       = $this->current_user_id();
+		$current_link   = $current && (int) ( $current['user_id'] ?? 0 ) > 0 ? (int) $current['user_id'] : null;
+		$link_change    = $current && array_key_exists( 'user_id', $payload )
+			&& ( $payload['user_id'] === null ? null : (int) $payload['user_id'] ) !== $current_link;
+		// SEDANG Tema 3 (0.17.31): Admin tidak melepas/menautkan
+		// akun loginnya SENDIRI. Urutan bypass lama — lepas
+		// tautan, ubah gaji pokok, tautkan lagi — berhenti di
+		// langkah pertama; penautan ulang oleh Owner tercatat
+		// riwayat + audit (record_account_link_change).
+		if ( $link_change && $this->actor_is_privileged_non_owner()
+			&& ( $current_link === $actor_id || ( $payload['user_id'] !== null && (int) $payload['user_id'] === $actor_id ) )
+		) {
+			throw new \InvalidArgumentException( 'Anda tidak boleh melepas/menautkan akun login Anda sendiri — minta Owner.' );
+		}
+		// 0.17.21 (RENDAH) + SEDANG Tema 3 (0.17.31): Admin tidak
+		// bisa mengubah gaji pokoknya SENDIRI — termasuk bila
+		// tautannya baru dilepas Owner (riwayat tautan membuktikan
+		// data ini pernah miliknya) atau tautan diubah dalam
+		// kiriman yang sama. Berlaku form karyawan maupun jalur
+		// payroll yang mendelegasikan ke sini.
 		if ( $current && isset( $payload['base_salary'] )
 			&& (int) $payload['base_salary'] !== (int) ( $current['base_salary'] ?? 0 )
-			&& (int) ( $current['user_id'] ?? 0 ) > 0
-			&& (int) $current['user_id'] === $this->current_user_id()
+			&& $actor_id > 0
 			&& ! $this->actor_is_owner_or_admin()
+			&& ( $current_link === $actor_id
+				|| ( array_key_exists( 'user_id', $payload ) && $payload['user_id'] !== null && (int) $payload['user_id'] === $actor_id )
+				|| $this->was_previously_linked_to( $id, $actor_id ) )
 		) {
 			throw new \InvalidArgumentException( 'Anda tidak bisa mengubah gaji pokok sendiri — minta Owner mengubahnya.' );
 		}
@@ -484,6 +520,11 @@ class EmployeeRepository {
 				null,
 				$this->current_user_id()
 			);
+			// T-18 (0.17.28): dinonaktifkan lewat form edit juga
+			// mencabut hak akun tertaut.
+			if ( $status_change[1] === 'Nonaktif' && $current ) {
+				$this->revokeLinkedAccountAccess( $current );
+			}
 		}
 
 		if ( $affected > 0 && $changes !== [] ) {
@@ -504,6 +545,15 @@ class EmployeeRepository {
 					[ 'base_salary' => (int) $changes['base_salary'][1], 'changed_by' => $by ]
 				);
 			}
+		}
+
+		if ( $affected > 0 && $link_change ) {
+			$this->record_account_link_change(
+				$id,
+				(string) ( $current['employee_code'] ?? $id ),
+				$current_link,
+				$payload['user_id'] === null ? null : (int) $payload['user_id']
+			);
 		}
 
 		ChangeLog::note( 'hr', 'Data karyawan ' . (string) ( $payload['name'] ?? $current['name'] ?? "#{$id}" ) . ' diubah.' );
@@ -544,9 +594,48 @@ class EmployeeRepository {
 				null,
 				$this->current_user_id()
 			);
+			// T-18 (0.17.28): hak akun login tertaut dicabut.
+			$this->revokeLinkedAccountAccess( $current );
 		}
 		ChangeLog::note( 'hr', 'Karyawan ' . (string) ( $current['name'] ?? "#{$id}" ) . ' dinonaktifkan.' );
 		DataVersion::bump( 'hr' );
+	}
+
+	/**
+	 * Cabut hak akun login tertaut saat karyawan dinonaktifkan
+	 * (T-18 audit menyeluruh Naufal, 0.17.28): semua peran
+	 * Sagara Baja (termasuk jabatan kustom) dilepas dan sesi
+	 * login dihancurkan, tercatat di audit log. Akunnya sendiri
+	 * tidak dihapus; pengaktifan kembali TIDAK memulihkan peran
+	 * otomatis — Owner memberi peran lagi secara sadar.
+	 */
+	private function revokeLinkedAccountAccess( array $employee ): void {
+		$user_id = (int) ( $employee['user_id'] ?? 0 );
+		if ( $user_id <= 0 || ! class_exists( '\WP_User' ) ) {
+			return;
+		}
+		$user = new \WP_User( $user_id );
+		if ( empty( $user->ID ) ) {
+			return;
+		}
+		$held    = is_array( $user->roles ) ? $user->roles : [];
+		$revoked = array_values( array_intersect( $held, \SagaraBaja\Core\Auth\Roles::assignable_role_keys() ) );
+		foreach ( $revoked as $role ) {
+			$user->remove_role( $role );
+		}
+		if ( class_exists( '\WP_Session_Tokens' ) ) {
+			\WP_Session_Tokens::get_instance( $user_id )->destroy_all();
+		}
+		if ( $revoked !== [] ) {
+			AuditLogger::log(
+				'employee_account_roles_revoked',
+				'employee',
+				(string) ( $employee['employee_code'] ?? $employee['id'] ?? '' ),
+				[ 'user_id' => $user_id, 'roles' => $revoked ],
+				[ 'roles' => [], 'reason' => 'karyawan dinonaktifkan' ]
+			);
+			ChangeLog::note( 'hr', 'Peran login karyawan ' . (string) ( $employee['name'] ?? '' ) . ' dicabut karena dinonaktifkan (' . implode( ', ', $revoked ) . ').' );
+		}
 	}
 
 	/**
@@ -572,6 +661,59 @@ class EmployeeRepository {
 		if ( $linked !== null && (int) $linked['id'] !== (int) $except_employee_id ) {
 			throw new \InvalidArgumentException( "Akun login sudah ditautkan ke karyawan {$linked['name']}." );
 		}
+	}
+
+	/**
+	 * Catat perubahan tautan akun login ke riwayat karyawan +
+	 * audit log (SEDANG Tema 3, 0.17.31). Riwayat inilah bukti
+	 * identitas untuk guard gaji sendiri sesudah unlink.
+	 */
+	private function record_account_link_change( int $employee_id, string $employee_code, ?int $old_user_id, ?int $new_user_id ): void {
+		( new EmployeeHistoryRepository( $this->wpdb ) )->record(
+			$employee_id,
+			EmployeeHistoryRepository::EVENT_ACCOUNT_LINK_CHANGED,
+			$old_user_id !== null ? (string) $old_user_id : null,
+			$new_user_id !== null ? (string) $new_user_id : null,
+			null,
+			$this->current_user_id()
+		);
+		AuditLogger::log(
+			'employee_account_link_changed',
+			'employee',
+			$employee_code,
+			[ 'user_id' => $old_user_id ],
+			[ 'user_id' => $new_user_id, 'changed_by' => $this->current_user_id() ]
+		);
+	}
+
+	/** Data karyawan ini pernah tertaut ke akun $user_id? */
+	private function was_previously_linked_to( int $employee_id, int $user_id ): bool {
+		foreach ( ( new EmployeeHistoryRepository( $this->wpdb ) )->listByEmployee( $employee_id, 200 ) as $row ) {
+			if ( (string) ( $row['event'] ?? '' ) !== EmployeeHistoryRepository::EVENT_ACCOUNT_LINK_CHANGED ) {
+				continue;
+			}
+			if ( (string) ( $row['old_value'] ?? '' ) === (string) $user_id
+				|| (string) ( $row['new_value'] ?? '' ) === (string) $user_id ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Aktor berwenang kelola karyawan tetapi bukan Owner
+	 * (Admin): pemegang sb_manage_employees tanpa
+	 * sb_manage_settings dan tanpa peran Owner/Administrator.
+	 * Konteks handler nyata selalu ber-capability; pemanggilan
+	 * internal/seed tanpa cap tidak digerbangi di sini.
+	 */
+	private function actor_is_privileged_non_owner(): bool {
+		if ( $this->current_user_id() <= 0 || ! function_exists( 'current_user_can' ) ) {
+			return false;
+		}
+		return current_user_can( Capabilities::MANAGE_EMPLOYEES )
+			&& ! current_user_can( Capabilities::MANAGE_SETTINGS )
+			&& ! $this->actor_is_owner_or_admin();
 	}
 
 	/** Aktor saat ini Owner (sb_owner) atau Administrator WordPress? */

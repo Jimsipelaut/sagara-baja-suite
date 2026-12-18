@@ -28,8 +28,15 @@ class PayslipService {
 	 * @param array $store    Profil toko dari sb_settings.
 	 * @param \wpdb|null $wpdb Koneksi database untuk nama pengunci
 	 *                         (null = $GLOBALS['wpdb']).
+	 * @param array $components Baris sb_payroll_item_components item
+	 *                         ini (SEDANG Tema 7, 0.17.35): komponen
+	 *                         potongan dinamis dirinci satu per satu
+	 *                         agar total potongan bisa direkonsiliasi;
+	 *                         potongan otomatis yang terpotong
+	 *                         sebagian (amount < expected_amount)
+	 *                         menampilkan nilai penuhnya.
 	 */
-	public function render( array $item, array $period, ?array $employee, array $store, ?\wpdb $wpdb = null ): string {
+	public function render( array $item, array $period, ?array $employee, array $store, ?\wpdb $wpdb = null, array $components = [] ): string {
 		$period_label = self::periodLabel( (string) ( $period['period'] ?? '' ) );
 		$status       = (string) ( $item['status'] ?? 'draft' );
 		$status_lbl   = $status === 'terkunci' ? 'TERKUNCI' : 'DRAFT';
@@ -69,6 +76,31 @@ class PayslipService {
 		$other_row = '';
 		if ( (int) ( $item['other_deduction'] ?? 0 ) > 0 ) {
 			$other_row = "<tr><td>Potongan lain-lain</td><td style='text-align:right'>{$other}</td></tr>";
+		}
+
+		// SEDANG Tema 7 (0.17.35): rincian komponen potongan
+		// dinamis. Baris lembur komponen tidak dirinci di sini
+		// karena sudah termasuk baris Lembur di atas (merincinya
+		// akan terlihat dobel). Potongan terpotong sebagian
+		// ditampilkan dengan nilai penuhnya supaya karyawan tahu
+		// selisihnya, bukan hilang diam-diam.
+		$dynamic_rows = '';
+		foreach ( $components as $component ) {
+			if ( (string) ( $component['component_kind'] ?? '' ) !== 'potongan' ) {
+				continue;
+			}
+			$amount   = (int) ( $component['amount'] ?? 0 );
+			$expected = isset( $component['expected_amount'] ) && $component['expected_amount'] !== null
+				? (int) $component['expected_amount'] : $amount;
+			if ( $amount <= 0 && $expected <= 0 ) {
+				continue;
+			}
+			$name  = esc_html( (string) ( $component['component_name'] ?? 'Komponen' ) );
+			$label = $name;
+			if ( $expected > $amount ) {
+				$label .= " (seharusnya {$fmt( $expected )}, terpotong sebagian karena sisa gaji tidak cukup)";
+			}
+			$dynamic_rows .= "<tr><td>{$label}</td><td style='text-align:right'>- {$fmt( $amount )}</td></tr>";
 		}
 
 		// ── Tanda Tangan ─────────────────────────────────────────────────
@@ -144,7 +176,7 @@ class PayslipService {
     <tr><td>Lembur ({$ot_label})</td><td style='text-align:right'>{$overtime}</td></tr>
     <tr><td class='label'>Bruto</td><td style='text-align:right'><strong>{$gross}</strong></td></tr>
     <tr><td>Potongan Kasbon</td><td style='text-align:right'>- {$cash}</td></tr>
-    {$bpjs_row}{$pph21_row}{$other_row}
+    {$bpjs_row}{$pph21_row}{$other_row}{$dynamic_rows}
     <tr><td class='label'>Total Potongan</td><td style='text-align:right'><strong>- {$total_ded}</strong></td></tr>
     <tr><td class='label' style='font-size:14px'>Gaji Bersih (Neto)</td><td style='text-align:right;font-size:14px'><strong>{$net}</strong></td></tr>
   </tbody>

@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Inventory\Services;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\WarehouseGuard;
 
 use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
@@ -12,6 +13,7 @@ use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -70,6 +72,10 @@ class StockService {
         if ( $qty <= 0 ) {
             throw new \InvalidArgumentException( "Kuantitas masuk harus lebih besar dari 0." );
         }
+        // SEDANG Tema 5 (0.17.33): gudang fiktif/nonaktif ditolak.
+        // Pembalik dokumen lama (void/retur) cukup gudang ada agar
+        // penonaktifan gudang tidak mengunci pembatalan.
+        WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id, ! in_array( $ref_type, [ 'void_reversal', 'sale_return' ], true ) );
 
         $base_unit_id = $this->get_product_base_unit( $product_id );
         $unit_id = $unit_id ?? $base_unit_id;
@@ -150,6 +156,7 @@ class StockService {
         if ( $qty <= 0 ) {
             throw new \InvalidArgumentException( "Kuantitas keluar harus lebih besar dari 0." );
         }
+        WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id, $ref_type !== 'sale_return_void' );
 
         $base_unit_id = $this->get_product_base_unit( $product_id );
         $unit_id = $unit_id ?? $base_unit_id;
@@ -253,9 +260,21 @@ class StockService {
                     return [ 'success' => true, 'duplicate' => true, 'move_id' => $existing_move ];
                 }
             }
-            $this->journal()->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+            $this->journal()->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
+            // SEDANG Tema 5: kedua gudang wajib ada + aktif (sesudah
+            // klaim idempotensi agar replay transfer lama tetap
+            // mengembalikan hasil asal walau gudang kini nonaktif).
+            WarehouseGuard::assertWarehouse( $this->wpdb, $from_warehouse_id );
+            WarehouseGuard::assertWarehouse( $this->wpdb, $to_warehouse_id );
 
             $transfer_ref = 'TRF-' . uniqid();
+
+            // T-13 (0.17.25): kunci kedua gudang urutan kanonis —
+            // transfer A→B vs B→A bersamaan tidak deadlock.
+            $this->lockBalancesCanonical( [
+                [ $product_id, $from_warehouse_id ],
+                [ $product_id, $to_warehouse_id ],
+            ] );
 
             // 1. Kurangi dari gudang asal
             $out = $this->deduct_stock(
@@ -387,7 +406,7 @@ class StockService {
                     ];
                 }
             }
-            $this->journal()->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+            $this->journal()->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
 
             if ( $direction === 'out' ) {
                 $result = $this->deduct_stock(
@@ -454,7 +473,7 @@ class StockService {
                 $journal = $this->journal()->post(
                     'stock_adjustment',
                     (int) $result['move_id'],
-                    substr( (string) current_time( 'mysql' ), 0, 10 ),
+                    substr( (string) SbTime::now(), 0, 10 ),
                     $lines,
                     'Penyesuaian stok ' . ( $direction === 'out' ? 'keluar' : 'masuk' ) . ' '
                         . $this->get_product_label( $product_id ) . ' — ' . $reason,
@@ -591,6 +610,31 @@ class StockService {
             $product_id, $warehouse_id
         ) );
         return $qty !== null ? (float) $qty : 0.0;
+    }
+
+    /**
+     * Kunci beberapa baris saldo dalam urutan KANONIS
+     * (product_id, warehouse_id) menaik — T-13 audit menyeluruh
+     * Naufal (0.17.25). Mutasi multi-item yang mengunci saldo
+     * mengikuti urutan baris dokumen bisa deadlock antar-dokumen
+     * (dokumen A item [1,2] vs dokumen B item [2,1]; transfer
+     * A→B vs B→A). Pemanggil multi-item mengunci semua pasangan
+     * lewat sini SEBELUM mutasi pertama; add/deduct sesudahnya
+     * mengunci ulang baris yang sudah dipegang transaksi ini.
+     * Wajib di dalam transaksi pemanggil.
+     *
+     * @param array<int, array{0:int,1:int}> $pairs [product_id, warehouse_id]
+     */
+    public function lockBalancesCanonical( array $pairs ): void {
+        $unique = [];
+        foreach ( $pairs as $pair ) {
+            $unique[ (int) $pair[0] . ':' . (int) $pair[1] ] = [ (int) $pair[0], (int) $pair[1] ];
+        }
+        $pairs = array_values( $unique );
+        usort( $pairs, static fn( $a, $b ) => $a <=> $b );
+        foreach ( $pairs as [ $product_id, $warehouse_id ] ) {
+            $this->lock_balance( $product_id, $warehouse_id );
+        }
     }
 
     /**

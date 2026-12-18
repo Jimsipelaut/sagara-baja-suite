@@ -134,7 +134,9 @@ class Roles {
                     Capabilities::ACCESS_DASHBOARD       => true,
                     Capabilities::VIEW_AUDIT_LOGS        => true,
                     Capabilities::VIEW_INVENTORY         => true,
+                    Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::MANAGE_INVENTORY       => true,
+                    Capabilities::DELETE_MASTER          => true,
                     Capabilities::ACCESS_POS             => true,
                     Capabilities::VIEW_SALES             => true,
                     Capabilities::PROCESS_SALE           => true,
@@ -145,6 +147,7 @@ class Roles {
                     Capabilities::VOID_TRANSACTION       => true,
                     Capabilities::MANAGE_SPECIAL_CUSTOMERS => true,
                     Capabilities::VIEW_PURCHASING        => true,
+                    Capabilities::VIEW_PURCHASE_PRICE    => true,
                     Capabilities::MANAGE_PURCHASING      => true,
                     Capabilities::RECEIVE_GOODS          => true,
                     Capabilities::PAY_SUPPLIER           => true,
@@ -194,6 +197,13 @@ class Roles {
                 'label' => __( 'Keuangan', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
+                    // 0.17.23 (T-01): Keuangan membuka halaman Stok
+                    // baca-saja + kolom nilai kartu stok untuk
+                    // rekonsiliasi Persediaan vs jurnal — tanpa
+                    // cap ini VIEW_STOCK_VALUE tidak terjangkau
+                    // karena halaman digerbangi VIEW_INVENTORY.
+                    Capabilities::VIEW_INVENTORY         => true,
+                    Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::VIEW_AUDIT_LOGS        => true,
                     Capabilities::VIEW_ACCOUNTING        => true,
                     Capabilities::MANAGE_JOURNAL         => true,
@@ -202,6 +212,7 @@ class Roles {
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
                     Capabilities::VIEW_PURCHASING        => true,
+                    Capabilities::VIEW_PURCHASE_PRICE    => true,
                     // 0.17.17 (T11): Keuangan membayar hutang supplier —
                     // tanpa cap PO dan tanpa cap terima barang.
                     Capabilities::PAY_SUPPLIER           => true,
@@ -240,6 +251,7 @@ class Roles {
                     Capabilities::VIEW_SALES             => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_PURCHASING        => true,
+                    Capabilities::VIEW_PURCHASE_PRICE    => true,
                     Capabilities::MANAGE_PURCHASING      => true,
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
@@ -277,7 +289,7 @@ class Roles {
      * Owner: peran ini ditempelkan ke akun yang ada seperlunya).
      */
     public static function assignable_role_keys(): array {
-        return [
+        $keys = [
             self::ROLE_OWNER,
             self::ROLE_ADMIN,
             self::ROLE_CASHIER,
@@ -287,6 +299,69 @@ class Roles {
             self::ROLE_DRIVER,
             self::ROLE_KENEK,
         ];
+
+        // T-15 (0.17.28): peran jabatan kustom master Jabatan
+        // (sb_positions.role_key) ikut bisa diberikan — keputusan
+        // 7 Des 2026: jabatan baru muncul di dropdown DAN jadi
+        // peran login. Sebelumnya peran itu dibuat tetapi tidak
+        // ada jalur UI memberikannya ke siapa pun.
+        foreach ( self::position_role_keys() as $key ) {
+            if ( ! in_array( $key, $keys, true ) ) {
+                $keys[] = $key;
+            }
+        }
+        return $keys;
+    }
+
+    /**
+     * role_key jabatan kustom dari master Jabatan (tanpa peran
+     * istimewa administrator/Owner). Tabel belum ada (migrasi
+     * 023 belum jalan) = daftar kosong, bukan error.
+     *
+     * @return string[]
+     */
+    public static function position_role_keys(): array {
+        if ( ! isset( $GLOBALS['wpdb'] ) || ! is_object( $GLOBALS['wpdb'] ) ) {
+            return [];
+        }
+        $wpdb  = $GLOBALS['wpdb'];
+        $table = $wpdb->prefix . 'sb_positions';
+        try {
+            $check = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+            if ( ! $check ) {
+                return [];
+            }
+            $keys = $wpdb->get_col(
+                "SELECT DISTINCT role_key FROM `{$table}` WHERE role_key IS NOT NULL AND role_key <> ''"
+            );
+        } catch ( \Throwable $e ) {
+            return [];
+        }
+        if ( ! is_array( $keys ) ) {
+            return [];
+        }
+        return array_values( array_filter(
+            array_map( static fn( $k ): string => trim( (string) $k ), $keys ),
+            static fn( string $k ): bool => $k !== '' && $k !== 'administrator' && $k !== self::ROLE_OWNER
+        ) );
+    }
+
+    /**
+     * Label tampilan satu peran assignable: definisi bawaan,
+     * atau nama peran WP untuk jabatan kustom, atau kuncinya.
+     */
+    public static function role_label( string $key ): string {
+        $definitions = self::get_role_definitions();
+        if ( isset( $definitions[ $key ] ) ) {
+            return (string) $definitions[ $key ]['label'];
+        }
+        if ( function_exists( 'get_role' ) ) {
+            $role = get_role( $key );
+            if ( $role && isset( $role->name ) && (string) $role->name !== '' ) {
+                return (string) $role->name;
+            }
+        }
+        return $key;
     }
 
     /**

@@ -319,8 +319,15 @@ class PayrollFrontend {
 	private static function render_item_edit_forms( array $items, string $period ): string {
 		$component_service = new PayrollComponentService();
 		$names = [];
+		$editable = [];
 		foreach ( $component_service->listComponents() as $c ) {
 			$names[ (int) $c['id'] ] = (string) $c['name'];
+			// T-16 (0.17.28): hanya komponen potongan MANUAL yang
+			// boleh diubah lewat form ini — service menolak
+			// komponen otomatis/lembur, jadi merendernya editable
+			// membuat form selalu gagal pada kasus umum.
+			$editable[ (int) $c['id'] ] = (string) ( $c['kind'] ?? '' ) === 'potongan'
+				&& (string) ( $c['calc_type'] ?? '' ) === 'manual';
 		}
 		ob_start();
 		echo MoneyFormat::script();
@@ -339,7 +346,11 @@ class PayrollFrontend {
 					<label style="font-size:13px;">PPh21 (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="pph21_amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $item['pph21_amount'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Potongan Lain (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="other_deduction" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $item['other_deduction'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<?php foreach ( $item_components as $ic ) : ?>
+						<?php if ( ! empty( $editable[ (int) $ic['component_id'] ] ) ) : ?>
 						<label style="font-size:13px;"><?php echo esc_html( $names[ (int) $ic['component_id'] ] ?? ( 'Komponen #' . (int) $ic['component_id'] ) ); ?> (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="components[<?php echo esc_attr( (int) $ic['component_id'] ); ?>]" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $ic['amount'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<?php else : ?>
+						<div style="font-size:13px;"><?php echo esc_html( $names[ (int) $ic['component_id'] ] ?? ( (string) ( $ic['component_name'] ?? '' ) !== '' ? (string) $ic['component_name'] : 'Komponen #' . (int) $ic['component_id'] ) ); ?> (Rp, otomatis)<br><span style="display:block;padding:9px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;color:#475569;"><?php echo esc_html( MoneyFormat::rupiah( (int) ( $ic['amount'] ?? 0 ) ) ); ?><?php if ( isset( $ic['expected_amount'] ) && $ic['expected_amount'] !== null && (int) $ic['expected_amount'] > (int) ( $ic['amount'] ?? 0 ) ) : ?><br><span style="color:#b45309;">Seharusnya <?php echo esc_html( MoneyFormat::rupiah( (int) $ic['expected_amount'] ) ); ?> — terpotong sebagian karena sisa gaji tidak cukup.</span><?php endif; ?></span></div>
+						<?php endif; ?>
 					<?php endforeach; ?>
 				</div>
 				<p style="margin:12px 0 0;"><button type="submit" class="sb-btn">Simpan Item</button></p>
@@ -576,6 +587,7 @@ class PayrollFrontend {
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 				<input type="hidden" name="action" value="sb_fe_overtime_save">
 				<?php wp_nonce_field( 'sb_fe_overtime_save_action' ); ?>
+				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<h3>Ajukan Lembur</h3>
 				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
 					<label style="font-size:13px;">Karyawan<br>
@@ -647,6 +659,7 @@ class PayrollFrontend {
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section">
 				<input type="hidden" name="action" value="sb_fe_cash_advance_save">
 				<?php wp_nonce_field( 'sb_fe_cash_advance_save_action' ); ?>
+				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<h3>Ajukan Kasbon</h3>
 				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
 					<label style="font-size:13px;">Karyawan<br>
@@ -881,7 +894,7 @@ class PayrollFrontend {
 		$minutes      = (int) ( $post['minutes'] ?? 0 );
 		$reason       = sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) );
 		$component_id = isset( $post['component_id'] ) && (int) $post['component_id'] > 0 ? (int) $post['component_id'] : null;
-		$id = ( new PayrollService() )->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id() );
+		$id = ( new PayrollService() )->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id(), sanitize_text_field( wp_unslash( $post['idempotency_key'] ?? '' ) ) ?: null );
 		AuditLogger::log( 'overtime_create', 'overtime', (string) $id, null, [ 'employee_id' => $employee_id, 'work_date' => $work_date, 'minutes' => $minutes, 'component_id' => $component_id ] );
 		return [ 'message' => 'Pengajuan lembur berhasil dikirim.' ];
 	}
@@ -907,7 +920,7 @@ class PayrollFrontend {
 		$amount       = MoneyFormat::parse_post_money( $post['amount'] ?? 0 );
 		$request_date = sanitize_text_field( wp_unslash( $post['request_date'] ?? '' ) );
 		$reason       = sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) );
-		$id = ( new PayrollService() )->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id() );
+		$id = ( new PayrollService() )->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id(), sanitize_text_field( wp_unslash( $post['idempotency_key'] ?? '' ) ) ?: null );
 		AuditLogger::log( 'cash_advance_create', 'cash_advance', (string) $id, null, [ 'employee_id' => $employee_id, 'amount' => $amount, 'request_date' => $request_date ] );
 		return [ 'message' => 'Pengajuan kasbon berhasil dikirim.' ];
 	}
@@ -1120,7 +1133,7 @@ class PayrollFrontend {
 			wp_die( esc_html( $e->getMessage() ) );
 		}
 		$store = SettingsRepository::get_all();
-		echo ( new PayslipService() )->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store, $GLOBALS['wpdb'] );
+		echo ( new PayslipService() )->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store, $GLOBALS['wpdb'], $payslip['components'] ?? [] );
 		exit;
 	}
 }

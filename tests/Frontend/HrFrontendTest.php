@@ -251,6 +251,10 @@ class HrFrontendTest {
 	}
 
 	private function test_leave_submit_akun_belum_tertaut_ditolak(): void {
+		// Manipulasi fixture langsung (bukan handler): cap
+		// dikosongkan agar guard unlink-sendiri 0.17.31 tidak
+		// mengira ini Admin melepas tautannya sendiri.
+		$GLOBALS['_mock_caps'] = [];
 		( new EmployeeRepository() )->update( $this->employee_id, [ 'user_id' => null ] );
 		$this->loginWithCaps( [ 'sb_record_attendance' ] );
 		try {

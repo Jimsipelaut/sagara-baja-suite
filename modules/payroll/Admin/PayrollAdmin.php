@@ -10,6 +10,7 @@ use SagaraBaja\Modules\Payroll\Services\PayrollComponentService;
 use SagaraBaja\Modules\Payroll\Services\PayrollReportService;
 use SagaraBaja\Modules\Payroll\Services\PayrollService;
 use SagaraBaja\Modules\Payroll\Services\PayslipService;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -167,7 +168,7 @@ class PayrollAdmin {
 		$service     = new PayrollService();
 
 		try {
-			$id = $service->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id() );
+			$id = $service->requestOvertime( $employee_id, $work_date, $minutes, $reason, $component_id, get_current_user_id(), sanitize_text_field( wp_unslash( $_POST['idempotency_key'] ?? '' ) ) ?: null );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'overtime' ] );
 		}
@@ -213,7 +214,7 @@ class PayrollAdmin {
 		$service      = new PayrollService();
 
 		try {
-			$id = $service->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id() );
+			$id = $service->requestCashAdvance( $employee_id, $amount, $request_date, $reason, get_current_user_id(), sanitize_text_field( wp_unslash( $_POST['idempotency_key'] ?? '' ) ) ?: null );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'advances' ] );
 		}
@@ -265,7 +266,7 @@ class PayrollAdmin {
 
 		$store  = SettingsRepository::get_all();
 		$render = new PayslipService();
-		echo $render->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store, $GLOBALS['wpdb'] );
+		echo $render->render( $payslip['item'], $payslip['period'], $payslip['employee'], $store, $GLOBALS['wpdb'], $payslip['components'] ?? [] );
 		exit;
 	}
 
@@ -346,7 +347,7 @@ class PayrollAdmin {
 				<input type="hidden" name="action" value="sb_payroll_process">
 				<?php wp_nonce_field( 'sb_payroll_process_action', 'sb_payroll_process_nonce' ); ?>
 				<label for="sb-payroll-period"><?php esc_html_e( 'Periode', 'sagara-baja-suite' ); ?></label>
-				<input type="month" id="sb-payroll-period" name="period" value="<?php echo esc_attr( current_time( 'Y-m' ) ); ?>" required>
+				<input type="month" id="sb-payroll-period" name="period" value="<?php echo esc_attr( SbTime::format( 'Y-m' ) ); ?>" required>
 				<button type="submit" class="button button-primary"><?php esc_html_e( 'Proses Gaji (Draft)', 'sagara-baja-suite' ); ?></button>
 			</form>
 			<p><?php esc_html_e( 'Proses membuat draft per karyawan aktif (gaji pokok + lembur yang disetujui − kasbon yang disetujui). Draft boleh diproses ulang; kunci membuat periode final dan memposting jurnal gaji.', 'sagara-baja-suite' ); ?></p>
@@ -516,6 +517,7 @@ class PayrollAdmin {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<input type="hidden" name="action" value="sb_overtime_save">
 			<?php wp_nonce_field( 'sb_overtime_save_action', 'sb_overtime_save_nonce' ); ?>
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<table class="form-table">
 				<tr>
 					<th scope="row"><label for="sb-ot-employee"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></label></th>
@@ -621,6 +623,7 @@ class PayrollAdmin {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<input type="hidden" name="action" value="sb_cash_advance_save">
 			<?php wp_nonce_field( 'sb_cash_advance_save_action', 'sb_cash_advance_save_nonce' ); ?>
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<table class="form-table">
 				<tr>
 					<th scope="row"><label for="sb-ca-employee"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></label></th>

@@ -41,6 +41,20 @@ class DummyDataSeeder {
 	}
 
 	public function run(): array {
+		// T-14 (0.17.28): seeder dummy HANYA untuk instalasi
+		// kosong/demo. Bila sudah ada transaksi penjualan, seed
+		// ditolak — klik ulang tombol seed di produksi tidak
+		// boleh menghidupkan stok fiktif yang sudah terjual.
+		$sales_count = (int) $this->wpdb->get_var(
+			"SELECT COUNT(*) FROM `{$this->prefix}sales`"
+		);
+		if ( $sales_count > 0 ) {
+			throw new \RuntimeException(
+				'Seed data dummy ditolak: instalasi ini sudah punya transaksi penjualan. '
+				. 'Seeder hanya untuk instalasi kosong/demo agar stok fiktif tidak hidup lagi di data nyata.'
+			);
+		}
+
 		Transaction::begin( $this->wpdb );
 
 		try {
@@ -536,6 +550,7 @@ class DummyDataSeeder {
 			$seeded_products = [];
 			foreach ( $products_data as $p ) {
 				$existing = $this->product_repo->find_by_sku( $p['sku'] );
+				$is_new_product = ! $existing;
 				if ( $existing ) {
 					$pid = (int) $existing['id'];
 				} else {
@@ -552,8 +567,11 @@ class DummyDataSeeder {
 					}
 				}
 
-				// Pastikan stok awal ada di Gudang Utama
-				if ( ! empty( $p['initial_qty_utama'] ) ) {
+				// T-14 (0.17.28): stok awal HANYA untuk produk yang
+				// baru dibuat seed ini. Produk yang sudah ada tidak
+				// pernah ditambah stok dummy lagi — saldo habis
+				// karena terjual bukan alasan menghidupkannya.
+				if ( $is_new_product && ! empty( $p['initial_qty_utama'] ) ) {
 					$bal_utama = $this->stock_service->get_balance( $pid, $wh_utama );
 					if ( $bal_utama <= 0 ) {
 						$this->stock_service->add_stock(
@@ -569,8 +587,7 @@ class DummyDataSeeder {
 					}
 				}
 
-				// Pastikan stok awal ada di Gudang Toko & Display
-				if ( ! empty( $p['initial_qty_toko'] ) ) {
+				if ( $is_new_product && ! empty( $p['initial_qty_toko'] ) ) {
 					$bal_toko = $this->stock_service->get_balance( $pid, $wh_toko );
 					if ( $bal_toko <= 0 ) {
 						$this->stock_service->add_stock(

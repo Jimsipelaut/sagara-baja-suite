@@ -3,9 +3,11 @@ namespace SagaraBaja\Modules\Payroll\Services;
 
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Document\NumberingService;
@@ -14,6 +16,7 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -86,6 +89,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   dan saat disetujui — lembur itu tidak akan pernah terbayar.
  *   Periode gaji masa depan (setelah bulan berjalan) tidak bisa
  *   diproses/dikunci.
+ * - SEDANG Tema 7 (0.17.35): lembur bertanggal masa depan ditolak
+ *   saat diajukan dan saat disetujui; persetujuan lembur mewajibkan
+ *   absensi masuk (check_in) karyawan pada tanggal lembur, dan
+ *   lembur disetujui lama tanpa absensi tidak ikut dibayar saat
+ *   gaji dihitung. Tarif per jam dibekukan (snapshot hourly_rate,
+ *   Migration_035) saat persetujuan. Potongan otomatis yang
+ *   terpotong sebagian karena sisa bruto tercatat
+ *   expected_amount vs amount dan tampil di slip. BPJS/PPh 21
+ *   tidak boleh dobel: kolom legacy (bpjs_amount/pph21_amount) dan
+ *   komponen berkode bpjs/pph21 tidak boleh sama-sama > 0.
  * - Aturan lembur ada di konfigurasi, bukan di kode (SOUL 4.5):
  *   tarif per jam = gaji pokok / pembagi (default 173) × pengali
  *   (default 1, atau pengali jenis lembur dari master komponen).
@@ -133,7 +146,7 @@ class PayrollService {
 
 	public function __construct( ?\wpdb $wpdb = null, ?JournalService $journal = null, ?PayrollComponentService $components = null, ?callable $today_provider = null ) {
 		global $wpdb;
-		$this->today_provider  = $today_provider ?? static fn(): string => substr( (string) current_time( 'mysql' ), 0, 10 );
+		$this->today_provider  = $today_provider ?? static fn(): string => substr( (string) SbTime::now(), 0, 10 );
 		$this->wpdb            = $wpdb ?? $GLOBALS['wpdb'];
 		$this->journal         = $journal ?? new JournalService( $this->wpdb, new NumberingService( $this->wpdb ) );
 		$this->components      = $components ?? new PayrollComponentService( $this->wpdb );
@@ -170,7 +183,8 @@ class PayrollService {
 			return 0;
 		}
 		$config = $this->overtimeRateConfig();
-		return (int) round( $baseSalary / $config['divisor'] * $config['multiplier'] );
+		// SEDANG Tema 8 (0.17.36): pengali desimal berskala.
+		return Decimal::divRoundHalfUp( $baseSalary * Decimal::toScaled( $config['multiplier'] ), $config['divisor'] * Decimal::SCALE );
 	}
 
 	/**
@@ -187,7 +201,7 @@ class PayrollService {
 		if ( $multiplier <= 0 ) {
 			$multiplier = $config['multiplier'];
 		}
-		return (int) round( $baseSalary / $config['divisor'] * $multiplier );
+		return Decimal::divRoundHalfUp( $baseSalary * Decimal::toScaled( $multiplier ), $config['divisor'] * Decimal::SCALE );
 	}
 
 	public function bpjsEnabled(): bool {
@@ -215,7 +229,7 @@ class PayrollService {
 			'employee',
 			(string) ( $employee['employee_code'] ?? $employeeId ),
 			[ 'base_salary' => (int) ( $employee['base_salary'] ?? 0 ) ],
-			[ 'base_salary' => $amount ]
+			[ 'base_salary' => $amount, 'changed_by' => function_exists( 'get_current_user_id' ) ? get_current_user_id() : 0 ]
 		);
 		ChangeLog::note( 'payroll', 'Gaji pokok ' . (string) ( $employee['name'] ?? 'karyawan' ) . ' diatur ke ' . MoneyFormat::rupiah( $amount ) . '.' );
 		DataVersion::bump( 'payroll' );
@@ -231,7 +245,7 @@ class PayrollService {
 	 *
 	 * @throws \InvalidArgumentException
 	 */
-	public function requestOvertime( int $employeeId, string $workDate, int $minutes, ?string $reason = null, ?int $componentId = null, ?int $requestedBy = null ): int {
+	public function requestOvertime( int $employeeId, string $workDate, int $minutes, ?string $reason = null, ?int $componentId = null, ?int $requestedBy = null, ?string $idempotencyKey = null ): int {
 		$employee = $this->requireActiveEmployee( $employeeId );
 		$date = $this->normalizeDate( $workDate );
 		if ( $minutes <= 0 ) {
@@ -244,6 +258,26 @@ class PayrollService {
 		// pernah terbayar — tolak di muka dengan pesan jelas,
 		// bukan diterima lalu hilang diam-diam.
 		$this->assertOvertimePeriodNotLocked( $date );
+		// SEDANG Tema 7 (0.17.35): lembur masa depan ditolak —
+		// pekerjaan yang belum terjadi tidak bisa diajukan apalagi
+		// dibayar; ajukan sesudah tanggalnya tiba dan absensi
+		// masuk tercatat.
+		$this->assertOvertimeNotFuture( $date );
+		// T-10 (0.17.26): klaim kunci idempotensi SEBELUM cek
+		// kumulatif — kiriman ulang mengembalikan pengajuan asal,
+		// bukan ditolak batas 24 jam oleh pengajuannya sendiri
+		// atau tercatat dua kali.
+		$idem_key = IdempotencyRegistry::normalizeKey( $idempotencyKey );
+		Transaction::begin( $this->wpdb );
+		try {
+		$registry = new IdempotencyRegistry( $this->wpdb );
+		if ( $idem_key !== null ) {
+			$existing_id = $registry->claim( 'overtime_request', $idem_key, (int) $requestedBy );
+			if ( $existing_id !== null ) {
+				Transaction::commit( $this->wpdb );
+				return $existing_id;
+			}
+		}
 		// 0.17.19: batas 24 jam berlaku kumulatif per hari, bukan
 		// per pengajuan — dua pengajuan 20 jam di hari yang sama
 		// tidak boleh lolos berdua.
@@ -287,6 +321,14 @@ class PayrollService {
 		}
 		// 0.17.21 (RENDAH): insert_id sebelum ChangeLog/DataVersion.
 		$new_id = (int) $this->wpdb->insert_id;
+		if ( $idem_key !== null ) {
+			$registry->complete( 'overtime_request', $idem_key, $new_id );
+		}
+		Transaction::commit( $this->wpdb );
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
 		ChangeLog::note( 'payroll', 'Pengajuan lembur atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . " ({$date}, {$minutes} menit) diajukan." );
 		DataVersion::bump( 'payroll' );
 		return $new_id;
@@ -308,7 +350,15 @@ class PayrollService {
 			throw new \RuntimeException( 'Pengajuan lembur sudah diputuskan sebelumnya.' );
 		}
 		$this->assertNotSelfDecision( $row, $decidedBy, 'lembur' );
+		$snapshot_rate = null;
 		if ( $decision === 'disetujui' ) {
+			// SEDANG Tema 7 (0.17.35): baris lama bertanggal masa
+			// depan tidak boleh disetujui, dan persetujuan
+			// mewajibkan absensi masuk pada tanggal lembur —
+			// lembur tanpa kehadiran tercatat tidak dibayar.
+			// Penolakan tetap boleh untuk keduanya.
+			$this->assertOvertimeNotFuture( (string) ( $row['work_date'] ?? '' ) );
+			$this->assertAttendanceForOvertime( (int) ( $row['employee_id'] ?? 0 ), (string) ( $row['work_date'] ?? '' ) );
 			// Periode gaji tanggal lembur bisa terkunci SESUDAH
 			// pengajuan dibuat — persetujuan sesudah itu tidak
 			// akan terbayar, jadi ditolak (penolakan tetap boleh).
@@ -323,14 +373,33 @@ class PayrollService {
 			}
 		}
 
+		if ( $decision === 'disetujui' ) {
+			// SEDANG Tema 7 (0.17.35): bekukan tarif per jam saat
+			// persetujuan — titik hak lembur lahir. Gaji pokok,
+			// pembagi/pengali konfigurasi, dan pengali jenis
+			// lembur sesudah ini tidak mengubah nilai lembur yang
+			// sudah disetujui (termasuk bila jenisnya dinonaktifkan).
+			$ot_emp    = ( new EmployeeRepository( $this->wpdb ) )->find( (int) ( $row['employee_id'] ?? 0 ) );
+			$base      = max( 0, (int) ( $ot_emp['base_salary'] ?? 0 ) );
+			$component = ! empty( $row['component_id'] ) ? $this->components->getComponent( (int) $row['component_id'] ) : null;
+			if ( $component !== null && (string) ( $component['kind'] ?? '' ) === 'lembur' ) {
+				$snapshot_rate = $this->overtimeHourlyRateForComponent( $base, $component );
+			} else {
+				$snapshot_rate = $this->overtimeHourlyRate( $base );
+			}
+		}
+		$update = [
+			'status'     => $decision,
+			'decided_by' => $decidedBy,
+			'decided_at' => $this->now(),
+			'updated_at' => $this->now(),
+		];
+		if ( $snapshot_rate !== null ) {
+			$update['hourly_rate'] = $snapshot_rate;
+		}
 		// 0.17.18: guard status atomik — keputusan kedua ditolak.
 		WriteGuard::mustAffect(
-			$this->wpdb->update( $this->overtimes, [
-				'status'     => $decision,
-				'decided_by' => $decidedBy,
-				'decided_at' => $this->now(),
-				'updated_at' => $this->now(),
-			], [ 'id' => $overtimeId, 'status' => 'diajukan' ] ),
+			$this->wpdb->update( $this->overtimes, $update, [ 'id' => $overtimeId, 'status' => 'diajukan' ] ),
 			$this->wpdb,
 			'Pengajuan lembur sudah diputuskan sebelumnya'
 		);
@@ -378,6 +447,11 @@ class PayrollService {
 		);
 		$total = 0;
 		foreach ( $rows as $row ) {
+			// SEDANG Tema 7 (0.17.35): lembur disetujui lama tanpa
+			// absensi masuk pada tanggalnya tidak ikut dibayar.
+			if ( ! $this->hasAttendanceCheckIn( $employeeId, (string) ( $row['work_date'] ?? '' ) ) ) {
+				continue;
+			}
 			$total += (int) ( $row['minutes'] ?? 0 );
 		}
 		return $total;
@@ -387,7 +461,7 @@ class PayrollService {
 	 * Menit lembur yang disetujui, dikelompokkan per jenis lembur.
 	 * component_id null = lembur biasa (pengali default).
 	 *
-	 * @return array<int, array{component_id:int|null, minutes:int}>
+	 * @return array<int, array{component_id:int|null, minutes:int, hourly_rate:int|null}>
 	 */
 	public function approvedOvertimeByComponent( int $employeeId, string $from, string $to ): array {
 		$from = $this->normalizeDate( $from );
@@ -401,10 +475,19 @@ class PayrollService {
 		);
 		$grouped = [];
 		foreach ( $rows as $row ) {
-			$cid = isset( $row['component_id'] ) && $row['component_id'] !== null && $row['component_id'] !== '' ? (int) $row['component_id'] : null;
+			// SEDANG Tema 7 (0.17.35): tanpa absensi masuk pada
+			// tanggal lembur, lembur disetujui lama tidak dibayar.
+			if ( ! $this->hasAttendanceCheckIn( $employeeId, (string) ( $row['work_date'] ?? '' ) ) ) {
+				continue;
+			}
+			$cid  = isset( $row['component_id'] ) && $row['component_id'] !== null && $row['component_id'] !== '' ? (int) $row['component_id'] : null;
+			// Kelompok dipisah juga per snapshot tarif: dua
+			// persetujuan sejenis dengan tarif beku berbeda tidak
+			// boleh tercampur jadi satu tarif.
+			$rate = isset( $row['hourly_rate'] ) && $row['hourly_rate'] !== null && $row['hourly_rate'] !== '' ? (int) $row['hourly_rate'] : null;
 			$found = false;
 			foreach ( $grouped as &$group ) {
-				if ( $group['component_id'] === $cid ) {
+				if ( $group['component_id'] === $cid && $group['hourly_rate'] === $rate ) {
 					$group['minutes'] += (int) ( $row['minutes'] ?? 0 );
 					$found = true;
 					break;
@@ -412,7 +495,7 @@ class PayrollService {
 			}
 			unset( $group );
 			if ( ! $found ) {
-				$grouped[] = [ 'component_id' => $cid, 'minutes' => (int) ( $row['minutes'] ?? 0 ) ];
+				$grouped[] = [ 'component_id' => $cid, 'minutes' => (int) ( $row['minutes'] ?? 0 ), 'hourly_rate' => $rate ];
 			}
 		}
 		return $grouped;
@@ -423,11 +506,25 @@ class PayrollService {
 	/**
 	 * @throws \InvalidArgumentException
 	 */
-	public function requestCashAdvance( int $employeeId, int $amount, string $requestDate, ?string $reason = null, ?int $requestedBy = null ): int {
+	public function requestCashAdvance( int $employeeId, int $amount, string $requestDate, ?string $reason = null, ?int $requestedBy = null, ?string $idempotencyKey = null ): int {
 		$employee = $this->requireActiveEmployee( $employeeId );
 		$date = $this->normalizeDate( $requestDate );
 		if ( $amount <= 0 ) {
 			throw new \InvalidArgumentException( 'Jumlah kasbon harus lebih dari 0.' );
+		}
+
+		// T-10 (0.17.26): submit dobel mengembalikan pengajuan
+		// kasbon asal, bukan dua pengajuan.
+		$idem_key = IdempotencyRegistry::normalizeKey( $idempotencyKey );
+		Transaction::begin( $this->wpdb );
+		try {
+		$registry = new IdempotencyRegistry( $this->wpdb );
+		if ( $idem_key !== null ) {
+			$existing_id = $registry->claim( 'cash_advance_request', $idem_key, (int) $requestedBy );
+			if ( $existing_id !== null ) {
+				Transaction::commit( $this->wpdb );
+				return $existing_id;
+			}
 		}
 
 		$now    = $this->now();
@@ -454,6 +551,14 @@ class PayrollService {
 		}
 		// 0.17.21 (RENDAH): insert_id sebelum ChangeLog/DataVersion.
 		$new_id = (int) $this->wpdb->insert_id;
+		if ( $idem_key !== null ) {
+			$registry->complete( 'cash_advance_request', $idem_key, $new_id );
+		}
+		Transaction::commit( $this->wpdb );
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
 		ChangeLog::note( 'payroll', 'Pengajuan kasbon atas nama ' . (string) ( $employee['name'] ?? 'karyawan' ) . ' sebesar ' . MoneyFormat::rupiah( $amount ) . ' diajukan.' );
 		DataVersion::bump( 'payroll' );
 		return $new_id;
@@ -1069,9 +1174,62 @@ class PayrollService {
 		if ( $total > $gross ) {
 			throw new \InvalidArgumentException( 'Total potongan tidak boleh melebihi bruto.' );
 		}
+		// SEDANG Tema 7 (0.17.35): BPJS/PPh 21 tidak boleh dobel
+		// antara kolom legacy dan komponen berkode sama.
+		$this->assertNoDoubleBpjsPph21(
+			$payload['bpjs_amount'] ?? (int) ( $item['bpjs_amount'] ?? 0 ),
+			$payload['pph21_amount'] ?? (int) ( $item['pph21_amount'] ?? 0 ),
+			$stored_map,
+			$stored
+		);
 
 		Transaction::begin( $this->wpdb );
 		try {
+			// T-07 (0.17.25): kunci baris periode yang sama dengan
+			// lock()/process() lalu baca ulang item + komponen di
+			// dalam transaksi. Edit yang balapan dengan penguncian
+			// menunggu lock() selesai lalu melihat status terkunci
+			// dan ditolak sebelum menulis apa pun; edit yang
+			// mengunci duluan membuat lock() menunggu dan jurnal
+			// gaji dihitung dari nilai sesudah edit. Total juga
+			// dihitung ulang dari bacaan segar ini.
+			$period_row = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->periods} WHERE id = %d FOR UPDATE", (int) $item['period_id'] ),
+				ARRAY_A
+			);
+			$fresh = $this->findItem( $itemId );
+			if ( ! $fresh
+				|| (string) ( $fresh['status'] ?? '' ) === 'terkunci'
+				|| (string) ( $period_row['status'] ?? '' ) === 'terkunci' ) {
+				throw new \RuntimeException( 'Item gaji periode terkunci tidak dapat diubah.' );
+			}
+			$item   = $fresh;
+			$stored = $this->components->listItemComponents( $itemId );
+			$stored_map = [];
+			foreach ( $stored as $row ) {
+				if ( (string) ( $row['component_kind'] ?? '' ) === 'potongan' ) {
+					$stored_map[ (int) $row['component_id'] ] = (int) ( $row['amount'] ?? 0 );
+				}
+			}
+			foreach ( $component_updates as $cid => $amount ) {
+				$stored_map[ $cid ] = $amount;
+			}
+			$gross = (int) ( $item['gross'] ?? 0 );
+			$total = (int) ( $item['cash_advance_deduction'] ?? 0 )
+				+ ( $payload['bpjs_amount'] ?? (int) ( $item['bpjs_amount'] ?? 0 ) )
+				+ ( $payload['pph21_amount'] ?? (int) ( $item['pph21_amount'] ?? 0 ) )
+				+ ( $payload['other_deduction'] ?? (int) ( $item['other_deduction'] ?? 0 ) )
+				+ array_sum( $stored_map );
+			if ( $total > $gross ) {
+				throw new \InvalidArgumentException( 'Total potongan tidak boleh melebihi bruto.' );
+			}
+			$this->assertNoDoubleBpjsPph21(
+				$payload['bpjs_amount'] ?? (int) ( $item['bpjs_amount'] ?? 0 ),
+				$payload['pph21_amount'] ?? (int) ( $item['pph21_amount'] ?? 0 ),
+				$stored_map,
+				$stored
+			);
+
 			foreach ( $component_updates as $cid => $amount ) {
 				$component    = $this->components->getComponent( $cid );
 				$existing_row = null;
@@ -1091,17 +1249,18 @@ class PayrollService {
 					}
 				} elseif ( $existing_row !== null ) {
 					WriteGuard::mustSucceed(
-						$this->wpdb->update( $this->item_components, [ 'amount' => $amount ], [ 'item_id' => $itemId, 'component_id' => $cid ] ),
+						$this->wpdb->update( $this->item_components, [ 'amount' => $amount, 'expected_amount' => $amount ], [ 'item_id' => $itemId, 'component_id' => $cid ] ),
 						$this->wpdb,
 						'Gagal menyimpan nilai komponen gaji'
 					);
 				} else {
 					WriteGuard::mustSucceed( $this->wpdb->insert( $this->item_components, [
-						'item_id'        => $itemId,
-						'component_id'   => $cid,
-						'component_name' => (string) ( $component['name'] ?? '' ),
-						'component_kind' => 'potongan',
-						'amount'         => $amount,
+						'item_id'         => $itemId,
+						'component_id'    => $cid,
+						'component_name'  => (string) ( $component['name'] ?? '' ),
+						'component_kind'  => 'potongan',
+						'amount'          => $amount,
+						'expected_amount' => $amount,
 					] ), $this->wpdb, 'Gagal menyimpan nilai komponen gaji' );
 				}
 			}
@@ -1147,7 +1306,7 @@ class PayrollService {
 	/**
 	 * Data slip gaji satu item: periode + item + karyawan.
 	 *
-	 * @return array{period:array, item:array, employee:array|null}
+	 * @return array{period:array, item:array, employee:array|null, components:array}
 	 * @throws \InvalidArgumentException
 	 */
 	public function getPayslip( int $itemId ): array {
@@ -1162,9 +1321,13 @@ class PayrollService {
 		$repo     = new EmployeeRepository( $this->wpdb );
 		$employee = $repo->find( (int) $item['employee_id'] );
 		return [
-			'period'   => $period,
-			'item'     => $item,
-			'employee' => $employee,
+			'period'     => $period,
+			'item'       => $item,
+			'employee'   => $employee,
+			// SEDANG Tema 7 (0.17.35): rincian komponen dinamis
+			// untuk slip — tanpa ini total potongan di slip tidak
+			// bisa direkonsiliasi dari baris-barisnya.
+			'components' => $this->components->listItemComponents( $itemId ),
 		];
 	}
 
@@ -1194,15 +1357,23 @@ class PayrollService {
 			$group_minutes = (int) $group['minutes'];
 			$minutes      += $group_minutes;
 			$component     = $group['component_id'] !== null ? $this->components->getComponent( (int) $group['component_id'] ) : null;
-			if ( $component === null
+			if ( isset( $group['hourly_rate'] ) && $group['hourly_rate'] !== null ) {
+				// SEDANG Tema 7 (0.17.35): snapshot tarif saat
+				// persetujuan menang atas gaji pokok/konfigurasi/
+				// status aktif jenis lembur saat ini.
+				$rate = max( 0, (int) $group['hourly_rate'] );
+			} elseif ( $component === null
 				|| (string) ( $component['kind'] ?? '' ) !== 'lembur'
 				|| (int) ( $component['is_active'] ?? 0 ) !== 1
 			) {
+				// Baris lama sebelum Migration_035 (hourly_rate
+				// NULL): tarif tidak bisa direkonstruksi, pakai
+				// tarif berjalan seperti perilaku lama.
 				$rate = $this->overtimeHourlyRate( $base_salary );
 			} else {
 				$rate = $this->overtimeHourlyRateForComponent( $base_salary, $component );
 			}
-			$amount    = (int) round( $rate * $group_minutes / 60 );
+			$amount    = Decimal::divRoundHalfUp( $rate * $group_minutes, 60 );
 			$overtime += $amount;
 			if ( $component !== null && $amount > 0 ) {
 				$components[] = [
@@ -1239,6 +1410,12 @@ class PayrollService {
 		$remaining      = $gross - $others;
 		$manual_kept    = is_array( $manual['components'] ?? null ) ? $manual['components'] : [];
 		$seen_component = [];
+		// SEDANG Tema 7 (0.17.35): nilai komponen berkode bpjs/pph21
+		// yang benar-benar terpotong, untuk cek dobel vs kolom
+		// legacy sesudah loop (keduanya > 0 = ditolak, manusia
+		// memilih satu jalur).
+		$component_bpjs  = 0;
+		$component_pph21 = 0;
 		foreach ( $this->components->listComponents( 'potongan', true ) as $component ) {
 			$calc_type = (string) ( $component['calc_type'] ?? '' );
 			$amount    = 0;
@@ -1258,19 +1435,35 @@ class PayrollService {
 			} elseif ( $calc_type === 'tetap' ) {
 				$amount = max( 0, (int) ( $component['calc_value'] ?? 0 ) );
 			} elseif ( $calc_type === 'persen_gaji' ) {
-				$amount = (int) round( $base_salary * (float) ( $component['calc_value'] ?? 0 ) / 100 );
+				$amount = Decimal::percentOf( $base_salary, $component['calc_value'] ?? 0 );
 			}
-			if ( $amount <= 0 || $remaining <= 0 ) {
+			if ( $amount <= 0 ) {
 				continue;
 			}
-			$amount     = min( $amount, $remaining );
+			// SEDANG Tema 7 (0.17.35): potongan otomatis yang
+			// melebihi sisa bruto tidak lagi dipotong diam-diam —
+			// nilai penuhnya tercatat expected_amount dan barisnya
+			// tetap disimpan (termasuk bila terpotong jadi 0)
+			// supaya slip/form item menampilkan selisihnya.
+			// Komponen manual tidak pernah sampai sini dalam
+			// keadaan melebihi sisa (ditolak di atas), jadi
+			// expected_amount-nya sama dengan amount.
+			$expected   = $amount;
+			$amount     = min( $amount, max( 0, $remaining ) );
 			$remaining -= $amount;
 			$dynamic   += $amount;
+			$code       = strtolower( trim( (string) ( $component['code'] ?? '' ) ) );
+			if ( $code === 'bpjs' ) {
+				$component_bpjs += $amount;
+			} elseif ( $code === 'pph21' ) {
+				$component_pph21 += $amount;
+			}
 			$components[] = [
-				'component_id'   => (int) $component['id'],
-				'component_name' => (string) ( $component['name'] ?? '' ),
-				'component_kind' => 'potongan',
-				'amount'         => $amount,
+				'component_id'    => (int) $component['id'],
+				'component_name'  => (string) ( $component['name'] ?? '' ),
+				'component_kind'  => 'potongan',
+				'amount'          => $amount,
+				'expected_amount' => $expected,
 			];
 		}
 		// Komponen manual tersimpan yang masternya kini nonaktif /
@@ -1295,12 +1488,38 @@ class PayrollService {
 			}
 			$remaining   -= $amount;
 			$dynamic     += $amount;
+			$kept_name   = strtolower( trim( $name ) );
+			if ( $kept_name === 'bpjs' ) {
+				$component_bpjs += $amount;
+			} elseif ( $kept_name === 'pph21' || $kept_name === 'pph 21' ) {
+				$component_pph21 += $amount;
+			}
 			$components[] = [
-				'component_id'   => (int) $cid,
-				'component_name' => $name !== '' ? $name : 'Komponen #' . (int) $cid,
-				'component_kind' => 'potongan',
-				'amount'         => $amount,
+				'component_id'    => (int) $cid,
+				'component_name'  => $name !== '' ? $name : 'Komponen #' . (int) $cid,
+				'component_kind'  => 'potongan',
+				'amount'          => $amount,
+				'expected_amount' => $amount,
 			];
+		}
+		// SEDANG Tema 7 (0.17.35): BPJS/PPh 21 tidak boleh dobel —
+		// kolom legacy dan komponen berkode sama tidak boleh
+		// sama-sama terpotong untuk karyawan yang sama.
+		if ( $bpjs > 0 && $component_bpjs > 0 ) {
+			throw new \InvalidArgumentException(
+				'BPJS untuk ' . (string) ( $employee['name'] ?? 'karyawan' )
+				. ' terisi di dua jalur sekaligus (kolom BPJS ' . MoneyFormat::rupiah( $bpjs )
+				. ' dan komponen BPJS ' . MoneyFormat::rupiah( $component_bpjs )
+				. '). Nolkan salah satu agar tidak terpotong dobel, lalu proses ulang.'
+			);
+		}
+		if ( $pph21 > 0 && $component_pph21 > 0 ) {
+			throw new \InvalidArgumentException(
+				'PPh 21 untuk ' . (string) ( $employee['name'] ?? 'karyawan' )
+				. ' terisi di dua jalur sekaligus (kolom PPh 21 ' . MoneyFormat::rupiah( $pph21 )
+				. ' dan komponen PPh 21 ' . MoneyFormat::rupiah( $component_pph21 )
+				. '). Nolkan salah satu agar tidak terpotong dobel, lalu proses ulang.'
+			);
 		}
 		$total = $others + $dynamic;
 
@@ -1357,11 +1576,12 @@ class PayrollService {
 	private function insertItemComponents( int $itemId, array $components ): void {
 		foreach ( $components as $row ) {
 			$result = $this->wpdb->insert( $this->item_components, [
-				'item_id'        => $itemId,
-				'component_id'   => (int) $row['component_id'],
-				'component_name' => (string) $row['component_name'],
-				'component_kind' => (string) $row['component_kind'],
-				'amount'         => (int) $row['amount'],
+				'item_id'         => $itemId,
+				'component_id'    => (int) $row['component_id'],
+				'component_name'  => (string) $row['component_name'],
+				'component_kind'  => (string) $row['component_kind'],
+				'amount'          => (int) $row['amount'],
+				'expected_amount' => isset( $row['expected_amount'] ) && $row['expected_amount'] !== null ? (int) $row['expected_amount'] : null,
 			] );
 			if ( $result === false ) {
 				throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan rincian komponen gaji.' );
@@ -1666,19 +1886,18 @@ class PayrollService {
 	 * @return array<int, array>
 	 */
 	private function employeesForPeriod( string $from, string $to ): array {
-		$repo       = new EmployeeRepository( $this->wpdb );
-		$attendance = new AttendanceService( $this->wpdb );
-		$rows       = [];
+		// B8 (uji staging 18 Des 2026, keputusan user): karyawan
+		// NONAKTIF dikeluarkan dari draf penggajian — dulu karyawan
+		// yang dinonaktifkan selama/sesudah periode tetap masuk
+		// dengan gaji penuh. Periode lama yang sudah terkunci tidak
+		// berubah (barisnya sudah tersimpan; fungsi ini hanya untuk
+		// membangun/menghitung ulang draf). Rekap absensi historis
+		// tetap memakai listForPeriod di AttendanceService.
+		$repo = new EmployeeRepository( $this->wpdb );
+		$rows = [];
 		foreach ( $repo->listForPeriod( $from ) as $employee ) {
-			if ( (int) ( $employee['is_active'] ?? 1 ) !== 1
-				&& ( $employee['deactivated_date'] ?? null ) === null
-			) {
-				$eid = (int) $employee['id'];
-				$has_evidence = $attendance->listMonthAttendances( $eid, $from, $to ) !== []
-					|| $this->approvedOvertimeMinutes( $eid, $from, $to ) > 0;
-				if ( ! $has_evidence ) {
-					continue;
-				}
+			if ( (int) ( $employee['is_active'] ?? 1 ) !== 1 ) {
+				continue;
 			}
 			$rows[] = $employee;
 		}
@@ -1720,6 +1939,75 @@ class PayrollService {
 	 *
 	 * @throws \InvalidArgumentException
 	 */
+	/**
+	 * SEDANG Tema 7 (0.17.35): tanggal lembur tidak boleh masa depan.
+	 *
+	 * @throws \InvalidArgumentException
+	 */
+	private function assertOvertimeNotFuture( string $workDate ): void {
+		$date  = $this->normalizeDate( $workDate );
+		$today = (string) call_user_func( $this->today_provider );
+		if ( $date > $today ) {
+			throw new \InvalidArgumentException( "Tanggal lembur {$date} masih masa depan (hari ini {$today}) — lembur hanya bisa diajukan/disetujui sesudah tanggalnya tiba." );
+		}
+	}
+
+	/**
+	 * Absensi masuk tercatat untuk karyawan pada tanggal itu?
+	 * Baris absensi tanpa check_in (mis. hanya check_out/izin)
+	 * tidak dihitung hadir.
+	 */
+	private function hasAttendanceCheckIn( int $employeeId, string $workDate ): bool {
+		$table = $this->wpdb->prefix . 'sb_attendances';
+		$row   = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$table} WHERE employee_id = %d AND work_date = %s", $employeeId, $workDate ),
+			ARRAY_A
+		);
+		return $row !== null && ! empty( $row['check_in'] );
+	}
+
+	/**
+	 * @throws \InvalidArgumentException
+	 */
+	private function assertAttendanceForOvertime( int $employeeId, string $workDate ): void {
+		if ( ! $this->hasAttendanceCheckIn( $employeeId, $workDate ) ) {
+			throw new \InvalidArgumentException( "Lembur pada {$workDate} tidak bisa disetujui: tidak ada absensi masuk karyawan pada tanggal itu. Catat absensinya dulu bila memang hadir, atau tolak pengajuan ini." );
+		}
+	}
+
+	/**
+	 * SEDANG Tema 7 (0.17.35): tolak BPJS/PPh 21 yang terisi di
+	 * kolom legacy DAN komponen berkode bpjs/pph21 sekaligus.
+	 *
+	 * @param array<int,int> $componentAmounts component_id => amount prospektif.
+	 * @param array<int,array> $storedRows Baris item_components tersimpan (nama snapshot).
+	 * @throws \InvalidArgumentException
+	 */
+	private function assertNoDoubleBpjsPph21( int $bpjsLegacy, int $pph21Legacy, array $componentAmounts, array $storedRows ): void {
+		if ( $bpjsLegacy <= 0 && $pph21Legacy <= 0 ) {
+			return;
+		}
+		$names = [];
+		foreach ( $storedRows as $row ) {
+			$names[ (int) ( $row['component_id'] ?? 0 ) ] = (string) ( $row['component_name'] ?? '' );
+		}
+		foreach ( $componentAmounts as $cid => $amount ) {
+			if ( (int) $amount <= 0 ) {
+				continue;
+			}
+			$bucket = $this->classifyDeductionComponent( [
+				'component_id'   => (int) $cid,
+				'component_name' => $names[ (int) $cid ] ?? '',
+			] );
+			if ( $bucket === 'bpjs' && $bpjsLegacy > 0 ) {
+				throw new \InvalidArgumentException( 'BPJS terisi di kolom BPJS dan komponen BPJS sekaligus — nolkan salah satu agar tidak terpotong dobel.' );
+			}
+			if ( $bucket === 'pph21' && $pph21Legacy > 0 ) {
+				throw new \InvalidArgumentException( 'PPh 21 terisi di kolom PPh 21 dan komponen PPh 21 sekaligus — nolkan salah satu agar tidak terpotong dobel.' );
+			}
+		}
+	}
+
 	private function assertOvertimePeriodNotLocked( string $workDate ): void {
 		$period = substr( $this->normalizeDate( $workDate ), 0, 7 );
 		$row    = $this->findPeriod( $period );
@@ -1819,6 +2107,6 @@ class PayrollService {
 	}
 
 	private function now(): string {
-		return function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' );
+		return function_exists( 'current_time' ) ? SbTime::now() : gmdate( 'Y-m-d H:i:s' );
 	}
 }

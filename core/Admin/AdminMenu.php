@@ -176,6 +176,43 @@ class AdminMenu {
                         </td>
                     </tr>
                     <tr>
+                        <th scope="row"><label for="sb_payroll_overtime_divisor"><?php esc_html_e( 'Pembagi Tarif Lembur', 'sagara-baja-suite' ); ?></label></th>
+                        <td>
+                            <input name="sb_payroll_overtime_divisor" type="number" min="1" step="1" id="sb_payroll_overtime_divisor" value="<?php echo esc_attr( $settings['sb_payroll_overtime_divisor'] ?? 173 ); ?>">
+                            <p class="description"><?php esc_html_e( 'Tarif lembur per jam = gaji pokok / pembagi × pengali. Default 173; tarif dibekukan saat lembur disetujui.', 'sagara-baja-suite' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="sb_payroll_overtime_multiplier"><?php esc_html_e( 'Pengali Lembur Default', 'sagara-baja-suite' ); ?></label></th>
+                        <td><input name="sb_payroll_overtime_multiplier" type="text" inputmode="decimal" id="sb_payroll_overtime_multiplier" value="<?php echo esc_attr( rtrim( rtrim( number_format( (float) ( $settings['sb_payroll_overtime_multiplier'] ?? 1 ), 4, ',', '.' ), '0' ), ',' ) ); ?>"></td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="sb_payroll_bpjs_enabled"><?php esc_html_e( 'Potongan BPJS Aktif', 'sagara-baja-suite' ); ?></label></th>
+                        <td>
+                            <select name="sb_payroll_bpjs_enabled" id="sb_payroll_bpjs_enabled">
+                                <option value="0" <?php selected( (int) ( $settings['sb_payroll_bpjs_enabled'] ?? 0 ), 0 ); ?>><?php esc_html_e( 'Tidak', 'sagara-baja-suite' ); ?></option>
+                                <option value="1" <?php selected( (int) ( $settings['sb_payroll_bpjs_enabled'] ?? 0 ), 1 ); ?>><?php esc_html_e( 'Ya', 'sagara-baja-suite' ); ?></option>
+                            </select>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="sb_payroll_pph21_enabled"><?php esc_html_e( 'Potongan PPh 21 Aktif', 'sagara-baja-suite' ); ?></label></th>
+                        <td>
+                            <select name="sb_payroll_pph21_enabled" id="sb_payroll_pph21_enabled">
+                                <option value="0" <?php selected( (int) ( $settings['sb_payroll_pph21_enabled'] ?? 0 ), 0 ); ?>><?php esc_html_e( 'Tidak', 'sagara-baja-suite' ); ?></option>
+                                <option value="1" <?php selected( (int) ( $settings['sb_payroll_pph21_enabled'] ?? 0 ), 1 ); ?>><?php esc_html_e( 'Ya', 'sagara-baja-suite' ); ?></option>
+                            </select>
+                            <p class="description"><?php esc_html_e( 'Nilai BPJS/PPh 21 diisi manual per item gaji; jangan isi di kolom dan komponen sekaligus (sistem menolak dobel).', 'sagara-baja-suite' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="sb_fixed_opening_cash"><?php esc_html_e( 'Modal Kas Awal Tetap (Rp)', 'sagara-baja-suite' ); ?></label></th>
+                        <td>
+                            <input name="sb_fixed_opening_cash" type="text" inputmode="numeric" id="sb_fixed_opening_cash" value="<?php echo esc_attr( 'Rp ' . number_format( (int) ( $settings['sb_fixed_opening_cash'] ?? 0 ), 0, ',', '.' ) ); ?>">
+                            <p class="description"><?php esc_html_e( 'Modal uang di laci yang sama tiap buka shift. Form Buka Shift menampilkan modal tetap ini dan totalnya terisi otomatis; kasir menghitung total isi laci dan mencocokkannya. Isi Rp 0 bila modal tidak ditetapkan.', 'sagara-baja-suite' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
                         <th scope="row"><label for="currency"><?php esc_html_e( 'Mata Uang & Simbol', 'sagara-baja-suite' ); ?></label></th>
                         <td>
                             <input name="currency" type="text" id="currency" value="<?php echo esc_attr( $settings['currency'] ); ?>" style="width: 80px;" readonly>
@@ -204,7 +241,7 @@ class AdminMenu {
         $logs = [];
         $check = $wpdb->get_var( $wpdb->prepare( "SHOW TABLES LIKE %s", $table ) );
         if ( $check ) {
-            $logs = $wpdb->get_results( "SELECT * FROM `{$table}` ORDER BY id DESC LIMIT 50", \ARRAY_A );
+            $logs = $wpdb->get_results( "SELECT id, created_at, user_name, action, object_type, object_id, new_values, ip_address FROM `{$table}` ORDER BY id DESC LIMIT 50", \ARRAY_A );
         }
         ?>
         <div class="wrap">

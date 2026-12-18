@@ -189,21 +189,22 @@ class JournalService {
 	}
 
 	/**
-	 * Jenis jurnal yang boleh dikoreksi manual lewat jurnal pembalik
-	 * (0.17.21, RENDAH audit 8 Des 2026): biaya operasional,
-	 * pembayaran hutang supplier, penerimaan barang, kasbon,
-	 * payroll, dan pelunasan hutang titipan. Jurnal penjualan/
-	 * retur TIDAK di sini — koreksinya lewat void dokumen sumber
-	 * (yang juga membalik stok/piutang), bukan membalik jurnalnya
-	 * saja. Jurnal penutup periode juga tidak.
+	 * Jenis jurnal yang boleh dikoreksi manual lewat jurnal pembalik.
+	 *
+	 * 0.17.21 membuka biaya operasional, pembayaran supplier, GR,
+	 * kasbon, payroll, dan pelunasan hutang titipan. T-06 audit
+	 * menyeluruh Naufal (0.17.24) mempersempitnya HANYA ke
+	 * manual_expense: jurnal lain punya subledger dokumen sumber
+	 * (paid_amount PO, status periode gaji, sisa hutang titipan)
+	 * yang tidak ikut berubah bila jurnalnya dibalik manual —
+	 * buku besar dan subledger berpisah permanen dan pembayaran
+	 * pengganti ditolak cap sisa. Koreksi jurnal bersubledger
+	 * harus lewat dokumen sumbernya (void/batal dokumen), bukan
+	 * membalik jurnalnya saja. Biaya operasional manual tidak
+	 * punya dokumen sumber, jadi pembalik adalah koreksi yang sah.
 	 */
 	public const CORRECTABLE_REF_TYPES = [
 		'manual_expense',
-		'supplier_payment',
-		'goods_receipt',
-		'cash_advance',
-		'payroll',
-		'payable_payment',
 	];
 
 	/**
@@ -240,7 +241,7 @@ class JournalService {
 		}
 		if ( ! in_array( (string) ( $original['ref_type'] ?? '' ), self::CORRECTABLE_REF_TYPES, true ) ) {
 			throw new \InvalidArgumentException(
-				"Jurnal {$original['journal_no']} (jenis {$original['ref_type']}) tidak bisa dikoreksi manual — koreksi lewat dokumen sumbernya (mis. void penjualan/retur)."
+				"Jurnal {$original['journal_no']} (jenis {$original['ref_type']}) tidak bisa dikoreksi manual — hanya jurnal biaya operasional manual yang boleh dibalik; jurnal lain koreksi lewat dokumen sumbernya (mis. void penjualan/retur, batal pembayaran/dokumen asal) agar buku besar dan subledger tetap sama."
 			);
 		}
 		$existing = $this->findReversalOf( $journal_id );
@@ -484,8 +485,18 @@ class JournalService {
 	 * catatan desain invariant 7 di docblock kelas (anti-sirkular).
 	 */
 	private function lockedThrough(): ?string {
+		// T-08 (0.17.25): baca MENGUNCI (FOR UPDATE atas indeks
+		// unik period_end), bukan MAX() snapshot. Penutupan
+		// periode menyisipkan baris close di awal transaksinya;
+		// posting jurnal bersamaan yang membaca di sini menunggu
+		// penutupan commit/rollback lalu melihat period_end
+		// terbaru — dan sebaliknya insert close menunggu posting
+		// yang sedang berjalan commit, sehingga jurnal bertanggal
+		// periode tertutup tidak bisa lolos sesudah saldo penutup
+		// dihitung. Di luar transaksi (guard Rp0 mandiri) kunci
+		// lepas seketika (autocommit) dan perilaku = cek biasa.
 		$val = $this->wpdb->get_var(
-			"SELECT MAX(period_end) FROM {$this->t_period_closes}"
+			"SELECT period_end FROM {$this->t_period_closes} WHERE period_end >= '1970-01-01' ORDER BY period_end DESC LIMIT 1 FOR UPDATE"
 		);
 		return $val !== null && $val !== '' ? substr( (string) $val, 0, 10 ) : null;
 	}

@@ -249,7 +249,7 @@ class ChangeLogNotifTest {
 		$joined   = implode( ' | ', $messages );
 		assert( str_contains( $joined, 'Stok bertambah: Besi Notif 8mm +50 di Gudang Utama — INIT-NOTIF (sisa 50)' ), 'Stok masuk harus menghasilkan pesan spesifik. Dapat: ' . $joined );
 
-		// PO dibuat: pesan menyebut nomor dokumen + total.
+		// PO dibuat: pesan menyebut nomor dokumen TANPA total (0.17.45 — peristiwa purchasing terlihat Gudang yang tidak berhak harga beli).
 		ChangeLog::reset_request_state();
 		$wpdb->insert( 'wp_sb_suppliers', [ 'id' => 1, 'code' => 'SUP-001', 'name' => 'PT Krakatau Steel', 'is_active' => 1 ] );
 		$po_svc = new PurchaseOrderService( $wpdb, new NumberingService( $wpdb ), new SupplierRepository( $wpdb ) );
@@ -265,7 +265,7 @@ class ChangeLogNotifTest {
 		] );
 		$messages = array_column( ChangeLog::since( 0 ), 'message' );
 		$joined   = implode( ' | ', $messages );
-		assert( str_contains( $joined, 'PO PO-SB/' ) && str_contains( $joined, 'dibuat — total Rp 500.000' ), 'Buat PO harus menghasilkan pesan spesifik bernomor + total. Dapat: ' . $joined );
+		assert( str_contains( $joined, 'PO PO-SB/' ) && str_contains( $joined, 'dibuat.' ) && ! str_contains( $joined, 'Rp 500.000' ), 'Buat PO harus menghasilkan pesan bernomor tanpa nominal harga beli. Dapat: ' . $joined );
 		echo "  [PASS] test_specific_service_messages\n";
 	}
 }

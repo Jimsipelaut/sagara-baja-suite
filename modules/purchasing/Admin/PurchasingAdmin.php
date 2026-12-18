@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Purchasing\Admin;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Inventory\Services\StockService;
@@ -10,6 +11,10 @@ use SagaraBaja\Modules\Purchasing\Services\PurchaseOrderService;
 use SagaraBaja\Modules\Purchasing\Services\SupplierPaymentService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
 
 /**
  * PurchasingAdmin
@@ -82,6 +87,8 @@ class PurchasingAdmin {
 		if ( ! current_user_can( 'sb_view_purchasing' ) ) {
 			wp_die( 'Akses ditolak.' );
 		}
+		// SEDANG Tema 6 (0.17.34): harga beli hanya sb_view_purchase_price.
+		$can_price = current_user_can( Capabilities::VIEW_PURCHASE_PRICE );
 
 		$po_id = (int) ( $_GET['po_id'] ?? 0 );
 		if ( $po_id > 0 ) {
@@ -97,7 +104,7 @@ class PurchasingAdmin {
 		}
 
 		$rows = $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_purchase_orders ORDER BY po_date DESC, id DESC LIMIT 100",
+			"SELECT id, doc_number, supplier_id, warehouse_id, po_date, expected_date, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, cancel_reason, notes, created_by, approved_by, updated_by, created_at, updated_at FROM {$wpdb->prefix}sb_purchase_orders ORDER BY po_date DESC, id DESC LIMIT 100",
 			ARRAY_A
 		);
 
@@ -132,9 +139,9 @@ class PurchasingAdmin {
 			echo '<td>' . esc_html( $po['doc_number'] ) . '</td>';
 			echo '<td>' . esc_html( $po['po_date'] ) . '</td>';
 			echo '<td>' . esc_html( $supplier['name'] ?? 'ID#' . (int) $po['supplier_id'] ) . '</td>';
-			echo '<td>Rp ' . esc_html( number_format( (int) $po['grand_total'], 0, ',', '.' ) ) . '</td>';
-			echo '<td>Rp ' . esc_html( number_format( (int) $po['paid_amount'], 0, ',', '.' ) ) . '</td>';
-			echo '<td><strong>Rp ' . esc_html( number_format( $outstanding, 0, ',', '.' ) ) . '</strong></td>';
+			echo '<td>' . ( $can_price ? 'Rp ' . esc_html( number_format( (int) $po['grand_total'], 0, ',', '.' ) ) : '—' ) . '</td>';
+			echo '<td>' . ( $can_price ? 'Rp ' . esc_html( number_format( (int) $po['paid_amount'], 0, ',', '.' ) ) : '—' ) . '</td>';
+			echo '<td>' . ( $can_price ? '<strong>Rp ' . esc_html( number_format( $outstanding, 0, ',', '.' ) ) . '</strong>' : '—' ) . '</td>';
 			echo '<td>' . esc_html( $this->poStatusLabel( $po['status'] ) ) . '</td>';
 			echo '<td>' . esc_html( $pay_status ) . '</td>';
 			echo '<td><a href="' . $detail_url . '">Detail</a></td>';
@@ -151,6 +158,7 @@ class PurchasingAdmin {
 	 * riwayat pembayaran, dan formulir catat pembayaran.
 	 */
 	private function pagePurchaseDetail( int $po_id ): void {
+		$can_price = current_user_can( Capabilities::VIEW_PURCHASE_PRICE );
 		$po = $this->po_service->find( $po_id );
 		if ( ! $po ) {
 			wp_die( 'PO tidak ditemukan.' );
@@ -183,9 +191,9 @@ class PurchasingAdmin {
 		echo '<div style="background:#fff;padding:16px;border:1px solid #ccd0d4;margin-bottom:20px">';
 		echo '<p><strong>Supplier:</strong> ' . esc_html( $supplier['name'] ?? 'ID#' . (int) $po['supplier_id'] ) . '</p>';
 		echo '<p><strong>Tanggal PO:</strong> ' . esc_html( $po['po_date'] ) . ' &nbsp;|&nbsp; <strong>Status PO:</strong> ' . esc_html( $this->poStatusLabel( $po['status'] ) ) . '</p>';
-		echo '<p><strong>Total PO:</strong> Rp ' . esc_html( number_format( $out['grand_total'], 0, ',', '.' ) ) . '</p>';
-		echo '<p><strong>Sudah Dibayar:</strong> Rp ' . esc_html( number_format( $out['paid_amount'], 0, ',', '.' ) ) . '</p>';
-		echo '<p><strong>Sisa Hutang:</strong> Rp ' . esc_html( number_format( $out['outstanding'], 0, ',', '.' ) ) . ' &nbsp;|&nbsp; <strong>Status Bayar:</strong> ' . esc_html( $pay_label ) . '</p>';
+		echo '<p><strong>Total PO:</strong> ' . ( $can_price ? 'Rp ' . esc_html( number_format( $out['grand_total'], 0, ',', '.' ) ) : '—' ) . '</p>';
+		echo '<p><strong>Sudah Dibayar:</strong> ' . ( $can_price ? 'Rp ' . esc_html( number_format( $out['paid_amount'], 0, ',', '.' ) ) : '—' ) . '</p>';
+		echo '<p><strong>Sisa Hutang:</strong> ' . ( $can_price ? 'Rp ' . esc_html( number_format( $out['outstanding'], 0, ',', '.' ) ) : '—' ) . ' &nbsp;|&nbsp; <strong>Status Bayar:</strong> ' . esc_html( $pay_label ) . '</p>';
 		if ( $po['status'] === 'batal' && ! empty( $po['cancel_reason'] ) ) {
 			echo '<p><strong>Alasan Batal:</strong> ' . esc_html( $po['cancel_reason'] ) . '</p>';
 		}
@@ -199,8 +207,8 @@ class PurchasingAdmin {
 			echo '<td>' . esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? 'ID#' . (int) $item['product_id'] ) ) . '</td>';
 			echo '<td>' . esc_html( MoneyFormat::qty( (float) $item['qty_ordered'] ) . ' ' . ( $item['unit_name'] ?? '' ) ) . '</td>';
 			echo '<td>' . esc_html( MoneyFormat::qty( (float) $item['qty_received'] ) ) . '</td>';
-			echo '<td>Rp ' . esc_html( number_format( (int) $item['unit_cost'], 0, ',', '.' ) ) . '</td>';
-			echo '<td>Rp ' . esc_html( number_format( (int) $item['line_total'], 0, ',', '.' ) ) . '</td>';
+			echo '<td>' . ( $can_price ? 'Rp ' . esc_html( number_format( (int) $item['unit_cost'], 0, ',', '.' ) ) : '—' ) . '</td>';
+			echo '<td>' . ( $can_price ? 'Rp ' . esc_html( number_format( (int) $item['line_total'], 0, ',', '.' ) ) : '—' ) . '</td>';
 			echo '</tr>';
 		}
 		echo '</tbody></table>';
@@ -237,7 +245,7 @@ class PurchasingAdmin {
 				echo '<td>' . esc_html( $pay['payment_number'] ) . '</td>';
 				echo '<td>' . esc_html( $pay['payment_date'] ) . '</td>';
 				echo '<td>' . esc_html( $pay['method'] === 'transfer' ? 'Transfer' : 'Tunai' ) . '</td>';
-				echo '<td>Rp ' . esc_html( number_format( (int) $pay['amount'], 0, ',', '.' ) ) . '</td>';
+				echo '<td>' . ( $can_price ? 'Rp ' . esc_html( number_format( (int) $pay['amount'], 0, ',', '.' ) ) : '—' ) . '</td>';
 				echo '<td>' . esc_html( $pay['reference'] ?? '-' ) . '</td>';
 				echo '<td>' . esc_html( $pay['notes'] ?? '-' ) . '</td>';
 				echo '</tr>';
@@ -287,7 +295,7 @@ class PurchasingAdmin {
 		}
 		global $wpdb;
 		$receipts = $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_goods_receipts ORDER BY receipt_date DESC, id DESC LIMIT 100",
+			"SELECT id, po_id, receipt_number, receipt_date, warehouse_id, received_by, notes, created_at FROM {$wpdb->prefix}sb_goods_receipts ORDER BY receipt_date DESC, id DESC LIMIT 100",
 			ARRAY_A
 		);
 

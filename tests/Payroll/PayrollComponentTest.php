@@ -69,6 +69,18 @@ class PayrollComponentTest {
 		$this->b = $this->employees->create( [ 'name' => 'Karyawan B', 'position' => 'Driver', 'base_salary' => 2000000 ] );
 		$this->c = $this->employees->create( [ 'name' => 'Karyawan C', 'position' => 'Kenek' ] );
 
+		// SEDANG Tema 7 (0.17.35): persetujuan lembur mewajibkan
+		// absensi masuk pada tanggal lembur — semai kehadiran
+		// untuk tanggal-tanggal lembur skenario ini.
+		foreach ( [ [ $this->a, '2026-12-10' ], [ $this->b, '2026-12-15' ], [ $this->c, '2027-02-10' ] ] as [ $seed_emp, $seed_date ] ) {
+			$wpdb->insert( $wpdb->prefix . 'sb_attendances', [
+				'employee_id' => $seed_emp, 'work_date' => $seed_date,
+				'check_in' => $seed_date . ' 08:00:00', 'check_out' => $seed_date . ' 17:00:00',
+				'method' => 'manual', 'notes' => null,
+				'created_at' => $seed_date . ' 08:00:00', 'updated_at' => $seed_date . ' 17:00:00',
+			] );
+		}
+
 		$this->test_seed_defaults();
 		$this->test_crud_components();
 		$this->test_overtime_type_validation();
@@ -311,7 +323,13 @@ class PayrollComponentTest {
 		assert( (int) $map_b[ $this->koperasi ]['amount'] === 100000, 'Item B: persen gaji 5% dari 2000000 = 100000.' );
 
 		$rows_c = $this->components->listItemComponents( (int) $by_id[ $this->c ]['id'] );
-		assert( count( $rows_c ) === 0, 'Item C (bruto 0) tidak menyimpan baris komponen.' );
+		// SEDANG Tema 7 (0.17.35): potongan otomatis yang terpotong
+		// jadi 0 karena bruto 0 kini TETAP tercatat dengan
+		// expected_amount penuhnya — tidak hilang diam-diam.
+		assert( count( $rows_c ) >= 1, 'Item C (bruto 0) harus mencatat baris potongan terpotong sebagian.' );
+		foreach ( $rows_c as $row_c ) {
+			assert( (int) $row_c['amount'] === 0 && (int) ( $row_c['expected_amount'] ?? 0 ) > 0, 'Baris C harus amount 0 dengan expected_amount > 0.' );
+		}
 		echo "  [PASS] test_preview_and_process_use_active_components\n";
 	}
 
@@ -365,7 +383,8 @@ class PayrollComponentTest {
 
 		$updated_c = $this->service->updateDraftItem( (int) $by_id[ $this->c ]['id'], [ 'components' => [ $this->denda => 0 ] ] );
 		assert( (int) $updated_c['net'] === 0, 'Denda 0 pada C tidak mengubah neto 0.' );
-		assert( count( $this->components->listItemComponents( (int) $by_id[ $this->c ]['id'] ) ) === 0, 'Denda 0 tidak membuat baris komponen.' );
+		$denda_rows = array_filter( $this->components->listItemComponents( (int) $by_id[ $this->c ]['id'] ), fn( $r ) => (int) $r['component_id'] === $this->denda );
+		assert( count( $denda_rows ) === 0, 'Denda 0 tidak membuat baris komponen denda (baris otomatis terpotong sebagian tetap tercatat, Tema 7).' );
 
 		$check = $this->service->findItem( (int) $by_id[ $this->a ]['id'] );
 		assert( (int) $check['net'] === 2734682, 'Penolakan di atas tidak boleh mengubah item A (tetap 2734682).' );

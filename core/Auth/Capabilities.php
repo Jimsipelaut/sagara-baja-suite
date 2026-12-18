@@ -16,8 +16,20 @@ final class Capabilities {
 
     // Inventory & Gudang
     public const VIEW_INVENTORY       = 'sb_view_inventory';
+    // 0.17.23 (T-01 audit menyeluruh Naufal): nilai stok/Harga
+    // Pokok (kolom Nilai Mutasi + Saldo Nilai kartu stok) adalah
+    // data margin — hanya Owner/Admin/Keuangan. sb_view_inventory
+    // (Kasir/Marketing/Gudang) hanya melihat JUMLAH; server tidak
+    // mengirim data nilai ke peran tanpa cap ini.
+    public const VIEW_STOCK_VALUE     = 'sb_view_stock_value';
     public const MANAGE_INVENTORY     = 'sb_manage_inventory';
     public const MANAGE_PRODUCTS      = 'sb_manage_products';
+    // SEDANG Tema 6 (0.17.34): menghapus master data (kategori/
+    // satuan/konversi/gudang/kendaraan) bukan hak Gudang — Gudang
+    // tetap membuat/mengubah master + transfer/adjust beralasan,
+    // hapus hanya Owner/Admin (sekelas hapus produk yang sudah
+    // sb_manage_products khusus Owner).
+    public const DELETE_MASTER        = 'sb_delete_master';
 
     // Penjualan & POS
     public const ACCESS_POS           = 'sb_access_pos';
@@ -42,6 +54,13 @@ final class Capabilities {
     // supplier cap tersendiri agar satu peran tidak menguasai
     // seluruh rantai pembelian.
     public const VIEW_PURCHASING      = 'sb_view_purchasing';
+    // SEDANG Tema 6 (0.17.34): harga beli PO (harga satuan, total
+    // baris/PO, dibayar, sisa hutang, riwayat pembayaran, cetak PO)
+    // adalah data margin sekelas Harga Pokok kartu stok (T-01) —
+    // hanya Owner/Admin/Keuangan/Marketing (Marketing membuat PO).
+    // Gudang (terima barang) melihat qty/status saja; server tidak
+    // mengirim angka harga ke peran tanpa cap ini.
+    public const VIEW_PURCHASE_PRICE  = 'sb_view_purchase_price';
     public const MANAGE_PURCHASING    = 'sb_manage_purchasing';
     public const RECEIVE_GOODS        = 'sb_receive_goods';
     public const PAY_SUPPLIER         = 'sb_pay_supplier';

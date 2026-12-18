@@ -4,6 +4,10 @@ namespace SagaraBaja\Modules\Sales\Services;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
+
 /**
  * DeliveryNotePrintService
  *

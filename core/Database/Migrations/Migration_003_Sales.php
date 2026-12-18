@@ -1,6 +1,10 @@
 <?php
 namespace SagaraBaja\Core\Database\Migrations;
 
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
+
 /**
  * Migration_003_Sales
  *
