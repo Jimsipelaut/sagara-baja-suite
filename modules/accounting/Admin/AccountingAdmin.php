@@ -9,6 +9,7 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Accounting\Services\PayablePaymentService;
 use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -362,7 +363,7 @@ class AccountingAdmin {
 			wp_die( 'Akses ditolak.' );
 		}
 
-		$today = substr( current_time( 'mysql' ), 0, 10 );
+		$today = substr( SbTime::now(), 0, 10 );
 		$report = sanitize_text_field( wp_unslash( $_GET['report'] ?? 'labarugi' ) );
 		if ( ! in_array( $report, [ 'labarugi', 'neraca', 'aruskas', 'bukubesar' ], true ) ) {
 			$report = 'labarugi';

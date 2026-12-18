@@ -13,6 +13,7 @@ use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -259,7 +260,7 @@ class StockService {
                     return [ 'success' => true, 'duplicate' => true, 'move_id' => $existing_move ];
                 }
             }
-            $this->journal()->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+            $this->journal()->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
             // SEDANG Tema 5: kedua gudang wajib ada + aktif (sesudah
             // klaim idempotensi agar replay transfer lama tetap
             // mengembalikan hasil asal walau gudang kini nonaktif).
@@ -405,7 +406,7 @@ class StockService {
                     ];
                 }
             }
-            $this->journal()->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+            $this->journal()->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
 
             if ( $direction === 'out' ) {
                 $result = $this->deduct_stock(
@@ -472,7 +473,7 @@ class StockService {
                 $journal = $this->journal()->post(
                     'stock_adjustment',
                     (int) $result['move_id'],
-                    substr( (string) current_time( 'mysql' ), 0, 10 ),
+                    substr( (string) SbTime::now(), 0, 10 ),
                     $lines,
                     'Penyesuaian stok ' . ( $direction === 'out' ? 'keluar' : 'masuk' ) . ' '
                         . $this->get_product_label( $product_id ) . ' — ' . $reason,

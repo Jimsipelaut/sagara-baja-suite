@@ -12,6 +12,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -172,7 +173,7 @@ class DeliveryNoteService {
 			$transport = self::validateTransportRefs( $data, new VehicleRepository( $this->wpdb ), new EmployeeRepository( $this->wpdb ) );
 
 			$doc_no    = $this->numbering->generate( 'delivery_note' );
-			$issued_at = current_time( 'mysql' );
+			$issued_at = SbTime::now();
 
 			$ok = $this->wpdb->insert( $this->t_notes, [
 				'doc_number'         => $doc_no,
@@ -274,7 +275,7 @@ class DeliveryNoteService {
 				throw new \RuntimeException( 'Surat jalan sudah dibatalkan sebelumnya.' );
 			}
 
-			$now = current_time( 'mysql' );
+			$now = SbTime::now();
 			WriteGuard::mustAffect(
 				$this->wpdb->update( $this->t_notes, [
 					'status'      => 'void',

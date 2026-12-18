@@ -45,6 +45,8 @@ require_once __DIR__ . '/Sales/KasbonShiftCheckoutTest.php';
 require_once __DIR__ . '/Sales/BugStagingB1B2B7Test.php';
 // 0.17.48 Bug uji staging B3/B4/B5
 require_once __DIR__ . '/Sales/BugStagingB3B4B5Test.php';
+// 0.17.49 Bug uji staging B6/B8
+require_once __DIR__ . '/Core/BugStagingB6B8Test.php';
 // 0.17.32 SEDANG Tema 4: transfer/QRIS checkout wajib lunas penuh di server
 require_once __DIR__ . '/Sales/AuditSedangTema4Test.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
@@ -218,6 +220,7 @@ $tests = [
     'KasbonShiftCheckout'  => new \SagaraBaja\Tests\Sales\KasbonShiftCheckoutTest(),
     'BugStagingB1B2B7'     => new \SagaraBaja\Tests\Sales\BugStagingB1B2B7Test(),
     'BugStagingB3B4B5'     => new \SagaraBaja\Tests\Sales\BugStagingB3B4B5Test(),
+    'BugStagingB6B8'       => new \SagaraBaja\Tests\Core\BugStagingB6B8Test(),
     'AuditSedangTema4'     => new \SagaraBaja\Tests\Sales\AuditSedangTema4Test(),
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),

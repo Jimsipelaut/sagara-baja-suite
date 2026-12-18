@@ -1,5 +1,6 @@
 <?php
 namespace SagaraBaja\Core\Frontend;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -231,7 +232,7 @@ class ChangeLog {
 				'actor_id'   => $actor_id,
 				'actor_name' => $actor_name,
 				'client_id'  => $client_id,
-				'time'       => function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' ),
+				'time'       => function_exists( 'current_time' ) ? SbTime::now() : gmdate( 'Y-m-d H:i:s' ),
 				'ts'         => time(),
 			];
 			$store['next_id'] = $id + 1;

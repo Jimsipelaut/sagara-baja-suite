@@ -1,5 +1,6 @@
 <?php
 namespace SagaraBaja\Core\Database\Migrations;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -119,7 +120,7 @@ class Migration_014_PayrollComponents {
 		if ( $exists ) {
 			return;
 		}
-		$now = function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' );
+		$now = function_exists( 'current_time' ) ? SbTime::now() : gmdate( 'Y-m-d H:i:s' );
 		$this->wpdb->insert( $table, [
 			'code'       => $code,
 			'name'       => $name,

@@ -8,6 +8,7 @@ use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Attendance\Services\BarcodeService;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -135,7 +136,7 @@ class AttendanceAdmin {
 		if ( $when === null ) {
 			return false;
 		}
-		return substr( $when, 0, 10 ) < substr( (string) current_time( 'mysql' ), 0, 10 );
+		return substr( $when, 0, 10 ) < substr( (string) SbTime::now(), 0, 10 );
 	}
 
 	/**
@@ -145,7 +146,7 @@ class AttendanceAdmin {
 	 * pemegang sb_manage_settings dikecualikan).
 	 */
 	private static function assert_manual_allowed( int $employee_id, ?string $when, string $reason ): void {
-		if ( $when !== null && $when > (string) current_time( 'mysql' ) ) {
+		if ( $when !== null && $when > (string) SbTime::now() ) {
 			self::redirect_with_error( __( 'Jam absensi manual tidak boleh di masa depan.', 'sagara-baja-suite' ), self::posted_redirect_context() );
 		}
 		if ( self::is_backdated( $when ) && trim( $reason ) === '' ) {
@@ -492,7 +493,7 @@ class AttendanceAdmin {
 		$notice      = isset( $_GET['notice'] ) ? sanitize_text_field( wp_unslash( $_GET['notice'] ) ) : '';
 		$error       = isset( $_GET['error'] ) ? sanitize_text_field( wp_unslash( $_GET['error'] ) ) : '';
 		$scan_status = isset( $_GET['scan_status'] ) ? sanitize_text_field( wp_unslash( $_GET['scan_status'] ) ) : '';
-		$day         = $employee_id > 0 ? $service->getDay( $employee_id, current_time( 'Y-m-d' ) ) : null;
+		$day         = $employee_id > 0 ? $service->getDay( $employee_id, SbTime::today() ) : null;
 		?>
 		<div class="wrap">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Scan Absensi', 'sagara-baja-suite' ); ?></h1>
@@ -647,7 +648,7 @@ class AttendanceAdmin {
 		$service = new AttendanceService();
 		$date    = isset( $_GET['date'] ) ? sanitize_text_field( wp_unslash( $_GET['date'] ) ) : '';
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ! checkdate( (int) substr( $date, 5, 2 ), (int) substr( $date, 8, 2 ), (int) substr( $date, 0, 4 ) ) ) {
-			$date = current_time( 'Y-m-d' );
+			$date = SbTime::today();
 		}
 
 		$repo      = new EmployeeRepository();
@@ -656,7 +657,7 @@ class AttendanceAdmin {
 		foreach ( $service->listDay( $date ) as $att ) {
 			$by_id[ (int) $att['employee_id'] ] = $att;
 		}
-		$now_local = current_time( 'Y-m-d\TH:i' );
+		$now_local = SbTime::format( 'Y-m-d\TH:i' );
 		// 0.17.14 (T2): form check-in/out manual hanya untuk
 		// manajer/HR; karyawan biasa absen lewat scan.
 		$can_manual = current_user_can( Capabilities::MANAGE_EMPLOYEES );
@@ -875,13 +876,13 @@ class AttendanceAdmin {
 
 	private static function render_recap_view(): void {
 		$service = new AttendanceService();
-		$year    = isset( $_GET['year'] ) ? (int) $_GET['year'] : (int) current_time( 'Y' );
-		$month   = isset( $_GET['month'] ) ? (int) $_GET['month'] : (int) current_time( 'n' );
+		$year    = isset( $_GET['year'] ) ? (int) $_GET['year'] : (int) SbTime::format( 'Y' );
+		$month   = isset( $_GET['month'] ) ? (int) $_GET['month'] : (int) SbTime::format( 'n' );
 		if ( $month < 1 || $month > 12 ) {
-			$month = (int) current_time( 'n' );
+			$month = (int) SbTime::format( 'n' );
 		}
 		if ( $year < 2000 || $year > 2100 ) {
-			$year = (int) current_time( 'Y' );
+			$year = (int) SbTime::format( 'Y' );
 		}
 		$months = [ 1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember' ];
 		$rows   = $service->monthlyRecap( $year, $month );
@@ -1141,7 +1142,7 @@ class AttendanceAdmin {
 		}
 		$date  = isset( $input['date'] ) ? sanitize_text_field( wp_unslash( (string) $input['date'] ) ) : '';
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ! checkdate( (int) substr( $date, 5, 2 ), (int) substr( $date, 8, 2 ), (int) substr( $date, 0, 4 ) ) ) {
-			$date = function_exists( 'current_time' ) ? current_time( 'Y-m-d' ) : gmdate( 'Y-m-d' );
+			$date = SbTime::today();
 		}
 		$year  = isset( $input['year'] ) ? (int) $input['year'] : (int) substr( $date, 0, 4 );
 		$month = isset( $input['month'] ) ? (int) $input['month'] : (int) substr( $date, 5, 2 );

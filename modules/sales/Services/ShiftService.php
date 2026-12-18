@@ -10,6 +10,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Core\Helpers\WarehouseGuard;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -83,7 +84,7 @@ class ShiftService {
 			$result = $this->wpdb->insert( $this->table, [
 				'cashier_user_id' => $cashier_user_id,
 				'warehouse_id'    => $warehouse_id,
-				'opened_at'       => current_time( 'mysql' ),
+				'opened_at'       => SbTime::now(),
 				'opening_cash'    => $opening_cash,
 				'notes'           => $notes ?: null,
 				'status'          => 'open',
@@ -139,7 +140,7 @@ class ShiftService {
 				throw new \RuntimeException( 'Shift ini milik kasir lain — hanya kasir pemiliknya (atau Owner/Admin) yang bisa menutupnya.' );
 			}
 
-			$closed_at = current_time( 'mysql' );
+			$closed_at = SbTime::now();
 			// B5 (uji staging 18 Des 2026): hitung kas yang seharusnya
 			// ada di laci SEBELUM status berubah — modal awal +
 			// pembayaran tunai penjualan shift ini − refund tunai

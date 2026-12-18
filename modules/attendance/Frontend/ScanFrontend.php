@@ -10,6 +10,7 @@ use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Frontend\HrFrontend;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -101,7 +102,7 @@ class ScanFrontend {
 
 		$scan    = new ScanService();
 		$service = new AttendanceService();
-		$today   = substr( (string) current_time( 'mysql' ), 0, 10 );
+		$today   = substr( (string) SbTime::now(), 0, 10 );
 		$day     = $service->getDay( (int) $employee['id'], $today );
 
 		ob_start();

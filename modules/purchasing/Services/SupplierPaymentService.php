@@ -13,6 +13,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -141,7 +142,7 @@ class SupplierPaymentService {
 
 		$payment_date = $payment['payment_date'] ?? '';
 		if ( trim( (string) $payment_date ) === '' ) {
-			$payment_date = current_time( 'mysql' );
+			$payment_date = SbTime::now();
 		}
 		// 0.17.21 (RENDAH audit 8 Des 2026): tanggal pembayaran
 		// harus valid dan tidak di masa depan — jurnal pembayaran

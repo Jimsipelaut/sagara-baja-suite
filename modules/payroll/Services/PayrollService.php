@@ -16,6 +16,7 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -145,7 +146,7 @@ class PayrollService {
 
 	public function __construct( ?\wpdb $wpdb = null, ?JournalService $journal = null, ?PayrollComponentService $components = null, ?callable $today_provider = null ) {
 		global $wpdb;
-		$this->today_provider  = $today_provider ?? static fn(): string => substr( (string) current_time( 'mysql' ), 0, 10 );
+		$this->today_provider  = $today_provider ?? static fn(): string => substr( (string) SbTime::now(), 0, 10 );
 		$this->wpdb            = $wpdb ?? $GLOBALS['wpdb'];
 		$this->journal         = $journal ?? new JournalService( $this->wpdb, new NumberingService( $this->wpdb ) );
 		$this->components      = $components ?? new PayrollComponentService( $this->wpdb );
@@ -1885,19 +1886,18 @@ class PayrollService {
 	 * @return array<int, array>
 	 */
 	private function employeesForPeriod( string $from, string $to ): array {
-		$repo       = new EmployeeRepository( $this->wpdb );
-		$attendance = new AttendanceService( $this->wpdb );
-		$rows       = [];
+		// B8 (uji staging 18 Des 2026, keputusan user): karyawan
+		// NONAKTIF dikeluarkan dari draf penggajian — dulu karyawan
+		// yang dinonaktifkan selama/sesudah periode tetap masuk
+		// dengan gaji penuh. Periode lama yang sudah terkunci tidak
+		// berubah (barisnya sudah tersimpan; fungsi ini hanya untuk
+		// membangun/menghitung ulang draf). Rekap absensi historis
+		// tetap memakai listForPeriod di AttendanceService.
+		$repo = new EmployeeRepository( $this->wpdb );
+		$rows = [];
 		foreach ( $repo->listForPeriod( $from ) as $employee ) {
-			if ( (int) ( $employee['is_active'] ?? 1 ) !== 1
-				&& ( $employee['deactivated_date'] ?? null ) === null
-			) {
-				$eid = (int) $employee['id'];
-				$has_evidence = $attendance->listMonthAttendances( $eid, $from, $to ) !== []
-					|| $this->approvedOvertimeMinutes( $eid, $from, $to ) > 0;
-				if ( ! $has_evidence ) {
-					continue;
-				}
+			if ( (int) ( $employee['is_active'] ?? 1 ) !== 1 ) {
+				continue;
 			}
 			$rows[] = $employee;
 		}
@@ -2107,6 +2107,6 @@ class PayrollService {
 	}
 
 	private function now(): string {
-		return function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' );
+		return function_exists( 'current_time' ) ? SbTime::now() : gmdate( 'Y-m-d H:i:s' );
 	}
 }

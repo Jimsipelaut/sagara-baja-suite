@@ -8,6 +8,7 @@ use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -60,7 +61,7 @@ class PeriodService {
 	public function __construct( \wpdb $wpdb, JournalService $journal, ?callable $today_provider = null ) {
 		$this->wpdb    = $wpdb;
 		$this->journal = $journal;
-		$this->today_provider = $today_provider ?? static fn(): string => substr( (string) current_time( 'mysql' ), 0, 10 );
+		$this->today_provider = $today_provider ?? static fn(): string => substr( (string) SbTime::now(), 0, 10 );
 		$this->t_accounts = $wpdb->prefix . 'sb_accounts';
 		$this->t_journals = $wpdb->prefix . 'sb_journals';
 		$this->t_lines    = $wpdb->prefix . 'sb_journal_lines';

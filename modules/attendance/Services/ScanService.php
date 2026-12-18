@@ -6,6 +6,7 @@ use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -297,7 +298,7 @@ class ScanService {
 
 	private function normalizeDateTime( ?string $value ): \DateTimeImmutable {
 		if ( $value === null || trim( $value ) === '' ) {
-			$value = function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' );
+			$value = function_exists( 'current_time' ) ? SbTime::now() : gmdate( 'Y-m-d H:i:s' );
 		}
 		$value = trim( (string) $value );
 		$when  = \DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', $value, new \DateTimeZone( 'Asia/Jakarta' ) );
@@ -308,6 +309,6 @@ class ScanService {
 	}
 
 	private function now(): string {
-		return function_exists( 'current_time' ) ? current_time( 'mysql' ) : gmdate( 'Y-m-d H:i:s' );
+		return function_exists( 'current_time' ) ? SbTime::now() : gmdate( 'Y-m-d H:i:s' );
 	}
 }

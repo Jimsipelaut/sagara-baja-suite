@@ -15,6 +15,7 @@ use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -822,7 +823,7 @@ class SaleService {
 			// Pembayaran kasbon tidak berjurnal — guard periode
 			// eksplisit untuk tanggal pembayaran hari ini (0.17.18).
 			if ( $this->journal !== null ) {
-				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+				$this->journal->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
 			}
 
 			// 0.17.11 (S1, S6): sisa tagihan = grand_total − paid_amount.
@@ -849,7 +850,7 @@ class SaleService {
 				$notes = trim( (string) $notes . ' (Diterima: Rp ' . number_format( $amount, 0, ',', '.' ) . ', Kembali: Rp ' . number_format( $kembali, 0, ',', '.' ) . ')' );
 			}
 
-			$payment_date = current_time( 'mysql' );
+			$payment_date = SbTime::now();
 			$ok = $this->wpdb->insert( $this->t_payments, [
 				'sale_id'      => $sale_id,
 				'payment_date' => $payment_date,
@@ -999,7 +1000,7 @@ class SaleService {
 			// termasuk dokumen Rp0 tanpa jurnal (0.17.18). Void draft
 			// tidak menyentuh stok/jurnal dan tetap boleh.
 			if ( $was_terbit && $this->journal !== null ) {
-				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+				$this->journal->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
 			}
 
 			// Balik stok hanya jika sudah diterbitkan (stok sudah berkurang)
@@ -1056,7 +1057,7 @@ class SaleService {
 			// Kegagalan reversal sengaja dibiarkan meledak — pembatalan
 			// ikut rollback.
 			if ( $this->journal !== null && $was_terbit ) {
-				$reversal_date = substr( current_time( 'mysql' ), 0, 10 );
+				$reversal_date = substr( SbTime::now(), 0, 10 );
 				$sale_journal = $this->journal->findByRef( 'sale', $sale_id );
 				if ( $sale_journal !== null ) {
 					$this->journal->reverse( (int) $sale_journal['id'], $reversal_date, 'Pembatalan penjualan ' . $sale['doc_number'], $voided_by );

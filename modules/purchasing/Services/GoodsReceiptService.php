@@ -14,6 +14,7 @@ use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -144,7 +145,7 @@ class GoodsReceiptService {
 			}
 			// GR Rp0 tidak berjurnal — guard periode eksplisit (0.17.18).
 			if ( $this->journal !== null ) {
-				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+				$this->journal->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
 			}
 			// Kunci baris PO dan validasi ulang terhadap data terbaru di dalam
 			// transaksi — dua penerimaan bersamaan tidak boleh sama-sama lolos
@@ -171,7 +172,7 @@ class GoodsReceiptService {
 			$nets = $this->calcReceiptNetAmounts( $po, $po_items, $clean );
 
 			$receipt_no   = $this->numbering->generate( 'goods_receipt' );
-			$receipt_date = current_time( 'mysql' );
+			$receipt_date = SbTime::now();
 
 			$ok = $this->wpdb->insert( $this->t_receipts, [
 				'po_id'          => $po_id,

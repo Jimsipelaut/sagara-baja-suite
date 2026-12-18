@@ -16,6 +16,7 @@ use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Sales\Services\ReceivablesAgingService;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -185,7 +186,7 @@ class ReportsFrontend {
 			$report = 'labarugi';
 		}
 
-		$today = substr( current_time( 'mysql' ), 0, 10 );
+		$today = substr( SbTime::now(), 0, 10 );
 		$from  = (string) ( $params['from'] ?? '' );
 		$to    = (string) ( $params['to'] ?? '' );
 		$as_of = (string) ( $params['as_of'] ?? '' );

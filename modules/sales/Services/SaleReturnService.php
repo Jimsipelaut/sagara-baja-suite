@@ -12,6 +12,7 @@ use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -538,7 +539,7 @@ class SaleReturnService {
 
 			// Balik jurnal retur + jurnal HPP retur.
 			if ( $this->journal !== null ) {
-				$reversal_date = substr( current_time( 'mysql' ), 0, 10 );
+				$reversal_date = substr( SbTime::now(), 0, 10 );
 				$sale_journal = $this->journal->findByRef( 'sale_return', $return_id );
 				if ( $sale_journal !== null ) {
 					$this->journal->reverse( (int) $sale_journal['id'], $reversal_date, 'Pembatalan retur ' . $retur['doc_number'], $voided_by );

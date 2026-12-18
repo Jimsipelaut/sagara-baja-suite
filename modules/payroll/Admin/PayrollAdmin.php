@@ -10,6 +10,7 @@ use SagaraBaja\Modules\Payroll\Services\PayrollComponentService;
 use SagaraBaja\Modules\Payroll\Services\PayrollReportService;
 use SagaraBaja\Modules\Payroll\Services\PayrollService;
 use SagaraBaja\Modules\Payroll\Services\PayslipService;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -346,7 +347,7 @@ class PayrollAdmin {
 				<input type="hidden" name="action" value="sb_payroll_process">
 				<?php wp_nonce_field( 'sb_payroll_process_action', 'sb_payroll_process_nonce' ); ?>
 				<label for="sb-payroll-period"><?php esc_html_e( 'Periode', 'sagara-baja-suite' ); ?></label>
-				<input type="month" id="sb-payroll-period" name="period" value="<?php echo esc_attr( current_time( 'Y-m' ) ); ?>" required>
+				<input type="month" id="sb-payroll-period" name="period" value="<?php echo esc_attr( SbTime::format( 'Y-m' ) ); ?>" required>
 				<button type="submit" class="button button-primary"><?php esc_html_e( 'Proses Gaji (Draft)', 'sagara-baja-suite' ); ?></button>
 			</form>
 			<p><?php esc_html_e( 'Proses membuat draft per karyawan aktif (gaji pokok + lembur yang disetujui − kasbon yang disetujui). Draft boleh diproses ulang; kunci membuat periode final dan memposting jurnal gaji.', 'sagara-baja-suite' ); ?></p>
