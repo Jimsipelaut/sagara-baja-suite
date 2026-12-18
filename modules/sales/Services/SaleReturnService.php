@@ -156,8 +156,13 @@ class SaleReturnService {
 		if ( $return_date === '' ) {
 			throw new \InvalidArgumentException( 'Tanggal retur wajib diisi.' );
 		}
-		$refund_method = $data['refund_method'] ?? 'tunai';
-		if ( ! in_array( $refund_method, [ 'tunai', 'transfer' ], true ) ) {
+		// B2 (uji staging 18 Des 2026): refund_method tidak diisi =
+		// ikuti kantong pembayaran asal (ditentukan sesudah penjualan
+		// dimuat di bawah). Dulu bawaannya selalu 'tunai', jadi retur
+		// penjualan transfer mengembalikan uang dari Kas padahal
+		// uangnya masuk Bank.
+		$refund_method = $data['refund_method'] ?? null;
+		if ( $refund_method !== null && ! in_array( $refund_method, [ 'tunai', 'transfer' ], true ) ) {
 			throw new \InvalidArgumentException( "Metode refund '{$refund_method}' tidak dikenali — pilih 'tunai' atau 'transfer'." );
 		}
 		$idem_key = SaleService::normalizeIdempotencyKey( $data['idempotency_key'] ?? null );
@@ -171,6 +176,9 @@ class SaleReturnService {
 			);
 			if ( ! $sale ) {
 				throw new \RuntimeException( "Dokumen penjualan ID {$sale_id} tidak ditemukan." );
+			}
+			if ( $refund_method === null ) {
+				$refund_method = self::suggestedRefundMethod( $this->sales->getPayments( $sale_id ) );
 			}
 
 			// C-13: replay dicek sebelum cek status — retur pertama bisa
@@ -705,6 +713,28 @@ class SaleReturnService {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * Metode refund yang disarankan dari pembayaran asal (B2):
+	 * kantong uang nyata terbesar menang — tunai → Kas, transfer/
+	 * QRIS → Bank. Baris kasbon (janji bayar) tidak dihitung.
+	 * Seri / belum ada pembayaran nyata → tunai.
+	 *
+	 * @param array<int,array<string,mixed>> $payments Baris sb_sale_payments.
+	 */
+	public static function suggestedRefundMethod( array $payments ): string {
+		$cash = 0;
+		$bank = 0;
+		foreach ( $payments as $p ) {
+			$amount = (int) ( $p['amount'] ?? 0 );
+			if ( ( $p['method'] ?? '' ) === 'tunai' ) {
+				$cash += $amount;
+			} elseif ( in_array( $p['method'] ?? '', [ 'transfer', 'qris' ], true ) ) {
+				$bank += $amount;
+			}
+		}
+		return $bank > $cash ? 'transfer' : 'tunai';
 	}
 
 	// ── Helper Privat ─────────────────────────────────────────────────────────

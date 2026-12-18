@@ -98,16 +98,30 @@ class ReportService {
 			$total_cogs = $agg[ (int) $cogs_account['id'] ] ?? 0;
 		}
 
+		// B7 (uji staging 18 Des 2026): penyajian lama menampilkan
+		// HPP dua kali — sekali dikurangkan ke laba kotor, lalu
+		// muncul lagi di daftar Beban + Total Beban — sehingga
+		// pembaca mengurangkannya dua kali. Beban operasional =
+		// semua beban SELAIN HPP; laba bersih = laba kotor − beban
+		// operasional (sama persis dengan pendapatan − total beban).
+		$operating_expenses = array_values( array_filter(
+			$expenses,
+			static fn( array $e ): bool => (string) ( $e['account']['code'] ?? '' ) !== '5101'
+		) );
+		$total_operating_expense = $total_expense - $total_cogs;
+
 		return [
-			'from'          => $from,
-			'to'            => $to,
-			'revenues'      => $revenues,
-			'total_revenue' => $total_revenue,
-			'total_cogs'    => $total_cogs,
-			'gross_profit'  => $total_revenue - $total_cogs,
-			'expenses'      => $expenses,
-			'total_expense' => $total_expense,
-			'net_profit'    => $total_revenue - $total_expense,
+			'from'                    => $from,
+			'to'                      => $to,
+			'revenues'                => $revenues,
+			'total_revenue'           => $total_revenue,
+			'total_cogs'              => $total_cogs,
+			'gross_profit'            => $total_revenue - $total_cogs,
+			'expenses'                => $expenses,
+			'total_expense'           => $total_expense,
+			'operating_expenses'      => $operating_expenses,
+			'total_operating_expense' => $total_operating_expense,
+			'net_profit'              => $total_revenue - $total_expense,
 		];
 	}
 

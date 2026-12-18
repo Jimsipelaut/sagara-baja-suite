@@ -1050,7 +1050,10 @@ class SalesAdmin {
 		echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
 		echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( $idem_key ) . '">';
 		echo '<p><label>Tanggal Retur:</label><br><input type="date" name="return_date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
-		echo '<p><label>Metode Refund (dipakai bila ada kelebihan di atas sisa piutang):</label><br><select name="refund_method"><option value="tunai">Tunai (dari Kas)</option><option value="transfer">Transfer (dari Bank)</option></select></p>';
+		// B2: pilihan awal mengikuti kantong pembayaran asal —
+		// penjualan transfer/QRIS refund-nya dari Bank, bukan Kas.
+		$refund_default = SaleReturnService::suggestedRefundMethod( $this->sale_service->getPayments( $sale_id ) );
+		echo '<p><label>Metode Refund (dipakai bila ada kelebihan di atas sisa piutang; awalnya mengikuti cara bayar asal):</label><br><select name="refund_method"><option value="tunai"' . ( $refund_default === 'tunai' ? ' selected' : '' ) . '>Tunai (dari Kas)</option><option value="transfer"' . ( $refund_default === 'transfer' ? ' selected' : '' ) . '>Transfer (dari Bank)</option></select></p>';
 		echo '<p><label>Alasan Retur:</label><br><textarea name="reason" rows="2" cols="60" placeholder="Contoh: barang cacat / salah kirim / pelanggan batal sebagian"></textarea></p>';
 		echo '<table class="wp-list-table widefat fixed" style="margin-top:16px">';
 		echo '<thead><tr><th>Barang</th><th>Terjual</th><th>Sudah Diretur</th><th>Sisa Bisa Diretur</th><th>Qty Retur</th><th>Kondisi</th></tr></thead><tbody>';

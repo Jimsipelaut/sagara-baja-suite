@@ -522,8 +522,37 @@ class SaleService {
 			// jalan (DeliveryNoteService: kirim sebelum lunas hanya
 			// Kasbon/Mitra) tidak bisa mengenalinya. Batas S6 tetap
 			// berlaku di addPayment (nominal kasbon ≤ sisa tagihan).
+			if ( $method === 'kasbon' && $grand_total > 0 && $amount >= $grand_total ) {
+				// Uang muka menutup total = bukan kasbon (UI POS
+				// menolaknya juga) — arahkan ke Tunai agar uang
+				// tercatat masuk kas, bukan janji bayar.
+				throw new \InvalidArgumentException( 'Uang muka sudah menutup total belanja. Pakai cara bayar Tunai saja supaya uangnya tercatat masuk kas.' );
+			}
 			if ( $method === 'kasbon' && $amount <= 0 && $grand_total > 0 ) {
 				$this->addPayment( $sale_id, array_merge( $payment, [ 'amount' => $grand_total ] ) );
+			} elseif ( $method === 'kasbon' && $amount > 0 && $grand_total > 0 ) {
+				// B1 (uji staging 18 Des 2026): kasbon ber-uang-muka.
+				// Dulu nominal uang muka dikirim sebagai pembayaran
+				// 'kasbon' sehingga tercatat janji bayar: paid_amount
+				// tetap 0, piutang tetap penuh, uang muka tidak masuk
+				// kas. Uang muka adalah uang nyata tunai — catat
+				// sebagai pembayaran tunai (paid_amount naik, jurnal
+				// Kas masuk, piutang sisa), lalu janji kasbon hanya
+				// untuk sisanya (gerbang surat jalan tetap mengenal
+				// penjualan ini sebagai kasbon).
+				$base_key = self::normalizeIdempotencyKey( $payment['idempotency_key'] ?? null );
+				$um_key   = $base_key !== null ? substr( $base_key, 0, 60 ) . '-um' : null;
+				$kb_key   = $base_key !== null ? substr( $base_key, 0, 57 ) . '-kasbon' : null;
+				$this->addPayment( $sale_id, array_merge( $payment, [
+					'method'          => 'tunai',
+					'amount'          => $amount,
+					'notes'           => trim( (string) ( $payment['notes'] ?? '' ) . ' (Uang muka kasbon)' ),
+					'idempotency_key' => $um_key,
+				] ) );
+				$this->addPayment( $sale_id, array_merge( $payment, [
+					'amount'          => $grand_total - $amount,
+					'idempotency_key' => $kb_key,
+				] ) );
 			} elseif ( $amount > 0 && $grand_total > 0 ) {
 				// C-14: dokumen Rp0 sudah 'lunas' dari publish() — tidak
 				// ada yang dibayar; addPayment dilewati (bila dipanggil

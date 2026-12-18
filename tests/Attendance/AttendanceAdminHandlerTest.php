@@ -372,13 +372,14 @@ class AttendanceAdminHandlerTest {
 		// boleh mengajukan izin atas nama karyawan lain.
 		$this->resetRequest();
 		$this->loginWithCaps( [ 'sb_record_attendance', 'sb_approve_leave' ] );
-		$out = $this->post_leave( [ 'employee_id' => $this->third_id, 'start_date' => '2026-12-18', 'end_date' => '2026-12-18' ] );
+		$d = date( 'Y-m-d', strtotime( '+40 days' ) );
+		$out = $this->post_leave( [ 'employee_id' => $this->third_id, 'start_date' => $d, 'end_date' => $d ] );
 		assert( isset( $out['redirect'] ), 'Pengajuan penyetuju harus redirect, bukan wp_die.' );
 		$params = $this->redirect_params( $out['redirect'] );
 		assert( ( $params['notice'] ?? '' ) === 'leavesaved', 'Pengajuan izin Agus oleh penyetuju harus notice=leavesaved. Didapat: ' . $out['redirect'] );
 
-		$day = $this->service->getDay( $this->third_id, '2026-12-18' );
-		assert( $day !== null && $day['status'] === 'pending_excused', 'Izin Agus 2026-12-18 harus pending_excused.' );
+		$day = $this->service->getDay( $this->third_id, $d );
+		assert( $day !== null && $day['status'] === 'pending_excused', 'Izin Agus harus pending_excused.' );
 		echo "  [PASS] test_izin_penyetuju_untuk_orang_lain_boleh\n";
 	}
 }

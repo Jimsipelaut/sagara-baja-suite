@@ -363,10 +363,10 @@ class ReportsFrontend {
 				<tr style="border-top:2px solid #d3e0f5;"><th>Total Pendapatan</th><th><?php echo esc_html( self::rp( (int) $data['total_revenue'] ) ); ?></th></tr>
 				<tr><th>Harga Pokok Penjualan</th><th><?php echo esc_html( self::rp( (int) $data['total_cogs'] ) ); ?></th></tr>
 				<tr><th>Laba Kotor</th><th><?php echo esc_html( self::rp( (int) $data['gross_profit'] ) ); ?></th></tr>
-				<tr><th colspan="2">Beban</th></tr>
-				<?php if ( ! $data['expenses'] ) : ?><tr><td colspan="2" style="color:#64748b;">Tidak ada beban pada periode ini.</td></tr><?php endif; ?>
-				<?php foreach ( $data['expenses'] as $e ) : ?><tr><td><?php echo esc_html( $e['account']['code'] . ' — ' . $e['account']['name'] ); ?></td><td><?php echo esc_html( self::rp( (int) $e['amount'] ) ); ?></td></tr><?php endforeach; ?>
-				<tr style="border-top:2px solid #d3e0f5;"><th>Total Beban</th><th><?php echo esc_html( self::rp( (int) $data['total_expense'] ) ); ?></th></tr>
+				<tr><th colspan="2">Beban Operasional (di luar HPP)</th></tr>
+				<?php if ( ! $data['operating_expenses'] ) : ?><tr><td colspan="2" style="color:#64748b;">Tidak ada beban operasional pada periode ini.</td></tr><?php endif; ?>
+				<?php foreach ( $data['operating_expenses'] as $e ) : ?><tr><td><?php echo esc_html( $e['account']['code'] . ' — ' . $e['account']['name'] ); ?></td><td><?php echo esc_html( self::rp( (int) $e['amount'] ) ); ?></td></tr><?php endforeach; ?>
+				<tr style="border-top:2px solid #d3e0f5;"><th>Total Beban Operasional</th><th><?php echo esc_html( self::rp( (int) $data['total_operating_expense'] ) ); ?></th></tr>
 				<tr style="border-top:2px solid #0f172a;"><th>Laba/Rugi Bersih</th><th><?php echo esc_html( self::rp( (int) $data['net_profit'] ) ); ?></th></tr>
 			</tbody>
 		</table></div>

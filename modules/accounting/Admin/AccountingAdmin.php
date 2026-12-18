@@ -452,14 +452,14 @@ class AccountingAdmin {
 		echo '<tr><th>Total Pendapatan</th><th>' . esc_html( $this->rp( (int) $data['total_revenue'] ) ) . '</th></tr>';
 		echo '<tr><th>Harga Pokok Penjualan</th><th>' . esc_html( $this->rp( (int) $data['total_cogs'] ) ) . '</th></tr>';
 		echo '<tr><th>Laba Kotor</th><th>' . esc_html( $this->rp( (int) $data['gross_profit'] ) ) . '</th></tr>';
-		echo '<tr><th colspan="2">Beban</th></tr>';
-		if ( empty( $data['expenses'] ) ) {
-			echo '<tr><td colspan="2">Tidak ada beban pada periode ini.</td></tr>';
+		echo '<tr><th colspan="2">Beban Operasional (di luar HPP)</th></tr>';
+		if ( empty( $data['operating_expenses'] ) ) {
+			echo '<tr><td colspan="2">Tidak ada beban operasional pada periode ini.</td></tr>';
 		}
-		foreach ( $data['expenses'] as $entry ) {
+		foreach ( $data['operating_expenses'] as $entry ) {
 			echo '<tr><td>' . esc_html( $entry['account']['code'] . ' — ' . $entry['account']['name'] ) . '</td><td>' . esc_html( $this->rp( (int) $entry['amount'] ) ) . '</td></tr>';
 		}
-		echo '<tr><th>Total Beban</th><th>' . esc_html( $this->rp( (int) $data['total_expense'] ) ) . '</th></tr>';
+		echo '<tr><th>Total Beban Operasional</th><th>' . esc_html( $this->rp( (int) $data['total_operating_expense'] ) ) . '</th></tr>';
 		echo '<tr><th>Laba/Rugi Bersih</th><th>' . esc_html( $this->rp( (int) $data['net_profit'] ) ) . '</th></tr>';
 		echo '</tbody></table>';
 	}
