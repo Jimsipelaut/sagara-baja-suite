@@ -3,10 +3,12 @@ namespace SagaraBaja\Modules\Attendance\Admin;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\ProtectedUpload;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Attendance\Services\BarcodeService;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -29,6 +31,14 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * nama karyawan lain) dan — khusus pengajuan izin/cuti — pemegang
  * sb_approve_leave; ekspor CSV absensi memakai sb_view_employees
  * (hanya Owner/Admin).
+ *
+ * SEDANG Tema 1 (0.17.29): titik absen (barcode + koordinat +
+ * radius) hanya Owner (sb_manage_settings) — tab Barcode tidak
+ * tampil dan handler simpan/hapus menolak Admin, supaya nilai
+ * barcode + koordinat tidak dibagikan ke semua staf. Absensi
+ * manual bertanggal lampau (backdate) wajib alasan + tercatat
+ * audit; manajer tidak mencatat manual/koreksi untuk dirinya
+ * sendiri; koreksi jam absensi lewat handler khusus beralasan.
  */
 class AttendanceAdmin {
 	public static function register(): void {
@@ -41,6 +51,8 @@ class AttendanceAdmin {
 		add_action( 'admin_post_sb_barcode_save', [ self::class, 'handle_barcode_save' ] );
 		add_action( 'admin_post_sb_barcode_delete', [ self::class, 'handle_barcode_delete' ] );
 		add_action( 'admin_post_sb_attendance_export', [ self::class, 'handle_export' ] );
+		add_action( 'admin_post_sb_attendance_correct', [ self::class, 'handle_correct' ] );
+		add_action( 'admin_post_sb_leave_attachment_download', [ self::class, 'handle_leave_attachment_download' ] );
 	}
 
 	public static function add_menus(): void {
@@ -73,6 +85,8 @@ class AttendanceAdmin {
 
 		$employee_id = self::resolve_self_employee_id( isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0, current_user_can( Capabilities::MANAGE_EMPLOYEES ), __( 'Anda hanya boleh mencatat absensi untuk diri sendiri.', 'sagara-baja-suite' ), self::posted_redirect_context() );
 		$when        = self::posted_datetime( 'checkin_at' );
+		$reason      = self::posted_manual_reason();
+		self::assert_manual_allowed( $employee_id, $when, $reason );
 		$service     = new AttendanceService();
 
 		try {
@@ -82,7 +96,7 @@ class AttendanceAdmin {
 		}
 
 		$employee = ( new EmployeeRepository() )->find( $employee_id );
-		AuditLogger::log( 'attendance_checkin', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'work_date' => $row['work_date'], 'check_in' => $row['check_in'], 'method' => 'manual' ] );
+		AuditLogger::log( 'attendance_checkin', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'work_date' => $row['work_date'], 'check_in' => $row['check_in'], 'method' => 'manual', 'reason' => $reason, 'backdated' => self::is_backdated( $when ), 'recorded_by' => get_current_user_id() ] );
 
 		self::redirect_with_notice( 'checkedin', self::posted_redirect_context() );
 	}
@@ -98,6 +112,8 @@ class AttendanceAdmin {
 
 		$employee_id = self::resolve_self_employee_id( isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0, current_user_can( Capabilities::MANAGE_EMPLOYEES ), __( 'Anda hanya boleh mencatat absensi untuk diri sendiri.', 'sagara-baja-suite' ), self::posted_redirect_context() );
 		$when        = self::posted_datetime( 'checkout_at' );
+		$reason      = self::posted_manual_reason();
+		self::assert_manual_allowed( $employee_id, $when, $reason );
 		$service     = new AttendanceService();
 
 		try {
@@ -107,9 +123,142 @@ class AttendanceAdmin {
 		}
 
 		$employee = ( new EmployeeRepository() )->find( $employee_id );
-		AuditLogger::log( 'attendance_checkout', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'work_date' => $row['work_date'], 'check_out' => $row['check_out'] ] );
+		AuditLogger::log( 'attendance_checkout', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'work_date' => $row['work_date'], 'check_out' => $row['check_out'], 'reason' => $reason, 'backdated' => self::is_backdated( $when ), 'recorded_by' => get_current_user_id() ] );
 
 		self::redirect_with_notice( 'checkedout', self::posted_redirect_context() );
+	}
+
+	private static function posted_manual_reason(): string {
+		return isset( $_POST['manual_reason'] ) ? sanitize_textarea_field( wp_unslash( $_POST['manual_reason'] ) ) : '';
+	}
+
+	private static function is_backdated( ?string $when ): bool {
+		if ( $when === null ) {
+			return false;
+		}
+		return substr( $when, 0, 10 ) < substr( (string) SbTime::now(), 0, 10 );
+	}
+
+	/**
+	 * Penjaga absensi manual (SEDANG Tema 1, 0.17.29): tanggal
+	 * lampau wajib alasan, jam masa depan ditolak, dan manajer
+	 * tidak mencatat manual untuk dirinya sendiri (Owner =
+	 * pemegang sb_manage_settings dikecualikan).
+	 */
+	private static function assert_manual_allowed( int $employee_id, ?string $when, string $reason ): void {
+		if ( $when !== null && $when > (string) SbTime::now() ) {
+			self::redirect_with_error( __( 'Jam absensi manual tidak boleh di masa depan.', 'sagara-baja-suite' ), self::posted_redirect_context() );
+		}
+		if ( self::is_backdated( $when ) && trim( $reason ) === '' ) {
+			self::redirect_with_error( __( 'Absensi manual bertanggal lampau wajib disertai alasan.', 'sagara-baja-suite' ), self::posted_redirect_context() );
+		}
+		if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
+			$linked = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
+			if ( $linked && (int) $linked['id'] === $employee_id ) {
+				self::redirect_with_error( __( 'Anda tidak boleh mencatat absensi manual untuk diri sendiri — minta Owner/manajer lain.', 'sagara-baja-suite' ), self::posted_redirect_context() );
+			}
+		}
+	}
+
+	/**
+	 * Koreksi jam absensi manajer (SEDANG Tema 1, 0.17.29):
+	 * alasan wajib, nilai lama/baru + alasan masuk audit log.
+	 */
+	public static function handle_correct(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+
+		check_admin_referer( 'sb_attendance_correct_action', 'sb_attendance_correct_nonce' );
+
+		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$work_date   = isset( $_POST['work_date'] ) ? sanitize_text_field( wp_unslash( $_POST['work_date'] ) ) : '';
+		$check_in    = self::posted_datetime( 'correct_checkin_at' );
+		$check_out   = self::posted_datetime( 'correct_checkout_at' );
+		$reason      = isset( $_POST['correct_reason'] ) ? sanitize_textarea_field( wp_unslash( $_POST['correct_reason'] ) ) : '';
+		$service     = new AttendanceService();
+
+		try {
+			if ( $check_in === null ) {
+				throw new \InvalidArgumentException( 'Jam masuk koreksi wajib diisi.' );
+			}
+			$result = $service->correctAttendance( $employee_id, $work_date, $check_in, $check_out, $reason, get_current_user_id() );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			self::redirect_with_error( $e->getMessage(), self::posted_redirect_context() );
+		}
+
+		$employee = ( new EmployeeRepository() )->find( $employee_id );
+		AuditLogger::log(
+			'attendance_correct',
+			'attendance',
+			(string) ( $employee['employee_code'] ?? $employee_id ),
+			$result['old'],
+			[ 'work_date' => $work_date, 'check_in' => $result['row']['check_in'], 'check_out' => $result['row']['check_out'], 'status' => $result['row']['status'], 'reason' => $reason, 'corrected_by' => get_current_user_id() ]
+		);
+
+		self::redirect_with_notice( 'corrected', self::posted_redirect_context() );
+	}
+
+	/**
+	 * Boleh melihat alasan + lampiran izin karyawan ini?
+	 * (SEDANG Tema 2, 0.17.30) Manajer/HR/Owner/Admin
+	 * (sb_approve_leave / sb_manage_employees /
+	 * sb_view_employees — ketiganya Owner/Admin) atau karyawan
+	 * pemilik pengajuan sendiri. Pemegang sb_record_attendance
+	 * lain (termasuk Driver/Kenek) hanya melihat jenis/tanggal/
+	 * status, bukan alasan sakit dan bukan lampirannya.
+	 */
+	public static function can_view_leave_details( int $employee_id ): bool {
+		if ( current_user_can( Capabilities::APPROVE_LEAVE )
+			|| current_user_can( Capabilities::MANAGE_EMPLOYEES )
+			|| current_user_can( Capabilities::VIEW_EMPLOYEES ) ) {
+			return true;
+		}
+		$linked = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
+		return $linked !== null && (int) $linked['id'] === $employee_id;
+	}
+
+	private static function leave_attachment_url( int $attendance_id ): string {
+		return wp_nonce_url(
+			add_query_arg( [ 'action' => 'sb_leave_attachment_download', 'attendance_id' => $attendance_id ], admin_url( 'admin-post.php' ) ),
+			'sb_leave_attachment_download_action',
+			'sb_leave_attachment_download_nonce'
+		);
+	}
+
+	/**
+	 * Unduh lampiran izin lewat handler ber-capability + nonce
+	 * (SEDANG Tema 2, 0.17.30) — menggantikan URL publik
+	 * uploads/sb-leaves/. Berkas lama pun hanya keluar lewat
+	 * jalur ini dari aplikasi.
+	 */
+	public static function handle_leave_attachment_download(): void {
+		check_admin_referer( 'sb_leave_attachment_download_action', 'sb_leave_attachment_download_nonce' );
+
+		$attendance_id = isset( $_GET['attendance_id'] ) ? (int) $_GET['attendance_id'] : 0;
+		$row           = ( new AttendanceService() )->findAttendance( $attendance_id );
+		if ( ! $row || empty( $row['attachment'] ) ) {
+			wp_die( esc_html__( 'Lampiran tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+		if ( ! self::can_view_leave_details( (int) $row['employee_id'] ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+		$relative = ltrim( (string) $row['attachment'], '/' );
+		if ( ! str_starts_with( $relative, 'sb-leaves/' ) ) {
+			wp_die( esc_html__( 'Lampiran tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+		$uploads = wp_upload_dir();
+		$real    = ProtectedUpload::resolve_inside( (string) $uploads['basedir'], $relative );
+		if ( $real === null ) {
+			wp_die( esc_html__( 'Berkas lampiran tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+		$ext = strtolower( pathinfo( $real, PATHINFO_EXTENSION ) );
+		nocache_headers();
+		header( 'Content-Type: ' . ProtectedUpload::mime_for_extension( $ext ) );
+		header( 'Content-Disposition: attachment; filename="lampiran-izin.' . $ext . '"' );
+		header( 'Content-Length: ' . (string) filesize( $real ) );
+		readfile( $real );
+		exit;
 	}
 
 	public static function handle_leave_save(): void {
@@ -128,7 +277,7 @@ class AttendanceAdmin {
 
 		try {
 			$attachment = self::handle_leave_attachment();
-			$leave_id   = $service->recordLeave( $employee_id, $type, $start_date, $end_date, $reason, $attachment, get_current_user_id() );
+			$leave_id   = $service->recordLeave( $employee_id, $type, $start_date, $end_date, $reason, $attachment, get_current_user_id(), sanitize_text_field( wp_unslash( $_POST['idempotency_key'] ?? '' ) ) ?: null );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'leaves' ] );
 		}
@@ -192,9 +341,21 @@ class AttendanceAdmin {
 		$token = isset( $_COOKIE[ ScanService::COOKIE_NAME ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ ScanService::COOKIE_NAME ] ) ) : '';
 		if ( $token === '' ) {
 			$token = ScanService::newDeviceToken();
-			setcookie( ScanService::COOKIE_NAME, $token, time() + ( defined( 'YEAR_IN_SECONDS' ) ? YEAR_IN_SECONDS : 31536000 ), defined( 'COOKIEPATH' ) ? COOKIEPATH : '/' );
-			$_COOKIE[ ScanService::COOKIE_NAME ] = $token;
 		}
+		// RENDAH Batch A (0.17.38): cookie token perangkat aman —
+		// HttpOnly (tidak ada JS yang membacanya; hanya handler ini),
+		// SameSite=Lax (form scan same-site), Secure bila situs
+		// HTTPS. Diterbitkan ulang tiap scan dengan token yang sama
+		// supaya cookie lama tanpa flag ikut naik kelas dan masa
+		// berlakunya diperpanjang selama perangkat aktif dipakai.
+		setcookie( ScanService::COOKIE_NAME, $token, [
+			'expires'  => time() + ( defined( 'YEAR_IN_SECONDS' ) ? YEAR_IN_SECONDS : 31536000 ),
+			'path'     => defined( 'COOKIEPATH' ) ? COOKIEPATH : '/',
+			'secure'   => function_exists( 'is_ssl' ) ? is_ssl() : false,
+			'httponly' => true,
+			'samesite' => 'Lax',
+		] );
+		$_COOKIE[ ScanService::COOKIE_NAME ] = $token;
 
 		$service = new ScanService();
 		try {
@@ -231,7 +392,8 @@ class AttendanceAdmin {
 	}
 
 	public static function handle_barcode_save(): void {
-		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+		// SEDANG Tema 1 (0.17.29): titik/radius absen hanya Owner.
+		if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
 		}
 
@@ -261,7 +423,8 @@ class AttendanceAdmin {
 	}
 
 	public static function handle_barcode_delete(): void {
-		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+		// SEDANG Tema 1 (0.17.29): titik/radius absen hanya Owner.
+		if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
 		}
 
@@ -330,7 +493,7 @@ class AttendanceAdmin {
 		$notice      = isset( $_GET['notice'] ) ? sanitize_text_field( wp_unslash( $_GET['notice'] ) ) : '';
 		$error       = isset( $_GET['error'] ) ? sanitize_text_field( wp_unslash( $_GET['error'] ) ) : '';
 		$scan_status = isset( $_GET['scan_status'] ) ? sanitize_text_field( wp_unslash( $_GET['scan_status'] ) ) : '';
-		$day         = $employee_id > 0 ? $service->getDay( $employee_id, current_time( 'Y-m-d' ) ) : null;
+		$day         = $employee_id > 0 ? $service->getDay( $employee_id, SbTime::today() ) : null;
 		?>
 		<div class="wrap">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Scan Absensi', 'sagara-baja-suite' ); ?></h1>
@@ -344,7 +507,7 @@ class AttendanceAdmin {
 				<div class="notice notice-error is-dismissible"><p><?php echo esc_html( $error ); ?></p></div>
 			<?php endif; ?>
 
-			<p><?php echo esc_html( sprintf( __( 'Mesin absen buka pukul %s; masuk setelah %s dihitung terlambat. Scan kedua di hari yang sama tercatat sebagai pulang.', 'sagara-baja-suite' ), $scan->openTime(), $service->startTime() ) ); ?></p>
+			<p><?php echo esc_html( sprintf( __( 'Mesin absen buka pukul %s; masuk setelah %s dihitung terlambat. Scan kedua di hari yang sama tercatat sebagai pulang (jeda minimum 5 menit sesudah masuk).', 'sagara-baja-suite' ), $scan->openTime(), $service->startTime() ) ); ?></p>
 			<p class="description"><?php esc_html_e( 'Perangkat ini diikat ke karyawan yang dipilih pada scan pertama (anti titip absen). Bila karyawan ganti HP, admin melepas ikatan dari halaman Karyawan.', 'sagara-baja-suite' ); ?></p>
 
 			<?php if ( $employee_id > 0 ) : ?>
@@ -424,6 +587,12 @@ class AttendanceAdmin {
 		if ( ! in_array( $view, [ 'today', 'leaves', 'recap', 'barcode', 'report' ], true ) ) {
 			$view = 'today';
 		}
+		// SEDANG Tema 1 (0.17.29): tab Barcode (nilai + koordinat
+		// + radius titik absen) hanya Owner.
+		$can_barcode = current_user_can( Capabilities::MANAGE_SETTINGS );
+		if ( $view === 'barcode' && ! $can_barcode ) {
+			$view = 'today';
+		}
 
 		$notice = isset( $_GET['notice'] ) ? sanitize_text_field( wp_unslash( $_GET['notice'] ) ) : '';
 		$error  = isset( $_GET['error'] ) ? sanitize_text_field( wp_unslash( $_GET['error'] ) ) : '';
@@ -441,6 +610,8 @@ class AttendanceAdmin {
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Pengajuan izin/cuti berhasil diputuskan.', 'sagara-baja-suite' ); ?></p></div>
 			<?php elseif ( $notice === 'barcodesaved' ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Barcode berhasil disimpan.', 'sagara-baja-suite' ); ?></p></div>
+			<?php elseif ( $notice === 'corrected' ) : ?>
+				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Jam absensi berhasil dikoreksi.', 'sagara-baja-suite' ); ?></p></div>
 			<?php elseif ( $notice === 'barcodedeleted' ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Barcode berhasil dihapus.', 'sagara-baja-suite' ); ?></p></div>
 			<?php endif; ?>
@@ -452,7 +623,7 @@ class AttendanceAdmin {
 				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'today' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'today' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Absensi Harian', 'sagara-baja-suite' ); ?></a>
 				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'leaves' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'leaves' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Izin / Cuti', 'sagara-baja-suite' ); ?></a>
 				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'recap' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'recap' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Rekap Bulanan', 'sagara-baja-suite' ); ?></a>
-				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'barcode' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'barcode' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Barcode', 'sagara-baja-suite' ); ?></a>
+				<?php if ( $can_barcode ) : ?><a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'barcode' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'barcode' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Barcode', 'sagara-baja-suite' ); ?></a><?php endif; ?>
 				<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'report' ], admin_url( 'admin.php' ) ) ); ?>" class="nav-tab <?php echo $view === 'report' ? 'nav-tab-active' : ''; ?>"><?php esc_html_e( 'Laporan', 'sagara-baja-suite' ); ?></a>
 			</nav>
 
@@ -477,7 +648,7 @@ class AttendanceAdmin {
 		$service = new AttendanceService();
 		$date    = isset( $_GET['date'] ) ? sanitize_text_field( wp_unslash( $_GET['date'] ) ) : '';
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ! checkdate( (int) substr( $date, 5, 2 ), (int) substr( $date, 8, 2 ), (int) substr( $date, 0, 4 ) ) ) {
-			$date = current_time( 'Y-m-d' );
+			$date = SbTime::today();
 		}
 
 		$repo      = new EmployeeRepository();
@@ -486,7 +657,7 @@ class AttendanceAdmin {
 		foreach ( $service->listDay( $date ) as $att ) {
 			$by_id[ (int) $att['employee_id'] ] = $att;
 		}
-		$now_local = current_time( 'Y-m-d\TH:i' );
+		$now_local = SbTime::format( 'Y-m-d\TH:i' );
 		// 0.17.14 (T2): form check-in/out manual hanya untuk
 		// manajer/HR; karyawan biasa absen lewat scan.
 		$can_manual = current_user_can( Capabilities::MANAGE_EMPLOYEES );
@@ -510,7 +681,7 @@ class AttendanceAdmin {
 					<th style="width: 110px;"><?php esc_html_e( 'Pulang', 'sagara-baja-suite' ); ?></th>
 					<th style="width: 90px;"><?php esc_html_e( 'Metode', 'sagara-baja-suite' ); ?></th>
 					<th style="width: 150px;"><?php esc_html_e( 'Status', 'sagara-baja-suite' ); ?></th>
-					<th style="width: 260px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
+					<th style="width: 340px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
 				</tr>
 			</thead>
 			<tbody>
@@ -537,6 +708,7 @@ class AttendanceAdmin {
 										<input type="hidden" name="view" value="today">
 										<input type="hidden" name="date" value="<?php echo esc_attr( $date ); ?>">
 										<input type="datetime-local" name="checkin_at" value="<?php echo esc_attr( $now_local ); ?>">
+										<input type="text" name="manual_reason" placeholder="<?php esc_attr_e( 'Alasan (wajib bila tanggal lampau)', 'sagara-baja-suite' ); ?>">
 										<button type="submit" class="button button-primary"><?php esc_html_e( 'Check-in', 'sagara-baja-suite' ); ?></button>
 									</form>
 								<?php elseif ( empty( $att['check_out'] ) ) : ?>
@@ -547,10 +719,28 @@ class AttendanceAdmin {
 										<input type="hidden" name="view" value="today">
 										<input type="hidden" name="date" value="<?php echo esc_attr( $date ); ?>">
 										<input type="datetime-local" name="checkout_at" value="<?php echo esc_attr( $now_local ); ?>">
+										<input type="text" name="manual_reason" placeholder="<?php esc_attr_e( 'Alasan (wajib bila tanggal lampau)', 'sagara-baja-suite' ); ?>">
 										<button type="submit" class="button button-primary"><?php esc_html_e( 'Check-out', 'sagara-baja-suite' ); ?></button>
 									</form>
 								<?php else : ?>
 									<?php esc_html_e( 'Selesai', 'sagara-baja-suite' ); ?>
+								<?php endif; ?>
+								<?php if ( $can_manual && $att && ! empty( $att['check_in'] ) ) : ?>
+									<details style="margin-top:6px;">
+										<summary><?php esc_html_e( 'Koreksi jam', 'sagara-baja-suite' ); ?></summary>
+										<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+											<input type="hidden" name="action" value="sb_attendance_correct">
+											<?php wp_nonce_field( 'sb_attendance_correct_action', 'sb_attendance_correct_nonce' ); ?>
+											<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $emp['id'] ); ?>">
+											<input type="hidden" name="work_date" value="<?php echo esc_attr( $date ); ?>">
+											<input type="hidden" name="view" value="today">
+											<input type="hidden" name="date" value="<?php echo esc_attr( $date ); ?>">
+											<label><?php esc_html_e( 'Masuk', 'sagara-baja-suite' ); ?> <input type="datetime-local" name="correct_checkin_at" value="<?php echo esc_attr( str_replace( ' ', 'T', substr( (string) $att['check_in'], 0, 16 ) ) ); ?>" required></label><br>
+											<label><?php esc_html_e( 'Pulang', 'sagara-baja-suite' ); ?> <input type="datetime-local" name="correct_checkout_at" value="<?php echo esc_attr( ! empty( $att['check_out'] ) ? str_replace( ' ', 'T', substr( (string) $att['check_out'], 0, 16 ) ) : '' ); ?>"></label><br>
+											<input type="text" name="correct_reason" placeholder="<?php esc_attr_e( 'Alasan koreksi (wajib)', 'sagara-baja-suite' ); ?>" required>
+											<button type="submit" class="button"><?php esc_html_e( 'Simpan Koreksi', 'sagara-baja-suite' ); ?></button>
+										</form>
+									</details>
 								<?php endif; ?>
 							</td>
 						</tr>
@@ -568,13 +758,15 @@ class AttendanceAdmin {
 		$leaves    = $service->listLeaves();
 		$names     = self::employee_names( array_column( $leaves, 'employee_id' ) );
 		$can_decide = current_user_can( Capabilities::APPROVE_LEAVE );
-		$uploads   = function_exists( 'wp_upload_dir' ) ? wp_upload_dir() : [ 'baseurl' => '' ];
+		// SEDANG Tema 2 (0.17.30): lampiran dirujuk per baris
+		// absensi untuk handler unduh ber-capability, bukan URL
+		// publik uploads/.
 		$leave_attachments = [];
 		foreach ( $leaves as $leave ) {
-			$leave_attachments[ (int) $leave['id'] ] = '';
+			$leave_attachments[ (int) $leave['id'] ] = 0;
 			foreach ( $service->listMonthAttendances( (int) $leave['employee_id'], (string) $leave['start_date'], (string) $leave['end_date'] ) as $att ) {
 				if ( ! empty( $att['attachment'] ) ) {
-					$leave_attachments[ (int) $leave['id'] ] = (string) $att['attachment'];
+					$leave_attachments[ (int) $leave['id'] ] = (int) $att['id'];
 					break;
 				}
 			}
@@ -584,6 +776,7 @@ class AttendanceAdmin {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" enctype="multipart/form-data">
 			<input type="hidden" name="action" value="sb_leave_save">
 			<?php wp_nonce_field( 'sb_leave_save_action', 'sb_leave_save_nonce' ); ?>
+			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<table class="form-table">
 				<tr>
 					<th scope="row"><label for="sb-leave-employee"><?php esc_html_e( 'Karyawan', 'sagara-baja-suite' ); ?></label></th>
@@ -649,8 +842,9 @@ class AttendanceAdmin {
 							<td><?php echo esc_html( $names[ (int) $leave['employee_id'] ] ?? ( '#' . (int) $leave['employee_id'] ) ); ?></td>
 							<td><?php echo esc_html( (string) $leave['type'] ); ?></td>
 							<td><?php echo esc_html( (string) $leave['start_date'] . ' s.d. ' . (string) $leave['end_date'] ); ?></td>
-							<td><?php echo esc_html( (string) ( $leave['reason'] ?? '-' ) ); ?></td>
-							<td><?php echo ! empty( $leave_attachments[ (int) $leave['id'] ] ) ? '<a href="' . esc_url( rtrim( (string) $uploads['baseurl'], '/' ) . '/' . ltrim( $leave_attachments[ (int) $leave['id'] ], '/' ) ) . '" target="_blank">' . esc_html__( 'Lihat', 'sagara-baja-suite' ) . '</a>' : '-'; ?></td>
+							<?php $can_details = self::can_view_leave_details( (int) $leave['employee_id'] ); ?>
+							<td><?php echo $can_details ? esc_html( (string) ( $leave['reason'] ?? '-' ) ) : '—'; ?></td>
+							<td><?php echo $can_details && ! empty( $leave_attachments[ (int) $leave['id'] ] ) ? '<a href="' . esc_url( self::leave_attachment_url( $leave_attachments[ (int) $leave['id'] ] ) ) . '" target="_blank">' . esc_html__( 'Lihat', 'sagara-baja-suite' ) . '</a>' : '-'; ?></td>
 							<td><?php echo esc_html( (string) $leave['status'] ); ?></td>
 							<td>
 								<?php if ( $leave['status'] === 'diajukan' && $can_decide ) : ?>
@@ -682,13 +876,13 @@ class AttendanceAdmin {
 
 	private static function render_recap_view(): void {
 		$service = new AttendanceService();
-		$year    = isset( $_GET['year'] ) ? (int) $_GET['year'] : (int) current_time( 'Y' );
-		$month   = isset( $_GET['month'] ) ? (int) $_GET['month'] : (int) current_time( 'n' );
+		$year    = isset( $_GET['year'] ) ? (int) $_GET['year'] : (int) SbTime::format( 'Y' );
+		$month   = isset( $_GET['month'] ) ? (int) $_GET['month'] : (int) SbTime::format( 'n' );
 		if ( $month < 1 || $month > 12 ) {
-			$month = (int) current_time( 'n' );
+			$month = (int) SbTime::format( 'n' );
 		}
 		if ( $year < 2000 || $year > 2100 ) {
-			$year = (int) current_time( 'Y' );
+			$year = (int) SbTime::format( 'Y' );
 		}
 		$months = [ 1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember' ];
 		$rows   = $service->monthlyRecap( $year, $month );
@@ -743,9 +937,14 @@ class AttendanceAdmin {
 	}
 
 	private static function render_barcode_view(): void {
+		// SEDANG Tema 1 (0.17.29): hanya Owner yang melihat nilai
+		// barcode + koordinat + radius titik absen.
+		if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
+			wp_die( esc_html__( 'Akses ditolak.', 'sagara-baja-suite' ) );
+		}
 		$service    = new BarcodeService();
 		$barcodes   = $service->list();
-		$can_manage = current_user_can( Capabilities::MANAGE_EMPLOYEES );
+		$can_manage = true;
 		$edit_id    = isset( $_GET['barcode_id'] ) ? (int) $_GET['barcode_id'] : 0;
 		$edit       = $edit_id > 0 ? $service->find( $edit_id ) : null;
 		?>
@@ -781,7 +980,7 @@ class AttendanceAdmin {
 		</form>
 		<?php endif; ?>
 
-		<p class="description"><?php esc_html_e( 'Barcode yang sudah dipakai absensi tidak dapat dihapus — riwayat absensi harus tetap utuh.', 'sagara-baja-suite' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Barcode yang sudah dipakai absensi tidak dapat dihapus — riwayat absensi harus tetap utuh. Gunakan nilai barcode acak yang panjang dan jangan bagikan nilai/koordinat titik absen ke staf — karyawan cukup memindai barcode fisik di lokasi.', 'sagara-baja-suite' ); ?></p>
 		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
 			<thead>
 				<tr>
@@ -834,7 +1033,6 @@ class AttendanceAdmin {
 		$rows      = $service->listReport( [ 'from' => $range['from'], 'to' => $range['to'], 'employee_id' => $employee_id ] );
 		$names     = self::employee_names( array_column( $rows, 'employee_id' ) );
 		$barcodes  = self::barcode_names( array_column( $rows, 'barcode_id' ) );
-		$uploads   = function_exists( 'wp_upload_dir' ) ? wp_upload_dir() : [ 'baseurl' => '' ];
 		$mode      = $range['mode'];
 		$date      = $range['date'];
 		$year      = $range['year'];
@@ -905,7 +1103,8 @@ class AttendanceAdmin {
 							<td><?php echo esc_html( self::status_label( (string) ( $row['status'] ?? '' ) ) ); ?></td>
 							<td><?php echo esc_html( (string) $row['method'] ); ?></td>
 							<td><?php echo esc_html( $barcodes[ (int) ( $row['barcode_id'] ?? 0 ) ] ?? '-' ); ?></td>
-							<td><?php echo esc_html( (string) ( $row['note'] ?? $row['notes'] ?? '' ) ); ?><?php echo ! empty( $row['attachment'] ) ? ' <a href="' . esc_url( rtrim( (string) $uploads['baseurl'], '/' ) . '/' . ltrim( (string) $row['attachment'], '/' ) ) . '" target="_blank">' . esc_html__( 'Lampiran', 'sagara-baja-suite' ) . '</a>' : ''; ?></td>
+							<?php $can_details = self::can_view_leave_details( (int) $row['employee_id'] ); ?>
+							<td><?php echo $can_details ? esc_html( (string) ( $row['note'] ?? $row['notes'] ?? '' ) ) : '—'; ?><?php echo $can_details && ! empty( $row['attachment'] ) ? ' <a href="' . esc_url( self::leave_attachment_url( (int) $row['id'] ) ) . '" target="_blank">' . esc_html__( 'Lampiran', 'sagara-baja-suite' ) . '</a>' : ''; ?></td>
 						</tr>
 					<?php endforeach; ?>
 				<?php endif; ?>
@@ -943,7 +1142,7 @@ class AttendanceAdmin {
 		}
 		$date  = isset( $input['date'] ) ? sanitize_text_field( wp_unslash( (string) $input['date'] ) ) : '';
 		if ( ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ! checkdate( (int) substr( $date, 5, 2 ), (int) substr( $date, 8, 2 ), (int) substr( $date, 0, 4 ) ) ) {
-			$date = function_exists( 'current_time' ) ? current_time( 'Y-m-d' ) : gmdate( 'Y-m-d' );
+			$date = SbTime::today();
 		}
 		$year  = isset( $input['year'] ) ? (int) $input['year'] : (int) substr( $date, 0, 4 );
 		$month = isset( $input['month'] ) ? (int) $input['month'] : (int) substr( $date, 5, 2 );
@@ -980,7 +1179,9 @@ class AttendanceAdmin {
 			}
 			$barcode = $service->find( $id );
 			if ( $barcode ) {
-				$names[ $id ] = (string) $barcode['name'] . ' (' . (string) $barcode['value'] . ')';
+				// SEDANG Tema 1 (0.17.29): nilai barcode tidak
+				// dibagikan ke laporan/ekspor — nama titik saja.
+				$names[ $id ] = (string) $barcode['name'];
 			}
 		}
 		return $names;
@@ -1003,9 +1204,10 @@ class AttendanceAdmin {
 
 	/**
 	 * Unggah lampiran izin ke subdirektori uploads/sb-leaves.
-	 * Repo belum punya pola upload: pola baru ini memakai
-	 * wp_handle_upload + filter upload_dir sementara + validasi
-	 * tipe (jpg/jpeg/png/pdf) dan ukuran (maks 3 MB).
+	 * SEDANG Tema 2 (0.17.30): nama berkas diganti acak 128-bit
+	 * (nama asli tidak bisa ditebak jadi URL) dan folder diberi
+	 * perlindungan index/.htaccess/web.config; unduhan hanya
+	 * lewat handle_leave_attachment_download().
 	 */
 	private static function handle_leave_attachment(): ?string {
 		if ( empty( $_FILES['attachment'] ) || ! is_array( $_FILES['attachment'] ) ) {
@@ -1025,6 +1227,7 @@ class AttendanceAdmin {
 		if ( ! in_array( $ext, [ 'jpg', 'jpeg', 'png', 'pdf' ], true ) ) {
 			throw new \InvalidArgumentException( 'Lampiran harus berupa file jpg, jpeg, png, atau pdf.' );
 		}
+		$file['name'] = ProtectedUpload::random_file_name( $ext );
 		add_filter( 'upload_dir', [ self::class, 'leave_upload_dir' ] );
 		$moved = wp_handle_upload( $file, [
 			'test_form' => false,
@@ -1035,6 +1238,7 @@ class AttendanceAdmin {
 			throw new \RuntimeException( (string) $moved['error'] );
 		}
 		$uploads = wp_upload_dir();
+		ProtectedUpload::protect_directory( rtrim( (string) $uploads['basedir'], '/' ) . '/sb-leaves' );
 		$base    = rtrim( (string) $uploads['basedir'], '/' ) . '/';
 		return ltrim( str_replace( $base, '', (string) $moved['file'] ), '/' );
 	}

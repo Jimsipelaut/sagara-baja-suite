@@ -80,6 +80,34 @@ class Migrator {
      *         tidak dijalankan.
      */
     public function run(): array {
+        // T-11 (0.17.27): kunci migrasi — dua aktivasi bersamaan
+        // tidak menjalankan migrasi yang sama berbarengan.
+        $lock_name = 'sb_migrations_' . preg_replace( '/[^A-Za-z0-9_]/', '_', $this->prefix );
+        $locked = $this->wpdb->get_var(
+            $this->wpdb->prepare( 'SELECT GET_LOCK(%s, 30)', $lock_name )
+        );
+        if ( (int) $locked !== 1 ) {
+            throw new \RuntimeException(
+                'Migrasi database sedang berjalan di proses lain dan kunci tidak didapat dalam 30 detik. '
+                . 'Tunggu sebentar lalu nonaktifkan dan aktifkan lagi plugin.'
+            );
+        }
+
+        try {
+            return $this->runLocked();
+        } finally {
+            $this->wpdb->get_var(
+                $this->wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock_name )
+            );
+        }
+    }
+
+    /**
+     * Isi run() di dalam kunci migrasi (T-11).
+     *
+     * @return string[] Nama migrasi yang baru dijalankan.
+     */
+    private function runLocked(): array {
         $this->ensure_versions_table();
 
         $executed = [];
@@ -93,15 +121,32 @@ class Migrator {
                 );
             }
 
-            $migration = new $full_class( $this->wpdb, $this->prefix );
-            $migration->up();
+            // T-11 (0.17.27): migrasi berjalan di atas MigrationWpdb
+            // yang memeriksa error TIAP statement — kegagalan di
+            // statement awal migrasi multi-statement tidak lagi
+            // tertelan statement sukses sesudahnya. Exception dari
+            // pembungkus menghentikan up() dan migrasi tidak
+            // dicatat terpasang. Pemeriksaan last_error terakhir
+            // (T10) dipertahankan sebagai jaring pengaman.
+            $migration_wpdb = new MigrationWpdb( $this->wpdb );
+            $migration = new $full_class( $migration_wpdb, $this->prefix );
+            try {
+                $migration->up();
+            } catch ( \RuntimeException $e ) {
+                throw new \RuntimeException(
+                    "Migrasi {$class_name} gagal dan TIDAK dicatat terpasang. "
+                    . 'Perbaiki penyebabnya (detail di log server) lalu nonaktifkan dan aktifkan lagi plugin untuk mencoba ulang.',
+                    0,
+                    $e
+                );
+            }
 
-            // T10: periksa error SQL SEBELUM mencatat terpasang.
-            // wpdb mengosongkan last_error di awal tiap query, jadi
-            // nilai di sini adalah error query terakhir up() — atau
-            // kosong bila up() bersih.
-            $error = trim( (string) ( $this->wpdb->last_error ?? '' ) );
+            $error = trim( (string) ( $migration_wpdb->last_error ?? '' ) );
+            if ( $error === '' ) {
+                $error = trim( (string) ( $this->wpdb->last_error ?? '' ) );
+            }
             if ( $error !== '' ) {
+                $this->wpdb->last_error = $error;
                 SafeError::logDbError( $this->wpdb, "Migrasi {$class_name} gagal dan TIDAK dicatat terpasang" );
                 throw new \RuntimeException(
                     "Migrasi {$class_name} gagal dan TIDAK dicatat terpasang. "

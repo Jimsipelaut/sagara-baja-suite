@@ -458,6 +458,16 @@ class InventoryAdmin {
              ORDER BY m.id DESC LIMIT 100",
             \ARRAY_A
         );
+        // T-01 (0.17.23): kolom nilai = Harga Pokok — hanya
+        // pemegang sb_view_stock_value (Owner/Admin/Keuangan);
+        // datanya dibuang di server untuk peran lain.
+        $can_value = current_user_can( Capabilities::VIEW_STOCK_VALUE );
+        if ( ! $can_value ) {
+            foreach ( (array) $moves as &$m ) {
+                unset( $m['value_change'], $m['balance_value_after'] );
+            }
+            unset( $m );
+        }
         ?>
         <div class="wrap">
             <h1><?php esc_html_e( 'Kartu Stok Material (Riwayat Mutasi)', 'sagara-baja-suite' ); ?></h1>
@@ -474,14 +484,16 @@ class InventoryAdmin {
                         <th style="width: 120px;"><?php esc_html_e( 'Tipe Transaksi', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 100px;"><?php esc_html_e( 'Mutasi', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 110px;"><?php esc_html_e( 'Saldo Akhir', 'sagara-baja-suite' ); ?></th>
+                        <?php if ( $can_value ) : ?>
                         <th style="width: 130px;"><?php esc_html_e( 'Nilai Mutasi', 'sagara-baja-suite' ); ?></th>
                         <th style="width: 130px;"><?php esc_html_e( 'Saldo Nilai', 'sagara-baja-suite' ); ?></th>
+                        <?php endif; ?>
                         <th><?php esc_html_e( 'Keterangan', 'sagara-baja-suite' ); ?></th>
                     </tr>
                 </thead>
                 <tbody>
                     <?php if ( empty( $moves ) ) : ?>
-                        <tr><td colspan="10"><?php esc_html_e( 'Belum ada transaksi mutasi stok.', 'sagara-baja-suite' ); ?></td></tr>
+                        <tr><td colspan="<?php echo $can_value ? 10 : 8; ?>"><?php esc_html_e( 'Belum ada transaksi mutasi stok.', 'sagara-baja-suite' ); ?></td></tr>
                     <?php else : ?>
                         <?php foreach ( $moves as $m ) : ?>
                             <?php $delta = (float) $m['qty_change']; ?>
@@ -495,8 +507,10 @@ class InventoryAdmin {
                                     <?php echo ( $delta > 0 ? '+' : '' ) . MoneyFormat::qty( $delta ); ?>
                                 </td>
                                 <td><strong><?php echo MoneyFormat::qty( (float) $m['balance_after'] ); ?></strong></td>
+                                <?php if ( $can_value ) : ?>
                                 <td><?php echo isset( $m['value_change'] ) && $m['value_change'] !== null && $m['value_change'] !== '' ? esc_html( MoneyFormat::rupiah( (int) $m['value_change'] ) ) : '—'; ?></td>
                                 <td><?php echo isset( $m['balance_value_after'] ) && $m['balance_value_after'] !== null && $m['balance_value_after'] !== '' ? esc_html( MoneyFormat::rupiah( (int) $m['balance_value_after'] ) ) : '—'; ?></td>
+                                <?php endif; ?>
                                 <td><?php echo esc_html( $m['notes'] ?? '-' ); ?></td>
                             </tr>
                         <?php endforeach; ?>

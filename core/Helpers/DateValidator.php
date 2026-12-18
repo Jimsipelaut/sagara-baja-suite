@@ -53,7 +53,7 @@ final class DateValidator {
 	/** Tanggal hari ini (Y-m-d) menurut jam situs. */
 	public static function today(): string {
 		if ( function_exists( 'current_time' ) ) {
-			return substr( (string) current_time( 'mysql' ), 0, 10 );
+			return substr( (string) SbTime::now(), 0, 10 );
 		}
 		return ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d' );
 	}

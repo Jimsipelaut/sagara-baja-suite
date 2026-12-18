@@ -1,6 +1,7 @@
 <?php
 namespace SagaraBaja\Modules\Purchasing\Frontend;
 
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
@@ -125,7 +126,7 @@ class PurchasingFrontend {
 	public static function list_pos( string $status_filter = '' ): array {
 		global $wpdb;
 		$rows = (array) $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_purchase_orders ORDER BY po_date DESC, id DESC LIMIT 100",
+			"SELECT id, doc_number, supplier_id, warehouse_id, po_date, expected_date, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, cancel_reason, notes, created_by, approved_by, updated_by, created_at, updated_at FROM {$wpdb->prefix}sb_purchase_orders ORDER BY po_date DESC, id DESC LIMIT 100",
 			ARRAY_A
 		);
 		if ( $status_filter !== '' ) {
@@ -148,7 +149,7 @@ class PurchasingFrontend {
 	private static function active_warehouses(): array {
 		global $wpdb;
 		return (array) $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC",
+			"SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC",
 			ARRAY_A
 		);
 	}
@@ -157,7 +158,7 @@ class PurchasingFrontend {
 	private static function units(): array {
 		global $wpdb;
 		return (array) $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_units ORDER BY code ASC",
+			"SELECT id, code, name, created_at FROM {$wpdb->prefix}sb_units ORDER BY code ASC",
 			ARRAY_A
 		);
 	}
@@ -286,6 +287,9 @@ class PurchasingFrontend {
 		$suppliers  = self::suppliers();
 		// T11 (0.17.17): tombol Buat PO hanya pemegang cap PO.
 		$can_manage = current_user_can( 'sb_manage_purchasing' );
+		// SEDANG Tema 6 (0.17.34): angka harga beli hanya
+		// sb_view_purchase_price (Gudang melihat qty/status saja).
+		$can_price = current_user_can( Capabilities::VIEW_PURCHASE_PRICE );
 
 		ob_start();
 		echo AppShell::head( 'Pembelian', self::page_url() );
@@ -322,9 +326,9 @@ class PurchasingFrontend {
 						<td><a href="<?php echo esc_url( self::detail_url( (int) $po['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'po_id' => (int) $po['id'], 'status' => '', 'supplier_edit' => 0 ] ); ?>><strong><?php echo esc_html( $po['doc_number'] ); ?></strong></a></td>
 						<td><?php echo esc_html( $po['po_date'] ); ?></td>
 						<td><?php echo esc_html( $supplier['name'] ?? ( 'ID#' . (int) $po['supplier_id'] ) ); ?></td>
-						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $po['grand_total'], 0, ',', '.' ) ); ?></td>
-						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $po['paid_amount'], 0, ',', '.' ) ); ?></td>
-						<td class="sb-num"><strong>Rp <?php echo esc_html( number_format( $outstanding, 0, ',', '.' ) ); ?></strong></td>
+						<td class="sb-num"><?php echo $can_price ? 'Rp ' . esc_html( number_format( (int) $po['grand_total'], 0, ',', '.' ) ) : '—'; ?></td>
+						<td class="sb-num"><?php echo $can_price ? 'Rp ' . esc_html( number_format( (int) $po['paid_amount'], 0, ',', '.' ) ) : '—'; ?></td>
+						<td class="sb-num"><?php echo $can_price ? '<strong>Rp ' . esc_html( number_format( $outstanding, 0, ',', '.' ) ) . '</strong>' : '—'; ?></td>
 						<td><?php echo esc_html( self::status_label( (string) $po['status'] ) ); ?></td>
 						<td><?php echo esc_html( $pay_status ); ?></td>
 					</tr>
@@ -357,6 +361,7 @@ class PurchasingFrontend {
 		// bayar hutang cap terpisah; tombol hanya tampil untuk
 		// pemegang cap tahap itu.
 		$can_manage  = current_user_can( 'sb_manage_purchasing' );
+		$can_price   = current_user_can( Capabilities::VIEW_PURCHASE_PRICE );
 		$can_receive_cap = current_user_can( 'sb_receive_goods' );
 		$can_pay_cap     = current_user_can( 'sb_pay_supplier' );
 		$is_draft   = $po['status'] === 'draft';
@@ -378,7 +383,7 @@ class PurchasingFrontend {
 		<p class="sb-card-sub" style="margin-bottom:16px;">
 			Supplier: <strong><?php echo esc_html( $supplier['name'] ?? ( 'ID#' . (int) $po['supplier_id'] ) ); ?></strong> ·
 			Tanggal: <?php echo esc_html( $po['po_date'] ); ?> · Status: <strong><?php echo esc_html( self::status_label( (string) $po['status'] ) ); ?></strong>
-			· <a href="<?php echo esc_url( admin_url( 'admin-post.php?action=sb_fe_print_po&id=' . $po_id . '&_wpnonce=' . wp_create_nonce( 'sb_print_po_' . $po_id ) ) ); ?>" target="_blank">Cetak PO</a>
+			<?php if ( $can_price ) : ?>· <a href="<?php echo esc_url( admin_url( 'admin-post.php?action=sb_fe_print_po&id=' . $po_id . '&_wpnonce=' . wp_create_nonce( 'sb_print_po_' . $po_id ) ) ); ?>" target="_blank">Cetak PO</a><?php endif; ?>
 		</p>
 		<?php if ( isset( $_GET['paid'] ) ) : ?><div class="sb-notice sb-notice-success">Pembayaran hutang berhasil dicatat.</div><?php endif; ?>
 		<?php if ( isset( $_GET['received'] ) ) : ?><div class="sb-notice sb-notice-success">Penerimaan barang berhasil dicatat.</div><?php endif; ?>
@@ -450,9 +455,9 @@ class PurchasingFrontend {
 		?>
 
 		<div class="sb-card sb-section" style="font-size:14px;">
-			<p style="margin:0 0 6px;">Total PO: <strong>Rp <?php echo esc_html( number_format( (int) $out['grand_total'], 0, ',', '.' ) ); ?></strong></p>
-			<p style="margin:0 0 6px;">Sudah Dibayar: Rp <?php echo esc_html( number_format( (int) $out['paid_amount'], 0, ',', '.' ) ); ?></p>
-			<p style="margin:0;">Sisa Hutang: <strong>Rp <?php echo esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ); ?></strong> · Status Bayar: <?php echo esc_html( $pay_label ); ?></p>
+			<p style="margin:0 0 6px;">Total PO: <?php echo $can_price ? '<strong>Rp ' . esc_html( number_format( (int) $out['grand_total'], 0, ',', '.' ) ) . '</strong>' : '—'; ?></p>
+			<p style="margin:0 0 6px;">Sudah Dibayar: <?php echo $can_price ? 'Rp ' . esc_html( number_format( (int) $out['paid_amount'], 0, ',', '.' ) ) : '—'; ?></p>
+			<p style="margin:0;">Sisa Hutang: <?php echo $can_price ? '<strong>Rp ' . esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ) . '</strong>' : '—'; ?> · Status Bayar: <?php echo esc_html( $pay_label ); ?></p>
 			<?php if ( $po['status'] === 'batal' && ! empty( $po['cancel_reason'] ) ) : ?><p style="margin:6px 0 0;">Alasan Batal: <?php echo esc_html( $po['cancel_reason'] ); ?></p><?php endif; ?>
 		</div>
 
@@ -466,8 +471,8 @@ class PurchasingFrontend {
 						<td><?php echo esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? ( 'ID#' . (int) $item['product_id'] ) ) ); ?></td>
 						<td><?php echo esc_html( MoneyFormat::qty( (float) $item['qty_ordered'] ) . ' ' . ( $item['unit_name'] ?? '' ) ); ?></td>
 						<td><?php echo esc_html( MoneyFormat::qty( (float) $item['qty_received'] ) ); ?></td>
-						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $item['unit_cost'], 0, ',', '.' ) ); ?></td>
-						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $item['line_total'], 0, ',', '.' ) ); ?></td>
+						<td class="sb-num"><?php echo $can_price ? 'Rp ' . esc_html( number_format( (int) $item['unit_cost'], 0, ',', '.' ) ) : '—'; ?></td>
+						<td class="sb-num"><?php echo $can_price ? 'Rp ' . esc_html( number_format( (int) $item['line_total'], 0, ',', '.' ) ) : '—'; ?></td>
 					</tr>
 				<?php endforeach; ?>
 				</tbody>
@@ -523,7 +528,7 @@ class PurchasingFrontend {
 				<p style="font-size:14px;color:#64748b;">Belum ada pembayaran untuk PO ini.</p>
 			<?php else : ?>
 				<?php foreach ( $payments as $pay ) : ?>
-					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( $pay['payment_number'] ); ?></strong> — <?php echo esc_html( $pay['payment_date'] ); ?> · <?php echo esc_html( $pay['method'] === 'transfer' ? 'Transfer' : 'Tunai' ); ?> · Rp <?php echo esc_html( number_format( (int) $pay['amount'], 0, ',', '.' ) ); ?><?php echo ! empty( $pay['reference'] ) ? ' · Ref: ' . esc_html( $pay['reference'] ) : ''; ?></p>
+					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( $pay['payment_number'] ); ?></strong> — <?php echo esc_html( $pay['payment_date'] ); ?> · <?php echo esc_html( $pay['method'] === 'transfer' ? 'Transfer' : 'Tunai' ); ?> <?php echo $can_price ? '· Rp ' . esc_html( number_format( (int) $pay['amount'], 0, ',', '.' ) ) : ''; ?><?php echo ! empty( $pay['reference'] ) ? ' · Ref: ' . esc_html( $pay['reference'] ) : ''; ?></p>
 				<?php endforeach; ?>
 			<?php endif; ?>
 		</div>
@@ -554,7 +559,7 @@ class PurchasingFrontend {
 		<?php elseif ( ! $receipts ) : ?>
 			<p style="font-size:14px;color:#64748b;">Pembayaran baru bisa dicatat setelah ada penerimaan barang.</p>
 		<?php elseif ( (int) $out['outstanding'] > 0 ) : ?>
-			<p style="font-size:14px;color:#64748b;">Nilai barang yang sudah diterima sudah terbayar penuh — sisa hutang Rp <?php echo esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ); ?> baru bisa dibayar setelah sisa barang diterima.</p>
+			<p style="font-size:14px;color:#64748b;">Nilai barang yang sudah diterima sudah terbayar penuh — sisa hutang<?php echo $can_price ? ' Rp ' . esc_html( number_format( (int) $out['outstanding'], 0, ',', '.' ) ) : ''; ?> baru bisa dibayar setelah sisa barang diterima.</p>
 		<?php endif; ?>
 		<?php
 		return (string) ob_get_clean();
@@ -821,6 +826,9 @@ class PurchasingFrontend {
 		$po_id = (int) ( $post['po_id'] ?? 0 );
 		$data  = self::po_data_from_post( $post );
 		if ( $po_id > 0 ) {
+			// T-04 (0.17.24): pengedit terakhir dicatat untuk
+			// segregasi persetujuan PO.
+			$data['updated_by'] = get_current_user_id();
 			self::po_service()->updateDraft( $po_id, $data );
 			return [
 				'message'     => 'Draft PO berhasil diubah.',
@@ -985,7 +993,9 @@ class PurchasingFrontend {
 	 * Pola yang sama dengan handlePrintInvoice di SalesFrontend.
 	 */
 	public static function handlePrintPo(): void {
-		if ( ! current_user_can( 'sb_view_purchasing' ) ) wp_die( 'Akses ditolak.' );
+		// SEDANG Tema 6: cetakan PO memuat harga beli — wajib
+		// sb_view_purchase_price, bukan sekadar sb_view_purchasing.
+		if ( ! current_user_can( Capabilities::VIEW_PURCHASE_PRICE ) ) wp_die( 'Akses ditolak.' );
 		$po_id = (int) ( $_GET['id'] ?? 0 );
 		check_admin_referer( 'sb_print_po_' . $po_id );
 

@@ -29,6 +29,8 @@ require_once __DIR__ . '/Core/AuditT10T2T1Test.php';
 // Sprint 1 Inventory Test Suites
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
 require_once __DIR__ . '/Inventory/StockServiceTest.php';
+// 0.17.33 SEDANG Tema 5: gudang fiktif/nonaktif ditolak + gerbang shift FOR UPDATE
+require_once __DIR__ . '/Inventory/AuditSedangTema5Test.php';
 require_once __DIR__ . '/Inventory/ProductRepositoryTest.php';
 require_once __DIR__ . '/Inventory/InventoryAdminTest.php';
 require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
@@ -39,6 +41,14 @@ require_once __DIR__ . '/Inventory/VehicleDriverTest.php';
 // Sprint 2 Sales Test Suites
 require_once __DIR__ . '/Sales/SalesTest.php';
 require_once __DIR__ . '/Sales/KasbonShiftCheckoutTest.php';
+// 0.17.47 Bug uji staging B1/B2/B7
+require_once __DIR__ . '/Sales/BugStagingB1B2B7Test.php';
+// 0.17.48 Bug uji staging B3/B4/B5
+require_once __DIR__ . '/Sales/BugStagingB3B4B5Test.php';
+// 0.17.49 Bug uji staging B6/B8
+require_once __DIR__ . '/Core/BugStagingB6B8Test.php';
+// 0.17.32 SEDANG Tema 4: transfer/QRIS checkout wajib lunas penuh di server
+require_once __DIR__ . '/Sales/AuditSedangTema4Test.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
@@ -90,6 +100,20 @@ require_once __DIR__ . '/Core/IdempotencyRegistryTest.php';
 // 0.17.19 Kelompok SEDANG batch B (persetujuan/HR/SyncEngine/error/master)
 require_once __DIR__ . '/Core/AuditSedangBApprovalTest.php';
 require_once __DIR__ . '/Core/AuditRendahTest.php';
+// 0.17.23 Perbaikan T-01/T-02/T-03 audit menyeluruh Naufal
+require_once __DIR__ . '/Core/AuditT01T02T03Test.php';
+// 0.17.34 SEDANG Tema 6: master pelanggan/hapus master/harga beli PO diperketat
+require_once __DIR__ . '/Core/AuditSedangTema6Test.php';
+// 0.17.24 Perbaikan T-04/T-05/T-06 audit menyeluruh Naufal
+require_once __DIR__ . '/Core/AuditT04T05T06Test.php';
+// 0.17.25 Perbaikan balapan T-07/T-08/T-13 audit menyeluruh Naufal
+require_once __DIR__ . '/Core/AuditT07T08T13Test.php';
+// 0.17.26 Idempotensi T-09/T-10 audit menyeluruh Naufal
+require_once __DIR__ . '/Core/AuditT09T10Test.php';
+// 0.17.27 Fondasi T-11/T-12 audit menyeluruh Naufal
+require_once __DIR__ . '/Core/AuditT11T12Test.php';
+// 0.17.28 T-14 s.d. T-18 audit menyeluruh Naufal
+require_once __DIR__ . '/Core/AuditT14T18Test.php';
 require_once __DIR__ . '/HR/AuditSedangBJabatanHrTest.php';
 require_once __DIR__ . '/Frontend/AuditSedangBSyncTest.php';
 require_once __DIR__ . '/Core/AuditSedangBErrorTest.php';
@@ -117,15 +141,37 @@ require_once __DIR__ . '/HR/EmployeeSeederTest.php';
 require_once __DIR__ . '/HR/EmployeeDocumentRepositoryTest.php';
 require_once __DIR__ . '/HR/OrgChartTest.php';
 require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
+// 0.17.31 SEDANG Tema 3: bypass gaji sendiri unlink/relink ditutup
+require_once __DIR__ . '/HR/AuditSedangTema3Test.php';
 
 // Sprint 5 Attendance Test Suites
 require_once __DIR__ . '/Attendance/AttendanceServiceTest.php';
 require_once __DIR__ . '/Attendance/BarcodeScanTest.php';
 require_once __DIR__ . '/Attendance/AttendanceAdminHandlerTest.php';
+// 0.17.29 SEDANG Tema 1: titik absen Owner, jeda scan, backdate beralasan, koreksi jam
+require_once __DIR__ . '/Attendance/AuditSedangTema1Test.php';
+// 0.17.30 SEDANG Tema 2: lampiran/dokumen nama acak + unduh ber-capability, alasan tersamar
+require_once __DIR__ . '/Attendance/AuditSedangTema2Test.php';
 
 // Sprint 6 Payroll Test Suites
 require_once __DIR__ . '/Payroll/PayrollServiceTest.php';
 require_once __DIR__ . '/Payroll/PayrollComponentTest.php';
+// 0.17.35 SEDANG Tema 7: payroll lembur/absensi/snapshot/dobel/slip
+require_once __DIR__ . '/Payroll/AuditSedangTema7Test.php';
+// 0.17.36 SEDANG Tema 8: unique/index, laporan SQL, dump, Decimal
+require_once __DIR__ . '/Core/AuditSedangTema8Test.php';
+// 0.17.37 SEDANG Tema 9: escape POS, total berskala, kas shift negatif
+require_once __DIR__ . '/Frontend/AuditSedangTema9Test.php';
+// 0.17.38 RENDAH Batch A: guard ABSPATH, cookie aman, cap mati
+require_once __DIR__ . '/Core/AuditRendahBatchATest.php';
+// 0.17.39 RENDAH Batch B: SELECT * kolom eksplisit, validasi form
+require_once __DIR__ . '/Core/AuditRendahBatchBTest.php';
+// 0.17.40 RENDAH Batch C: retensi kunci idempotensi
+require_once __DIR__ . '/Core/AuditRendahBatchCTest.php';
+// 0.17.41 alur pembayaran sederhana (metode dicatat, tanpa gateway)
+require_once __DIR__ . '/Sales/PaymentFlowSimpleTest.php';
+// 0.17.43/0.17.44 kas awal tetap; buka/tutup shift cukup total (pecahan dibatalkan)
+require_once __DIR__ . '/Sales/ShiftDenominationsTest.php';
 require_once __DIR__ . '/Payroll/PayrollReportServiceTest.php';
 
 // Fase 1 Dashboard Depan Test Suites (0.9.0)
@@ -160,6 +206,7 @@ $tests = [
     'SettingsRepository'   => new \SagaraBaja\Tests\Core\SettingsRepositoryTest(),
     'UnitConversion'       => new \SagaraBaja\Tests\Inventory\UnitConversionTest(),
     'StockService'         => new \SagaraBaja\Tests\Inventory\StockServiceTest(),
+    'AuditSedangTema5'     => new \SagaraBaja\Tests\Inventory\AuditSedangTema5Test(),
     'ProductRepository'    => new \SagaraBaja\Tests\Inventory\ProductRepositoryTest(),
     'InventoryAdmin'       => new \SagaraBaja\Tests\Inventory\InventoryAdminTest(),
     'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),
@@ -171,6 +218,10 @@ $tests = [
     'ShiftService'         => new \SagaraBaja\Tests\Sales\ShiftServiceTest(),
     'SaleService'          => new \SagaraBaja\Tests\Sales\SaleServiceTest(),
     'KasbonShiftCheckout'  => new \SagaraBaja\Tests\Sales\KasbonShiftCheckoutTest(),
+    'BugStagingB1B2B7'     => new \SagaraBaja\Tests\Sales\BugStagingB1B2B7Test(),
+    'BugStagingB3B4B5'     => new \SagaraBaja\Tests\Sales\BugStagingB3B4B5Test(),
+    'BugStagingB6B8'       => new \SagaraBaja\Tests\Core\BugStagingB6B8Test(),
+    'AuditSedangTema4'     => new \SagaraBaja\Tests\Sales\AuditSedangTema4Test(),
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),
@@ -197,6 +248,13 @@ $tests = [
     'IdempotencyRegistry' => new \SagaraBaja\Tests\Core\IdempotencyRegistryTest(),
     'AuditSedangBApproval' => new \SagaraBaja\Tests\Core\AuditSedangBApprovalTest(),
     'AuditRendah' => new \SagaraBaja\Tests\Core\AuditRendahTest(),
+    'AuditT01T02T03' => new \SagaraBaja\Tests\Core\AuditT01T02T03Test(),
+    'AuditSedangTema6' => new \SagaraBaja\Tests\Core\AuditSedangTema6Test(),
+    'AuditT04T05T06' => new \SagaraBaja\Tests\Core\AuditT04T05T06Test(),
+    'AuditT07T08T13' => new \SagaraBaja\Tests\Core\AuditT07T08T13Test(),
+    'AuditT09T10' => new \SagaraBaja\Tests\Core\AuditT09T10Test(),
+    'AuditT11T12' => new \SagaraBaja\Tests\Core\AuditT11T12Test(),
+    'AuditT14T18' => new \SagaraBaja\Tests\Core\AuditT14T18Test(),
     'AuditSedangBJabatanHr' => new \SagaraBaja\Tests\Hr\AuditSedangBJabatanHrTest(),
     'AuditSedangBSync' => new \SagaraBaja\Tests\Frontend\AuditSedangBSyncTest(),
     'AuditSedangBError' => new \SagaraBaja\Tests\Core\AuditSedangBErrorTest(),
@@ -212,12 +270,23 @@ $tests = [
     'EmployeeSeeder'             => new \SagaraBaja\Tests\Hr\EmployeeSeederTest(),
     'EmployeeDocumentRepository' => new \SagaraBaja\Tests\Hr\EmployeeDocumentRepositoryTest(),
     'EmployeeHistory'            => new \SagaraBaja\Tests\Hr\EmployeeHistoryTest(),
+    'AuditSedangTema3'           => new \SagaraBaja\Tests\Hr\AuditSedangTema3Test(),
     'OrgChart'                   => new \SagaraBaja\Tests\Hr\OrgChartTest(),
     'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
     'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),
     'AttendanceAdminHandler' => new \SagaraBaja\Tests\Attendance\AttendanceAdminHandlerTest(),
+    'AuditSedangTema1'     => new \SagaraBaja\Tests\Attendance\AuditSedangTema1Test(),
+    'AuditSedangTema2'     => new \SagaraBaja\Tests\Attendance\AuditSedangTema2Test(),
     'PayrollService'       => new \SagaraBaja\Tests\Payroll\PayrollServiceTest(),
     'PayrollComponent'     => new \SagaraBaja\Tests\Payroll\PayrollComponentTest(),
+    'AuditSedangTema7'     => new \SagaraBaja\Tests\Payroll\AuditSedangTema7Test(),
+    'AuditSedangTema8'     => new \SagaraBaja\Tests\Core\AuditSedangTema8Test(),
+    'AuditSedangTema9'     => new \SagaraBaja\Tests\Frontend\AuditSedangTema9Test(),
+    'AuditRendahBatchA'    => new \SagaraBaja\Tests\Core\AuditRendahBatchATest(),
+    'AuditRendahBatchB'    => new \SagaraBaja\Tests\Core\AuditRendahBatchBTest(),
+    'AuditRendahBatchC'    => new \SagaraBaja\Tests\Core\AuditRendahBatchCTest(),
+    'PaymentFlowSimple'    => new \SagaraBaja\Tests\Sales\PaymentFlowSimpleTest(),
+    'ShiftFixedCash'       => new \SagaraBaja\Tests\Sales\ShiftFixedCashTest(),
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
     'AuditT10T2T1'         => new \SagaraBaja\Tests\Core\AuditT10T2T1Test(),

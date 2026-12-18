@@ -124,7 +124,12 @@ class PurchasingFrontendTest {
 		$html = PurchasingFrontend::render_shortcode();
 		assert( str_contains( $html, $this->doc_number ), 'Daftar harus memuat nomor PO.' );
 		assert( str_contains( $html, 'PT Krakatau Steel' ), 'Daftar harus memuat nama supplier.' );
-		assert( str_contains( $html, 'Rp 500.000' ), 'Daftar harus memuat total/sisa hutang PO.' );
+		// 0.17.45: tanpa sb_view_purchase_price total PO tidak boleh
+		// muncul di mana pun (termasuk lonceng notifikasi).
+		assert( ! str_contains( $html, 'Rp 500.000' ), 'Tanpa sb_view_purchase_price total PO tidak boleh bocor.' );
+		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_view_purchase_price' ] );
+		$html = PurchasingFrontend::render_shortcode();
+		assert( str_contains( $html, 'Rp 500.000' ), 'Daftar harus memuat total/sisa hutang PO untuk pemegang sb_view_purchase_price.' );
 		assert( str_contains( $html, 'Disetujui' ), 'Daftar harus memuat label status Disetujui.' );
 		echo "  [PASS] test_list_shows_po_supplier_and_outstanding\n";
 	}

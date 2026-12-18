@@ -3,6 +3,10 @@ namespace SagaraBaja\Modules\Sales\Services;
 
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
+
 /**
  * SaleReturnPrintService
  *

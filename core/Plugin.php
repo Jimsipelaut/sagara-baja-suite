@@ -3,6 +3,7 @@ namespace SagaraBaja\Core;
 
 use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Auth\UserRolesAdmin;
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Migrator;
 use SagaraBaja\Core\Admin\AdminMenu;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -25,6 +26,9 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Singleton Kontainer Utama Sagara Baja Suite.
  */
 class Plugin {
+    /** Hook cron harian pembersih kunci idempotensi lama (0.17.40). */
+    public const PRUNE_IDEMPOTENCY_HOOK = 'sb_prune_idempotency_keys';
+
     private static ?Plugin $instance = null;
 
     public static function instance(): Plugin {
@@ -110,6 +114,18 @@ class Plugin {
         // versi data + fragmen) dan halaman Pengaturan Toko front-end.
         \SagaraBaja\Core\Frontend\SyncEngine::register();
         \SagaraBaja\Core\Frontend\SettingsFrontend::register();
+
+        // Retensi kunci idempotensi (RENDAH Batch C, 0.17.40):
+        // pembersihan harian klaim selesai > 90 hari. Jadwal
+        // dipastikan di sini juga (bukan hanya aktivasi) supaya
+        // instalasi lama yang naik versi tanpa reaktivasi tetap
+        // terjadwal; audit log TIDAK ikut dibersihkan (retensinya
+        // kebijakan Owner, dicatat di PROGRESS).
+        add_action( self::PRUNE_IDEMPOTENCY_HOOK, [ self::class, 'prune_idempotency_keys' ] );
+        if ( function_exists( 'wp_next_scheduled' ) && function_exists( 'wp_schedule_event' )
+            && ! wp_next_scheduled( self::PRUNE_IDEMPOTENCY_HOOK ) ) {
+            wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', self::PRUNE_IDEMPOTENCY_HOOK );
+        }
 
         // Jalankan hook modul-modul
         do_action( 'sb_suite_loaded' );
@@ -203,8 +219,24 @@ class Plugin {
      * Prosedur saat plugin dideaktivasi.
      */
     public static function deactivate(): void {
+        if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
+            wp_clear_scheduled_hook( self::PRUNE_IDEMPOTENCY_HOOK );
+        }
         AuditLogger::log( 'deactivate_plugin', 'core', SB_VERSION );
         flush_rewrite_rules();
+    }
+
+    /**
+     * Cron harian: hapus kunci idempotensi selesai > 90 hari.
+     * Kegagalan dicatat ke log server, tidak menjatuhkan cron.
+     */
+    public static function prune_idempotency_keys(): void {
+        global $wpdb;
+        try {
+            ( new IdempotencyRegistry( $wpdb ) )->pruneCompletedOlderThan( 90 );
+        } catch ( \Throwable $e ) {
+            SafeError::logThrowable( $e, 'Gagal membersihkan kunci idempotensi lama' );
+        }
     }
 
     /**

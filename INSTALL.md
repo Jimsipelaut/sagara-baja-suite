@@ -85,44 +85,21 @@ wp-content/plugins/sagara-baja-suite/
 
 ---
 
-## Langkah 5 — Import database dummy (opsional, siap pakai)
+## Langkah 5 — Data dummy (opsional, siap pakai)
 
-Tersedia dua file SQL di folder `database/`:
+Tidak ada lagi dump SQL di repo (dihapus 0.17.36: dump lama tertinggal skema dan dump penuh memuat `wp_options`). Skema dibuat otomatis oleh migrasi saat plugin diaktifkan (Langkah 4). Untuk data contoh:
 
-| File | Isi |
-|---|---|
-| `plugin_tables_dump.sql` | **Hanya tabel plugin** `wp_sb_*` — 30 produk material bangunan, 2 gudang, 4 pelanggan, 4 supplier, tier harga lengkap. Import ini jika WordPress sudah berjalan dan plugin sudah diaktifkan. |
-| `sagara_baja_dump.sql` | Seluruh database WordPress (kecuali `wp_users` dan `wp_usermeta`) termasuk halaman, pengaturan, dan konfigurasi plugin. Import ini jika ingin langsung menggunakan setup persis seperti environment asli. |
+1. Login sebagai Super Admin (`sb_owner`/administrator).
+2. Buka menu **Sagara Baja → Barang**.
+3. Klik **"Muat Data Dummy Material Bangunan"** — seeder mengisi produk material dummy + stok awal. Tombol ini hanya untuk instalasi yang belum punya transaksi penjualan.
 
-### Import via phpMyAdmin (Laragon)
-
-1. Buka phpMyAdmin → pilih database `sagara_baja`.
-2. Klik tab **Import** → pilih file SQL → klik **Go**.
-
-### Import via CLI
-
-```bash
-# Hanya tabel plugin (direkomendasikan jika WP sudah berjalan):
-mysql -u root -p sagara_baja < database/plugin_tables_dump.sql
-
-# Seluruh setup (kecuali users):
-mysql -u root -p sagara_baja < database/sagara_baja_dump.sql
-```
-
-> **Catatan:** `sagara_baja_dump.sql` mengandung `siteurl = http://localhost/sagara-baja`.
-> Jika URL-mu berbeda, jalankan setelah import:
-> ```sql
-> UPDATE wp_options SET option_value = 'http://localhost/nama-sitemu'
-> WHERE option_name IN ('siteurl', 'home');
-> ```
+Jangan mengimpor dump SQL lama dari salinan mana pun: isinya menimpa tabel `wp_sb_*` ke bentuk skema lama dan merusak instalasi berjalan.
 
 ---
 
 ## Langkah 6 — Konfigurasi halaman POS sebagai beranda
 
-Jika import database dilakukan, halaman POS sudah otomatis jadi beranda.
-
-Jika WordPress dipasang segar (tanpa import):
+WordPress dipasang segar:
 
 1. Buka **WordPress Admin → Pages → Add New**.
 2. Judul: `Kasir / POS`, konten: `[sb_pos]`, status: **Published**.
@@ -175,9 +152,6 @@ sagara-baja-suite/
 │   ├── inventory/          # Barang, satuan, gudang, stok, opname, impor CSV
 │   └── sales/              # Pelanggan, supplier, shift kasir, POS, invoice, nota
 ├── assets/                 # CSS & JS frontend POS
-├── database/               # SQL dump tabel plugin (data dummy siap pakai)
-│   ├── plugin_tables_dump.sql
-│   └── sagara_baja_dump.sql
 ├── tests/                  # Unit test mandiri (tanpa PHPUnit)
 │   ├── run.php
 │   ├── Core/
@@ -191,6 +165,22 @@ sagara-baja-suite/
 
 ---
 
+## Hosting terpasang (staging & live)
+
+Sejak 14 Des 2026 plugin terpasang di hosting (Jagoan Hosting):
+
+- **Live:** https://sagarabaja.com — company profile publik (tema `sagara-baja-compro`),
+  aplikasi hanya login, data bersih. Menu **WP Staging** di wp-admin live membuka staging.
+- **Staging:** https://staging.sagarabaja.com — data dummy + akun uji per peran,
+  label merah STAGING. Uji semua rilis di sini dulu; live hanya sesudah persetujuan user.
+- **Email wajib SMTP:** hosting menonaktifkan `mail()` PHP (membuat galat kritis saat
+  membuat pengguna dengan notifikasi email). Pasang FluentSMTP dengan mailbox
+  `noreply@sagarabaja.com` (`mail.sagarabaja.com:465` SSL) sebelum membuat akun.
+- **Halaman depan live:** aktivasi plugin menyetel Dashboard sebagai halaman depan.
+  Sesudah aktivasi/reaktivasi di live, kembalikan Pengaturan → Membaca → **Beranda**.
+- **Migrasi hanya saat aktivasi:** update file saja tidak menjalankan migrasi baru —
+  nonaktifkan lalu aktifkan lagi plugin sekali sesudah update bermigrasi.
+
 ## Troubleshooting
 
 ### Halaman POS menampilkan "Buka Shift" tapi produk tidak muncul setelah shift dibuka
@@ -200,7 +190,7 @@ Pastikan tabel sudah terisi. Cek via phpMyAdmin:
 SELECT count(*) FROM wp_sb_products WHERE is_active = 1;
 SELECT count(*) FROM wp_sb_stock_balances WHERE qty > 0;
 ```
-Jika kosong, import `plugin_tables_dump.sql` atau jalankan seeder dari menu admin.
+Jika kosong, jalankan seeder data dummy dari menu Barang sebagai Super Admin (Langkah 5).
 
 ### Plugin aktif tapi menu "Sagara Baja" tidak muncul
 

@@ -169,6 +169,30 @@ class IdempotencyRegistry {
 		return (int) $row['result_id'] > 0 ? (int) $row['result_id'] : null;
 	}
 
+	/**
+	 * Retensi kunci idempotensi (RENDAH Batch C, 0.17.40): hapus
+	 * klaim SELESAI (result_id > 0) yang lebih tua dari $days hari.
+	 * Token form berumur pendek — pengiriman ulang sesudah 90 hari
+	 * bukan retry yang sah, jadi kunci selesai lama hanya menumpuk.
+	 * Klaim belum selesai (NULL/0) TIDAK pernah dihapus di sini:
+	 * itu penanda operasi yang mungkin masih berjalan/tergantung dan
+	 * menghapusnya membuka jalan submit dobel.
+	 *
+	 * @return int jumlah baris terhapus
+	 */
+	public function pruneCompletedOlderThan( int $days = 90 ): int {
+		$days   = max( 1, $days );
+		$cutoff = gmdate( 'Y-m-d H:i:s', time() - $days * 86400 );
+		$ok     = $this->wpdb->query( $this->wpdb->prepare(
+			"DELETE FROM `{$this->table}` WHERE result_id IS NOT NULL AND result_id > 0 AND created_at < %s",
+			$cutoff
+		) );
+		if ( $ok === false ) {
+			throw SafeError::dbException( $this->wpdb, 'Gagal membersihkan kunci idempotensi lama.' );
+		}
+		return (int) $ok;
+	}
+
 	private function findForUpdate( string $scope, string $key ): ?array {
 		$row = $this->wpdb->get_row(
 			$this->wpdb->prepare(

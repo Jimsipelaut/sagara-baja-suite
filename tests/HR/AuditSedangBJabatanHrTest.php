@@ -259,14 +259,14 @@ class AuditSedangBJabatanHrTest {
 
 		$preview_ids = array_map( 'intval', array_column( $payroll->preview( '2026-12' )['items'], 'employee_id' ) );
 		assert( in_array( $active, $preview_ids, true ), 'Pratinjau gaji harus memuat karyawan aktif.' );
-		assert( in_array( $mid, $preview_ids, true ), 'Pratinjau gaji harus memuat karyawan nonaktif tengah bulan.' );
-		assert( in_array( $legacy, $preview_ids, true ), 'Pratinjau gaji harus memuat nonaktif lama yang ada bukti absensi periode ini.' );
+		assert( ! in_array( $mid, $preview_ids, true ), 'B8 (0.17.49): karyawan nonaktif dikeluarkan dari draf gaji.' );
+		assert( ! in_array( $legacy, $preview_ids, true ), 'B8: nonaktif lama berabsensi pun tidak masuk draf gaji.' );
 		assert( ! in_array( $old, $preview_ids, true ), 'Karyawan nonaktif sebelum periode tidak boleh masuk gaji.' );
 		assert( ! in_array( $ghost, $preview_ids, true ), 'Nonaktif lama tanpa bukti tidak boleh masuk gaji.' );
 
 		$processed = $payroll->process( '2026-12', 1 );
 		$item_ids  = array_map( 'intval', array_column( $processed['items'], 'employee_id' ) );
-		assert( in_array( $mid, $item_ids, true ), 'Proses gaji harus membuat item karyawan nonaktif tengah bulan.' );
+		assert( ! in_array( $mid, $item_ids, true ), 'B8: proses gaji tidak membuat item karyawan nonaktif.' );
 		assert( ! in_array( $old, $item_ids, true ) && ! in_array( $ghost, $item_ids, true ), 'Proses gaji tidak boleh membuat item karyawan lama nonaktif.' );
 
 		$jan_ids = array_map( 'intval', array_column( $payroll->process( '2027-01', 1 )['items'], 'employee_id' ) );

@@ -4,7 +4,7 @@ namespace SagaraBaja\Modules\Purchasing\Services;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\DateValidator;
-use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\Decimal;
 
 use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
@@ -157,7 +157,8 @@ class PurchaseOrderService {
 				$registry->complete( 'purchase_order_create', $idem_key, $po_id );
 			}
 
-			ChangeLog::note( 'purchasing', "PO {$doc_no} dibuat — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
+			// 0.17.45: tanpa nominal — peristiwa purchasing juga terlihat Gudang (sb_receive_goods) yang tidak berhak harga beli (sb_view_purchase_price).
+			ChangeLog::note( 'purchasing', "PO {$doc_no} dibuat." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 			return $po_id;
@@ -200,7 +201,15 @@ class PurchaseOrderService {
 				throw new \RuntimeException( 'PO yang sudah ada penerimaan barang tidak bisa diubah.' );
 			}
 
+			// T-04 (0.17.24): pengedit terakhir dicatat — approve()
+			// menolak penyetuju = pembuat ATAU pengedit terakhir,
+			// jadi segregasi tidak bisa diakali edit-lalu-setujui.
+			$updated_by = (int) ( $data['updated_by'] ?? 0 );
+			if ( $updated_by <= 0 && function_exists( 'get_current_user_id' ) ) {
+				$updated_by = (int) get_current_user_id();
+			}
 			$ok = $this->wpdb->update( $this->t_pos, [
+				'updated_by'      => $updated_by > 0 ? $updated_by : null,
 				'supplier_id'     => (int) $data['supplier_id'],
 				'warehouse_id'    => (int) $data['warehouse_id'],
 				'po_date'         => $data['po_date'],
@@ -231,7 +240,7 @@ class PurchaseOrderService {
 				[ 'grand_total' => $grand_total ]
 			);
 
-			ChangeLog::note( 'purchasing', "Draft PO {$po['doc_number']} diubah — total " . MoneyFormat::rupiah( $grand_total ) . '.' );
+			ChangeLog::note( 'purchasing', "Draft PO {$po['doc_number']} diubah." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 
@@ -272,6 +281,13 @@ class PurchaseOrderService {
 			if ( $created_by > 0 && $approved_by > 0 && $approved_by === $created_by ) {
 				throw new \RuntimeException( 'Penyetuju PO harus berbeda dari pembuat PO — pembuat tidak boleh menyetujui PO buatannya sendiri.' );
 			}
+			// T-04 (0.17.24): pengedit terakhir juga tidak boleh
+			// menyetujui — isi draft yang disetujui adalah hasil
+			// editannya, sama seperti pembuat.
+			$updated_by = (int) ( $po['updated_by'] ?? 0 );
+			if ( $updated_by > 0 && $approved_by > 0 && $approved_by === $updated_by ) {
+				throw new \RuntimeException( 'Penyetuju PO harus berbeda dari pengedit terakhir draft PO — pengedit terakhir tidak boleh menyetujui PO hasil editannya sendiri.' );
+			}
 
 			WriteGuard::mustAffect(
 				$this->wpdb->update( $this->t_pos, [ 'status' => 'disetujui', 'approved_by' => $approved_by ], [ 'id' => $po_id, 'status' => 'draft' ] ),
@@ -290,7 +306,7 @@ class PurchaseOrderService {
 				[ 'status' => 'disetujui' ]
 			);
 
-			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} disetujui — total " . MoneyFormat::rupiah( (int) $po['grand_total'] ) . '.' );
+			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} disetujui." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 
@@ -481,13 +497,9 @@ class PurchaseOrderService {
 		if ( empty( $data['warehouse_id'] ) ) {
 			throw new \InvalidArgumentException( 'Gudang wajib dipilih.' );
 		}
-		$warehouse = $this->wpdb->get_row(
-			$this->wpdb->prepare( "SELECT * FROM {$this->wpdb->prefix}sb_warehouses WHERE id = %d", (int) $data['warehouse_id'] ),
-			ARRAY_A
-		);
-		if ( ! $warehouse ) {
-			throw new \InvalidArgumentException( "Gudang ID {$data['warehouse_id']} tidak ditemukan." );
-		}
+		// SEDANG Tema 5 (0.17.33): PO hanya ke gudang ada + aktif
+		// (sebelumnya gudang nonaktif tetap diterima).
+		\SagaraBaja\Core\Helpers\WarehouseGuard::assertWarehouse( $this->wpdb, (int) $data['warehouse_id'] );
 		if ( empty( $data['po_date'] ) ) {
 			throw new \InvalidArgumentException( 'Tanggal PO wajib diisi.' );
 		}
@@ -589,7 +601,7 @@ class PurchaseOrderService {
 			if ( $disc < 0 ) {
 				throw new \InvalidArgumentException( "Baris {$line}: diskon baris tidak boleh negatif." );
 			}
-			$line_total = (int) round( $qty * $cost ) - $disc;
+			$line_total = Decimal::qtyTimesMoney( $row['qty_ordered'] ?? 0, $cost ) - $disc; // Tema 8: berskala, bukan float
 			if ( $line_total < 0 ) {
 				throw new \InvalidArgumentException( "Baris {$line}: total baris tidak boleh negatif." );
 			}

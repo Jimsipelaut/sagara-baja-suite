@@ -200,8 +200,13 @@ class PosFrontend {
 
 	private static function render_open_shift_view( \WP_User $user ): string {
 		global $wpdb;
-		$warehouses = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC", ARRAY_A );
+		$warehouses = $wpdb->get_results( "SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC", ARRAY_A );
 		$nonce = wp_create_nonce( 'sb_pos_shift_nonce' );
+		// 0.17.43/0.17.44: modal kas awal tetap dari Pengaturan
+		// (Owner). Kasir cukup mengisi JUMLAH TOTAL uang di laci —
+		// hitung pecahan 0.17.43 dibatalkan user 14 Des 2026
+		// sesudah melihat tampilannya ("cukup jumlah total").
+		$fixed_cash = max( 0, (int) SettingsRepository::get( 'sb_fixed_opening_cash', 0 ) );
 
 		ob_start();
 		echo MoneyFormat::script();
@@ -233,9 +238,14 @@ class PosFrontend {
 						</select>
 					</div>
 
+					<?php if ( $fixed_cash > 0 ) : ?>
+					<p style="font-size:13px;color:#e2e8f0;margin:0 0 16px;background:#1e293b;padding:12px;border-radius:8px;border-left:4px solid #10b981;">Modal tetap toko: <strong>Rp <?php echo esc_html( number_format( $fixed_cash, 0, ',', '.' ) ); ?></strong> — hitung isi laci dan cocokkan.</p>
+					<?php endif; ?>
+
 					<div style="margin-bottom:16px;">
 						<label style="display:block;font-size:13px;color:#cbd5e1;margin-bottom:6px;">Modal Kas Awal di Laci (Rp)</label>
-						<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="opening_cash" value="Rp 0" required style="width:100%;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:16px;font-weight:600;">
+						<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="opening_cash" value="<?php echo esc_attr( 'Rp ' . number_format( $fixed_cash, 0, ',', '.' ) ); ?>" required style="width:100%;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:16px;font-weight:600;">
+						<p class="sb-fixed-cash-warning" style="display:none;font-size:12px;color:#fbbf24;margin:8px 0 0;"></p>
 					</div>
 
 					<div style="margin-bottom:24px;">
@@ -249,12 +259,41 @@ class PosFrontend {
 			</div>
 		</div>
 
-		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css' ); ?>">
-		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js' ); ?>"></script>
+		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css?ver=' . SB_VERSION ); ?>">
+		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js?ver=' . SB_VERSION ); ?>"></script>
 
 		<script>
+		// 0.17.44: peringatan selisih terhadap modal kas tetap
+		// (live, tidak memblokir — kasir tetap bisa membuka shift
+		// dengan total berbeda bila isi laci memang berbeda).
+		(function () {
+			var fixedCash = <?php echo (int) $fixed_cash; ?>;
+			if (fixedCash <= 0) { return; }
+			var form = document.getElementById('form-open-shift');
+			var input = form.querySelector('[name="opening_cash"]');
+			var warning = form.querySelector('.sb-fixed-cash-warning');
+			function fmt(n) { return 'Rp ' + n.toLocaleString('id-ID'); }
+			function check() {
+				var total = parseRupiah(input.value);
+				if (total !== fixedCash) {
+					var diff = total - fixedCash;
+					warning.textContent = 'Perhatian: total ' + fmt(total) + ' berbeda ' + fmt(Math.abs(diff)) + (diff > 0 ? ' lebih banyak' : ' lebih sedikit') + ' dari modal tetap toko ' + fmt(fixedCash) + '. Pastikan hitungan laci sudah benar.';
+					warning.style.display = 'block';
+				} else {
+					warning.style.display = 'none';
+				}
+			}
+			input.addEventListener('input', check);
+			check();
+		})();
 		document.getElementById('form-open-shift').addEventListener('submit', function(e) {
 			e.preventDefault();
+			// SEDANG Tema 9 (0.17.37): kas awal negatif ditolak di UI
+			// (server juga menolak).
+			if (parseRupiah(this.querySelector('[name="opening_cash"]').value) < 0) {
+				SbNotify.show('Modal kas awal tidak boleh negatif.', { variant: 'error', title: 'Kas Awal Tidak Valid' });
+				return;
+			}
 			const btn = document.getElementById('btn-open-shift');
 			btn.disabled = true;
 			btn.textContent = 'Membuka shift...';
@@ -298,7 +337,7 @@ class PosFrontend {
 		$products = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT p.id, p.sku, p.name, p.category_id, p.base_unit_id,
-				        p.cost_price, p.sell_price_retail, p.sell_price_wholesale, p.sell_price_project,
+				        p.sell_price_retail, p.sell_price_wholesale, p.sell_price_project,
 				        p.thickness_mm,
 				        u.name as unit_name,
 				        c.name as category_name,
@@ -503,15 +542,21 @@ class PosFrontend {
 							<span id="txt-grandtotal" style="color:#38bdf8;">Rp 0</span>
 						</div>
 
-						<!-- Metode Bayar & Nominal Uang -->
-						<div style="display:flex;gap:10px;margin-bottom:12px;">
-							<select id="pos-payment-method" onchange="onPaymentMethodChange()" style="flex:1;padding:10px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:13px;font-weight:600;">
-								<option value="tunai">💵 Tunai (Cash)</option>
-								<option value="transfer">🏦 Transfer Bank</option>
-								<option value="qris">📱 QRIS</option>
-								<option value="kasbon">📝 Kasbon / Tempo</option>
-							</select>
-							<input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="inp-cash-paid" placeholder="Uang Diterima" oninput="formatMoneyInput(this); recalcTotals()" style="flex:1;padding:10px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:15px;font-weight:600;text-align:right;">
+						<!-- 0.17.41: cara bayar = 4 tombol besar, satu pilihan.
+						     Non-tunai cukup dicatat metodenya (tanpa payment
+						     gateway): kasir memastikan uang masuk, lalu selesai. -->
+						<div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">Pelanggan bayar pakai apa?</div>
+						<input type="hidden" id="pos-payment-method" value="tunai">
+						<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+							<button type="button" class="pos-method-btn" data-method="tunai" onclick="setPaymentMethod('tunai')" style="padding:14px 8px;background:#0b1120;border:2px solid #10b981;border-radius:10px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;">💵 Tunai</button>
+							<button type="button" class="pos-method-btn" data-method="transfer" onclick="setPaymentMethod('transfer')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">🏦 Transfer</button>
+							<button type="button" class="pos-method-btn" data-method="qris" onclick="setPaymentMethod('qris')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">📱 QRIS</button>
+							<button type="button" class="pos-method-btn" data-method="kasbon" onclick="setPaymentMethod('kasbon')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">📝 Kasbon / Tempo</button>
+						</div>
+						<div id="payment-hint" style="font-size:13px;color:#94a3b8;margin-bottom:12px;">Terima uang tunai dari pelanggan, lalu ketik jumlahnya di bawah.</div>
+						<div style="margin-bottom:12px;">
+							<label id="lbl-cash-paid" for="inp-cash-paid" style="display:block;font-size:13px;color:#94a3b8;margin-bottom:6px;">Uang diterima dari pelanggan</label>
+							<input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="inp-cash-paid" placeholder="Rp 0" oninput="formatMoneyInput(this); recalcTotals()" style="width:100%;box-sizing:border-box;padding:12px;background:#0b1120;border:1px solid #334155;border-radius:8px;color:#fff;font-size:18px;font-weight:700;text-align:right;">
 						</div>
 
 						<!-- Quick Cash Buttons -->
@@ -523,16 +568,16 @@ class PosFrontend {
 							<button type="button" onclick="setQuickCash(500000)" style="flex:1;padding:6px;background:#1e293b;color:#cbd5e1;border:none;border-radius:4px;font-size:11px;cursor:pointer;">500rb</button>
 						</div>
 
-						<!-- Kembalian -->
-						<div style="display:flex;justify-content:space-between;font-size:14px;color:#94a3b8;margin-bottom:16px;">
-							<span>Kembalian</span>
-							<span id="txt-change" style="color:#10b981;font-weight:700;font-size:15px;">Rp 0</span>
+						<!-- Kembalian / sisa piutang / lunas pas, sesuai metode -->
+						<div style="display:flex;justify-content:space-between;align-items:center;font-size:15px;color:#94a3b8;margin-bottom:16px;">
+							<span id="lbl-change">Kembalian</span>
+							<span id="txt-change" style="color:#10b981;font-weight:800;font-size:22px;">Rp 0</span>
 						</div>
 
 						<!-- Tombol Bayar & Proses -->
 						<button id="btn-submit-sale" onclick="submitSale()" style="width:100%;padding:14px;background:#10b981;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;">
 							<span>⚡</span>
-							<span id="btn-submit-text">BAYAR & CETAK STRUK</span>
+							<span id="btn-submit-text">SELESAI — CETAK NOTA</span>
 						</button>
 					</div>
 				</section>
@@ -593,13 +638,10 @@ class PosFrontend {
 			</div>
 		</div>
 
-		<!-- Struk Iframe untuk Silent Print -->
-		<iframe id="receipt-frame" style="display:none;width:0;height:0;"></iframe>
-
 		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-confirm.css' ); ?>">
 		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-confirm.js' ); ?>"></script>
-		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css' ); ?>">
-		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js' ); ?>"></script>
+		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css?ver=' . SB_VERSION ); ?>">
+		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js?ver=' . SB_VERSION ); ?>"></script>
 
 		<?php echo MoneyFormat::script(); ?>
 
@@ -620,6 +662,33 @@ class PosFrontend {
 		const checkoutNonce = '<?php echo esc_attr( $nonce_checkout ); ?>';
 		const customerNonce = '<?php echo esc_attr( $nonce_customer ); ?>';
 		const canEditPrice = <?php echo $can_edit_price ? 'true' : 'false'; ?>;
+
+		// SEDANG Tema 9 (0.17.37): escape semua nilai teks yang masuk
+		// innerHTML keranjang (nama/SKU/satuan produk) — sink ini
+		// dulu mengandalkan sanitasi input saja.
+		function escapeHtml(value) {
+			return String(value ?? '').replace(/[&<>"']/g, function (c) {
+				return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+			});
+		}
+
+		// SEDANG Tema 9 (0.17.37): total baris dihitung integer
+		// berskala 4 desimal persis seperti server
+		// (Decimal::qtyTimesMoney, bulat setengah ke atas) — total
+		// layar tidak lagi selisih Rp1 dari dokumen server untuk
+		// qty pecahan seperti 2,675.
+		function lineGross(item) {
+			return Math.floor((Math.round(item.qty * 10000) * item.unit_price + 5000) / 10000);
+		}
+		function lineTotal(item) {
+			const gross = lineGross(item);
+			return gross - Math.max(0, Math.min(item.discount || 0, gross));
+		}
+		function cartSubtotal() {
+			let subtotal = 0;
+			cart.forEach(i => subtotal += lineTotal(i));
+			return subtotal;
+		}
 
 		// ── Filter Produk & Kategori ─────────────────────────────────────────
 		function filterCategory(catId) {
@@ -706,15 +775,15 @@ class PosFrontend {
 			itemsBox.innerHTML = '';
 
 			cart.forEach((item, index) => {
-				const lineTotal = (item.qty * item.unit_price) - item.discount;
+				const totalBaris = lineTotal(item);
 				const div = document.createElement('div');
 				div.style.cssText = 'background:#131c2e;border:1px solid #1e293b;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;';
 
 				div.innerHTML = `
 					<div style="display:flex;justify-content:space-between;align-items:start;">
 						<div>
-							<div style="font-size:13px;font-weight:600;color:#f8fafc;">${item.name}</div>
-							<div style="font-size:11px;color:#94a3b8;">${item.sku} — Satuan: ${item.unit}</div>
+							<div style="font-size:13px;font-weight:600;color:#f8fafc;">${escapeHtml(item.name)}</div>
+							<div style="font-size:11px;color:#94a3b8;">${escapeHtml(item.sku)} — Satuan: ${escapeHtml(item.unit)}</div>
 						</div>
 						<button onclick="removeFromCart(${index})" style="background:transparent;border:none;color:#ef4444;cursor:pointer;font-size:16px;">✕</button>
 					</div>
@@ -736,7 +805,7 @@ class PosFrontend {
 									: '<span style="font-size:10px;color:#64748b;">✎ harga satuan (Super Admin)</span>'}
 							</div>
 						` : `
-							<div style="font-size:12px;color:#94a3b8;white-space:nowrap;">Rp ${item.unit_price.toLocaleString('id-ID')} <span style="color:#64748b;">/ ${item.unit}</span></div>
+							<div style="font-size:12px;color:#94a3b8;white-space:nowrap;">Rp ${item.unit_price.toLocaleString('id-ID')} <span style="color:#64748b;">/ ${escapeHtml(item.unit)}</span></div>
 						`}
 
 						<!-- Qty Stepper -->
@@ -748,7 +817,7 @@ class PosFrontend {
 
 						<!-- Subtotal baris -->
 						<div style="font-size:13px;font-weight:700;color:#38bdf8;text-align:right;">
-							Rp ${lineTotal.toLocaleString('id-ID')}
+							Rp ${totalBaris.toLocaleString('id-ID')}
 						</div>
 					</div>
 				`;
@@ -816,7 +885,8 @@ class PosFrontend {
 		function specialDiscountFor(subtotal) {
 			const pct = selectedSpecialPct();
 			if (pct <= 0 || subtotal <= 0) { return 0; }
-			return Math.round(subtotal * pct / 100);
+			// Berskala persis server (Decimal::percentOf).
+			return Math.floor((subtotal * Math.round(pct * 10000) + 500000) / 1000000);
 		}
 
 		function onCustomerChange() {
@@ -925,10 +995,7 @@ class PosFrontend {
 		})();
 
 		function recalcTotals() {
-			let subtotal = 0;
-			cart.forEach(i => {
-				subtotal += (i.qty * i.unit_price) - i.discount;
-			});
+			const subtotal = cartSubtotal();
 
 			const discInp = parseRupiah(document.getElementById('inp-discount').value) || 0;
 			// 0.17.2: diskon pelanggan khusus di atas diskon kasir.
@@ -947,47 +1014,92 @@ class PosFrontend {
 			}
 
 			const method = document.getElementById('pos-payment-method').value;
-			const cashPaid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
+			const inp = document.getElementById('inp-cash-paid');
 			const changeTxt = document.getElementById('txt-change');
+			const changeLbl = document.getElementById('lbl-change');
 
-			if (method === 'tunai') {
-				const change = cashPaid - grandTotal;
-				if (cashPaid === 0) {
-					changeTxt.textContent = 'Rp 0';
-					changeTxt.style.color = '#94a3b8';
-				} else if (change >= 0) {
-					changeTxt.textContent = 'Rp ' + change.toLocaleString('id-ID');
-					changeTxt.style.color = '#10b981';
-				} else {
-					changeTxt.textContent = 'Kurang Rp ' + Math.abs(change).toLocaleString('id-ID');
-					changeTxt.style.color = '#ef4444';
-				}
-			} else {
-				changeTxt.textContent = 'Pas (Non-Tunai)';
+			// 0.17.41: transfer/QRIS nominalnya otomatis pas sebesar
+			// total — kasir tidak mengetik apa pun, cukup pastikan
+			// uangnya sudah masuk. Kotak nominal dikunci (readonly).
+			if (method === 'transfer' || method === 'qris') {
+				setMoneyInput(inp, grandTotal);
+				changeLbl.textContent = 'Status';
+				changeTxt.textContent = 'Lunas pas';
 				changeTxt.style.color = '#38bdf8';
+				return;
+			}
+
+			const cashPaid = parseRupiah(inp.value) || 0;
+			if (method === 'kasbon') {
+				// Kasbon: yang tampil sisa piutang, bukan kembalian.
+				changeLbl.textContent = 'Sisa piutang (tempo)';
+				changeTxt.textContent = 'Rp ' + Math.max(0, grandTotal - cashPaid).toLocaleString('id-ID');
+				changeTxt.style.color = '#f59e0b';
+				return;
+			}
+
+			changeLbl.textContent = 'Kembalian';
+			const change = cashPaid - grandTotal;
+			if (cashPaid === 0) {
+				changeTxt.textContent = 'Rp 0';
+				changeTxt.style.color = '#94a3b8';
+			} else if (change >= 0) {
+				changeTxt.textContent = 'Rp ' + change.toLocaleString('id-ID');
+				changeTxt.style.color = '#10b981';
+			} else {
+				changeTxt.textContent = 'Kurang Rp ' + Math.abs(change).toLocaleString('id-ID');
+				changeTxt.style.color = '#ef4444';
 			}
 		}
 
-		function onPaymentMethodChange() {
-			const method = document.getElementById('pos-payment-method').value;
-			const row = document.getElementById('quick-cash-row');
+		// 0.17.41: satu tombol metode = satu pilihan jelas. Teks
+		// petunjuk, label nominal, dan tombol selesai mengikuti
+		// metode supaya kasir tidak menebak langkah berikutnya.
+		function setPaymentMethod(method) {
+			document.getElementById('pos-payment-method').value = method;
+			document.querySelectorAll('.pos-method-btn').forEach(function (btn) {
+				const active = btn.getAttribute('data-method') === method;
+				btn.style.borderColor = active ? '#10b981' : '#334155';
+				btn.style.color = active ? '#fff' : '#cbd5e1';
+				btn.style.background = active ? '#064e3b' : '#0b1120';
+			});
 			const inp = document.getElementById('inp-cash-paid');
-
-			if (method !== 'tunai') {
-				row.style.opacity = '0.3';
-				row.style.pointerEvents = 'none';
-				inp.placeholder = 'Jumlah Transfer/Bayar';
+			const hint = document.getElementById('payment-hint');
+			const lbl = document.getElementById('lbl-cash-paid');
+			const quick = document.getElementById('quick-cash-row');
+			const submitTxt = document.getElementById('btn-submit-text');
+			if (method === 'transfer') {
+				hint.textContent = 'Minta pelanggan transfer sebesar total belanja. Sesudah uang masuk (cek mutasi), tekan tombol selesai di bawah — nominal sudah terisi pas, tidak perlu diketik.';
+				lbl.textContent = 'Jumlah dibayar (otomatis pas)';
+				inp.readOnly = true;
+				quick.style.display = 'none';
+				submitTxt.textContent = 'UANG SUDAH MASUK — SELESAI & CETAK NOTA';
+			} else if (method === 'qris') {
+				hint.textContent = 'Minta pelanggan scan QRIS sebesar total belanja. Sesudah pembayaran berhasil, tekan tombol selesai di bawah — nominal sudah terisi pas, tidak perlu diketik.';
+				lbl.textContent = 'Jumlah dibayar (otomatis pas)';
+				inp.readOnly = true;
+				quick.style.display = 'none';
+				submitTxt.textContent = 'QRIS SUDAH DIBAYAR — SELESAI & CETAK NOTA';
+			} else if (method === 'kasbon') {
+				hint.textContent = 'Pelanggan belum bayar penuh — sisanya jadi piutang/tempo dan ditagih kemudian. Bila ada uang muka, ketik jumlahnya; bila tidak ada, kosongkan saja.';
+				lbl.textContent = 'Uang muka sekarang (boleh kosong)';
+				inp.readOnly = false;
+				inp.value = '';
+				quick.style.display = 'none';
+				submitTxt.textContent = 'SIMPAN KASBON & CETAK NOTA';
 			} else {
-				row.style.opacity = '1';
-				row.style.pointerEvents = 'auto';
-				inp.placeholder = 'Uang Diterima';
+				hint.textContent = 'Terima uang tunai dari pelanggan, lalu ketik jumlahnya di bawah.';
+				lbl.textContent = 'Uang diterima dari pelanggan';
+				inp.readOnly = false;
+				inp.value = '';
+				quick.style.display = 'flex';
+				submitTxt.textContent = 'SELESAI — CETAK NOTA';
 			}
 			recalcTotals();
 		}
 
 		function setQuickCash(val) {
-			let subtotal = 0;
-			cart.forEach(i => subtotal += (i.qty * i.unit_price) - i.discount);
+			const subtotal = cartSubtotal();
 			const disc = parseRupiah(document.getElementById('inp-discount').value) || 0;
 			const grand = Math.max(0, subtotal - disc - specialDiscountFor(subtotal));
 
@@ -1070,8 +1182,7 @@ class PosFrontend {
 				return;
 			}
 
-			let subtotal = 0;
-			cart.forEach(i => subtotal += (i.qty * i.unit_price) - i.discount);
+			const subtotal = cartSubtotal();
 			const disc = parseRupiah(document.getElementById('inp-discount').value) || 0;
 			// 0.17.2: grand total layar sudah termasuk diskon pelanggan khusus.
 			const grand = Math.max(0, subtotal - disc - specialDiscountFor(subtotal));
@@ -1079,19 +1190,28 @@ class PosFrontend {
 			const method = document.getElementById('pos-payment-method').value;
 			let paid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
 
-			// 0.17.11 (S1): hanya transfer/QRIS yang otomatis lunas bila
-			// nominal dikosongkan. Kasbon dibiarkan 0 — kasbon adalah
-			// piutang, bukan uang masuk; dokumen terbit sebagai 'terbit'
-			// dengan sisa penuh.
-			if ( ( method === 'transfer' || method === 'qris' ) && paid === 0 ) {
-				paid = grand; // default otomatis lunas untuk transfer / qris
+			// 0.17.41: transfer/QRIS selalu pas sebesar total (kotak
+			// nominal terkunci) — kasir tidak bisa salah ketik dan
+			// tidak ada lagi pesan error nominal sebagian. Aturan
+			// server 0.17.32 tetap sama persis.
+			if (method === 'transfer' || method === 'qris') {
+				paid = grand;
+			}
+
+			// Kasbon dengan uang muka menutup total itu bukan kasbon
+			// — arahkan ke Tunai supaya uangnya tercatat masuk kas.
+			if (method === 'kasbon' && grand > 0 && paid >= grand) {
+				SbNotify.show('Uang muka sudah menutup total belanja. Pakai cara bayar Tunai saja supaya uangnya tercatat masuk kas.', { variant: 'error', title: 'Ini Bukan Kasbon' });
+				return;
 			}
 
 			if (method === 'tunai' && paid < grand) {
-				// 0.17.2: konfirmasi lewat modal terpusat SbConfirm (tengah
-				// layar, gaya aplikasi) — bukan dialog bawaan browser.
+				const sisa = grand - paid;
+				const pesan = paid === 0
+					? 'Uang diterima masih kosong. Simpan sebagai piutang/tempo sebesar Rp ' + sisa.toLocaleString('id-ID') + '?'
+					: 'Uang diterima kurang Rp ' + sisa.toLocaleString('id-ID') + ' dari total. Kekurangannya dicatat sebagai piutang/tempo. Lanjutkan?';
 				if (window.SbConfirm && window.SbConfirm.show) {
-					window.SbConfirm.show('Uang yang diterima kurang dari total belanja. Lanjutkan sebagai piutang/sebagian?').then(function (ok) {
+					window.SbConfirm.show(pesan).then(function (ok) {
 						if (ok) { proceedSale(disc, method, paid); }
 					});
 				} else {
@@ -1155,13 +1275,12 @@ class PosFrontend {
 				txt.textContent = 'BAYAR & CETAK STRUK';
 
 				if (res && res.success) {
-					// Cetak struk otomatis — dipanggil DULU sebelum pop-up
-					// agar modal SbNotify tidak memblokir dialog cetak.
-					printReceipt(res.data.sale_id);
-
-					// Reset keranjang setelah kasir menekan OK (dialog lama
-					// lama memblokir sampai OK ditekan; .then() menjaga
-					// urutan yang sama).
+					// B3 (uji staging 18 Des 2026): keranjang dibersihkan
+					// LANGSUNG begitu transaksi berhasil — dulu reset
+					// menunggu OK dialog, dan bila dialog cetak/modal
+					// macet keranjang lama tertinggal sampai muat ulang
+					// (risiko transaksi dobel). Cetak nota otomatis
+					// sesudah reset, dialog sukses terakhir.
 					const resetAfterSale = function () {
 						cart = [];
 						// K5: transaksi diakui kasir (OK) — keranjang
@@ -1169,19 +1288,32 @@ class PosFrontend {
 						checkoutKey = null;
 						document.getElementById('inp-discount').value = 'Rp 0';
 						document.getElementById('inp-cash-paid').value = '';
+						// 0.17.41: pelanggan berikutnya mulai lagi dari
+						// Tunai — jangan sampai kasbon/transfer pelanggan
+						// sebelumnya terbawa tanpa disadari kasir.
+						setPaymentMethod('tunai');
 						renderCart();
 					};
+					resetAfterSale();
+					// B3 lanjutan (uji ulang staging 0.17.49): JANGAN
+					// cetak otomatis lewat iframe tersembunyi —
+					// print() iframe memanggil pratinjau cetak modal
+					// Chrome yang memblokir halaman: dialog sukses
+					// terlihat tapi OK/Enter tidak sampai, nota tidak
+					// tampil, kasir harus muat ulang. Nota dibuka dari
+					// tombol Cetak Nota di dialog (gestur pengguna,
+					// tab baru berisi nota + tombol cetaknya).
 					if (window.SbNotify && window.SbNotify.show) {
 						window.SbNotify.show('Transaksi berhasil diterbitkan.', {
 							variant: 'success',
 							title: 'Transaksi Berhasil Terbit',
+							printUrl: ajaxUrl + '?action=sb_pos_print&id=' + res.data.sale_id + '&_nonce=' + checkoutNonce,
+							printLabel: '🖨 Cetak Nota',
 							lines: [
 								'No. Dokumen: ' + res.data.doc_number,
 								'Total: Rp ' + Number(res.data.grand_total).toLocaleString('id-ID')
 							]
-						}).then(resetAfterSale);
-					} else {
-						resetAfterSale();
+						});
 					}
 				} else {
 					SbNotify.show('Transaksi Gagal: ' + (res?.data?.message || 'Terjadi kesalahan sistem.'), { variant: 'error', title: 'Transaksi Gagal' });
@@ -1194,15 +1326,6 @@ class PosFrontend {
 			});
 		}
 
-		function printReceipt(saleId) {
-			const frame = document.getElementById('receipt-frame');
-			const url = ajaxUrl + '?action=sb_pos_print&id=' + saleId + '&_nonce=' + checkoutNonce;
-			frame.src = url;
-			frame.onload = function() {
-				frame.contentWindow.focus();
-				frame.contentWindow.print();
-			};
-		}
 
 		// ── Modal Tutup Shift ────────────────────────────────────────────────
 		function openCloseShiftModal() {
@@ -1214,6 +1337,12 @@ class PosFrontend {
 
 		document.getElementById('form-close-shift').addEventListener('submit', function(e) {
 			e.preventDefault();
+			// SEDANG Tema 9 (0.17.37): kas akhir negatif ditolak di UI
+			// (server juga menolak).
+			if (parseRupiah(this.querySelector('[name="closing_cash"]').value) < 0) {
+				SbNotify.show('Uang tunai fisik akhir shift tidak boleh negatif.', { variant: 'error', title: 'Kas Akhir Tidak Valid' });
+				return;
+			}
 			const form = new FormData(this);
 			fetch(ajaxUrl, {
 				method: 'POST',
@@ -1222,10 +1351,19 @@ class PosFrontend {
 			.then(r => r.json())
 			.then(res => {
 				if (res.success) {
-					// Muat ulang setelah kasir menekan OK (dialog lama
-					// memblokir sampai OK ditekan; .then() menjaga urutan).
+					// B5: tampilkan ringkasan kas + selisih sebelum muat ulang.
+					const sm = res.data && res.data.summary ? res.data.summary : null;
+					const rp = function (n) { return 'Rp ' + Number(n || 0).toLocaleString('id-ID'); };
+					const lines = sm ? [
+						'Modal awal: ' + rp(sm.opening_cash),
+						'Tunai masuk: ' + rp(sm.cash_sales),
+						'Refund tunai: ' + rp(sm.cash_refunds),
+						'Kas seharusnya: ' + rp(sm.expected_cash),
+						'Kas fisik akhir: ' + rp(sm.closing_cash),
+						'Selisih: ' + (sm.difference === 0 ? 'Rp 0 (pas)' : (sm.difference < 0 ? 'kurang ' + rp(-sm.difference) : 'lebih ' + rp(sm.difference)))
+					] : [];
 					if (window.SbNotify && window.SbNotify.show) {
-						window.SbNotify.show('Shift berhasil ditutup.', { variant: 'success', title: 'Shift Ditutup' }).then(function () { window.location.reload(); });
+						window.SbNotify.show('Shift berhasil ditutup.', { variant: 'success', title: 'Shift Ditutup', lines: lines }).then(function () { window.location.reload(); });
 					} else {
 						window.location.reload();
 					}
@@ -1287,8 +1425,9 @@ class PosFrontend {
 		// Respons sukses dikirim SETELAH try/catch (lihat ajaxOpenShift):
 		// wp_send_json_success() di dalam try akan ditangkap catch dan
 		// dibungkus lagi jadi respons error di harness tes.
+		$summary = null;
 		try {
-			$shift_service->close(
+			$summary = $shift_service->close(
 				$shift_id,
 				$closing_cash,
 				$notes,
@@ -1299,7 +1438,7 @@ class PosFrontend {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
 
-		wp_send_json_success();
+		wp_send_json_success( [ 'summary' => $summary ] );
 	}
 
 	/**

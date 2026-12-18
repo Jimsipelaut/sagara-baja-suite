@@ -49,6 +49,13 @@ class ProductRepository {
             throw new \InvalidArgumentException( "SKU barang wajib diisi." );
         }
 
+        // SEDANG Tema 8 (0.17.36): barcode unik (unique DB
+        // Migration_036) — cek di aplikasi agar pesannya jelas.
+        $barcode = ! empty( $data['barcode'] ) ? sanitize_text_field( $data['barcode'] ) : null;
+        if ( $barcode !== null ) {
+            $this->assert_barcode_available( $barcode, 0 );
+        }
+
         // Cek SKU unik
         $existing = $this->find_by_sku( $sku );
         if ( $existing ) {
@@ -77,7 +84,7 @@ class ProductRepository {
 
         $record = [
             'sku'                  => $sku,
-            'barcode'              => ! empty( $data['barcode'] ) ? sanitize_text_field( $data['barcode'] ) : null,
+            'barcode'              => $barcode,
             'name'                 => $name,
             'category_id'          => ! empty( $data['category_id'] ) ? (int) $data['category_id'] : null,
             'base_unit_id'         => $base_unit_id,
@@ -154,6 +161,9 @@ class ProductRepository {
 
         if ( array_key_exists( 'barcode', $data ) ) {
             $changes['barcode'] = ! empty( $data['barcode'] ) ? sanitize_text_field( $data['barcode'] ) : null;
+            if ( $changes['barcode'] !== null ) {
+                $this->assert_barcode_available( $changes['barcode'], $id );
+            }
             $formats[] = '%s';
         }
 
@@ -428,6 +438,24 @@ class ProductRepository {
         );
 
         return [ 'avg_cost' => $new_avg, 'last_purchase_cost' => $unit_cost ];
+    }
+
+    /**
+     * SEDANG Tema 8 (0.17.36): satu barcode satu produk.
+     *
+     * @throws \InvalidArgumentException
+     */
+    private function assert_barcode_available( string $barcode, int $exclude_id ): void {
+        $owner = $this->wpdb->get_var(
+            $this->wpdb->prepare(
+                "SELECT id FROM `{$this->table_products}` WHERE barcode = %s AND id <> %d LIMIT 1",
+                $barcode,
+                $exclude_id
+            )
+        );
+        if ( $owner ) {
+            throw new \InvalidArgumentException( sprintf( "Barcode '%s' sudah dipakai barang lain (#%d).", esc_html( $barcode ), (int) $owner ) );
+        }
     }
 
     public function find_by_id( int $id ): ?array {

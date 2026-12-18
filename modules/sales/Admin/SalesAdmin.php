@@ -21,6 +21,10 @@ use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
+
 /**
  * SalesAdmin
  *
@@ -135,7 +139,7 @@ class SalesAdmin {
 	public function addMenus(): void {
 		add_submenu_page( 'sagara-baja', 'Penjualan',  'Penjualan',  'sb_view_sales',     'sb-sales',     [ $this, 'pageSaleList' ] );
 		add_submenu_page( 'sagara-baja', 'Kasir / POS', 'Kasir / POS', 'sb_process_sale', 'sb-pos',       [ $this, 'pagePOS' ] );
-		add_submenu_page( 'sagara-baja', 'Pelanggan',  'Pelanggan',  'sb_view_sales',     'sb-customers', [ $this, 'pageCustomers' ] );
+		add_submenu_page( 'sagara-baja', 'Pelanggan',  'Pelanggan',  'sb_process_sale',   'sb-customers', [ $this, 'pageCustomers' ] ); // SEDANG Tema 6: master pelanggan bukan untuk sb_view_sales saja (Marketing)
 		add_submenu_page( 'sagara-baja', 'Supplier',   'Supplier',   'sb_view_sales',     'sb-suppliers', [ $this, 'pageSuppliers' ] );
 		add_submenu_page( 'sagara-baja', 'Shift Kasir','Shift Kasir','sb_manage_shifts',  'sb-shifts',    [ $this, 'pageShifts' ] );
 		add_submenu_page( 'sagara-baja', 'Surat Jalan','Surat Jalan','sb_view_sales',     'sb-delivery-notes', [ $this, 'pageDeliveryNotes' ] );
@@ -150,7 +154,7 @@ class SalesAdmin {
 		}
 		global $wpdb;
 		$sales = $wpdb->get_results(
-			"SELECT * FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT 100",
+			"SELECT id, doc_number, invoice_type, sale_date, customer_id, warehouse_id, shift_id, cashier_user_id, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, void_reason, notes, created_at, updated_at FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT 100",
 			ARRAY_A
 		);
 		echo '<div class="wrap"><h1>Daftar Penjualan</h1>';
@@ -195,7 +199,7 @@ class SalesAdmin {
 		global $wpdb;
 		$products  = $wpdb->get_results( "SELECT p.*, u.name as unit_name FROM {$wpdb->prefix}sb_products p LEFT JOIN {$wpdb->prefix}sb_units u ON u.id = p.base_unit_id WHERE p.is_active = 1 ORDER BY p.name", ARRAY_A );
 		$customers = $this->customers->list();
-		$warehouses= $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1", ARRAY_A );
+		$warehouses= $wpdb->get_results( "SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1", ARRAY_A );
 		$nonce     = wp_create_nonce( 'sb_sale_draft' );
 
 		echo '<div class="wrap"><h1>Kasir / POS — Transaksi Baru</h1>';
@@ -261,7 +265,9 @@ class SalesAdmin {
 	// ── Halaman: Pelanggan ────────────────────────────────────────────────────
 
 	public function pageCustomers(): void {
-		if ( ! current_user_can( 'sb_view_sales' ) ) {
+		// SEDANG Tema 6 (0.17.34): sama seperti front-end — master
+		// pelanggan sensitif hanya sb_process_sale.
+		if ( ! current_user_can( 'sb_process_sale' ) ) {
 			wp_die( 'Akses ditolak.' );
 		}
 		$search = sanitize_text_field( $_GET['s'] ?? '' );
@@ -287,7 +293,15 @@ class SalesAdmin {
 		echo '<p><label>Nama:</label><br><input type="text" name="name" required style="width:400px" value="' . esc_attr( (string) ( $editing['name'] ?? '' ) ) . '"></p>';
 		echo '<p><label>Telepon:</label><br><input type="text" name="phone" value="' . esc_attr( (string) ( $editing['phone'] ?? '' ) ) . '"></p>';
 		echo '<p><label>Alamat:</label><br><textarea name="address" rows="2" style="width:400px">' . esc_textarea( (string) ( $editing['address'] ?? '' ) ) . '</textarea></p>';
-		echo '<p><label>Limit Kredit (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="' . esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : 'Rp 0' ) . '"></p>';
+		// T-02 (0.17.23): batas kredit hanya diubah Owner/Admin;
+		// peran lain melihat nilainya dan form mengembalikan
+		// nilai yang sama (gerbang server menolak perubahan).
+		if ( $can_special ) {
+			echo '<p><label>Limit Kredit (Rp) — hanya Owner/Admin:</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="' . esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : 'Rp 0' ) . '"></p>';
+		} else {
+			echo '<input type="hidden" name="credit_limit" value="' . esc_attr( (string) ( $editing ? (int) ( $editing['credit_limit'] ?? 0 ) : 0 ) ) . '">';
+			echo '<p>Limit Kredit: <strong>' . esc_html( MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) ) . '</strong> (diubah hanya oleh Owner/Admin)</p>';
+		}
 		if ( $can_special ) {
 		echo '<p><label>Jenis Pelanggan:</label><br><select name="is_special"><option value="0"' . ( $editing_special ? '' : ' selected' ) . '>Biasa</option><option value="1"' . ( $editing_special ? ' selected' : '' ) . '>Mitra (diskon otomatis)</option></select></p>';
 		echo '<p><label>Diskon Mitra (%) — hanya berlaku bila jenis Mitra:</label><br><input type="number" name="discount_pct" min="0" max="100" step="0.01" value="' . esc_attr( (string) ( $editing ? (float) ( $editing['discount_pct'] ?? 0 ) : 0 ) ) . '"></p>';
@@ -396,7 +410,7 @@ class SalesAdmin {
 		global $wpdb;
 		$open_nonce  = wp_create_nonce( 'sb_shift_open' );
 		$close_nonce = wp_create_nonce( 'sb_shift_close' );
-		$warehouses  = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1", ARRAY_A );
+		$warehouses  = $wpdb->get_results( "SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1", ARRAY_A );
 		$uid         = get_current_user_id();
 		$open_shift  = null;
 		if ( ! empty( $warehouses ) ) {
@@ -409,7 +423,8 @@ class SalesAdmin {
 			echo '<div style="background:#e7f7e7;padding:12px;border-left:4px solid #46b450;margin-bottom:16px">';
 			echo '<strong>Shift Aktif</strong> — Dibuka: ' . esc_html( $open_shift['opened_at'] ) . ' | Modal: Rp ' . esc_html( number_format( (int) $open_shift['opening_cash'], 0, ',', '.' ) );
 			echo '</div>';
-			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+			// SEDANG Tema 9 (0.17.37): kas akhir negatif ditolak UI + server.
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" onsubmit="if (parseRupiah(this.closing_cash.value) < 0) { alert(\'Uang fisik akhir shift tidak boleh negatif.\'); return false; }">';
 			echo '<input type="hidden" name="action" value="sb_shift_close">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $close_nonce ) . '">';
 			echo '<input type="hidden" name="shift_id" value="' . esc_attr( $open_shift['id'] ) . '">';
@@ -418,7 +433,7 @@ class SalesAdmin {
 			echo '<button type="submit" class="button button-secondary">Tutup Shift</button>';
 			echo '</form>';
 		} else {
-			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" onsubmit="if (parseRupiah(this.opening_cash.value) < 0) { alert(\'Modal awal tidak boleh negatif.\'); return false; }">';
 			echo '<input type="hidden" name="action" value="sb_shift_open">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $open_nonce ) . '">';
 			echo '<p><label>Gudang:</label><br><select name="warehouse_id" required>';
@@ -429,6 +444,21 @@ class SalesAdmin {
 			echo '<p><label>Modal Awal (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="opening_cash" value="Rp 0"></p>';
 			echo '<button type="submit" class="button button-primary">Buka Shift</button>';
 			echo '</form>';
+		}
+		// B5: riwayat shift + selisih kas (dulu tidak ada sama sekali).
+		echo '<h2 style="margin-top:32px">Riwayat Shift</h2>';
+		$history = $this->shift_service->history( 50 );
+		if ( ! $history ) {
+			echo '<p>Belum ada shift.</p>';
+		} else {
+			echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>Shift</th><th>Kasir</th><th>Dibuka</th><th>Ditutup</th><th>Modal Awal</th><th>Tunai Masuk Bersih</th><th>Kas Seharusnya</th><th>Kas Fisik</th><th>Selisih</th><th>Status</th></tr></thead><tbody>';
+			foreach ( $history as $h ) {
+				$sm = $h['summary'];
+				$diff = $sm['difference'];
+				$diff_label = $diff === null ? '—' : ( $diff === 0 ? 'Rp 0 (pas)' : ( $diff < 0 ? 'kurang ' . MoneyFormat::rupiah( -$diff ) : 'lebih ' . MoneyFormat::rupiah( $diff ) ) );
+				echo '<tr><td>#' . esc_html( $h['id'] ) . '</td><td>' . esc_html( ActorName::forUserId( (int) $h['cashier_user_id'], 'Kasir #' . (int) $h['cashier_user_id'] ) ?? ( 'Kasir #' . (int) $h['cashier_user_id'] ) ) . '</td><td>' . esc_html( $h['opened_at'] ) . '</td><td>' . esc_html( $h['closed_at'] ?? '—' ) . '</td><td>' . esc_html( MoneyFormat::rupiah( $sm['opening_cash'] ) ) . '</td><td>' . esc_html( MoneyFormat::rupiah( $sm['cash_sales'] - $sm['cash_refunds'] ) ) . '</td><td>' . esc_html( MoneyFormat::rupiah( $sm['expected_cash'] ) ) . '</td><td>' . esc_html( $sm['closing_cash'] !== null ? MoneyFormat::rupiah( $sm['closing_cash'] ) : '—' ) . '</td><td>' . esc_html( $diff_label ) . '</td><td>' . esc_html( $h['status'] === 'open' ? 'Terbuka' : 'Ditutup' ) . '</td></tr>';
+			}
+			echo '</tbody></table>';
 		}
 		echo '</div>';
 	}
@@ -479,6 +509,7 @@ class SalesAdmin {
 					echo '<h3 style="margin-top:0">Buat Surat Jalan</h3>';
 					echo '<input type="hidden" name="action" value="sb_delivery_note_create">';
 					echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_delivery_note_create' ) ) . '">';
+					echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( wp_generate_uuid4() ) . '">';
 					echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
 					if ( $dn_vehicles ) {
 						echo '<p><label>Kendaraan:</label><br><select name="vehicle_id" style="width:100%"><option value="0">— Pilih Kendaraan —</option>';
@@ -757,21 +788,43 @@ class SalesAdmin {
 				'is_special'   => ( ( $_POST['is_special'] ?? '' ) === '1' ) ? 1 : 0,
 				'discount_pct' => (float) str_replace( ',', '.', (string) ( $_POST['discount_pct'] ?? 0 ) ),
 			];
+			$current = $customer_id > 0 ? $this->customers->find( $customer_id ) : null;
+			$can_special = current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS );
 			// K4 (0.17.13): jenis Mitra/persen diskon hanya Owner/Admin
 			// (sb_manage_special_customers) — kasir tidak bisa
 			// menjadikan pelanggan Mitra diskon 100% sendiri.
 			CustomerRepository::assertSpecialChangeAllowed(
-				$customer_id > 0 ? $this->customers->find( $customer_id ) : null,
+				$current,
 				(int) $data['is_special'],
 				(float) $data['discount_pct'],
-				current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS )
+				$can_special
+			);
+			// T-02 (0.17.23): batas kredit hanya Owner/Admin.
+			CustomerRepository::assertCreditLimitChangeAllowed(
+				$current,
+				(int) $data['credit_limit'],
+				$can_special
 			);
 			if ( $customer_id > 0 ) {
 				$this->customers->update( $customer_id, $data );
+				$saved_id = $customer_id;
 				$this->audit->log( 'customer_updated', 'sb_customers', $customer_id, null, [] );
 			} else {
-				$id = $this->customers->create( $data );
-				$this->audit->log( 'customer_created', 'sb_customers', $id, null, [] );
+				$saved_id = $this->customers->create( $data );
+				$this->audit->log( 'customer_created', 'sb_customers', $saved_id, null, [] );
+			}
+			// T-02 (0.17.23): perubahan batas kredit tercatat audit
+			// nilai lama→baru (pelaku tercatat otomatis AuditLogger).
+			$old_limit = max( 0, (int) ( $current['credit_limit'] ?? 0 ) );
+			$new_limit = max( 0, (int) $data['credit_limit'] );
+			if ( $new_limit !== $old_limit ) {
+				$this->audit->log(
+					'customer_credit_limit_changed',
+					'customer',
+					(string) $saved_id,
+					[ 'credit_limit' => $old_limit ],
+					[ 'credit_limit' => $new_limit, 'customer_name' => (string) $data['name'] ]
+				);
 			}
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
@@ -884,6 +937,7 @@ class SalesAdmin {
 			if ( $items !== null ) {
 				$data['items'] = $items;
 			}
+			$data['idempotency_key'] = sanitize_text_field( $_POST['idempotency_key'] ?? '' ) ?: null;
 			$note = $this->delivery_notes->create( $sale_id, $data, get_current_user_id() );
 			wp_redirect( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $sale_id . '&sj_created=' . $note['id'] ) );
 		} catch ( \Throwable $e ) {
@@ -1011,7 +1065,10 @@ class SalesAdmin {
 		echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
 		echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( $idem_key ) . '">';
 		echo '<p><label>Tanggal Retur:</label><br><input type="date" name="return_date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
-		echo '<p><label>Metode Refund (dipakai bila ada kelebihan di atas sisa piutang):</label><br><select name="refund_method"><option value="tunai">Tunai (dari Kas)</option><option value="transfer">Transfer (dari Bank)</option></select></p>';
+		// B2: pilihan awal mengikuti kantong pembayaran asal —
+		// penjualan transfer/QRIS refund-nya dari Bank, bukan Kas.
+		$refund_default = SaleReturnService::suggestedRefundMethod( $this->sale_service->getPayments( $sale_id ) );
+		echo '<p><label>Metode Refund (dipakai bila ada kelebihan di atas sisa piutang; awalnya mengikuti cara bayar asal):</label><br><select name="refund_method"><option value="tunai"' . ( $refund_default === 'tunai' ? ' selected' : '' ) . '>Tunai (dari Kas)</option><option value="transfer"' . ( $refund_default === 'transfer' ? ' selected' : '' ) . '>Transfer (dari Bank)</option></select></p>';
 		echo '<p><label>Alasan Retur:</label><br><textarea name="reason" rows="2" cols="60" placeholder="Contoh: barang cacat / salah kirim / pelanggan batal sebagian"></textarea></p>';
 		echo '<table class="wp-list-table widefat fixed" style="margin-top:16px">';
 		echo '<thead><tr><th>Barang</th><th>Terjual</th><th>Sudah Diretur</th><th>Sisa Bisa Diretur</th><th>Qty Retur</th><th>Kondisi</th></tr></thead><tbody>';

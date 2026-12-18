@@ -495,7 +495,7 @@ class FaseBTest {
 
 	private function test_admin_customers_search_box(): void {
 		$GLOBALS['_mock_logged_in'] = true;
-		$GLOBALS['_mock_caps']      = [ 'sb_view_sales' => true ];
+		$GLOBALS['_mock_caps']      = [ 'sb_view_sales' => true, 'sb_process_sale' => true ]; // SEDANG Tema 6: master pelanggan wajib sb_process_sale
 		$_GET = [ 's' => '' ];
 		ob_start();
 		$this->salesAdmin()->pageCustomers();
@@ -511,7 +511,7 @@ class FaseBTest {
 
 	private function test_admin_customers_search_filters_list(): void {
 		$GLOBALS['_mock_logged_in'] = true;
-		$GLOBALS['_mock_caps']      = [ 'sb_view_sales' => true ];
+		$GLOBALS['_mock_caps']      = [ 'sb_view_sales' => true, 'sb_process_sale' => true ]; // SEDANG Tema 6: master pelanggan wajib sb_process_sale
 		$_GET = [ 's' => 'K01' ];
 		ob_start();
 		$this->salesAdmin()->pageCustomers();

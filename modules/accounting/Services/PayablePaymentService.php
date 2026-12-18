@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Accounting\Services;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
@@ -106,6 +107,10 @@ class PayablePaymentService {
 	 *     source: 'kas'|'bank',
 	 *     description: string non-kosong,
 	 *     created_by: int > 0,
+	 *     idempotency_key?: string — token per tampilan form
+	 *                       (T-09, 0.17.26); kiriman ulang kunci yang
+	 *                       sama mengembalikan jurnal asal tanpa
+	 *                       membayar dua kali.
 	 * }
 	 * @return array Baris jurnal (sb_journals) ditambah kunci 'lines'.
 	 * @throws \InvalidArgumentException Bila data tidak valid / melebihi sisa hutang.
@@ -159,9 +164,27 @@ class PayablePaymentService {
 			throw new \InvalidArgumentException( 'Pencatat pembayaran wajib diisi.' );
 		}
 
+		$idem_key = IdempotencyRegistry::normalizeKey( $data['idempotency_key'] ?? null );
+
 		// ── Tulis dalam transaksi: kunci akun, cek sisa, posting. ──
 		Transaction::begin( $this->wpdb );
 		try {
+			// T-09 (0.17.26): klaim kunci idempotensi dulu — submit
+			// dobel (klik dua kali / retry) mengembalikan jurnal
+			// asal, bukan membayar hutang yang sama dua kali.
+			$registry = new IdempotencyRegistry( $this->wpdb );
+			if ( $idem_key !== null ) {
+				$existing_id = $registry->claim( 'payable_payment', $idem_key, $created_by );
+				if ( $existing_id !== null ) {
+					$existing = $this->journal->getJournal( $existing_id );
+					if ( $existing !== null ) {
+						$existing['lines'] = $this->journal->getLines( $existing_id );
+						Transaction::commit( $this->wpdb );
+						return $existing;
+					}
+				}
+			}
+
 			// Kunci baris akun hutang agar cek sisa + posting atomik
 			// terhadap pembayaran bersamaan atas akun yang sama.
 			$this->wpdb->get_row(
@@ -205,6 +228,10 @@ class PayablePaymentService {
 					'outstanding_after' => $outstanding - $amount,
 				]
 			);
+
+			if ( $idem_key !== null ) {
+				$registry->complete( 'payable_payment', $idem_key, (int) $journal['id'] );
+			}
 
 			ChangeLog::note( 'accounting', "Pembayaran {$account['name']}: {$description} — " . MoneyFormat::rupiah( $amount ) . '.' );
 			DataVersion::bump( 'accounting' );

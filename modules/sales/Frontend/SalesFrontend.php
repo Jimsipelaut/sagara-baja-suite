@@ -6,6 +6,7 @@ use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\PaymentMethod;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
@@ -117,10 +118,21 @@ class SalesFrontend {
 	 */
 	public static function list_sales( int $limit = 100 ): array {
 		global $wpdb;
-		return (array) $wpdb->get_results(
-			$wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT %d", $limit ),
+		$sales = (array) $wpdb->get_results(
+			$wpdb->prepare( "SELECT id, doc_number, invoice_type, sale_date, customer_id, warehouse_id, shift_id, cashier_user_id, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, void_reason, notes, created_at, updated_at FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT %d", $limit ),
 			ARRAY_A
 		);
+		// 0.17.41: cara bayar terlihat langsung di daftar penjualan
+		// (Tunai/Transfer/QRIS/Kasbon) tanpa membuka detail.
+		foreach ( $sales as &$sale ) {
+			$payments = (array) $wpdb->get_results(
+				$wpdb->prepare( "SELECT method FROM {$wpdb->prefix}sb_payments WHERE sale_id = %d ORDER BY payment_date ASC", (int) $sale['id'] ),
+				ARRAY_A
+			);
+			$sale['payment_methods'] = PaymentMethod::summary( $payments );
+		}
+		unset( $sale );
+		return $sales;
 	}
 
 	// ── Render ───────────────────────────────────────────────────────────────
@@ -188,6 +200,14 @@ class SalesFrontend {
 			return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Akun Anda tidak memiliki wewenang melihat penjualan.</p></div>';
 		}
 		if ( ( $params['view'] ?? '' ) === 'customers' ) {
+			// SEDANG Tema 6 (0.17.34): master pelanggan (telepon,
+			// batas kredit, diskon Mitra) hanya sb_process_sale —
+			// tombolnya memang sudah digerbangi cap itu, tetapi URL
+			// langsung ?view=customers dulu terbuka untuk semua
+			// pemegang sb_view_sales (termasuk Marketing).
+			if ( ! current_user_can( 'sb_process_sale' ) ) {
+				return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Master pelanggan hanya untuk kasir/Admin/Owner.</p></div>';
+			}
 			return self::render_customers_inner( (int) ( $params['customer_edit'] ?? 0 ), (string) ( $params['s'] ?? '' ) );
 		}
 		$sale_id = (int) ( $params['sale_id'] ?? 0 );
@@ -222,7 +242,7 @@ class SalesFrontend {
 		<div class="sb-table-wrap">
 			<table>
 				<thead><tr>
-					<th>No. Dokumen</th><th>Jenis</th><th>Tanggal</th><th>Pelanggan</th><th>Total</th><th>Status</th><th>Aksi</th>
+					<th>No. Dokumen</th><th>Jenis</th><th>Tanggal</th><th>Pelanggan</th><th>Total</th><th>Cara Bayar</th><th>Status</th><th>Aksi</th>
 				</tr></thead>
 				<tbody>
 				<?php foreach ( $sales as $s ) : ?>
@@ -233,13 +253,14 @@ class SalesFrontend {
 						<td><?php echo esc_html( $s['sale_date'] ); ?></td>
 						<td><?php echo esc_html( $s['customer_id'] ? ( $customer[ (int) $s['customer_id'] ] ?? ( 'ID#' . $s['customer_id'] ) ) : 'Umum' ); ?></td>
 						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $s['grand_total'], 0, ',', '.' ) ); ?></td>
+						<td><?php echo esc_html( $s['payment_methods'] ?? '—' ); ?></td>
 						<td><?php echo esc_html( $s['status'] ); ?></td>
 						<td style="white-space:nowrap;"><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak</a>
 						<?php if ( in_array( $s['status'], [ 'terbit', 'lunas' ], true ) ) : ?> | <a href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Surat Jalan</a><?php endif; ?>
 						</td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $sales ) : ?><tr><td colspan="7" style="padding:20px;text-align:center;color:#64748b;">Belum ada penjualan.</td></tr><?php endif; ?>
+				<?php if ( ! $sales ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada penjualan.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -327,7 +348,7 @@ class SalesFrontend {
 			<h3>Pembayaran</h3>
 			<div class="sb-card sb-section" style="padding-top:6px;padding-bottom:6px;">
 				<?php foreach ( $payments as $p ) : ?>
-					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><?php echo esc_html( $p['method'] ); ?> — Rp <?php echo esc_html( number_format( (int) $p['amount'], 0, ',', '.' ) ); ?> <span style="color:#64748b;">(<?php echo esc_html( $p['created_at'] ?? '' ); ?>)</span></p>
+					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( PaymentMethod::label( (string) $p['method'] ) ); ?></strong> — Rp <?php echo esc_html( number_format( (int) $p['amount'], 0, ',', '.' ) ); ?><?php echo $p['method'] === 'kasbon' ? ' <span style="color:#b45309;">(janji bayar — belum uang masuk)</span>' : ''; ?> <span style="color:#64748b;">(<?php echo esc_html( $p['created_at'] ?? '' ); ?>)</span></p>
 				<?php endforeach; ?>
 			</div>
 		<?php endif; ?>
@@ -342,8 +363,8 @@ class SalesFrontend {
 				<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Jumlah Bayar (Rp) — sisa tagihan Rp <?php echo esc_html( number_format( $outstanding, 0, ',', '.' ) ); ?><br>
 					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( $outstanding ) ); ?>" required style="width:100%;"></label>
-				<label style="font-size:13px;display:block;margin-bottom:10px;">Metode<br>
-					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option><option value="kasbon">Kasbon / Tempo (janji bayar — bukan uang masuk)</option></select></label>
+				<label style="font-size:13px;display:block;margin-bottom:10px;">Dibayar pakai apa?<br>
+					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option><option value="kasbon">Kasbon / Tempo — catat janji bayar saja (bukan uang masuk, sisa tidak berkurang)</option></select></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Referensi<br>
 					<input type="text" name="reference" style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:12px;">Catatan<br>
@@ -352,6 +373,17 @@ class SalesFrontend {
 			</form>
 		<?php endif; ?>
 
+		<?php // B4 (uji staging 18 Des 2026): bagian Void selalu terlihat.
+		// 'terbit' bisa di-void langsung; 'lunas' tidak (aturan lama:
+		// koreksinya nota retur) — dijelaskan di sini. ?>
+		<h3>Void Penjualan</h3>
+		<?php if ( $sale['status'] === 'lunas' ) : ?>
+			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah <strong>lunas</strong>, jadi tidak bisa di-void langsung. Bila barang kembali atau ada kesalahan, buat <strong>nota retur</strong> dari wp-admin → Retur Penjualan — stok dan uangnya terkoreksi lewat retur.</p></div>
+		<?php elseif ( $sale['status'] === 'batal' ) : ?>
+			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah dibatalkan (void)<?php echo ! empty( $sale['void_reason'] ) ? ' — alasan: ' . esc_html( $sale['void_reason'] ) : ''; ?>.</p></div>
+		<?php elseif ( $sale['status'] === 'diretur' ) : ?>
+			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah diretur penuh, jadi tidak bisa di-void. Bila returnya yang salah, batalkan nota returnya.</p></div>
+		<?php endif; ?>
 		<?php if ( $can_process && $sale['status'] === 'terbit' ) : ?>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan (void) penjualan ini? Stok akan dikembalikan." class="sb-card sb-section" style="background:#fff7ed;border-color:#fed7aa;max-width:560px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
 				<input type="hidden" name="action" value="sb_fe_sale_void">
@@ -390,6 +422,7 @@ class SalesFrontend {
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;max-width:520px;">
 						<input type="hidden" name="action" value="sb_fe_delivery_note_create">
 						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_delivery_note_create' ) ); ?>">
+						<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
 						<?php if ( $dn_vehicles ) : ?>
 							<label style="font-size:13px;">Kendaraan<br><select name="vehicle_id" style="width:100%;"><option value="0">— Pilih Kendaraan —</option><?php foreach ( $dn_vehicles as $v ) : ?><option value="<?php echo esc_attr( (int) $v['id'] ); ?>"><?php echo esc_html( $v['name'] . ' — ' . $v['plate_no'] ); ?></option><?php endforeach; ?></select></label>
@@ -526,7 +559,12 @@ class SalesFrontend {
 					<label style="font-size:13px;">Nama<br><input type="text" name="name" value="<?php echo esc_attr( (string) ( $editing['name'] ?? '' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Telepon<br><input type="text" name="phone" value="<?php echo esc_attr( (string) ( $editing['phone'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Alamat<br><textarea name="address" rows="2" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $editing['address'] ?? '' ) ); ?></textarea></label>
-					<label style="font-size:13px;">Batas Kredit (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<?php if ( $can_special ) : ?>
+					<label style="font-size:13px;">Batas Kredit (Rp) — hanya Owner/Admin<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="credit_limit" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<?php else : ?>
+					<input type="hidden" name="credit_limit" value="<?php echo esc_attr( (string) ( $editing ? (int) ( $editing['credit_limit'] ?? 0 ) : 0 ) ); ?>">
+					<p style="font-size:13px;margin:0;">Batas Kredit: <strong><?php echo esc_html( MoneyFormat::rupiah( (int) ( $editing['credit_limit'] ?? 0 ) ) ); ?></strong> <span style="color:#64748b;">(diubah hanya oleh Owner/Admin)</span></p>
+					<?php endif; ?>
 					<?php if ( $can_special ) : ?>
 <label style="font-size:13px;">Jenis Pelanggan<br><select name="is_special" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 						<option value="0"<?php echo $editing_special ? '' : ' selected'; ?>>Biasa</option>
@@ -654,6 +692,7 @@ class SalesFrontend {
 		if ( $items !== null ) {
 			$data['items'] = $items;
 		}
+		$data['idempotency_key'] = sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null;
 		self::notes()->create( (int) ( $post['sale_id'] ?? 0 ), $data, get_current_user_id() );
 		return [ 'message' => 'Surat jalan berhasil diterbitkan.' ];
 	}
@@ -722,19 +761,41 @@ class SalesFrontend {
 			'discount_pct' => (float) str_replace( ',', '.', (string) ( $post['discount_pct'] ?? 0 ) ),
 		];
 		$repo = self::customers();
+		$current = $customer_id > 0 ? $repo->find( $customer_id ) : null;
+		$can_special = current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS );
 		// K4 (0.17.13): jenis Mitra/persen diskon hanya Owner/Admin.
 		CustomerRepository::assertSpecialChangeAllowed(
-			$customer_id > 0 ? $repo->find( $customer_id ) : null,
+			$current,
 			(int) $data['is_special'],
 			(float) $data['discount_pct'],
-			current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS )
+			$can_special
+		);
+		// T-02 (0.17.23): batas kredit hanya Owner/Admin.
+		CustomerRepository::assertCreditLimitChangeAllowed(
+			$current,
+			(int) $data['credit_limit'],
+			$can_special
 		);
 		if ( $customer_id > 0 ) {
 			$repo->update( $customer_id, $data );
+			$saved_id = $customer_id;
 			$message = 'Pelanggan berhasil diubah.';
 		} else {
-			$repo->create( $data );
+			$saved_id = $repo->create( $data );
 			$message = 'Pelanggan baru berhasil ditambahkan.';
+		}
+		// T-02 (0.17.23): perubahan batas kredit tercatat audit
+		// nilai lama→baru (pelaku tercatat otomatis AuditLogger).
+		$old_limit = max( 0, (int) ( $current['credit_limit'] ?? 0 ) );
+		$new_limit = max( 0, (int) $data['credit_limit'] );
+		if ( $new_limit !== $old_limit ) {
+			\SagaraBaja\Core\Audit\AuditLogger::log(
+				'customer_credit_limit_changed',
+				'customer',
+				(string) $saved_id,
+				[ 'credit_limit' => $old_limit ],
+				[ 'credit_limit' => $new_limit, 'customer_name' => (string) $data['name'] ]
+			);
 		}
 		return [ 'message' => $message, 'frag_params' => [ 'view' => 'customers', 'customer_edit' => 0 ] ];
 	}

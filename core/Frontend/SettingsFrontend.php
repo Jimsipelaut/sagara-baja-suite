@@ -3,6 +3,7 @@ namespace SagaraBaja\Core\Frontend;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 
@@ -116,6 +117,7 @@ class SettingsFrontend {
 		}
 		$s = SettingsRepository::get_all();
 		ob_start();
+		echo MoneyFormat::script();
 		echo AppShell::head( 'Pengaturan Toko', self::page_url() );
 		?>
 		<?php if ( isset( $_GET['saved'] ) && sanitize_text_field( wp_unslash( $_GET['saved'] ) ) === '1' ) : ?><div class="sb-notice sb-notice-success">Pengaturan berhasil disimpan.</div><?php endif; ?>
@@ -166,6 +168,39 @@ class SettingsFrontend {
 					<input type="text" name="currency_symbol" value="<?php echo esc_attr( (string) ( $s['currency_symbol'] ?? 'Rp' ) ); ?>" readonly style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">
 				</label>
 			</div>
+			<fieldset style="border:1px solid #e2e8f0;border-radius:8px;padding:14px;display:grid;gap:12px;">
+				<legend style="font-size:14px;font-weight:600;padding:0 6px;">Konfigurasi Penggajian</legend>
+				<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+					<label style="display:grid;gap:6px;font-size:14px;">Pembagi Tarif Lembur
+						<input type="number" name="sb_payroll_overtime_divisor" min="1" step="1" value="<?php echo esc_attr( (string) ( $s['sb_payroll_overtime_divisor'] ?? 173 ) ); ?>" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
+						<span style="color:#64748b;font-size:12px;">Tarif lembur per jam = gaji pokok / pembagi × pengali. Default 173.</span>
+					</label>
+					<label style="display:grid;gap:6px;font-size:14px;">Pengali Lembur Default
+						<input type="text" inputmode="decimal" name="sb_payroll_overtime_multiplier" value="<?php echo esc_attr( rtrim( rtrim( number_format( (float) ( $s['sb_payroll_overtime_multiplier'] ?? 1 ), 4, ',', '.' ), '0' ), ',' ) ); ?>" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
+						<span style="color:#64748b;font-size:12px;">Untuk lembur tanpa jenis; jenis lembur memakai pengalinya sendiri. Tarif dibekukan saat lembur disetujui.</span>
+					</label>
+					<label style="display:grid;gap:6px;font-size:14px;">Potongan BPJS Aktif
+						<select name="sb_payroll_bpjs_enabled" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
+							<option value="0" <?php selected( (int) ( $s['sb_payroll_bpjs_enabled'] ?? 0 ), 0 ); ?>>Tidak</option>
+							<option value="1" <?php selected( (int) ( $s['sb_payroll_bpjs_enabled'] ?? 0 ), 1 ); ?>>Ya</option>
+						</select>
+					</label>
+					<label style="display:grid;gap:6px;font-size:14px;">Potongan PPh 21 Aktif
+						<select name="sb_payroll_pph21_enabled" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
+							<option value="0" <?php selected( (int) ( $s['sb_payroll_pph21_enabled'] ?? 0 ), 0 ); ?>>Tidak</option>
+							<option value="1" <?php selected( (int) ( $s['sb_payroll_pph21_enabled'] ?? 0 ), 1 ); ?>>Ya</option>
+						</select>
+					</label>
+				</div>
+				<span style="color:#64748b;font-size:12px;">Nilai BPJS/PPh 21 tetap diisi manual per item gaji (skema tarif menunggu Owner) — saklar ini hanya menandai potongannya dipakai. Jangan isi BPJS/PPh 21 di kolom dan komponen sekaligus; sistem menolak yang dobel.</span>
+			</fieldset>
+			<fieldset style="border:1px solid #e2e8f0;border-radius:8px;padding:14px;display:grid;gap:12px;">
+				<legend style="font-size:14px;font-weight:600;padding:0 6px;">Kasir / Shift</legend>
+				<label style="display:grid;gap:6px;font-size:14px;">Modal Kas Awal Tetap (Rp)
+					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sb_fixed_opening_cash" value="<?php echo esc_attr( 'Rp ' . number_format( (int) ( $s['sb_fixed_opening_cash'] ?? 0 ), 0, ',', '.' ) ); ?>" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
+					<span style="color:#64748b;font-size:12px;">Modal uang di laci yang sama tiap buka shift, mis. Rp 2.000.000. Form Buka Shift akan menampilkan modal tetap ini dan totalnya terisi otomatis — kasir tinggal menghitung total isi laci dan mencocokkannya. Isi Rp 0 bila modal tidak ditetapkan (kasir mengisi sendiri).</span>
+				</label>
+			</fieldset>
 			<p style="margin:4px 0 0;"><button type="submit" class="sb-btn sb-btn-primary">Simpan Pengaturan</button></p>
 		</form>
 		<?php

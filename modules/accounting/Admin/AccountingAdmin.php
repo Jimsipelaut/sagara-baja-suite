@@ -9,6 +9,11 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Accounting\Services\PayablePaymentService;
 use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
+use SagaraBaja\Core\Helpers\SbTime;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
 
 /**
  * AccountingAdmin
@@ -229,6 +234,7 @@ class AccountingAdmin {
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="background:#fff;padding:16px;border:1px solid #ccd0d4;max-width:600px;margin-top:12px">';
 			echo '<input type="hidden" name="action" value="sb_pay_payable">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
+			echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( wp_generate_uuid4() ) . '">';
 			echo '<p><label>Tanggal:</label><br><input type="date" name="date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
 			echo '<p><label>Akun Hutang:</label><br><select name="account_code" required>';
 			foreach ( $payable_balances as $entry ) {
@@ -357,7 +363,7 @@ class AccountingAdmin {
 			wp_die( 'Akses ditolak.' );
 		}
 
-		$today = substr( current_time( 'mysql' ), 0, 10 );
+		$today = substr( SbTime::now(), 0, 10 );
 		$report = sanitize_text_field( wp_unslash( $_GET['report'] ?? 'labarugi' ) );
 		if ( ! in_array( $report, [ 'labarugi', 'neraca', 'aruskas', 'bukubesar' ], true ) ) {
 			$report = 'labarugi';
@@ -447,14 +453,14 @@ class AccountingAdmin {
 		echo '<tr><th>Total Pendapatan</th><th>' . esc_html( $this->rp( (int) $data['total_revenue'] ) ) . '</th></tr>';
 		echo '<tr><th>Harga Pokok Penjualan</th><th>' . esc_html( $this->rp( (int) $data['total_cogs'] ) ) . '</th></tr>';
 		echo '<tr><th>Laba Kotor</th><th>' . esc_html( $this->rp( (int) $data['gross_profit'] ) ) . '</th></tr>';
-		echo '<tr><th colspan="2">Beban</th></tr>';
-		if ( empty( $data['expenses'] ) ) {
-			echo '<tr><td colspan="2">Tidak ada beban pada periode ini.</td></tr>';
+		echo '<tr><th colspan="2">Beban Operasional (di luar HPP)</th></tr>';
+		if ( empty( $data['operating_expenses'] ) ) {
+			echo '<tr><td colspan="2">Tidak ada beban operasional pada periode ini.</td></tr>';
 		}
-		foreach ( $data['expenses'] as $entry ) {
+		foreach ( $data['operating_expenses'] as $entry ) {
 			echo '<tr><td>' . esc_html( $entry['account']['code'] . ' — ' . $entry['account']['name'] ) . '</td><td>' . esc_html( $this->rp( (int) $entry['amount'] ) ) . '</td></tr>';
 		}
-		echo '<tr><th>Total Beban</th><th>' . esc_html( $this->rp( (int) $data['total_expense'] ) ) . '</th></tr>';
+		echo '<tr><th>Total Beban Operasional</th><th>' . esc_html( $this->rp( (int) $data['total_operating_expense'] ) ) . '</th></tr>';
 		echo '<tr><th>Laba/Rugi Bersih</th><th>' . esc_html( $this->rp( (int) $data['net_profit'] ) ) . '</th></tr>';
 		echo '</tbody></table>';
 	}
@@ -611,6 +617,7 @@ class AccountingAdmin {
 				'source'       => sanitize_text_field( $_POST['source'] ?? '' ),
 				'description'  => sanitize_text_field( $_POST['description'] ?? '' ),
 				'created_by'   => get_current_user_id(),
+				'idempotency_key' => sanitize_text_field( $_POST['idempotency_key'] ?? '' ) ?: null,
 			] );
 			wp_redirect( admin_url( 'admin.php?page=sb-cash-bank&payable=1' ) );
 		} catch ( \Throwable $e ) {

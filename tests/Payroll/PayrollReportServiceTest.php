@@ -57,6 +57,18 @@ class PayrollReportServiceTest {
 		$this->b = $this->employees->create( [ 'name' => 'Karyawan B', 'position' => 'Driver', 'base_salary' => 2000000 ] );
 		$this->c = $this->employees->create( [ 'name' => 'Karyawan C', 'position' => 'Kenek' ] );
 
+		// SEDANG Tema 7 (0.17.35): persetujuan lembur mewajibkan
+		// absensi masuk pada tanggal lembur — semai kehadiran
+		// untuk tanggal-tanggal lembur skenario ini.
+		foreach ( [ [ $this->a, '2026-12-10' ], [ $this->b, '2026-12-15' ] ] as [ $seed_emp, $seed_date ] ) {
+			$wpdb->insert( $wpdb->prefix . 'sb_attendances', [
+				'employee_id' => $seed_emp, 'work_date' => $seed_date,
+				'check_in' => $seed_date . ' 08:00:00', 'check_out' => $seed_date . ' 17:00:00',
+				'method' => 'manual', 'notes' => null,
+				'created_at' => $seed_date . ' 08:00:00', 'updated_at' => $seed_date . ' 17:00:00',
+			] );
+		}
+
 		$this->test_empty_summary_for_unprocessed_period();
 		$this->test_setup_overtime_and_advances();
 		$this->test_summary_draft_matches_stored_items();

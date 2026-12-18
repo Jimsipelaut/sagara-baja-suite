@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Sales\Services;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Helpers\Decimal;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 
 use SagaraBaja\Core\Database\Transaction;
@@ -14,6 +15,11 @@ use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
+    exit;
+}
 
 /**
  * SaleService
@@ -260,7 +266,9 @@ class SaleService {
 					throw new \RuntimeException( 'Penerbit penjualan tidak dikenal — masuk ulang lalu coba lagi.' );
 				}
 				$shifts = $this->shifts ??= new ShiftService( $this->wpdb );
-				$open   = $shifts->getOpenShift( $actor_id, (int) $sale['warehouse_id'] );
+				// SEDANG Tema 5: kunci baris shift (FOR UPDATE) agar
+				// tutup shift bersamaan tidak mendahului publish ini.
+				$open   = $shifts->lockOpenShift( $actor_id, (int) $sale['warehouse_id'] );
 				if ( $open === null ) {
 					throw new \RuntimeException( 'Tidak ada shift terbuka untuk Anda di gudang ini. Buka shift dulu sebelum menerbitkan penjualan.' );
 				}
@@ -277,6 +285,13 @@ class SaleService {
 			}
 
 			$items = $this->getItems( $sale_id );
+			// T-13 (0.17.25): kunci saldo semua item urutan kanonis
+			// sebelum mutasi pertama — dua penjualan bersamaan
+			// dengan urutan item terbalik tidak deadlock.
+			$this->stock->lockBalancesCanonical( array_map(
+				static fn( $item ) => [ (int) $item['product_id'], (int) $sale['warehouse_id'] ],
+				$items
+			) );
 			$cogs_lines = [];
 			foreach ( $items as $item ) {
 				$deducted = $this->stock->deduct_stock(
@@ -374,9 +389,17 @@ class SaleService {
 			// kena. Komponen diskon Mitra dicatat terpisah; penjualan
 			// yang hanya berdiskon Mitra (diskon kasir 0) tidak
 			// menghasilkan entri ini.
+			// T-03 (0.17.23, audit menyeluruh Naufal): diskon PER
+			// BARIS ikut memicu audit yang sama — dulu diskon baris
+			// 100% menghasilkan penjualan Rp0 tanpa jejak audit
+			// diskon sama sekali. Kedua komponen dicatat terpisah
+			// (nominal + persen); penjualan hanya-Mitra tetap
+			// tanpa entri karena diskon Mitra bukan keputusan kasir.
 			$cashier_discount = (int) $sale['discount_amount'] - (int) ( $sale['special_discount_amount'] ?? 0 );
-			if ( $cashier_discount > 0 ) {
-				$subtotal = (int) $sale['subtotal'];
+			$line_discount    = (int) array_sum( array_column( $items, 'discount_amount' ) );
+			if ( $cashier_discount > 0 || $line_discount > 0 ) {
+				$subtotal   = (int) $sale['subtotal'];
+				$line_gross = $subtotal + $line_discount;
 				( new AuditLogger( $this->wpdb ) )->record(
 					'sale_discount',
 					'sale',
@@ -389,7 +412,8 @@ class SaleService {
 						'cashier_discount_amount' => $cashier_discount,
 						'cashier_discount_pct'    => $subtotal > 0 ? round( $cashier_discount * 100 / $subtotal, 2 ) : 0,
 						'special_discount_amount' => (int) ( $sale['special_discount_amount'] ?? 0 ),
-						'line_discount_amount'    => (int) array_sum( array_column( $items, 'discount_amount' ) ),
+						'line_discount_amount'    => $line_discount,
+						'line_discount_pct'       => $line_gross > 0 ? round( $line_discount * 100 / $line_gross, 2 ) : 0,
 						'grand_total'             => (int) $sale['grand_total'],
 					]
 				);
@@ -469,6 +493,28 @@ class SaleService {
 			$amount = (int) ( $payment['amount'] ?? 0 );
 			$method = $payment['method'] ?? 'tunai';
 			$grand_total = (int) ( $this->find( $sale_id )['grand_total'] ?? 0 );
+			// SEDANG Tema 4 (0.17.32): "transfer/QRIS otomatis lunas"
+			// dulu hanya aturan JS POS — server menerima nominal
+			// sebagian/nol sehingga piutang tersamar sebagai
+			// pembayaran transfer/QRIS. Invariant di service:
+			// pembayaran AWAL checkout dengan transfer/QRIS wajib
+			// persis grand_total (lunas penuh). Piutang yang sah
+			// tetap lewat jalur eksplisitnya: tunai sebagian
+			// (konfirmasi kasir) atau kasbon; pelunasan piutang
+			// sebagian sesudahnya tetap boleh via addPayment()
+			// (form pembayaran penjualan), tidak disentuh di sini.
+			// Penolakan di dalam transaksi = rollback total.
+			if ( ! in_array( $method, [ 'tunai', 'transfer', 'qris', 'kasbon' ], true ) ) {
+				throw new \InvalidArgumentException( "Metode bayar '{$method}' tidak dikenali." );
+			}
+			if ( $grand_total > 0 && in_array( $method, [ 'transfer', 'qris' ], true ) && $amount !== $grand_total ) {
+				throw new \InvalidArgumentException(
+					'Pembayaran ' . ( $method === 'qris' ? 'QRIS' : 'transfer' )
+					. ' di kasir wajib lunas penuh sebesar Rp ' . number_format( $grand_total, 0, ',', '.' )
+					. ' (diterima Rp ' . number_format( $amount, 0, ',', '.' ) . ').'
+					. ' Untuk piutang/tempo gunakan metode Kasbon, atau tunai sebagian dengan konfirmasi.'
+				);
+			}
 			// 0.17.11 Gel.4: kasbon POS (nominal 0) tetap DICATAT sebagai
 			// baris pembayaran sebesar grand_total — janji bayar, bukan
 			// uang masuk (aturan S1: paid_amount/status/jurnal tidak
@@ -477,8 +523,37 @@ class SaleService {
 			// jalan (DeliveryNoteService: kirim sebelum lunas hanya
 			// Kasbon/Mitra) tidak bisa mengenalinya. Batas S6 tetap
 			// berlaku di addPayment (nominal kasbon ≤ sisa tagihan).
+			if ( $method === 'kasbon' && $grand_total > 0 && $amount >= $grand_total ) {
+				// Uang muka menutup total = bukan kasbon (UI POS
+				// menolaknya juga) — arahkan ke Tunai agar uang
+				// tercatat masuk kas, bukan janji bayar.
+				throw new \InvalidArgumentException( 'Uang muka sudah menutup total belanja. Pakai cara bayar Tunai saja supaya uangnya tercatat masuk kas.' );
+			}
 			if ( $method === 'kasbon' && $amount <= 0 && $grand_total > 0 ) {
 				$this->addPayment( $sale_id, array_merge( $payment, [ 'amount' => $grand_total ] ) );
+			} elseif ( $method === 'kasbon' && $amount > 0 && $grand_total > 0 ) {
+				// B1 (uji staging 18 Des 2026): kasbon ber-uang-muka.
+				// Dulu nominal uang muka dikirim sebagai pembayaran
+				// 'kasbon' sehingga tercatat janji bayar: paid_amount
+				// tetap 0, piutang tetap penuh, uang muka tidak masuk
+				// kas. Uang muka adalah uang nyata tunai — catat
+				// sebagai pembayaran tunai (paid_amount naik, jurnal
+				// Kas masuk, piutang sisa), lalu janji kasbon hanya
+				// untuk sisanya (gerbang surat jalan tetap mengenal
+				// penjualan ini sebagai kasbon).
+				$base_key = self::normalizeIdempotencyKey( $payment['idempotency_key'] ?? null );
+				$um_key   = $base_key !== null ? substr( $base_key, 0, 60 ) . '-um' : null;
+				$kb_key   = $base_key !== null ? substr( $base_key, 0, 57 ) . '-kasbon' : null;
+				$this->addPayment( $sale_id, array_merge( $payment, [
+					'method'          => 'tunai',
+					'amount'          => $amount,
+					'notes'           => trim( (string) ( $payment['notes'] ?? '' ) . ' (Uang muka kasbon)' ),
+					'idempotency_key' => $um_key,
+				] ) );
+				$this->addPayment( $sale_id, array_merge( $payment, [
+					'amount'          => $grand_total - $amount,
+					'idempotency_key' => $kb_key,
+				] ) );
 			} elseif ( $amount > 0 && $grand_total > 0 ) {
 				// C-14: dokumen Rp0 sudah 'lunas' dari publish() — tidak
 				// ada yang dibayar; addPayment dilewati (bila dipanggil
@@ -505,11 +580,17 @@ class SaleService {
 	 */
 	public function assertOpenShift( int $cashier_user_id, int $warehouse_id, int $shift_id ): void {
 		$shifts = $this->shifts ??= new ShiftService( $this->wpdb );
-		$open = $shifts->getOpenShift( $cashier_user_id, $warehouse_id );
+		// SEDANG Tema 5 (0.17.33): baris shift dikunci FOR UPDATE
+		// di dalam transaksi checkout (pemanggil checkout() sudah
+		// Transaction::begin) — tutup shift bersamaan menunggu
+		// sampai checkout commit, atau checkout membaca status
+		// 'closed' sesudah tutup commit. Tanpa lock ini penjualan
+		// bisa tercatat di shift yang sudah ditutup.
+		$open = $shift_id > 0 ? $shifts->lockShiftById( $shift_id ) : null;
 		if ( $open === null ) {
 			throw new \RuntimeException( 'Tidak ada shift terbuka untuk kasir dan gudang ini. Buka shift dulu sebelum checkout.' );
 		}
-		if ( (int) ( $open['id'] ?? 0 ) !== $shift_id ) {
+		if ( (int) ( $open['cashier_user_id'] ?? 0 ) !== $cashier_user_id ) {
 			throw new \RuntimeException( 'Shift tidak cocok dengan shift terbuka kasir ini. Buka shift dulu sebelum checkout.' );
 		}
 		if ( (string) ( $open['status'] ?? '' ) !== 'open' ) {
@@ -742,7 +823,7 @@ class SaleService {
 			// Pembayaran kasbon tidak berjurnal — guard periode
 			// eksplisit untuk tanggal pembayaran hari ini (0.17.18).
 			if ( $this->journal !== null ) {
-				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+				$this->journal->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
 			}
 
 			// 0.17.11 (S1, S6): sisa tagihan = grand_total − paid_amount.
@@ -769,7 +850,7 @@ class SaleService {
 				$notes = trim( (string) $notes . ' (Diterima: Rp ' . number_format( $amount, 0, ',', '.' ) . ', Kembali: Rp ' . number_format( $kembali, 0, ',', '.' ) . ')' );
 			}
 
-			$payment_date = current_time( 'mysql' );
+			$payment_date = SbTime::now();
 			$ok = $this->wpdb->insert( $this->t_payments, [
 				'sale_id'      => $sale_id,
 				'payment_date' => $payment_date,
@@ -919,12 +1000,17 @@ class SaleService {
 			// termasuk dokumen Rp0 tanpa jurnal (0.17.18). Void draft
 			// tidak menyentuh stok/jurnal dan tetap boleh.
 			if ( $was_terbit && $this->journal !== null ) {
-				$this->journal->assertPeriodOpen( substr( (string) current_time( 'mysql' ), 0, 10 ) );
+				$this->journal->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
 			}
 
 			// Balik stok hanya jika sudah diterbitkan (stok sudah berkurang)
 			if ( $was_terbit ) {
 				$items = $this->getItems( $sale_id );
+				// T-13 (0.17.25): kunci kanonis sebelum balik stok.
+				$this->stock->lockBalancesCanonical( array_map(
+					static fn( $item ) => [ (int) $item['product_id'], (int) $sale['warehouse_id'] ],
+					$items
+				) );
 				foreach ( $items as $item ) {
 					$this->stock->add_stock(
 						(int) $item['product_id'],
@@ -971,7 +1057,7 @@ class SaleService {
 			// Kegagalan reversal sengaja dibiarkan meledak — pembatalan
 			// ikut rollback.
 			if ( $this->journal !== null && $was_terbit ) {
-				$reversal_date = substr( current_time( 'mysql' ), 0, 10 );
+				$reversal_date = substr( SbTime::now(), 0, 10 );
 				$sale_journal = $this->journal->findByRef( 'sale', $sale_id );
 				if ( $sale_journal !== null ) {
 					$this->journal->reverse( (int) $sale_journal['id'], $reversal_date, 'Pembatalan penjualan ' . $sale['doc_number'], $voided_by );
@@ -1094,6 +1180,10 @@ class SaleService {
 		if ( empty( $data['warehouse_id'] ) ) {
 			throw new \InvalidArgumentException( 'Gudang wajib dipilih.' );
 		}
+		// SEDANG Tema 5 (0.17.33): penjualan baru hanya di gudang
+		// yang ada + aktif (draft lama di gudang yang kini nonaktif
+		// juga tertahan di deduct_stock saat publish).
+		\SagaraBaja\Core\Helpers\WarehouseGuard::assertWarehouse( $this->wpdb, (int) $data['warehouse_id'] );
 		if ( empty( $data['cashier_user_id'] ) ) {
 			throw new \InvalidArgumentException( 'Kasir wajib diisi.' );
 		}
@@ -1164,7 +1254,9 @@ class SaleService {
 			// C-14: diskon baris tertahan di nilai baris (qty × harga) dan
 			// tidak boleh negatif — total baris mentok di 0, tidak pernah
 			// negatif dan tidak pernah menggelembungkan total.
-			$gross      = (int) round( $qty * $price );
+			// SEDANG Tema 8 (0.17.36): qty DECIMAL × harga dihitung
+			// integer berskala, bukan float biner.
+			$gross      = Decimal::qtyTimesMoney( $row['qty'] ?? 0, $price );
 			$disc       = max( 0, min( (int) ( $row['discount_amount'] ?? 0 ), $gross ) );
 			$line_total = $gross - $disc;
 			$clean[] = [
@@ -1204,11 +1296,11 @@ class SaleService {
 		if ( ! $row || (int) ( $row['is_special'] ?? 0 ) !== 1 ) {
 			return 0;
 		}
-		$pct = (float) ( $row['discount_pct'] ?? 0 );
-		if ( $pct <= 0 ) {
+		if ( Decimal::toScaled( $row['discount_pct'] ?? 0 ) <= 0 ) {
 			return 0;
 		}
-		return (int) round( $subtotal * $pct / 100 );
+		// SEDANG Tema 8 (0.17.36): persen DECIMAL dihitung berskala.
+		return Decimal::percentOf( $subtotal, $row['discount_pct'] ?? 0 );
 	}
 
 	private function insertItems( int $sale_id, array $items ): void {

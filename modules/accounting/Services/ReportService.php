@@ -9,10 +9,10 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * ReportService — laporan keuangan (Slice D akuntansi).
  *
  * SEMUA angka di sini diturunkan dari sb_journal_lines + sb_journals
- * saja — tidak ada tabel saldo atau ringkasan tersimpan. Setiap laporan
- * mengambil baris jurnal gabungan headernya sekali (fetchLines()),
- * lalu mengagregasinya di PHP per akun / per ref_type, mengikuti gaya
- * CashBankService.
+ * saja — tidak ada tabel saldo atau ringkasan tersimpan. Agregasi
+ * dilakukan di SQL (GROUP BY akun / ref_type, SEDANG Tema 8
+ * 0.17.36) — laporan tidak lagi menarik semua baris jurnal ke PHP,
+ * jadi biayanya tidak tumbuh sebanding jumlah jurnal.
  *
  * Konvensi tanda (saldo mentah akun = Σdebit − Σcredit):
  * - Akun normal-debit (asset, expense): jumlah laporan = saldo mentah.
@@ -62,7 +62,12 @@ class ReportService {
 	public function incomeStatement( string $from, string $to ): array {
 		$from = substr( $from, 0, 10 );
 		$to   = substr( $to, 0, 10 );
-		$agg  = $this->aggregateByAccount( $from, $to );
+		// T-05 (0.17.24): jurnal penutup (period_close) dikecualikan
+		// — jurnal itu menolkan akun pendapatan/beban ke Laba
+		// Ditahan pada tanggal period_end, jadi laba rugi periode
+		// yang sudah ditutup tampil nol bila ikut teragregasi.
+		// Neraca tetap memasukkannya (labanya sudah di ekuitas).
+		$agg  = $this->aggregateByAccount( $from, $to, [ 'period_close' ] );
 
 		$revenues       = [];
 		$total_revenue  = 0;
@@ -93,16 +98,30 @@ class ReportService {
 			$total_cogs = $agg[ (int) $cogs_account['id'] ] ?? 0;
 		}
 
+		// B7 (uji staging 18 Des 2026): penyajian lama menampilkan
+		// HPP dua kali — sekali dikurangkan ke laba kotor, lalu
+		// muncul lagi di daftar Beban + Total Beban — sehingga
+		// pembaca mengurangkannya dua kali. Beban operasional =
+		// semua beban SELAIN HPP; laba bersih = laba kotor − beban
+		// operasional (sama persis dengan pendapatan − total beban).
+		$operating_expenses = array_values( array_filter(
+			$expenses,
+			static fn( array $e ): bool => (string) ( $e['account']['code'] ?? '' ) !== '5101'
+		) );
+		$total_operating_expense = $total_expense - $total_cogs;
+
 		return [
-			'from'          => $from,
-			'to'            => $to,
-			'revenues'      => $revenues,
-			'total_revenue' => $total_revenue,
-			'total_cogs'    => $total_cogs,
-			'gross_profit'  => $total_revenue - $total_cogs,
-			'expenses'      => $expenses,
-			'total_expense' => $total_expense,
-			'net_profit'    => $total_revenue - $total_expense,
+			'from'                    => $from,
+			'to'                      => $to,
+			'revenues'                => $revenues,
+			'total_revenue'           => $total_revenue,
+			'total_cogs'              => $total_cogs,
+			'gross_profit'            => $total_revenue - $total_cogs,
+			'expenses'                => $expenses,
+			'total_expense'           => $total_expense,
+			'operating_expenses'      => $operating_expenses,
+			'total_operating_expense' => $total_operating_expense,
+			'net_profit'              => $total_revenue - $total_expense,
 		];
 	}
 
@@ -214,19 +233,29 @@ class ReportService {
 		$groups    = [];
 		$total_in  = 0;
 		$total_out = 0;
-		foreach ( $this->fetchLines( $from, $to ) as $row ) {
-			if ( ! isset( $cash_ids[ (int) $row['account_id'] ] ) ) {
-				continue;
+		// SEDANG Tema 8 (0.17.36): agregasi per ref_type di SQL,
+		// hanya baris Kas/Bank — bukan semua baris jurnal ke PHP.
+		if ( $cash_ids !== [] ) {
+			$ids_sql = implode( ',', array_map( 'intval', array_keys( $cash_ids ) ) );
+			$rows    = (array) $this->wpdb->get_results(
+				$this->wpdb->prepare(
+					"SELECT j.ref_type AS ref_type, COALESCE(SUM(l.debit), 0) AS inflow, COALESCE(SUM(l.credit), 0) AS outflow "
+					. "FROM {$this->t_lines} l INNER JOIN {$this->t_journals} j ON j.id = l.journal_id "
+					. "WHERE l.account_id IN ({$ids_sql}) AND j.journal_date >= %s AND j.journal_date <= %s "
+					. "GROUP BY j.ref_type",
+					$from,
+					$to
+				),
+				ARRAY_A
+			);
+			foreach ( $rows as $row ) {
+				$ref_type = (string) $row['ref_type'];
+				$inflow   = (int) $row['inflow'];
+				$outflow  = (int) $row['outflow'];
+				$groups[ $ref_type ] = [ 'ref_type' => $ref_type, 'inflow' => $inflow, 'outflow' => $outflow, 'net' => $inflow - $outflow ];
+				$total_in  += $inflow;
+				$total_out += $outflow;
 			}
-			$ref_type = (string) $row['ref_type'];
-			if ( ! isset( $groups[ $ref_type ] ) ) {
-				$groups[ $ref_type ] = [ 'ref_type' => $ref_type, 'inflow' => 0, 'outflow' => 0, 'net' => 0 ];
-			}
-			$groups[ $ref_type ]['inflow']  += (int) $row['debit'];
-			$groups[ $ref_type ]['outflow'] += (int) $row['credit'];
-			$groups[ $ref_type ]['net']      = $groups[ $ref_type ]['inflow'] - $groups[ $ref_type ]['outflow'];
-			$total_in  += (int) $row['debit'];
-			$total_out += (int) $row['credit'];
 		}
 		ksort( $groups, SORT_STRING );
 
@@ -259,16 +288,16 @@ class ReportService {
 	// ── Helper Privat ────────────────────────────────────────────────────────
 
 	/**
-	 * Ambil baris jurnal gabungan headernya pada rentang tanggal jurnal
-	 * inklusif ($from/$to null = tanpa batas sisi itu), urut kronologis.
+	 * Saldo mentah (Σdebit − Σcredit) per account_id, diagregasi
+	 * di SQL (GROUP BY) — SEDANG Tema 8 (0.17.36).
 	 *
-	 * @return array<int, array>
+	 * @param string[] $exclude_ref_types ref_type jurnal yang
+	 *                                    dikecualikan dari agregasi.
+	 * @return array<int, int> account_id => saldo mentah
 	 */
-	private function fetchLines( ?string $from, ?string $to ): array {
-		$sql = "SELECT l.id AS line_id, l.journal_id AS journal_id, l.account_id AS account_id, "
-			. "l.debit AS debit, l.credit AS credit, "
-			. "j.journal_date AS journal_date, j.journal_no AS journal_no, "
-			. "j.description AS description, j.ref_type AS ref_type, j.ref_id AS ref_id "
+	private function aggregateByAccount( ?string $from, ?string $to, array $exclude_ref_types = [] ): array {
+		$sql = "SELECT l.account_id AS account_id, "
+			. "COALESCE(SUM(l.debit), 0) - COALESCE(SUM(l.credit), 0) AS balance "
 			. "FROM {$this->t_lines} l "
 			. "INNER JOIN {$this->t_journals} j ON j.id = l.journal_id "
 			. "WHERE 1 = 1";
@@ -281,25 +310,21 @@ class ReportService {
 			$sql   .= " AND j.journal_date <= %s";
 			$args[] = substr( $to, 0, 10 );
 		}
-		$sql .= " ORDER BY j.journal_date ASC, j.id ASC, l.id ASC";
+		foreach ( $exclude_ref_types as $ref_type ) {
+			$sql   .= " AND j.ref_type <> %s";
+			$args[] = (string) $ref_type;
+		}
+		$sql .= " GROUP BY l.account_id";
 
-		return (array) $this->wpdb->get_results(
+		$agg = [];
+		$rows = (array) $this->wpdb->get_results(
 			$this->wpdb->prepare( $sql, ...$args ),
 			ARRAY_A
 		);
-	}
-
-	/**
-	 * Saldo mentah (Σdebit − Σcredit) per account_id dari fetch gabungan.
-	 *
-	 * @return array<int, int> account_id => saldo mentah
-	 */
-	private function aggregateByAccount( ?string $from, ?string $to ): array {
-		$agg = [];
-		foreach ( $this->fetchLines( $from, $to ) as $row ) {
-			$account_id = (int) $row['account_id'];
-			$agg[ $account_id ] = ( $agg[ $account_id ] ?? 0 ) + (int) $row['debit'] - (int) $row['credit'];
+		foreach ( $rows as $row ) {
+			$agg[ (int) $row['account_id'] ] = (int) $row['balance'];
 		}
 		return $agg;
 	}
+
 }

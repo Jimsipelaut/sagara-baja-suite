@@ -13,6 +13,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -141,7 +142,7 @@ class SupplierPaymentService {
 
 		$payment_date = $payment['payment_date'] ?? '';
 		if ( trim( (string) $payment_date ) === '' ) {
-			$payment_date = current_time( 'mysql' );
+			$payment_date = SbTime::now();
 		}
 		// 0.17.21 (RENDAH audit 8 Des 2026): tanggal pembayaran
 		// harus valid dan tidak di masa depan — jurnal pembayaran
@@ -271,7 +272,8 @@ class SupplierPaymentService {
 				[ 'payment_number' => $payment_no, 'amount' => $amount, 'method' => $method, 'paid_amount' => $new_paid, 'outstanding' => $new_outstanding, 'status' => $status ]
 			);
 
-			ChangeLog::note( 'purchasing', 'Pembayaran hutang ' . MoneyFormat::rupiah( $amount ) . " untuk PO {$po['doc_number']} ({$payment_no})" . ( $new_outstanding === 0 ? ' — PO LUNAS.' : ' — sisa hutang ' . MoneyFormat::rupiah( $new_outstanding ) . '.' ) );
+			// 0.17.45: tanpa nominal di modul purchasing (terlihat Gudang); nominal tetap ada di catatan accounting.
+			ChangeLog::note( 'purchasing', "Pembayaran hutang untuk PO {$po['doc_number']} ({$payment_no})" . ( $new_outstanding === 0 ? ' — PO LUNAS.' : ' — masih ada sisa hutang.' ) );
 			ChangeLog::note( 'accounting', "Pembayaran hutang {$payment_no} sebesar " . MoneyFormat::rupiah( $amount ) . " dicatat untuk PO {$po['doc_number']}." );
 			DataVersion::bump( 'purchasing', 'accounting' );
 			Transaction::commit( $this->wpdb );
