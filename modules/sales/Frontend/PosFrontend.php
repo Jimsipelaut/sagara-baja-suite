@@ -259,8 +259,8 @@ class PosFrontend {
 			</div>
 		</div>
 
-		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css' ); ?>">
-		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js' ); ?>"></script>
+		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css?ver=' . SB_VERSION ); ?>">
+		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js?ver=' . SB_VERSION ); ?>"></script>
 
 		<script>
 		// 0.17.44: peringatan selisih terhadap modal kas tetap
@@ -638,13 +638,10 @@ class PosFrontend {
 			</div>
 		</div>
 
-		<!-- Struk Iframe untuk Silent Print -->
-		<iframe id="receipt-frame" style="display:none;width:0;height:0;"></iframe>
-
 		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-confirm.css' ); ?>">
 		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-confirm.js' ); ?>"></script>
-		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css' ); ?>">
-		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js' ); ?>"></script>
+		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css?ver=' . SB_VERSION ); ?>">
+		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-notify.js?ver=' . SB_VERSION ); ?>"></script>
 
 		<?php echo MoneyFormat::script(); ?>
 
@@ -1298,11 +1295,20 @@ class PosFrontend {
 						renderCart();
 					};
 					resetAfterSale();
-					printReceipt(res.data.sale_id);
+					// B3 lanjutan (uji ulang staging 0.17.49): JANGAN
+					// cetak otomatis lewat iframe tersembunyi —
+					// print() iframe memanggil pratinjau cetak modal
+					// Chrome yang memblokir halaman: dialog sukses
+					// terlihat tapi OK/Enter tidak sampai, nota tidak
+					// tampil, kasir harus muat ulang. Nota dibuka dari
+					// tombol Cetak Nota di dialog (gestur pengguna,
+					// tab baru berisi nota + tombol cetaknya).
 					if (window.SbNotify && window.SbNotify.show) {
 						window.SbNotify.show('Transaksi berhasil diterbitkan.', {
 							variant: 'success',
 							title: 'Transaksi Berhasil Terbit',
+							printUrl: ajaxUrl + '?action=sb_pos_print&id=' + res.data.sale_id + '&_nonce=' + checkoutNonce,
+							printLabel: '🖨 Cetak Nota',
 							lines: [
 								'No. Dokumen: ' + res.data.doc_number,
 								'Total: Rp ' + Number(res.data.grand_total).toLocaleString('id-ID')
@@ -1320,15 +1326,6 @@ class PosFrontend {
 			});
 		}
 
-		function printReceipt(saleId) {
-			const frame = document.getElementById('receipt-frame');
-			const url = ajaxUrl + '?action=sb_pos_print&id=' + saleId + '&_nonce=' + checkoutNonce;
-			frame.src = url;
-			frame.onload = function() {
-				frame.contentWindow.focus();
-				frame.contentWindow.print();
-			};
-		}
 
 		// ── Modal Tutup Shift ────────────────────────────────────────────────
 		function openCloseShiftModal() {

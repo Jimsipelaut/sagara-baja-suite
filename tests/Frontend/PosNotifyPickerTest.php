@@ -58,13 +58,17 @@ class PosNotifyPickerTest {
     private function test_checkout_prints_before_notify(): void {
         $pos = (string) file_get_contents( SB_PLUGIN_DIR . 'modules/sales/Frontend/PosFrontend.php' );
         $start = strpos( $pos, 'function proceedSale' );
-        $end   = strpos( $pos, 'function printReceipt', (int) $start );
-        assert( $start !== false && $end !== false, 'PosFrontend.php harus punya proceedSale dan printReceipt.' );
-        $body = substr( $pos, (int) $start, (int) $end - (int) $start );
-        $print_at  = strpos( $body, 'printReceipt(' );
-        $notify_at = strpos( $body, 'SbNotify.show' );
-        assert( $print_at !== false && $notify_at !== false, 'Checkout sukses harus memanggil printReceipt dan SbNotify.' );
-        assert( $print_at < $notify_at, 'Checkout harus memanggil printReceipt() SEBELUM SbNotify.show() agar modal tidak memblokir dialog cetak.' );
+        assert( $start !== false, 'PosFrontend.php harus punya proceedSale.' );
+        $body = substr( $pos, (int) $start, 6000 );
+        // B3 lanjutan (0.17.50): cetak otomatis iframe tersembunyi
+        // DIHAPUS — print() iframe memanggil pratinjau cetak modal
+        // Chrome yang memblokir halaman (dialog sukses terlihat tapi
+        // OK/Enter tidak sampai, nota tidak tampil). Nota dibuka dari
+        // tombol Cetak Nota di dialog (printUrl, tab baru, gestur klik).
+        assert( ! str_contains( $pos, 'printReceipt' ), 'Cetak otomatis iframe tidak boleh kembali.' );
+        assert( ! str_contains( $pos, 'receipt-frame' ), 'Iframe struk tersembunyi tidak boleh kembali.' );
+        assert( str_contains( $body, 'printUrl:' ), 'Dialog sukses harus membawa printUrl nota.' );
+        assert( str_contains( $body, 'SbNotify.show' ), 'Checkout sukses harus menampilkan dialog SbNotify.' );
         // B3 (0.17.48): keranjang dibersihkan langsung saat sukses,
         // tidak menunggu OK dialog (dialog macet = keranjang tertinggal).
         assert( str_contains( $body, 'resetAfterSale();' ), 'Reset keranjang harus langsung saat checkout sukses.' );

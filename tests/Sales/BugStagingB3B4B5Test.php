@@ -24,6 +24,8 @@ class BugStagingB3B4B5Test {
 	public function run(): void {
 		$this->test_b3_reset_keranjang_langsung();
 		echo "  [PASS] test_b3_reset_keranjang_langsung\n";
+		$this->test_b3_dialog_ok_dan_cetak_nota();
+		echo "  [PASS] test_b3_dialog_ok_dan_cetak_nota\n";
 		$this->test_b4_bagian_void_selalu_terlihat();
 		echo "  [PASS] test_b4_bagian_void_selalu_terlihat\n";
 		$this->test_b5_selisih_kas_shift();
@@ -32,11 +34,37 @@ class BugStagingB3B4B5Test {
 
 	private function test_b3_reset_keranjang_langsung(): void {
 		$pos = (string) file_get_contents( __DIR__ . '/../../modules/sales/Frontend/PosFrontend.php' );
-		$reset_pos = strpos( $pos, 'resetAfterSale();' );
-		$print_pos = strpos( $pos, 'printReceipt(res.data.sale_id);' );
-		assert( $reset_pos !== false && $print_pos !== false, 'B3: reset + cetak nota ada di alur sukses POS.' );
-		assert( $reset_pos < $print_pos, 'B3: keranjang dibersihkan sebelum cetak/dialog, bukan menunggu OK.' );
+		$reset_pos  = strpos( $pos, 'resetAfterSale();' );
+		$dialog_pos = strpos( $pos, "title: 'Transaksi Berhasil Terbit'" );
+		assert( $reset_pos !== false && $dialog_pos !== false, 'B3: reset + dialog sukses ada di alur sukses POS.' );
+		assert( $reset_pos < $dialog_pos, 'B3: keranjang dibersihkan sebelum dialog, bukan menunggu OK.' );
 		assert( ! str_contains( $pos, '}).then(resetAfterSale);' ), 'B3: reset tidak lagi menunggu OK dialog sukses.' );
+	}
+
+	/**
+	 * B3 lanjutan (uji ulang staging 0.17.49): dialog sukses tidak
+	 * tertutup OK/Enter dan nota tidak tampil. Akar: cetak otomatis
+	 * print() iframe tersembunyi memanggil pratinjau cetak modal
+	 * Chrome yang memblokir halaman. Perbaikan: tanpa iframe/print
+	 * otomatis; tombol Cetak Nota di dialog membuka nota tab baru
+	 * dari gestur pengguna; OK/Enter/Escape/klik latar selalu
+	 * menutup (delegasi overlay); aset notify ber-?ver= anti cache.
+	 */
+	private function test_b3_dialog_ok_dan_cetak_nota(): void {
+		$pos    = (string) file_get_contents( __DIR__ . '/../../modules/sales/Frontend/PosFrontend.php' );
+		$notify = (string) file_get_contents( __DIR__ . '/../../assets/js/sb-notify.js' );
+
+		assert( ! str_contains( $pos, 'receipt-frame' ), 'B3: iframe struk tersembunyi dihapus.' );
+		assert( ! str_contains( $pos, 'printReceipt' ), 'B3: cetak otomatis iframe dihapus dari alur sukses.' );
+		assert( ! str_contains( $pos, 'contentWindow.print' ), 'B3: tidak ada print() iframe yang memblokir halaman.' );
+		assert( str_contains( $pos, 'printUrl:' ) && str_contains( $pos, 'action=sb_pos_print' ), 'B3: dialog sukses membawa URL nota untuk tombol Cetak Nota.' );
+		assert( str_contains( $pos, "sb-notify.js?ver=' . SB_VERSION" ), 'B3: aset sb-notify ber-versi anti cache basi.' );
+
+		assert( str_contains( $notify, 'sb-notify-print' ), 'B3: dialog punya tombol Cetak Nota.' );
+		assert( str_contains( $notify, "window.open(printUrl, '_blank')" ), 'B3: Cetak Nota membuka nota tab baru dari gestur klik.' );
+		assert( str_contains( $notify, "closest('.sb-notify-ok')" ), 'B3: OK menutup lewat delegasi overlay.' );
+		assert( str_contains( $notify, "e.key === 'Enter'" ), 'B3: Enter menutup dialog.' );
+		assert( str_contains( $notify, "overlay.style.display = 'none'" ), 'B3: tutup dialog menyembunyikan overlay secara eksplisit.' );
 	}
 
 	private function test_b4_bagian_void_selalu_terlihat(): void {

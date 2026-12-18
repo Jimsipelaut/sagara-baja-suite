@@ -2,12 +2,13 @@
 
 Terakhir diperbarui: 2026-12-18
 
-**Status terkini:** versi **0.17.49** di `develop` (suite **920 tes lulus, exit 0**).
+**Status terkini:** versi **0.17.50** di `develop` (suite **921 tes lulus, exit 0**).
 `main`/`dev` masih 0.17.22 — merge menunggu user pull + uji Laragon + persetujuan.
-Staging (staging.sagarabaja.com, data dummy) dan live (sagarabaja.com, company profile
-publik + aplikasi login-only) terpasang plugin 0.17.46; 0.17.47–0.17.49 belum dipasang
-di keduanya (staging dulu, live sesudah persetujuan user). Audit Naufal tuntas
-(18 TINGGI + 61 SEDANG + 50 RENDAH); bug uji staging B1–B8 selesai 0.17.47–0.17.49.
+Staging (staging.sagarabaja.com, data dummy) terpasang 0.17.49 dan sudah diuji ulang;
+live (sagarabaja.com, company profile publik + aplikasi login-only) masih 0.17.46.
+0.17.50 (sisa bug B3 dialog POS) belum dipasang — staging dulu, live sesudah
+persetujuan user. Audit Naufal tuntas (18 TINGGI + 61 SEDANG + 50 RENDAH);
+bug uji staging B1–B8 selesai 0.17.47–0.17.49, sisa B3 selesai 0.17.50.
 Menunggu Owner/user: akun Owner Ramdan + data karyawan/vendor asli, ganti kata sandi
 akun uji staging, warna ketebalan 1,5/3/4 mm, surat pre order, kalender hari kerja,
 kasbon karyawan lama, UAT/pelatihan/parallel run/go-live, panduan pengguna diperbarui
@@ -24,7 +25,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 |---|---|
 | SRS v0.1 | Selesai (draft); pertanyaan terbuka yang tersisa ada di §4 (sebagian sudah terjawab dan ditandai di sana) |
 | Desain arsitektur gabungan | Selesai dan sudah terwujud di kode (plugin modular `wp_sb_*`, halaman front-end pola E-Knowledge) |
-| Kode | **0.17.49** di `develop` (suite 920); `main`/`dev` 0.17.22 menunggu merge persetujuan user. Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
+| Kode | **0.17.50** di `develop` (suite 921); `main`/`dev` 0.17.22 menunggu merge persetujuan user. Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
 | Klien: jawaban pertanyaan terbuka | Sebagian terjawab (ditandai di §4); yang masih menunggu Owner/user: data 6 vendor, surat pre order, warna ketebalan 1,5/3/4 mm, kalender hari kerja, kasbon karyawan lama, koreksi form 6 karyawan, skema gaji/BPJS/PPh 21 final, hosting/go-live |
 | Permintaan baru 2026-11-30 | 9 butir disebar ke Sprint 0–7 (lihat §2). Sudah dikerjakan antara lain: jatuh tempo piutang 14 hari, kategori warna ketebalan, surat jalan, edit harga kasir khusus Super Admin, tanda tangan nama pelaku (0.17.8), diskon pelanggan Mitra/manual (semua 0%, kasir tanya Owner lalu input manual). Masih terbuka: surat pre order, data 6 vendor, ikon dashboard per peran, koreksi form 6 karyawan (data asli hanya via admin, tidak di repo) — centang/angka tracker dipertahankan apa adanya menunggu keputusan, lihat catatan di butir terkait §2 |
 
@@ -278,6 +279,10 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 
 ### 0.17.49-bug-staging-b6-b8 (2026-12-18)
 - B6: helper `SbTime` — semua cap waktu bisnis zona pengaturan plugin (Asia/Jakarta), bukan zona WordPress (staging UTC membuat jam mundur 7 jam). B8: karyawan nonaktif dikeluarkan dari draf penggajian. Suite 920; tanpa migrasi/capability.
+
+### 0.17.50-bug-staging-b3-dialog (2026-12-18)
+
+0.17.50 sisa bug B3 dari uji ulang staging 0.17.49: dialog Transaksi Berhasil tidak tertutup OK/Enter dan nota tidak tampil — akar masalah cetak otomatis print() iframe tersembunyi memanggil pratinjau cetak modal Chrome yang memblokir halaman. Iframe + cetak otomatis dihapus; dialog sukses kini punya tombol Cetak Nota yang membuka nota di tab baru dari gestur klik kasir, OK/Enter/Escape/klik latar selalu menutup dialog (delegasi overlay), aset sb-notify ber-?ver= anti cache basi. Suite 921 VM; tanpa migrasi/capability baru.
 
 ### 0.17.48-bug-staging-b3-b4-b5 (2026-12-18)
 - B3: keranjang POS dibersihkan langsung saat sukses + nota cetak otomatis. B4: bagian Void Penjualan selalu terlihat di detail (lunas dijelaskan koreksinya nota retur). B5: ringkasan/selisih kas tutup shift + Riwayat Shift wp-admin + jurnal selisih Kas vs Beban Operasional. Suite 917; tanpa migrasi/capability.
