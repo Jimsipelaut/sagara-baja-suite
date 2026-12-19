@@ -1,14 +1,15 @@
 # PROGRESS
 
-Terakhir diperbarui: 2026-12-18
+Terakhir diperbarui: 2026-12-19
 
-**Status terkini:** versi **0.17.50** di `develop` (suite **921 tes lulus, exit 0**).
-`main`/`dev` masih 0.17.22 — merge menunggu user pull + uji Laragon + persetujuan.
+**Status terkini:** versi **0.17.51** di `dev`/`develop`/`main` (suite **928 tes lulus, exit 0**;
+merge tiga branch atas perintah user 19 Des 2026).
 Staging (staging.sagarabaja.com, data dummy) terpasang 0.17.49 dan sudah diuji ulang;
 live (sagarabaja.com, company profile publik + aplikasi login-only) masih 0.17.46.
-0.17.50 (sisa bug B3 dialog POS) belum dipasang — staging dulu, live sesudah
-persetujuan user. Audit Naufal tuntas (18 TINGGI + 61 SEDANG + 50 RENDAH);
-bug uji staging B1–B8 selesai 0.17.47–0.17.49, sisa B3 selesai 0.17.50.
+0.17.51 belum dipasang — staging dulu, live sesudah persetujuan user.
+Audit Naufal tuntas (18 TINGGI + 61 SEDANG + 50 RENDAH);
+bug uji staging B1–B8 selesai 0.17.47–0.17.50; 0.17.51 membenarkan nama Penerima
+surat jalan/invoice/nota, dropdown Akun Login form karyawan, dan halaman error simpan karyawan.
 Menunggu Owner/user: akun Owner Ramdan + data karyawan/vendor asli, ganti kata sandi
 akun uji staging, warna ketebalan 1,5/3/4 mm, surat pre order, kalender hari kerja,
 kasbon karyawan lama, UAT/pelatihan/parallel run/go-live, panduan pengguna diperbarui
@@ -25,7 +26,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 |---|---|
 | SRS v0.1 | Selesai (draft); pertanyaan terbuka yang tersisa ada di §4 (sebagian sudah terjawab dan ditandai di sana) |
 | Desain arsitektur gabungan | Selesai dan sudah terwujud di kode (plugin modular `wp_sb_*`, halaman front-end pola E-Knowledge) |
-| Kode | **0.17.50** di `develop` (suite 921); `main`/`dev` 0.17.22 menunggu merge persetujuan user. Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
+| Kode | **0.17.51** di `dev`/`develop`/`main` (suite 928 VM; merge perintah user 19 Des 2026). Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
 | Klien: jawaban pertanyaan terbuka | Sebagian terjawab (ditandai di §4); yang masih menunggu Owner/user: data 6 vendor, surat pre order, warna ketebalan 1,5/3/4 mm, kalender hari kerja, kasbon karyawan lama, koreksi form 6 karyawan, skema gaji/BPJS/PPh 21 final, hosting/go-live |
 | Permintaan baru 2026-11-30 | 9 butir disebar ke Sprint 0–7 (lihat §2). Sudah dikerjakan antara lain: jatuh tempo piutang 14 hari, kategori warna ketebalan, surat jalan, edit harga kasir khusus Super Admin, tanda tangan nama pelaku (0.17.8), diskon pelanggan Mitra/manual (semua 0%, kasir tanya Owner lalu input manual). Masih terbuka: surat pre order, data 6 vendor, ikon dashboard per peran, koreksi form 6 karyawan (data asli hanya via admin, tidak di repo) — centang/angka tracker dipertahankan apa adanya menunggu keputusan, lihat catatan di butir terkait §2 |
 
@@ -276,6 +277,10 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 | Draft PO bersamaan deadlock — **DIPERBAIKI 14 Des 2026 (0.17.22)** | Dua user menyimpan draft PO pada detik yang sama (kunci idempotensi berbeda): hanya 1 yang berhasil, sisanya kena "Gagal mencatat kunci idempotensi" dan harus mengulang; data tidak rusak (tidak ada PO dobel/jurnal/stok salah). Temuan uji multi-user 13 Des 2026 (4 user, 108 request/46 detik, 104 berhasil, integritas sempurna) | Akar masalah terbukti gap/next-key lock dari `SELECT ... FOR UPDATE` pendahuluan di `IdempotencyRegistry::claim`; klaim kini upsert atomik bersentinel `result_id` (NULL klaim baru, 0 belum selesai ditolak, > 0 replay). Bukti MariaDB 4 proses: pola lama 20/20 hanya 1/4 sukses, pola baru 20/20 4/4 sukses kunci berbeda maupun sama; 6 tes regresi baru, suite VM 825 lulus exit 0. Berlaku juga untuk penerimaan barang, transfer stok, penyesuaian stok, dan biaya operasional. Sisa verifikasi: tes Laragon 825 + cek manual draft PO bersamaan oleh user. Risiko ini ditutup |
 
 ## 6. Changelog
+
+### 0.17.51-nama-penerima-akun-login (2026-12-19)
+
+0.17.51 temuan cek manual user 19 Des 2026 sesudah pull + tes Laragon lolos: (1) blok Penerima surat jalan kini terisi nama penerima SJ, bila kosong nama pelanggan pemesan; blok Penerima invoice resmi + nota terisi nama pelanggan pemesan — sebelumnya garis kosong tetap di ketiga cetakan padahal nama sudah tersedia di fungsi cetak. Tanpa nama nyata tetap garis kosong. Hormat Kami tidak berubah: surat jalan pembuat SJ (kasir/admin penerbit; Marketing tidak bisa menerbitkan SJ), invoice kasir pemilik shift. Nota retur sengaja tidak diubah atas keputusan user. (2) Dropdown Akun Login form karyawan hanya menawarkan pemegang peran sb_employee, padahal akun operasional tidak pernah diberi peran itu — dropdown selalu kosong, akun Kasir/Admin tidak bisa ditautkan ke data karyawan, dan nama tanda tangan jatuh ke label jabatan "( Kasir )". Kini menawarkan semua pemegang peran Sagara (Roles::linkable_role_keys: assignable + SB Karyawan) kecuali akun yang sudah tertaut ke karyawan lain; akun yang sedang tertaut tetap tampil; label opsi "Nama - Peran, Peran" tanpa username/tanda kurung (keputusan user). (3) Error validasi simpan karyawan (mis. NIK dobel) sebelumnya menggambar ulang form langsung dari handler admin-post.php sehingga tampil polos tanpa kerangka wp-admin; kini pesan + isian disimpan ke transient per pengguna admin lalu redirect kembali ke form (action=new/edit) di dalam wp-admin, isian utuh, error tampil sekali. Suite 928 VM (7 tes baru: penerima SJ/invoice/nota, dropdown peran operasional + pengecualian tertaut, format label, transient error form; 1 tes lama PositionsTest disesuaikan ke perilaku redirect-baru); tanpa migrasi/capability baru. Verifikasi Laragon user menyusul sesudah pull.
 
 ### 0.17.49-bug-staging-b6-b8 (2026-12-18)
 - B6: helper `SbTime` — semua cap waktu bisnis zona pengaturan plugin (Asia/Jakarta), bukan zona WordPress (staging UTC membuat jam mundur 7 jam). B8: karyawan nonaktif dikeluarkan dari draf penggajian. Suite 920; tanpa migrasi/capability.

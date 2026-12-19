@@ -195,6 +195,26 @@ if ( ! function_exists( 'get_users' ) ) {
     }
 }
 
+// Mock transient (0.17.51 — error form karyawan): array-backed,
+// sekali pakai dibaca lewat delete_transient oleh pemanggil.
+if ( ! function_exists( 'set_transient' ) ) {
+    function set_transient( $key, $value, $expiration = 0 ) {
+        $GLOBALS['_mock_transients'][ (string) $key ] = $value;
+        return true;
+    }
+}
+if ( ! function_exists( 'get_transient' ) ) {
+    function get_transient( $key ) {
+        return $GLOBALS['_mock_transients'][ (string) $key ] ?? false;
+    }
+}
+if ( ! function_exists( 'delete_transient' ) ) {
+    function delete_transient( $key ) {
+        unset( $GLOBALS['_mock_transients'][ (string) $key ] );
+        return true;
+    }
+}
+
 // Mock WP_User (0.17.7 — Grup 2, UserRolesAdmin): peran dibaca dari
 // registry $GLOBALS['_mock_users'] yang sama seperti get_userdata /
 // get_users, dan setiap perubahan peran ditulis kembali ke sana

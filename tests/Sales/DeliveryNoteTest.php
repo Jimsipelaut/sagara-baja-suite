@@ -279,7 +279,8 @@ class DeliveryNotePrintServiceTest {
 		assert( str_contains( $html, 'PENGAMBILAN BARANG' ), 'Keterangan harus tampil.' );
 		assert( str_contains( $html, 'Penerima' ) && str_contains( $html, 'Driver' ) && str_contains( $html, 'Hormat Kami' ) && ! str_contains( $html, 'Gudang' ), 'Tanda tangan harus 3 pihak: Penerima, Driver, Hormat Kami (tanpa Gudang).' );
 		assert( str_contains( $html, '( Aziz )' ), 'Nama terang driver harus tercetak di blok Driver.' );
-		assert( substr_count( $html, '____________________' ) === 1, 'Hanya blok Penerima yang garis kosong bila driver + penerbit terisi.' );
+		assert( str_contains( $html, '( Toko Berkah )' ), 'Blok Penerima harus memuat nama pelanggan pemesan bila isian penerima SJ kosong (0.17.51).' );
+		assert( substr_count( $html, '____________________' ) === 0, 'Tidak ada garis kosong bila penerima + driver + penerbit terisi.' );
 		assert( str_contains( $html, '( Dita )' ), 'Nama terang penerbit harus tercetak di Hormat Kami.' );
 		assert( ! str_contains( $html, '<img' ), 'Tanpa pengaturan logo, kop tidak boleh memuat gambar.' );
 		echo "  [PASS] test_render_delivery_note_blocks\n";
@@ -304,6 +305,7 @@ class DeliveryNotePrintServiceTest {
 		$this->test_two_notes_keep_their_own_drivers();
 		$this->test_signature_driver_blank_without_driver();
 		$this->test_signature_driver_label_when_employee_missing();
+		$this->test_signature_recipient_name();
 	}
 
 	private function seedDriver( int $id, string $name ): void {
@@ -459,7 +461,7 @@ class DeliveryNotePrintServiceTest {
 		$note['vehicle_no']         = 'B 1234 CD';
 		$html = $this->renderNote( $note );
 		assert( str_contains( $html, 'Driver,' ), 'Blok tengah harus berlabel Driver meski tanpa driver.' );
-		assert( substr_count( $html, '____________________' ) === 2, 'Tanpa driver, blok Penerima + Driver sama-sama garis kosong.' );
+		assert( substr_count( $html, '____________________' ) === 1, 'Tanpa driver, hanya blok Driver yang garis kosong; Penerima terisi nama pelanggan.' );
 		assert( str_contains( $html, 'No. Kendaraan: B 1234 CD' ) && ! str_contains( $html, 'Driver: ' ), 'Kotak kendaraan tanpa driver tidak boleh memuat nama driver.' );
 		echo "  [PASS] test_signature_driver_blank_without_driver\n";
 	}
@@ -471,5 +473,21 @@ class DeliveryNotePrintServiceTest {
 		$html = $this->renderNote( $note );
 		assert( str_contains( $html, '( Driver )' ), 'Karyawan driver hilang: blok Driver harus tampil label jabatan "Driver".' );
 		echo "  [PASS] test_signature_driver_label_when_employee_missing\n";
+	}
+
+	private function test_signature_recipient_name(): void {
+		$f = $this->noteFixtures();
+
+		// Isian penerima SJ menang atas nama pelanggan pemesan.
+		$note = $f['note'];
+		$note['recipient_name'] = 'Pak Haji Umar';
+		$html = ( new DeliveryNotePrintService() )->render( $note, $f['sale'], $f['items'], $f['store'], $f['customer'], 'Dita' );
+		assert( str_contains( $html, '( Pak Haji Umar )' ), 'Blok Penerima harus memuat isian penerima SJ bila terisi.' );
+		assert( ! str_contains( $html, '( Toko Berkah )' ), 'Nama pelanggan tidak boleh menggantikan isian penerima SJ di blok Penerima.' );
+
+		// Tanpa isian penerima dan tanpa pelanggan: garis kosong.
+		$html_umum = ( new DeliveryNotePrintService() )->render( $f['note'], $f['sale'], $f['items'], $f['store'], null, 'Dita' );
+		assert( str_contains( $html_umum, '( ____________________ )' ), 'Tanpa penerima/pelanggan, blok Penerima tetap garis kosong.' );
+		echo "  [PASS] test_signature_recipient_name\n";
 	}
 }
