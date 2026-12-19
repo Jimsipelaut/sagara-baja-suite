@@ -210,12 +210,20 @@ class DeliveryNotePrintService {
 		// Gudang di Master Jabatan — driver jabatan nyata dan namanya
 		// sudah dihitung untuk kotak kendaraan di atas.
 		$driver_signer = $driver !== '' ? $driver : '____________________';
+		// Blok "Penerima" (0.17.51): nama yang sama dengan kotak DIANTAR
+		// KEPADA — isian penerima SJ, bila kosong nama pelanggan pemesan.
+		// Tanpa nama nyata tetap garis kosong untuk diisi tangan.
+		$recipient_raw = trim( (string) ( $note['recipient_name'] ?? '' ) );
+		if ( $recipient_raw === '' && $customer ) {
+			$recipient_raw = trim( (string) ( $customer['name'] ?? '' ) );
+		}
+		$recipient_signer = $recipient_raw !== '' ? esc_html( $recipient_raw ) : '____________________';
 		$ttd_block = "
 			<div style='display:flex;justify-content:space-between;margin-top:40px'>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Penerima,</p>
 					<div style='height:60px'></div>
-					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
+					<p style='margin:0;border-top:1px solid #000'>( {$recipient_signer} )</p>
 				</div>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Driver,</p>

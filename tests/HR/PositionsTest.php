@@ -700,18 +700,21 @@ class PositionsTest {
 
 		ob_start();
 
-		$redirected = false;
+		$redirect_url = '';
 
 		try {
 			HrAdmin::handle_save_employee();
 		} catch ( \SB_Test_Redirect_Exception $e ) {
-			$redirected = true;
+			$redirect_url = $e->url;
 		}
 
 		$html = (string) ob_get_clean();
 
-		assert( ! $redirected, 'Simpan dengan jabatan di luar master tidak boleh redirect sukses.' );
-		assert( str_contains( $html, 'Jabatan wajib dipilih dari daftar master Jabatan.' ), 'Form harus menampilkan pesan jabatan di luar master.' );
+		// 0.17.51: error validasi redirect kembali ke form wp-admin
+		// (bukan render polos dari admin-post.php, bukan redirect sukses).
+		assert( str_contains( $redirect_url, 'action=new' ) && ! str_contains( $redirect_url, 'saved=1' ), "Simpan dengan jabatan di luar master harus redirect kembali ke form, bukan sukses. URL: {$redirect_url}" );
+		$form_error = HrAdmin::take_employee_form_error( 0 );
+		assert( $form_error !== null && str_contains( $form_error['error'], 'Jabatan wajib dipilih dari daftar master Jabatan.' ), 'Form harus menampilkan pesan jabatan di luar master.' );
 		assert( ( new EmployeeRepository() )->list() === [], 'Karyawan dengan jabatan di luar master tidak boleh tersimpan.' );
 
 		$this->set_post(

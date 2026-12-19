@@ -443,7 +443,26 @@ class PdfInvoiceServiceTest {
 		$this->test_fkp_no_tax_row( $svc, $sale, $items, $store );
 		$this->test_fkp_buyer_and_thickness( $svc, $sale, $store );
 		$this->test_fkp_cashier_signature( $svc, $sale, $items, $store );
+		$this->test_recipient_signature_name( $svc, $sale, $items, $store );
 		$this->test_logo_slot( $svc, $sale, $items, $store );
+	}
+
+	private function test_recipient_signature_name( PdfInvoiceService $svc, array $sale, array $items, array $store ): void {
+		$customer = [ 'code' => 'PLG-0001', 'name' => 'Toko Berkah', 'address' => 'Setu, Bekasi', 'phone' => '08123456789' ];
+
+		// Nota + faktur resmi: blok Penerima memuat nama pelanggan pemesan.
+		$html_nota = $svc->render( $sale, $items, [], $store, $customer, 'Dita' );
+		assert( str_contains( $html_nota, '( Toko Berkah )' ), 'Blok Penerima nota harus memuat nama pelanggan pemesan (0.17.51).' );
+		assert( substr_count( $html_nota, '____________________' ) === 0, 'Nota dengan pelanggan + kasir terisi tidak boleh punya garis kosong.' );
+
+		$sale_resmi = array_merge( $sale, [ 'doc_number' => 'INV-0002', 'invoice_type' => 'resmi' ] );
+		$html_fkp = $svc->render( $sale_resmi, $items, [], $store, $customer, 'Dita' );
+		assert( str_contains( $html_fkp, '( Toko Berkah )' ), 'Blok Penerima faktur resmi harus memuat nama pelanggan pemesan (0.17.51).' );
+
+		// Penjualan lama tanpa pelanggan: blok Penerima tetap garis kosong.
+		$html_umum = $svc->render( $sale, $items, [], $store, null, 'Dita' );
+		assert( str_contains( $html_umum, '( ____________________ )' ), 'Tanpa pelanggan, blok Penerima nota tetap garis kosong.' );
+		echo "  [PASS] test_recipient_signature_name\n";
 	}
 
 	private function test_logo_slot( PdfInvoiceService $svc, array $sale, array $items, array $store ): void {
