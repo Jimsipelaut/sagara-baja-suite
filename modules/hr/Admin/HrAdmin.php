@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Hr\Admin;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Helpers\ProtectedUpload;
 use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
@@ -84,6 +85,67 @@ class HrAdmin {
 		exit;
 	}
 
+	/**
+	 * Kunci transient error form karyawan per pengguna admin.
+	 */
+	private static function employee_form_error_key(): string {
+		return 'sb_emp_form_error_' . get_current_user_id();
+	}
+
+	/**
+	 * Query args halaman form karyawan untuk satu karyawan (0 = tambah).
+	 *
+	 * @return array<string,string|int>
+	 */
+	public static function employee_form_query_args( int $employee_id ): array {
+		if ( $employee_id > 0 ) {
+			return [ 'page' => 'sb-employees', 'action' => 'edit', 'id' => $employee_id ];
+		}
+		return [ 'page' => 'sb-employees', 'action' => 'new' ];
+	}
+
+	/**
+	 * Error validasi simpan karyawan (0.17.51): simpan pesan + isian
+	 * ke transient lalu redirect kembali ke halaman form di dalam
+	 * wp-admin. Sebelumnya form digambar ulang langsung dari handler
+	 * admin-post.php sehingga tampil polos tanpa kerangka wp-admin.
+	 * Tidak pernah kembali (redirect + exit).
+	 */
+	private static function redirect_employee_form_error( int $employee_id, string $error, array $values ): void {
+		if ( function_exists( 'set_transient' ) ) {
+			set_transient(
+				self::employee_form_error_key(),
+				[ 'employee_id' => $employee_id, 'error' => $error, 'values' => $values ],
+				120
+			);
+		}
+		wp_safe_redirect( add_query_arg( self::employee_form_query_args( $employee_id ), admin_url( 'admin.php' ) ) );
+		exit;
+	}
+
+	/**
+	 * Ambil (sekali pakai) error form karyawan dari transient, hanya
+	 * bila cocok dengan karyawan yang sedang dibuka.
+	 *
+	 * @return array{error:string,values:array}|null
+	 */
+	public static function take_employee_form_error( int $employee_id ): ?array {
+		if ( ! function_exists( 'get_transient' ) ) {
+			return null;
+		}
+		$stored = get_transient( self::employee_form_error_key() );
+		if ( ! is_array( $stored ) || (int) ( $stored['employee_id'] ?? -1 ) !== $employee_id ) {
+			return null;
+		}
+		if ( function_exists( 'delete_transient' ) ) {
+			delete_transient( self::employee_form_error_key() );
+		}
+		return [
+			'error'  => (string) ( $stored['error'] ?? '' ),
+			'values' => is_array( $stored['values'] ?? null ) ? $stored['values'] : [],
+		];
+	}
+
 	public static function handle_save_employee(): void {
 		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
@@ -127,9 +189,7 @@ class HrAdmin {
 		);
 
 		if ( ! in_array( $data['position'], $master_names, true ) ) {
-			self::render_employee_form( $id > 0 ? $repo->find( $id ) : null, 'Jabatan wajib dipilih dari daftar master Jabatan.', $data );
-
-			return;
+			self::redirect_employee_form_error( $id, 'Jabatan wajib dipilih dari daftar master Jabatan.', $data );
 		}
 
 		try {
@@ -146,8 +206,7 @@ class HrAdmin {
 				AuditLogger::log( 'create_employee', 'employee', (string) ( $created['employee_code'] ?? $new_id ), null, [ 'name' => $data['name'] ] );
 			}
 		} catch ( \InvalidArgumentException $e ) {
-			self::render_employee_form( $id > 0 ? $repo->find( $id ) : null, $e->getMessage(), $data );
-			return;
+			self::redirect_employee_form_error( $id, $e->getMessage(), $data );
 		}
 
 		wp_safe_redirect( add_query_arg( [ 'page' => 'sb-employees', 'saved' => '1' ], admin_url( 'admin.php' ) ) );
@@ -609,7 +668,12 @@ class HrAdmin {
 					wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
 				}
 			}
-			self::render_employee_form( $employee );
+			$form_error = self::take_employee_form_error( $employee ? (int) $employee['id'] : 0 );
+			self::render_employee_form(
+				$employee,
+				$form_error['error'] ?? '',
+				$form_error['values'] ?? []
+			);
 			return;
 		}
 
@@ -721,33 +785,64 @@ class HrAdmin {
 	}
 
 	/**
-	 * @param array|null $employee Baris karyawan untuk mode ubah, null untuk tambah.
-	 * @param string $error Pesan error validasi untuk ditampilkan.
-	 * @param array $values Nilai isian yang sudah disubmit (dipakai saat validasi gagal).
-	 */
-	/**
-	 * Akun WordPress yang bisa ditautkan ke karyawan: pengguna peran
-	 * SB Karyawan, ditambah akun yang sedang tertaut ke karyawan ini
-	 * bila perannya sudah berubah (supaya tautan lama tetap terlihat).
+	 * Akun login yang boleh ditautkan ke karyawan (0.17.51): semua
+	 * pemegang peran Sagara (Roles::linkable_role_keys), kecuali akun
+	 * yang sudah tertaut ke karyawan lain. Akun yang sedang tertaut
+	 * ke karyawan ini ($linked_id) selalu ikut agar pilihan saat ini
+	 * tidak hilang dari dropdown.
 	 *
-	 * @return array<int, object> baris pengguna WP (ID, display_name, user_login)
+	 * @return array<int,object> Daftar objek pengguna (ID, display_name, user_login, roles).
 	 */
-	private static function employee_login_users( int $linked_id = 0 ): array {
-		$users = function_exists( 'get_users' )
-			? get_users( [ 'role' => 'sb_employee', 'orderby' => 'display_name', 'order' => 'ASC' ] )
-			: [];
-		$users = is_array( $users ) ? $users : [];
+	public static function employee_login_users( int $linked_id = 0 ): array {
+		if ( ! function_exists( 'get_users' ) ) {
+			return [];
+		}
 
-		if ( $linked_id > 0 && function_exists( 'get_user_by' ) ) {
-			$ids = array_map( static fn( $u ) => (int) $u->ID, $users );
-			if ( ! in_array( $linked_id, $ids, true ) ) {
-				$linked = get_user_by( 'id', $linked_id );
-				if ( $linked ) {
-					$users[] = $linked;
+		$by_id = [];
+		foreach ( Roles::linkable_role_keys() as $role_key ) {
+			$users = get_users( [ 'role' => $role_key, 'orderby' => 'display_name', 'order' => 'ASC' ] );
+			foreach ( is_array( $users ) ? $users : [] as $u ) {
+				if ( (int) $u->ID > 0 ) {
+					$by_id[ (int) $u->ID ] = $u;
 				}
 			}
 		}
+
+		$linked_elsewhere = array_diff( ( new EmployeeRepository() )->linkedUserIds(), [ $linked_id ] );
+		foreach ( $linked_elsewhere as $taken_id ) {
+			unset( $by_id[ (int) $taken_id ] );
+		}
+
+		if ( $linked_id > 0 && ! isset( $by_id[ $linked_id ] ) && function_exists( 'get_user_by' ) ) {
+			$linked = get_user_by( 'id', $linked_id );
+			if ( $linked ) {
+				$by_id[ $linked_id ] = $linked;
+			}
+		}
+
+		$users = array_values( $by_id );
+		usort( $users, static fn( $a, $b ): int => strcasecmp( (string) $a->display_name, (string) $b->display_name ) );
 		return $users;
+	}
+
+	/**
+	 * Label opsi dropdown Akun Login: "Nama - Peran, Peran" (tanpa
+	 * username/tanda kurung, keputusan user 19 Des 2026). Peran di
+	 * luar definisi Sagara (mis. administrator) tidak ditampilkan;
+	 * urutan peran mengikuti definisi Roles agar stabil.
+	 */
+	public static function login_user_option_label( object $user ): string {
+		$held = (array) ( $user->roles ?? [] );
+		$role_labels = [];
+		foreach ( Roles::get_role_definitions() as $role_key => $definition ) {
+			if ( in_array( $role_key, $held, true ) ) {
+				$role_labels[] = (string) $definition['label'];
+			}
+		}
+		if ( $role_labels === [] ) {
+			return (string) $user->display_name;
+		}
+		return $user->display_name . ' - ' . implode( ', ', $role_labels );
 	}
 
 	/**
@@ -767,6 +862,11 @@ class HrAdmin {
 		return __( 'Akun tidak ditemukan', 'sagara-baja-suite' ) . ' (#' . $user_id . ')';
 	}
 
+	/**
+	 * @param array|null $employee Baris karyawan untuk mode ubah, null untuk tambah.
+	 * @param string $error Pesan error validasi untuk ditampilkan.
+	 * @param array $values Nilai isian yang sudah disubmit (dipakai saat validasi gagal).
+	 */
 	private static function render_employee_form( ?array $employee, string $error = '', array $values = [] ): void {
 		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
@@ -875,7 +975,7 @@ class HrAdmin {
 							<select id="sb-emp-user" name="user_id">
 								<option value="0"><?php esc_html_e( '— Tidak ditautkan —', 'sagara-baja-suite' ); ?></option>
 								<?php foreach ( $login_users as $u ) : ?>
-									<option value="<?php echo esc_attr( (int) $u->ID ); ?>" <?php selected( $linked_id, (int) $u->ID ); ?>><?php echo esc_html( $u->display_name . ' (' . $u->user_login . ')' ); ?></option>
+									<option value="<?php echo esc_attr( (int) $u->ID ); ?>" <?php selected( $linked_id, (int) $u->ID ); ?>><?php echo esc_html( self::login_user_option_label( $u ) ); ?></option>
 								<?php endforeach; ?>
 							</select>
 							<p class="description"><?php esc_html_e( 'Akun ini dipakai karyawan untuk scan absensi dari HP di halaman /scan-absensi/. Satu akun hanya untuk satu karyawan.', 'sagara-baja-suite' ); ?></p>

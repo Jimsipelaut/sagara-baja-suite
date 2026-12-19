@@ -175,6 +175,19 @@ class EmployeeRepository {
 		return $row ?: null;
 	}
 
+	/**
+	 * Semua user_id akun login yang sudah tertaut ke karyawan mana
+	 * pun (0.17.51). Dipakai form karyawan agar dropdown Akun Login
+	 * tidak menawarkan akun yang sudah dipakai karyawan lain.
+	 *
+	 * @return int[]
+	 */
+	public function linkedUserIds(): array {
+		$ids = $this->wpdb->get_col( "SELECT user_id FROM {$this->table}" );
+		$ids = array_map( 'intval', is_array( $ids ) ? $ids : [] );
+		return array_values( array_filter( $ids, static fn( int $id ): bool => $id > 0 ) );
+	}
+
 	public function list( string $search = '', int $limit = 50, int $offset = 0 ): array {
 		if ( $search !== '' ) {
 			$like = '%' . $this->wpdb->esc_like( $search ) . '%';

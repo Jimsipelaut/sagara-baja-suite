@@ -314,6 +314,24 @@ class Roles {
     }
 
     /**
+     * Peran yang akunnya boleh ditautkan ke data karyawan (0.17.51):
+     * semua peran yang bisa diberikan + SB Karyawan. Sebelumnya form
+     * karyawan hanya menawarkan pemegang sb_employee, padahal akun
+     * operasional (Kasir/Admin/dll.) tidak pernah diberi peran itu —
+     * dropdown Akun Login selalu kosong dan nama pelaku di cetakan
+     * jatuh ke label jabatan.
+     *
+     * @return string[]
+     */
+    public static function linkable_role_keys(): array {
+        $keys = self::assignable_role_keys();
+        if ( ! in_array( self::ROLE_EMPLOYEE, $keys, true ) ) {
+            $keys[] = self::ROLE_EMPLOYEE;
+        }
+        return $keys;
+    }
+
+    /**
      * role_key jabatan kustom dari master Jabatan (tanpa peran
      * istimewa administrator/Owner). Tabel belum ada (migrasi
      * 023 belum jalan) = daftar kosong, bukan error.
