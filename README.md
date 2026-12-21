@@ -2,8 +2,13 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> **Status (21 Des 2026): versi 0.17.52 di branch `develop`, suite 932 tes lulus (exit 0).**
-> Staging masih 0.17.49, live masih 0.17.46 — 0.17.52 belum dipasang (staging dulu, live sesudah persetujuan user).
+> **Status (21 Des 2026): versi 0.17.53 di branch `develop`, suite 939 tes lulus (exit 0).**
+> Staging + live terpasang 0.17.52 — 0.17.53 belum dipasang (staging dulu, live sesudah persetujuan user).
+> 0.17.53: QR absensi unik OTOMATIS per karyawan (Migration_038 + backfill karyawan lama) —
+> admin tidak membuat barcode manual lagi; alur utama admin men-scan QR karyawan dari
+> /scan-absensi/ (kamera HP + fallback manual), QR bisa dilihat/diunduh/dicetak di detail
+> karyawan dan dibuat ulang Owner/Admin (kode lama mati). Scan mandiri karyawan tetap ada.
+> **Migration_038 — nonaktifkan-aktifkan plugin sekali sesudah update.**
 > 0.17.52: jalan pintas dashboard per peran dilengkapi tile Katalog Produk + Stock Opname,
 > UI stock opname (tab Opname di /stok/: draf Gudang, persetujuan Owner/Admin), dan form
 > jurnal pembalik di wp-admin Jurnal. Capability persetujuan opname baru — nonaktifkan-aktifkan

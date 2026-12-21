@@ -230,10 +230,17 @@ class FaseABugfixTest {
 		$repo = new EmployeeRepository();
 		$repo->update( $this->linked_emp_id, [ 'user_id' => null ] );
 
-		// Pengelola (punya cap kelola karyawan) → pesan + tombol pintas.
+		// 0.17.53: Pengelola (cap kelola karyawan) → halaman scan QR
+		// karyawan (alur utama admin), walau akunnya belum tertaut.
 		$GLOBALS['_mock_logged_in'] = true;
 		$GLOBALS['_mock_caps']      = [ 'sb_record_attendance' => true, 'sb_manage_employees' => true ];
 		$html = ScanFrontend::render_shortcode();
+		assert( str_contains( $html, 'Scan QR Karyawan' ), 'Pengelola harus melihat halaman scan QR karyawan.' );
+		assert( str_contains( $html, 'Buka Kamera Scan' ), 'Halaman scan admin harus punya tombol kamera.' );
+		// Mode diri sendiri: akun belum tertaut → pesan + tombol pintas.
+		$_GET['mode'] = 'self';
+		$html = ScanFrontend::render_shortcode();
+		unset( $_GET['mode'] );
 		assert( str_contains( $html, 'Akun Belum Ditautkan' ), 'Akun belum ditautkan harus melihat pesan tautan.' );
 		assert( str_contains( $html, 'Buka Daftar Karyawan' ), 'Pengelola harus melihat tombol pintas ke daftar karyawan.' );
 		assert( ! str_contains( $html, 'Nilai Barcode' ), 'Akun belum ditautkan tidak boleh melihat form scan.' );

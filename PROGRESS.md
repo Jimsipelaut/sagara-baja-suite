@@ -2,11 +2,20 @@
 
 Terakhir diperbarui: 2026-12-21
 
-**Status terkini:** versi **0.17.52** di `develop` (suite **932 tes lulus, exit 0**;
-0.17.51 sebelumnya merge tiga branch atas perintah user 19 Des 2026).
-Staging (staging.sagarabaja.com, data dummy) terpasang 0.17.49 dan sudah diuji ulang;
-live (sagarabaja.com, company profile publik + aplikasi login-only) masih 0.17.46.
-0.17.52 belum dipasang — staging dulu, live sesudah persetujuan user. 0.17.52: tile Katalog Produk + Stock Opname di dashboard per peran, UI stock opname (tab Opname /stok/, persetujuan Owner/Admin), form jurnal pembalik di wp-admin Jurnal; capability persetujuan opname disambungkan lagi — nonaktifkan-aktifkan sekali sesudah update.
+**Status terkini:** versi **0.17.53** di `develop` (suite **939 tes lulus, exit 0**).
+Staging + live terpasang 0.17.52 (21 Des 2026); 0.17.53 belum dipasang — staging dulu,
+live sesudah persetujuan user. 0.17.53 (keputusan user 21 Des 2026): QR absensi unik
+dibuat OTOMATIS saat karyawan ditambahkan (Migration_038 kolom qr_code + backfill
+karyawan lama + ensure saat pertama dibutuhkan) — admin tidak membuat barcode manual
+lagi. Alur utama: admin (sb_manage_employees) men-scan QR karyawan di /scan-absensi/
+dengan kamera HP (BarcodeDetector/jsQR) + fallback manual; validasi aktif/jam buka/
+terlambat/satu masuk per hari/scan kedua pulang/jeda 5 menit/izin-cuti sama seperti
+scan mandiri, audit attendance_admin_qr_scan mencatat admin pelaku. GPS/radius admin:
+opsi sb_attendance_admin_gps_check bawaan mati; menyala pun GPS tak tersedia tidak
+memblokir. QR tampil di detail karyawan + halaman scan mandiri karyawan, bisa
+diunduh/dicetak, regenerasi Owner/Admin mematikan kode lama. Scan mandiri + barcode
+titik lokasi lama tetap berfungsi. **Migration_038 — nonaktifkan-aktifkan sekali
+sesudah update.**
 Audit Naufal tuntas (18 TINGGI + 61 SEDANG + 50 RENDAH);
 bug uji staging B1–B8 selesai 0.17.47–0.17.50; 0.17.51 membenarkan nama Penerima
 surat jalan/invoice/nota, dropdown Akun Login form karyawan, dan halaman error simpan karyawan.

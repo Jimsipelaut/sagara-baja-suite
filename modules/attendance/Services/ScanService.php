@@ -133,8 +133,94 @@ class ScanService {
 		}
 
 		$when = $this->normalizeDateTime( $dateTime );
-		$open = $this->openTime();
+		$result = $this->recordScan( $employeeId, $when, function () use ( $employeeId, $deviceToken ) {
+			$this->bindDevice( $employeeId, $deviceToken );
+		} );
+		if ( $result['action'] === 'check_in' ) {
+			$this->wpdb->update( $this->attendances, [
+				'barcode_id' => (int) $barcode['id'],
+				'latitude'   => $latitude,
+				'longitude'  => $longitude,
+			], [ 'id' => (int) $result['row']['id'] ] );
+			$result['row'] = ( new AttendanceService( $this->wpdb ) )->getDay( $employeeId, $when->format( 'Y-m-d' ) ) ?? $result['row'];
+		}
+		return $result + [
+			'distance_m' => $distance,
+			'barcode_id' => (int) $barcode['id'],
+		];
+	}
 
+	/**
+	 * Alur utama 0.17.53: ADMIN men-scan QR karyawan (kartu/HP
+	 * karyawan) untuk catat masuk/pulang. Identitas dari kode QR
+	 * unik karyawan (EmployeeQrService), bukan pilihan manual.
+	 *
+	 * GPS/radius: opsi pengaturan sb_attendance_admin_gps_check
+	 * (bawaan MATI — admin hadir fisik di titik absen). Bila opsi
+	 * menyala DAN GPS admin tersedia DAN ada titik barcode
+	 * berkoordinat, jarak divalidasi ke radius titik terdekat;
+	 * GPS tidak tersedia tidak pernah memblokir alur admin.
+	 *
+	 * @return array{action:string, row:array, status:string, employee:array, distance_m:int|null}
+	 */
+	public function adminScanQr( string $qrCode, ?float $latitude = null, ?float $longitude = null, ?string $dateTime = null ): array {
+		$employee = ( new EmployeeQrService( $this->wpdb ) )->findEmployeeByCode( $qrCode );
+		if ( ! $employee ) {
+			throw new \RuntimeException( 'QR karyawan tidak dikenal. Pastikan kartu/QR terbaru yang di-scan.' );
+		}
+		$employeeId = (int) $employee['id'];
+		$this->requireActiveEmployee( $employeeId );
+
+		$distance = null;
+		$gps_check = (int) SettingsRepository::get( 'sb_attendance_admin_gps_check', 0 ) === 1;
+		if ( $gps_check && $latitude !== null && $longitude !== null ) {
+			if ( $latitude < -90 || $latitude > 90 || $longitude < -180 || $longitude > 180 ) {
+				throw new \InvalidArgumentException( 'Koordinat GPS tidak valid.' );
+			}
+			$points = ( new BarcodeService( $this->wpdb ) )->list();
+			$best = null;
+			foreach ( $points as $point ) {
+				if ( $point['latitude'] === null || $point['longitude'] === null ) {
+					continue;
+				}
+				$d = self::haversineMeters( $latitude, $longitude, (float) $point['latitude'], (float) $point['longitude'] );
+				if ( $best === null || $d < $best[0] ) {
+					$best = [ $d, (int) $point['radius'] ];
+				}
+			}
+			if ( $best !== null ) {
+				$distance = $best[0];
+				if ( $distance > $best[1] ) {
+					throw new \RuntimeException( "Lokasi terlalu jauh dari titik absen: {$distance}m (Maks: {$best[1]}m)" );
+				}
+			}
+		}
+
+		$when = $this->normalizeDateTime( $dateTime );
+		$result = $this->recordScan( $employeeId, $when, null );
+		if ( $result['action'] === 'check_in' && $latitude !== null && $longitude !== null ) {
+			$this->wpdb->update( $this->attendances, [
+				'latitude'  => $latitude,
+				'longitude' => $longitude,
+			], [ 'id' => (int) $result['row']['id'] ] );
+		}
+		return $result + [
+			'employee'   => $employee,
+			'distance_m' => $distance,
+		];
+	}
+
+	/**
+	 * Inti pencatatan scan bersama (mandiri + admin): jam buka
+	 * menggerbangi check-in, scan kedua = pulang (jeda minimum),
+	 * pulang lintas tengah malam, bentrok izin/cuti.
+	 * $beforeWrite dipanggil tepat sebelum baris ditulis
+	 * (pengikatan perangkat alur mandiri).
+	 *
+	 * @return array{action:string, row:array, status:string}
+	 */
+	private function recordScan( int $employeeId, \DateTimeImmutable $when, ?callable $beforeWrite ): array {
+		$open = $this->openTime();
 		$service   = new AttendanceService( $this->wpdb );
 		$work_date = $when->format( 'Y-m-d' );
 		$day       = $service->getDay( $employeeId, $work_date );
@@ -173,16 +259,16 @@ class ScanService {
 					throw new \RuntimeException( 'Scan pulang terlalu cepat sesudah scan masuk (jeda minimum ' . self::MIN_CHECKOUT_INTERVAL_MINUTES . ' menit). Bila ini pulang sah, minta manajer mengoreksi jam absensi.' );
 				}
 			}
-			$this->bindDevice( $employeeId, $deviceToken );
 			// checkOut() menutup baris hari ini yang terbuka, atau
 			// baris kemarin untuk pulang lintas tengah malam.
+			if ( $beforeWrite ) {
+				$beforeWrite();
+			}
 			$row = $service->checkOut( $employeeId, $when->format( 'Y-m-d H:i:s' ) );
 			return [
-				'action'     => 'check_out',
-				'row'        => $row,
-				'status'     => (string) ( $row['status'] ?? '' ),
-				'distance_m' => $distance,
-				'barcode_id' => (int) $barcode['id'],
+				'action' => 'check_out',
+				'row'    => $row,
+				'status' => (string) ( $row['status'] ?? '' ),
 			];
 		}
 		if ( $day && empty( $day['check_in'] ) ) {
@@ -195,21 +281,14 @@ class ScanService {
 			}
 		}
 
-		$this->bindDevice( $employeeId, $deviceToken );
+		if ( $beforeWrite ) {
+			$beforeWrite();
+		}
 		$row = $service->checkIn( $employeeId, $when->format( 'Y-m-d H:i:s' ), 'qr' );
-		$this->wpdb->update( $this->attendances, [
-			'barcode_id' => (int) $barcode['id'],
-			'latitude'   => $latitude,
-			'longitude'  => $longitude,
-		], [ 'id' => (int) $row['id'] ] );
-		$row = $service->getDay( $employeeId, $work_date ) ?? $row;
-
 		return [
-			'action'     => 'check_in',
-			'row'        => $row,
-			'status'     => (string) ( $row['status'] ?? '' ),
-			'distance_m' => $distance,
-			'barcode_id' => (int) $barcode['id'],
+			'action' => 'check_in',
+			'row'    => $row,
+			'status' => (string) ( $row['status'] ?? '' ),
 		];
 	}
 

@@ -1239,6 +1239,16 @@ class MockWPDB extends wpdb {
             return $row ? ( $output === 'ARRAY_A' ? $row : (object) $row ) : null;
         }
 
+        // Employee by qr_code (EmployeeQrService) — sebelum generik.
+        if ( preg_match( "/FROM [`]?wp_sb_employees[`]? WHERE qr_code = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_employees'] as $row ) {
+                if ( ( $row['qr_code'] ?? '' ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
         // Employee by nik (EmployeeRepository::findByNik) — harus sebelum
         // handler generik by-ID.
         if ( preg_match( "/FROM [`]?wp_sb_employees[`]? WHERE nik = '([^']+)'/i", $query, $m ) ) {
