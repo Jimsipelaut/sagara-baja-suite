@@ -7,6 +7,7 @@ use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Attendance\Admin\AttendanceAdmin;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
+use SagaraBaja\Modules\Attendance\Services\EmployeeQrService;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Frontend\HrFrontend;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
@@ -84,6 +85,12 @@ class ScanFrontend {
 			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang absensi.' );
 		}
 
+		// Alur utama 0.17.53: Owner/Admin men-scan QR karyawan.
+		$mode = isset( $_GET['mode'] ) ? sanitize_text_field( wp_unslash( $_GET['mode'] ) ) : '';
+		if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) && $mode !== 'self' ) {
+			return self::render_admin_scan_view();
+		}
+
 		$employee = self::employee_for_current_user();
 		if ( $employee === null ) {
 			return self::render_unlinked_view();
@@ -125,7 +132,8 @@ class ScanFrontend {
 		<?php endif; ?>
 		</p>
 
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sb-card">
+		<?php echo self::render_qr_card( $employee, false ); ?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sb-card" style="margin-top:16px;">
 			<input type="hidden" name="action" value="sb_scan_attendance">
 			<input type="hidden" name="redirect_to" value="<?php echo esc_attr( self::page_url() ); ?>">
 			<?php wp_nonce_field( 'sb_scan_attendance_action', 'sb_scan_attendance_nonce' ); ?>
@@ -166,6 +174,112 @@ class ScanFrontend {
 		</script>
 		<?php
 		return self::wrap( ob_get_clean() );
+	}
+
+	/**
+	 * Halaman scan admin: kamera HP admin membaca QR karyawan
+	 * (BarcodeDetector bawaan browser bila ada, fallback jsQR
+	 * CDN), fallback input manual kode. GPS opsional mengikuti
+	 * pengaturan sb_attendance_admin_gps_check.
+	 */
+	private static function render_admin_scan_view(): string {
+		$notice        = isset( $_GET['notice'] ) ? sanitize_text_field( wp_unslash( $_GET['notice'] ) ) : '';
+		$error         = isset( $_GET['error'] ) ? sanitize_text_field( wp_unslash( $_GET['error'] ) ) : '';
+		$employee_name = isset( $_GET['employee_name'] ) ? sanitize_text_field( wp_unslash( $_GET['employee_name'] ) ) : '';
+		$scan          = new ScanService();
+		ob_start();
+		echo AppShell::head( 'Scan QR Karyawan', self::page_url() );
+		?>
+		<p style="margin:0 0 16px;color:#475569;font-size:15px;">Arahkan kamera ke QR karyawan (kartu/HP karyawan) untuk catat masuk/pulang. Mesin buka pukul <?php echo esc_html( $scan->openTime() ); ?>; scan kedua di hari yang sama tercatat pulang (jeda minimum 5 menit). <a href="<?php echo esc_url( add_query_arg( 'mode', 'self', self::page_url() ) ); ?>">Scan untuk diri sendiri</a></p>
+		<?php if ( $notice === 'adminscanin' ) : ?><div class="sb-notice sb-notice-success">Absen masuk <?php echo esc_html( $employee_name ); ?> berhasil dicatat.</div><?php endif; ?>
+		<?php if ( $notice === 'adminscanout' ) : ?><div class="sb-notice sb-notice-success">Absen pulang <?php echo esc_html( $employee_name ); ?> berhasil dicatat.</div><?php endif; ?>
+		<?php if ( $error !== '' ) : ?><div class="sb-notice sb-notice-error"><?php echo esc_html( $error ); ?></div><?php endif; ?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sb-card" id="sb-admin-qr-form">
+			<input type="hidden" name="action" value="sb_admin_qr_scan">
+			<input type="hidden" name="redirect_to" value="<?php echo esc_attr( self::page_url() ); ?>">
+			<?php wp_nonce_field( 'sb_admin_qr_scan_action', 'sb_admin_qr_scan_nonce' ); ?>
+			<video id="sb-admin-qr-video" playsinline muted style="width:100%;max-height:320px;background:#0f172a;border-radius:12px;display:none;"></video>
+			<canvas id="sb-admin-qr-canvas" style="display:none;"></canvas>
+			<p style="margin:12px 0;"><button type="button" id="sb-admin-qr-camera" class="sb-btn sb-btn-primary" style="padding:13px 22px;font-size:16px;">Buka Kamera Scan</button>
+			<span id="sb-admin-qr-msg" style="color:#64748b;font-size:14px;margin-left:8px;"></span></p>
+			<div style="margin-bottom:16px;">
+				<label for="sb-admin-qr-code" style="display:block;font-weight:600;margin-bottom:6px;font-size:15px;">Kode QR Karyawan (manual bila kamera tidak bisa)</label>
+				<input type="text" id="sb-admin-qr-code" name="qr_code" required autocomplete="off" placeholder="SBQR-..." style="width:100%;box-sizing:border-box;padding:14px;font-size:17px;">
+			</div>
+			<input type="hidden" id="sb-admin-qr-lat" name="latitude">
+			<input type="hidden" id="sb-admin-qr-lng" name="longitude">
+			<button type="submit" class="sb-btn sb-btn-primary" style="width:100%;padding:15px;font-size:17px;">Catat Absensi</button>
+		</form>
+		<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js"></script>
+		<script>
+		(function () {
+			var btn = document.getElementById('sb-admin-qr-camera'), msg = document.getElementById('sb-admin-qr-msg');
+			var video = document.getElementById('sb-admin-qr-video'), canvas = document.getElementById('sb-admin-qr-canvas');
+			var input = document.getElementById('sb-admin-qr-code'), form = document.getElementById('sb-admin-qr-form');
+			var stream = null, detector = ('BarcodeDetector' in window) ? new BarcodeDetector({formats:['qr_code']}) : null;
+			if (navigator.geolocation) { navigator.geolocation.getCurrentPosition(function(p){ document.getElementById('sb-admin-qr-lat').value=p.coords.latitude; document.getElementById('sb-admin-qr-lng').value=p.coords.longitude; }, function(){}); }
+			function done(code){ if(stream){stream.getTracks().forEach(function(t){t.stop();});} input.value = code.trim(); msg.textContent = 'QR terbaca, mencatat...'; form.submit(); }
+			function loop(){
+				if (!stream) return;
+				if (detector) {
+					detector.detect(video).then(function(codes){ if(codes.length){ done(codes[0].rawValue); } else { requestAnimationFrame(loop); } }).catch(function(){ requestAnimationFrame(loop); });
+				} else if (window.jsQR && video.videoWidth) {
+					canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+					var ctx = canvas.getContext('2d'); ctx.drawImage(video,0,0);
+					var img = ctx.getImageData(0,0,canvas.width,canvas.height);
+					var found = window.jsQR(img.data, img.width, img.height);
+					if (found) { done(found.data); return; }
+					requestAnimationFrame(loop);
+				} else { requestAnimationFrame(loop); }
+			}
+			btn.addEventListener('click', function(){
+				if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { msg.textContent = 'Kamera tidak didukung browser ini, isi kode manual.'; return; }
+				navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(function(s){
+					stream = s; video.srcObject = s; video.style.display='block'; video.play();
+					msg.textContent = 'Arahkan kamera ke QR karyawan...'; loop();
+				}).catch(function(){ msg.textContent = 'Kamera ditolak/tidak tersedia, isi kode manual.'; });
+			});
+		})();
+		</script>
+		<?php
+		return self::wrap( ob_get_clean() );
+	}
+
+	/**
+	 * Kartu QR karyawan (gambar QR via qrcodejs CDN + unduh/cetak).
+	 * Dipakai detail karyawan (admin) dan halaman scan mandiri
+	 * (karyawan menunjukkan QR-nya ke admin).
+	 */
+	public static function render_qr_card( array $employee, bool $can_regenerate ): string {
+		$code = ( new EmployeeQrService() )->ensureForEmployee( (int) $employee['id'] );
+		$uid  = 'sb-qr-' . (int) $employee['id'];
+		ob_start();
+		?>
+		<div class="sb-card" style="max-width:360px;text-align:center;margin-top:16px;">
+			<h3 style="margin:0 0 4px;font-size:16px;">QR Absensi</h3>
+			<p style="margin:0 0 12px;color:#475569;font-size:14px;"><?php echo esc_html( $employee['name'] . ' (' . $employee['employee_code'] . ')' ); ?><br>Tunjukkan QR ini ke admin untuk absen masuk/pulang.</p>
+			<div id="<?php echo esc_attr( $uid ); ?>" style="display:flex;justify-content:center;"></div>
+			<p style="margin:10px 0;font-family:monospace;font-size:13px;"><?php echo esc_html( $code ); ?></p>
+			<p style="margin:0;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+				<button type="button" class="sb-btn sb-btn-secondary" onclick="sbQrDownload('<?php echo esc_js( $uid ); ?>','<?php echo esc_js( (string) $employee['employee_code'] ); ?>')">Unduh QR</button>
+				<button type="button" class="sb-btn sb-btn-secondary" onclick="window.print()">Cetak Kartu</button>
+			</p>
+			<?php if ( $can_regenerate ) : ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('Buat ulang QR karyawan ini? QR lama langsung tidak bisa dipakai.');" style="margin-top:12px;">
+				<input type="hidden" name="action" value="sb_employee_qr_regenerate">
+				<?php wp_nonce_field( 'sb_employee_qr_regenerate_action', 'sb_employee_qr_regenerate_nonce' ); ?>
+				<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $employee['id'] ); ?>">
+				<button type="submit" style="padding:9px 14px;background:#fff;border:1px solid #d97706;color:#92400e;border-radius:8px;font-weight:600;cursor:pointer;">Buat Ulang QR (kode lama mati)</button>
+			</form>
+			<?php endif; ?>
+		</div>
+		<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+		<script>
+		(function(){ var el=document.getElementById('<?php echo esc_js( $uid ); ?>'); if(el && window.QRCode){ new QRCode(el,{text:'<?php echo esc_js( $code ); ?>',width:220,height:220,correctLevel:QRCode.CorrectLevel.M}); } })();
+		function sbQrDownload(uid, name){ var c=document.querySelector('#'+uid+' canvas'); var img=document.querySelector('#'+uid+' img'); var url=c?c.toDataURL('image/png'):(img?img.src:''); if(!url)return; var a=document.createElement('a'); a.href=url; a.download='qr-absensi-'+name+'.png'; a.click(); }
+		</script>
+		<?php
+		return (string) ob_get_clean();
 	}
 
 	private static function render_unlinked_view(): string {

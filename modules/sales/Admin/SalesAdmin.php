@@ -158,6 +158,9 @@ class SalesAdmin {
 			ARRAY_A
 		);
 		echo '<div class="wrap"><h1>Daftar Penjualan</h1>';
+		if ( isset( $_GET['published'] ) ) {
+			echo '<div class="notice notice-success is-dismissible"><p>Penjualan berhasil diterbitkan. Pembayaran dicatat sesudahnya (POS / detail penjualan).</p></div>';
+		}
 		echo '<a href="' . esc_url( admin_url( 'admin.php?page=sb-pos' ) ) . '" class="button button-primary">+ Transaksi Baru</a>';
 		echo '<table class="wp-list-table widefat fixed striped" style="margin-top:16px">';
 		echo '<thead><tr><th>No. Dokumen</th><th>Jenis</th><th>Tanggal</th><th>Pelanggan</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
@@ -171,6 +174,31 @@ class SalesAdmin {
 			echo '<td>Rp ' . esc_html( number_format( (int) $s['grand_total'], 0, ',', '.' ) ) . '</td>';
 			echo '<td>' . esc_html( $s['status'] ) . '</td>';
 			echo '<td><a href="' . $print_url . '" target="_blank">Cetak</a>';
+			// 0.17.54: draf (dari Kasir/POS wp-admin "Simpan sebagai
+			// Draft") dulu tidak bisa diterbitkan dari UI mana pun —
+			// handler sb_sale_publish ada, tombolnya tidak pernah
+			// dirender. Capability sama persis dengan handler
+			// (sb_process_sale); handler tidak menerima pembayaran
+			// awal, jadi tombol sederhana + konfirmasi. Gerbang
+			// shift tetap ditegakkan handler/service.
+			if ( $s['status'] === 'draft' && current_user_can( 'sb_process_sale' ) ) {
+				// 0.17.55: konfirmasi dua langkah inline (keputusan
+				// pengguna) menggantikan confirm() native yang
+				// ter-dismiss otomatis oleh browser pengujian dan
+				// kurang enak di HP. Progressive: tanpa JS tombol
+				// submit langsung tampil; dengan JS langkah pertama
+				// "Terbitkan" membuka "Yakin? [Ya, Terbitkan] [Batal]".
+				echo ' | <form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline" data-sb-twostep>';
+				echo '<input type="hidden" name="action" value="sb_sale_publish">';
+				echo '<input type="hidden" name="sale_id" value="' . esc_attr( (int) $s['id'] ) . '">';
+				echo wp_nonce_field( 'sb_sale_publish', '_wpnonce', true, false );
+				echo '<button type="button" class="button button-small button-primary" data-sb-twostep-start hidden>Terbitkan</button>';
+				echo '<span data-sb-twostep-confirm hidden>Yakin terbitkan? Stok berkurang dan dokumen tidak bisa diubah lagi. ';
+				echo '<button type="submit" class="button button-small button-primary">Ya, Terbitkan</button> ';
+				echo '<button type="button" class="button button-small" data-sb-twostep-cancel>Batal</button></span>';
+				echo '<button type="submit" class="button button-small button-primary" data-sb-twostep-direct>Terbitkan</button>';
+				echo '</form>';
+			}
 			if ( in_array( $s['status'], [ 'terbit', 'lunas' ], true ) ) {
 				$sj_url = esc_url( admin_url( 'admin.php?page=sb-delivery-notes&sale_id=' . $s['id'] ) );
 				echo ' | <a href="' . $sj_url . '">Surat Jalan</a>';
@@ -185,7 +213,10 @@ class SalesAdmin {
 			echo '</td>';
 			echo '</tr>';
 		}
-		echo '</tbody></table></div>';
+		echo '</tbody></table>';
+		// 0.17.55: penggerak konfirmasi dua langkah tombol Terbitkan.
+		echo '<script>(function(){document.querySelectorAll("form[data-sb-twostep]").forEach(function(f){var start=f.querySelector("[data-sb-twostep-start]"),confirmBox=f.querySelector("[data-sb-twostep-confirm]"),direct=f.querySelector("[data-sb-twostep-direct]"),cancel=f.querySelector("[data-sb-twostep-cancel]");if(!start||!confirmBox||!direct){return;}direct.hidden=true;start.hidden=false;start.addEventListener("click",function(){start.hidden=true;confirmBox.hidden=false;});if(cancel){cancel.addEventListener("click",function(){confirmBox.hidden=true;start.hidden=false;});}});})();</script>';
+		echo '</div>';
 	}
 
 	// ── Halaman: POS / Buat Penjualan ────────────────────────────────────────

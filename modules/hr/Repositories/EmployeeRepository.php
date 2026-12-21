@@ -9,6 +9,7 @@ use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Modules\Attendance\Services\EmployeeQrService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -130,6 +131,17 @@ class EmployeeRepository {
 			);
 		}
 
+		// 0.17.53: QR absensi unik dibuat OTOMATIS untuk karyawan
+		// baru — admin tidak membuat barcode manual lagi. Gagal
+		// membuat QR (mis. Migration_038 belum jalan) tidak
+		// menggagalkan tambah karyawan; QR dibuatkan saat pertama
+		// dibutuhkan (EmployeeQrService::ensureForEmployee).
+		try {
+			( new EmployeeQrService( $this->wpdb ) )->ensureForEmployee( $id );
+		} catch ( \Throwable $e ) {
+			// Diam: backfill aman di pemakaian pertama.
+		}
+
 		ChangeLog::note( 'hr', "Karyawan baru ditambahkan: {$name}." );
 		DataVersion::bump( 'hr' );
 		return $id;
@@ -149,6 +161,10 @@ class EmployeeRepository {
 			ARRAY_A
 		);
 		return $row ?: null;
+	}
+
+	public function findByQrCode( string $qr_code ): ?array {
+		return ( new EmployeeQrService( $this->wpdb ) )->findEmployeeByCode( $qr_code );
 	}
 
 	public function findByNik( string $nik ): ?array {

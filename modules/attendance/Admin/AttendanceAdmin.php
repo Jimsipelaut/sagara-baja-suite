@@ -6,6 +6,7 @@ use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\ProtectedUpload;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Attendance\Services\BarcodeService;
+use SagaraBaja\Modules\Attendance\Services\EmployeeQrService;
 use SagaraBaja\Modules\Attendance\Services\ScanService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Core\Helpers\SbTime;
@@ -48,6 +49,8 @@ class AttendanceAdmin {
 		add_action( 'admin_post_sb_leave_save', [ self::class, 'handle_leave_save' ] );
 		add_action( 'admin_post_sb_leave_decide', [ self::class, 'handle_leave_decide' ] );
 		add_action( 'admin_post_sb_scan_attendance', [ self::class, 'handle_scan' ] );
+		add_action( 'admin_post_sb_admin_qr_scan', [ self::class, 'handle_admin_qr_scan' ] );
+		add_action( 'admin_post_sb_employee_qr_regenerate', [ self::class, 'handle_employee_qr_regenerate' ] );
 		add_action( 'admin_post_sb_barcode_save', [ self::class, 'handle_barcode_save' ] );
 		add_action( 'admin_post_sb_barcode_delete', [ self::class, 'handle_barcode_delete' ] );
 		add_action( 'admin_post_sb_attendance_export', [ self::class, 'handle_export' ] );
@@ -368,6 +371,59 @@ class AttendanceAdmin {
 		AuditLogger::log( 'attendance_scan', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'action' => $result['action'], 'status' => $result['status'], 'distance_m' => $result['distance_m'], 'barcode_id' => $result['barcode_id'] ] );
 
 		self::redirect_scan_outcome( 'notice', $result['action'] === 'check_out' ? 'scanout' : 'scanin', [ 'employee_id' => $employee_id, 'scan_status' => $result['status'] ], 'sb-scan-absensi', $frontend_url );
+	}
+
+	/**
+	 * Alur utama 0.17.53: admin (sb_manage_employees = Owner/Admin)
+	 * men-scan QR karyawan. Audit mencatat admin pelaku (AuditLogger
+	 * mengambil user login) + karyawan + aksi masuk/pulang.
+	 */
+	public static function handle_admin_qr_scan(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+		check_admin_referer( 'sb_admin_qr_scan_action', 'sb_admin_qr_scan_nonce' );
+		$frontend_url = self::validated_frontend_redirect();
+		$qr_code      = isset( $_POST['qr_code'] ) ? sanitize_text_field( wp_unslash( $_POST['qr_code'] ) ) : '';
+		$latitude     = isset( $_POST['latitude'] ) && trim( (string) wp_unslash( $_POST['latitude'] ) ) !== '' ? (float) $_POST['latitude'] : null;
+		$longitude    = isset( $_POST['longitude'] ) && trim( (string) wp_unslash( $_POST['longitude'] ) ) !== '' ? (float) $_POST['longitude'] : null;
+		try {
+			$result = ( new ScanService() )->adminScanQr( $qr_code, $latitude, $longitude );
+		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			self::redirect_scan_outcome( 'error', $e->getMessage(), [], 'sb-scan-absensi', $frontend_url );
+		}
+		$employee = $result['employee'];
+		AuditLogger::log( 'attendance_admin_qr_scan', 'attendance', (string) ( $employee['employee_code'] ?? $employee['id'] ), null, [
+			'action'       => $result['action'],
+			'status'       => $result['status'],
+			'employee_id'  => (int) $employee['id'],
+			'admin_user_id' => get_current_user_id(),
+			'distance_m'   => $result['distance_m'],
+		] );
+		self::redirect_scan_outcome( 'notice', $result['action'] === 'check_out' ? 'adminscanout' : 'adminscanin', [
+			'scan_status'   => $result['status'],
+			'employee_name' => (string) ( $employee['name'] ?? '' ),
+		], 'sb-scan-absensi', $frontend_url );
+	}
+
+	/**
+	 * Regenerasi QR karyawan (Owner/Admin) — kode lama mati.
+	 */
+	public static function handle_employee_qr_regenerate(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+		check_admin_referer( 'sb_employee_qr_regenerate_action', 'sb_employee_qr_regenerate_nonce' );
+		$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
+		$employee    = ( new EmployeeRepository() )->find( $employee_id );
+		if ( ! $employee ) {
+			wp_die( esc_html__( 'Karyawan tidak ditemukan.', 'sagara-baja-suite' ) );
+		}
+		( new EmployeeQrService() )->regenerate( $employee_id );
+		AuditLogger::log( 'employee_qr_regenerate', 'employee', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'admin_user_id' => get_current_user_id() ] );
+		$back = wp_get_referer();
+		wp_safe_redirect( $back ? $back : admin_url() );
+		exit;
 	}
 
 	/**
