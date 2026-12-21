@@ -2,8 +2,11 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> **Status (21 Des 2026): versi 0.17.55 di branch `develop`, suite 943 tes lulus (exit 0).**
-> Staging terpasang 0.17.54, live 0.17.53 (21 Des 2026) — 0.17.55 belum dipasang (staging dulu, live sesudah persetujuan user).
+> **Status (21 Des 2026): versi 0.17.56 di branch `develop`, suite 943 tes lulus (exit 0).**
+> Staging + live terpasang 0.17.55 (21 Des 2026) — 0.17.56 belum dipasang (staging dulu, live sesudah persetujuan user).
+> 0.17.56: warna ketebalan **1,5 mm = oranye** (#F97316) sesuai keputusan pengguna
+> 21 Des 2026 (0,8 kuning, 1 merah, 1,2 biru, 1,5 oranye, 2 putih); 1,6 oranye lama
+> dipertahankan, 3/4 mm tetap tanpa warna menunggu keputusan.
 > 0.17.55: konfirmasi tombol Terbitkan draf jadi **dua langkah inline**
 > ("Terbitkan" → "Yakin? [Ya, Terbitkan] [Batal]") di daftar Penjualan wp-admin +
 > detail /penjualan/, menggantikan confirm() native (keputusan user 21 Des 2026);

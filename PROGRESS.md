@@ -2,9 +2,11 @@
 
 Terakhir diperbarui: 2026-12-21
 
-**Status terkini:** versi **0.17.55** di `develop` (suite **943 tes lulus, exit 0**).
-Staging terpasang 0.17.54, live 0.17.53 (21 Des 2026); 0.17.55 belum dipasang —
-staging dulu, live sesudah persetujuan user. 0.17.55: konfirmasi Terbitkan draf
+**Status terkini:** versi **0.17.56** di `develop` (suite **943 tes lulus, exit 0**).
+Staging + live terpasang 0.17.55 (21 Des 2026); 0.17.56 belum dipasang —
+staging dulu, live sesudah persetujuan user. 0.17.56: warna ketebalan 1,5 mm =
+oranye #F97316 (keputusan pengguna 21 Des 2026: 0,8 kuning, 1 merah, 1,2 biru,
+1,5 oranye, 2 putih); 1,6 oranye lama dipertahankan, 3/4 mm tetap tanpa warna. 0.17.55: konfirmasi Terbitkan draf
 jadi dua langkah inline (keputusan user 21 Des 2026) menggantikan confirm()
 native wp-admin + modal data-sb-confirm frontend; progressive tanpa JS submit
 langsung tampil; handler/nonce/capability tidak berubah, tanpa migrasi. 0.17.54: tombol Terbitkan draf penjualan di daftar
@@ -27,7 +29,7 @@ Audit Naufal tuntas (18 TINGGI + 61 SEDANG + 50 RENDAH);
 bug uji staging B1–B8 selesai 0.17.47–0.17.50; 0.17.51 membenarkan nama Penerima
 surat jalan/invoice/nota, dropdown Akun Login form karyawan, dan halaman error simpan karyawan.
 Menunggu Owner/user: akun Owner Ramdan + data karyawan/vendor asli, ganti kata sandi
-akun uji staging, warna ketebalan 1,5/3/4 mm, surat pre order, kalender hari kerja,
+akun uji staging, warna ketebalan 3/4 mm, surat pre order, kalender hari kerja,
 kasbon karyawan lama, UAT/pelatihan/parallel run/go-live, panduan pengguna diperbarui
 dari 0.17.21. Rincian per versi ada di §6 Changelog; riwayat lama di bawah dipertahankan.
 
@@ -42,8 +44,8 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 |---|---|
 | SRS v0.1 | Selesai (draft); pertanyaan terbuka yang tersisa ada di §4 (sebagian sudah terjawab dan ditandai di sana) |
 | Desain arsitektur gabungan | Selesai dan sudah terwujud di kode (plugin modular `wp_sb_*`, halaman front-end pola E-Knowledge) |
-| Kode | **0.17.55** di `develop` (suite 943 VM). Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
-| Klien: jawaban pertanyaan terbuka | Sebagian terjawab (ditandai di §4); yang masih menunggu Owner/user: data 6 vendor, surat pre order, warna ketebalan 1,5/3/4 mm, kalender hari kerja, kasbon karyawan lama, koreksi form 6 karyawan, skema gaji/BPJS/PPh 21 final, hosting/go-live |
+| Kode | **0.17.56** di `develop` (suite 943 VM). Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
+| Klien: jawaban pertanyaan terbuka | Sebagian terjawab (ditandai di §4); yang masih menunggu Owner/user: data 6 vendor, surat pre order, warna ketebalan 3/4 mm, kalender hari kerja, kasbon karyawan lama, koreksi form 6 karyawan, skema gaji/BPJS/PPh 21 final, hosting/go-live |
 | Permintaan baru 2026-11-30 | 9 butir disebar ke Sprint 0–7 (lihat §2). Sudah dikerjakan antara lain: jatuh tempo piutang 14 hari, kategori warna ketebalan, surat jalan, edit harga kasir khusus Super Admin, tanda tangan nama pelaku (0.17.8), diskon pelanggan Mitra/manual (semua 0%, kasir tanya Owner lalu input manual). Masih terbuka: surat pre order, data 6 vendor, ikon dashboard per peran, koreksi form 6 karyawan (data asli hanya via admin, tidak di repo) — centang/angka tracker dipertahankan apa adanya menunggu keputusan, lihat catatan di butir terkait §2 |
 
 ## 2. Rencana Sprint
@@ -264,7 +266,7 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 - [x] Super Admin untuk edit harga di kasir = role `sb_owner`? → **TERJAWAB — DIKONFIRMASI user 2 Des 2026: Super Admin = `sb_owner`.**
 - [x] Peran Marketing: role baru `sb_marketing` atau pakai role yang ada? (2 orang marketing untuk ikon dashboard) → **DIJAWAB + DIBANGUN 6 Des 2026 (0.17.3, keputusan user): role baru `sb_marketing` — Dashboard + Penjualan (lihat) + Pembelian (lihat + kelola PO); wp-admin dikunci seperti peran operasional lain; blok Marketing di cetak PO terisi dari data (penyetuju/pembuat Marketing, lalu user Marketing yang ditunjuk, lalu garis kosong). Ikon dashboard per peran masih menunggu (butir §2 Sprint 0).**
 - [x] Kategori warna berdasarkan ketebalan: nilai ketebalan & warna apa saja, siapa yang menentukan pemetaannya? → **DIJAWAB Owner 30 Nov 2026: 0.8 kuning, 1 merah, 1.2 biru, 1.6 oranye, 2 putih. Diimplementasi (0.5.3).**
-- [ ] Warna untuk ketebalan 1.5, 3, 4 mm? → **Data stok nyata (sheet RILLLL) juga punya 1.5 mm (17 baris), 3 mm (2), 4 mm (1) — ketiganya kini tampil tanpa warna. Perlu diputuskan Owner apakah diberi warna juga, dan warna apa.**
+- [~] Warna untuk ketebalan 1.5, 3, 4 mm? → **1,5 mm = oranye diputuskan pengguna 21 Des 2026, diterapkan 0.17.56. Sisa 3 mm (2 baris) dan 4 mm (1 baris) di data stok nyata masih tampil tanpa warna — perlu diputuskan Owner.**
 - [x] Bentuk tanda tangan kasir di surat: nama tercetak saja atau gambar tanda tangan? → **TERJAWAB dengan nama tercetak pelaku transaksi sejak 0.17.8** (invoice resmi, nota, PO, surat jalan, slip gaji mencetak nama pelaku; gambar tanda tangan tidak dibangun).
 - [x] Diskon per pelanggan: persen atau nominal, disimpan di mana, apakah digabung dengan harga bertingkat? → **TERJAWAB: persen per pelanggan Mitra di master pelanggan (`discount_pct`), label "Pelanggan Mitra"; kebijakan toko semua diskon 0% — kasir bertanya ke Owner lalu menginput diskon manual (nominal) di POS per transaksi. Penetapan Mitra hanya Owner/Admin (0.17.13).**
 - [x] Metode stok: rata-rata atau FIFO? → **DIJAWAB user 8 Des 2026 (keputusan butir 2, C-07): rata-rata bergerak. DIBANGUN Gelombang 2, 0.17.11 — harga pokok rata-rata per produk diperbarui tiap penerimaan (dari nilai bersih), jurnal HPP dibuat tiap penjualan; lihat §6.**
@@ -293,6 +295,10 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 | Draft PO bersamaan deadlock — **DIPERBAIKI 14 Des 2026 (0.17.22)** | Dua user menyimpan draft PO pada detik yang sama (kunci idempotensi berbeda): hanya 1 yang berhasil, sisanya kena "Gagal mencatat kunci idempotensi" dan harus mengulang; data tidak rusak (tidak ada PO dobel/jurnal/stok salah). Temuan uji multi-user 13 Des 2026 (4 user, 108 request/46 detik, 104 berhasil, integritas sempurna) | Akar masalah terbukti gap/next-key lock dari `SELECT ... FOR UPDATE` pendahuluan di `IdempotencyRegistry::claim`; klaim kini upsert atomik bersentinel `result_id` (NULL klaim baru, 0 belum selesai ditolak, > 0 replay). Bukti MariaDB 4 proses: pola lama 20/20 hanya 1/4 sukses, pola baru 20/20 4/4 sukses kunci berbeda maupun sama; 6 tes regresi baru, suite VM 825 lulus exit 0. Berlaku juga untuk penerimaan barang, transfer stok, penyesuaian stok, dan biaya operasional. Sisa verifikasi: tes Laragon 825 + cek manual draft PO bersamaan oleh user. Risiko ini ditutup |
 
 ## 6. Changelog
+
+### 0.17.56-warna-1-5mm-oranye (2026-12-21)
+
+Keputusan pengguna 21 Des 2026 memberi daftar warna ketebalan: "0.8mm: kuning, 1mm: merah, 1.2mm: biru, 1.5mm: orange, 2mm: putih". ThicknessColorService::MAP ditambah '1.5' => oranye #F97316; pemetaan lama 1,6 oranye DIPERTAHANKAN (data lama mungkin memakainya), warna lain tidak berubah, 3/4 mm tetap tanpa warna menunggu keputusan. Tes ThicknessColorTest + ProductRepositoryTest diperbarui (1,5/'1,5MM' oranye, 1,6 tetap oranye, 3/4 null). Suite 943 lulus exit 0. Tanpa migrasi/capability baru. Belum dipasang staging/live (keduanya 0.17.55 per 21 Des 2026).
 
 ### 0.17.55-konfirmasi-dua-langkah-terbitkan (2026-12-21)
 

@@ -20,7 +20,8 @@ class ThicknessColorTest {
             [ 0.8, 'kuning', '#FACC15' ],
             [ 1.0, 'merah',  '#EF4444' ],
             [ 1.2, 'biru',   '#3B82F6' ],
-            [ 1.6, 'oranye', '#F97316' ],
+            [ 1.5, 'oranye', '#F97316' ], // keputusan pengguna 21 Des 2026
+            [ 1.6, 'oranye', '#F97316' ], // pemetaan lama dipertahankan
             [ 2.0, 'putih',  '#FFFFFF' ],
         ];
         foreach ( $expected as [ $mm, $name, $hex ] ) {
@@ -38,7 +39,7 @@ class ThicknessColorTest {
         // Format berantakan dari data stok nyata (kolom TBL) harus dinormalisasi.
         $cases = [
             [ '1,2 mm', 1.2, 'biru' ],
-            [ '1,5MM',  1.5, null ],   // normalisasi jalan, tapi 1.5 tidak terpetakan
+            [ '1,5MM',  1.5, 'oranye' ], // 1.5 oranye sejak 0.17.56
             [ '0,8mm',  0.8, 'kuning' ],
             [ '0.8 mm', 0.8, 'kuning' ],
             [ '2  MM',  2.0, 'putih' ],
@@ -57,7 +58,7 @@ class ThicknessColorTest {
     public function test_unmapped_thickness_has_no_color(): void {
         // Ketebalan nyata yang belum diputuskan Owner warnanya: TANPA warna,
         // jangan ditebak.
-        foreach ( [ 1.5, 3, 4, '1,5 mm', '3MM', '4 MM' ] as $input ) {
+        foreach ( [ 3, 4, '3MM', '4 MM' ] as $input ) {
             assert( ThicknessColorService::for_thickness( $input ) === null, "Ketebalan '{$input}' tidak boleh punya warna." );
             assert( ThicknessColorService::color_name( $input ) === null, "color_name('{$input}') harus null." );
             assert( ThicknessColorService::color_hex( $input ) === null, "color_hex('{$input}') harus null." );
