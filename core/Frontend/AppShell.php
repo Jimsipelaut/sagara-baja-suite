@@ -173,14 +173,28 @@ class AppShell {
 	 * Kepala halaman di dalam fragmen: breadcrumb + judul. Judul adalah
 	 * sub-halaman bila ada (mis. "Detail PO-…"), selain itu nama modul.
 	 */
+	/** Penjelasan satu kalimat per modul (0.17.58 UX): halaman ini untuk apa. */
+	private const MODULE_INTRO = [
+		'Penjualan'           => 'Lihat semua penjualan, cetak nota/invoice dan surat jalan, catat pembayaran pelanggan.',
+		'Stok & Gudang'       => 'Cek sisa stok tiap gudang, hitung stok fisik (opname), dan kelola daftar barang.',
+		'Pembelian'           => 'Buat pesanan ke supplier (PO), terima barang datang, lalu catat pembayarannya.',
+		'Karyawan & Absensi'  => 'Data karyawan, rekap absensi, dan pengajuan izin/cuti dalam satu tempat.',
+		'Scan Absensi'        => 'Absen masuk dan pulang dengan memindai QR karyawan.',
+		'Scan QR Karyawan'    => 'Arahkan kamera ke QR karyawan: pindai pertama = masuk, pindai kedua = pulang.',
+		'Penggajian'          => 'Hitung gaji, lembur, dan kasbon, lalu cetak slip gaji karyawan.',
+		'Pembukuan & Laporan' => 'Lihat uang masuk-keluar, laba, piutang, dan jurnal — semua otomatis dari transaksi.',
+		'Pengaturan Toko'     => 'Nama, alamat, telepon, dan aturan toko yang tampil di nota/invoice.',
+	];
+
 	public static function head( string $module_label, string $module_url, ?string $sub_label = null ): string {
 		$dashboard_url = DashboardFrontend::page_url();
 		$title         = $sub_label !== null && $sub_label !== '' ? $sub_label : $module_label;
+		$intro         = self::MODULE_INTRO[ $module_label ] ?? '';
 		ob_start();
 		?>
 		<div class="sb-pagehead">
 			<nav class="sb-breadcrumb" aria-label="Breadcrumb">
-				<a href="<?php echo esc_url( $dashboard_url ); ?>">Dashboard</a>
+				<a href="<?php echo esc_url( $dashboard_url ); ?>">Beranda</a>
 				<span class="sb-crumb-sep" aria-hidden="true">›</span>
 				<?php if ( $sub_label !== null && $sub_label !== '' ) : ?>
 					<a href="<?php echo esc_url( $module_url ); ?>"><?php echo esc_html( $module_label ); ?></a>
@@ -191,6 +205,7 @@ class AppShell {
 				<?php endif; ?>
 			</nav>
 			<h2 class="sb-pagetitle"><?php echo esc_html( $title ); ?></h2>
+			<?php if ( $intro !== '' ) : ?><p class="sb-pageintro"><?php echo esc_html( $intro ); ?></p><?php endif; ?>
 		</div>
 		<?php
 		return (string) ob_get_clean();

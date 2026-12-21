@@ -233,8 +233,11 @@ a.sb-tile:hover {
 
 /* ── Tombol & formulir ───────────────────────────────────────────────── */
 .sb-btn {
-	display: inline-block;
-	padding: 9px 18px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 44px;
+	padding: 10px 18px;
 	border-radius: 8px;
 	border: 1px solid var(--sb-blue);
 	background: var(--sb-blue);
@@ -1050,3 +1053,10 @@ a.sb-tile:hover {
 	font-size: 12px;
 	margin-top: 18px;
 }
+
+/* 0.17.58 UX: penjelasan halaman + target sentuh nyaman */
+.sb-pageintro { margin: 4px 0 16px; color: #475569; font-size: 15px; line-height: 1.5; max-width: 720px; }
+.sb-app input[type="text"], .sb-app input[type="search"], .sb-app input[type="number"],
+.sb-app input[type="month"], .sb-app input[type="date"], .sb-app input[type="email"],
+.sb-app input[type="password"], .sb-app select { min-height: 44px; font-size: 15px; }
+.sb-mainnav a { min-height: 44px; display: inline-flex; align-items: center; }

@@ -204,7 +204,7 @@ class StockFrontend {
 				],
 				[
 					'key'    => 'opname',
-					'label'  => 'Stock Opname',
+					'label'  => 'Hitung Stok (Opname)',
 					'url'    => add_query_arg( 'tab', 'opname', self::page_url() ),
 					'params' => array_merge( $base, [ 'tab' => 'opname' ] ),
 				],
@@ -308,7 +308,7 @@ class StockFrontend {
 						<td><strong><?php echo esc_html( MoneyFormat::qty( (float) $b['qty'] ) ); ?></strong> <?php echo esc_html( $b['unit_code'] ?? '' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $balances ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada saldo stok.</td></tr><?php endif; ?>
+				<?php if ( ! $balances ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada stok tercatat. Barang dan stok awal ditambah lewat Master Data → Barang, atau impor CSV.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -373,7 +373,7 @@ class StockFrontend {
 						<td><?php echo esc_html( $m['notes'] ?? '-' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $moves ) : ?><tr><td colspan="<?php echo $can_value ? 9 : 7; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum ada mutasi stok.</td></tr><?php endif; ?>
+				<?php if ( ! $moves ) : ?><tr><td colspan="<?php echo $can_value ? 9 : 7; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum ada barang masuk/keluar. Mutasi muncul otomatis setiap ada penjualan, pembelian, atau penyesuaian stok.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -399,16 +399,17 @@ class StockFrontend {
 		ob_start();
 		echo MoneyFormat::script();
 		?>
-		<h3>Stock Opname</h3>
+		<h3>Hitung Stok Fisik (Opname)</h3>
+		<p style="color:#475569;font-size:14px;margin:0 0 12px;">Hitung barang di rak, isi jumlah aslinya, sistem mencatat selisihnya. Selisih baru mengubah stok setelah disetujui Owner/Admin.</p>
 		<p style="font-size:14px;color:#64748b;">Hitung fisik barang di satu gudang, simpan sebagai draf, lalu Owner/Admin menyetujui — selisihnya baru menyesuaikan stok (berjurnal) sesudah disetujui. Draf belum mengubah stok apa pun.</p>
-		<?php if ( isset( $_GET['opname_created'] ) ) : ?><div class="sb-notice sb-notice-success">Draf stock opname berhasil dibuat — menunggu persetujuan Owner/Admin.</div><?php endif; ?>
-		<?php if ( isset( $_GET['opname_approved'] ) ) : ?><div class="sb-notice sb-notice-success">Stock opname disetujui — selisih sudah menyesuaikan stok.</div><?php endif; ?>
+		<?php if ( isset( $_GET['opname_created'] ) ) : ?><div class="sb-notice sb-notice-success">Draf hitung stok berhasil dibuat — menunggu persetujuan Owner/Admin.</div><?php endif; ?>
+		<?php if ( isset( $_GET['opname_approved'] ) ) : ?><div class="sb-notice sb-notice-success">Hitung stok disetujui — selisih sudah menyesuaikan stok.</div><?php endif; ?>
 
 		<?php if ( $can_create ) : ?>
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="display:grid;gap:10px;">
 			<input type="hidden" name="action" value="sb_fe_opname_create">
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_opname_create' ) ); ?>">
-			<h3 style="margin:0;">Buat Draf Opname</h3>
+			<h3 style="margin:0;">Mulai Hitung Stok</h3>
 			<label style="font-size:13px;">Gudang<br>
 				<select name="warehouse_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 					<?php foreach ( $warehouses as $w ) : ?><option value="<?php echo esc_attr( (int) $w['id'] ); ?>"><?php echo esc_html( $w['name'] ); ?></option><?php endforeach; ?>
@@ -429,11 +430,11 @@ class StockFrontend {
 				</tbody>
 			</table></div>
 			<label style="font-size:13px;">Catatan Opname<br><input type="text" name="notes" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;" placeholder="mis. Opname akhir bulan"></label>
-			<button type="submit" class="sb-btn">Simpan Draf Opname</button>
+			<button type="submit" class="sb-btn">Simpan Hasil Hitungan</button>
 		</form>
 		<?php endif; ?>
 
-		<h3>Daftar Opname</h3>
+		<h3>Riwayat Hitung Stok</h3>
 		<div class="sb-table-wrap"><table>
 			<thead><tr><th>No. Opname</th><th>Gudang</th><th>Status</th><th>Baris</th><th>Total Selisih</th><th>Rincian Selisih</th><?php if ( $can_approve ) : ?><th>Persetujuan</th><?php endif; ?></tr></thead>
 			<tbody>
@@ -458,7 +459,7 @@ class StockFrontend {
 					</td><?php endif; ?>
 				</tr>
 			<?php endforeach; ?>
-			<?php if ( ! $opnames ) : ?><tr><td colspan="<?php echo $can_approve ? 7 : 6; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum ada stock opname.</td></tr><?php endif; ?>
+			<?php if ( ! $opnames ) : ?><tr><td colspan="<?php echo $can_approve ? 7 : 6; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum pernah hitung stok. Mulai dari formulir di atas: pilih gudang, isi jumlah fisik tiap barang, lalu simpan.</td></tr><?php endif; ?>
 			</tbody>
 		</table></div>
 		<?php
@@ -633,7 +634,7 @@ class StockFrontend {
 			sanitize_text_field( $post['notes'] ?? '' ) ?: null,
 			get_current_user_id()
 		);
-		return [ 'message' => 'Draf stock opname berhasil dibuat — menunggu persetujuan Owner/Admin.', 'opname_id' => $id, 'frag_params' => [ 'tab' => 'opname' ] ];
+		return [ 'message' => 'Draf hitung stok berhasil dibuat — menunggu persetujuan Owner/Admin.', 'opname_id' => $id, 'frag_params' => [ 'tab' => 'opname' ] ];
 	}
 
 	/**
@@ -646,7 +647,7 @@ class StockFrontend {
 	 */
 	public static function processOpnameApprove( array $post ): array {
 		( new StockOpnameService( $GLOBALS['wpdb'] ) )->approve( (int) ( $post['opname_id'] ?? 0 ), get_current_user_id() );
-		return [ 'message' => 'Stock opname disetujui — selisih sudah menyesuaikan stok.', 'frag_params' => [ 'tab' => 'opname' ] ];
+		return [ 'message' => 'Hitung stok disetujui — selisih sudah menyesuaikan stok.', 'frag_params' => [ 'tab' => 'opname' ] ];
 	}
 
 	/**
@@ -907,7 +908,7 @@ class StockFrontend {
 						<?php endif; ?>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $products ) : ?><tr><td colspan="7" style="padding:20px;text-align:center;color:#64748b;">Belum ada barang.</td></tr><?php endif; ?>
+				<?php if ( ! $products ) : ?><tr><td colspan="7" style="padding:20px;text-align:center;color:#64748b;">Belum ada barang. Tambahkan barang pertama lewat formulir di atas, atau impor daftar barang dari CSV.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>

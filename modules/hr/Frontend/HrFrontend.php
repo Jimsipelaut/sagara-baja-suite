@@ -311,7 +311,7 @@ class HrFrontend {
 						<td><?php echo esc_html( ! empty( $emp['is_active'] ) ? 'Aktif' : 'Nonaktif' ); ?></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $employees ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada karyawan aktif.</td></tr><?php endif; ?>
+				<?php if ( ! $employees ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada karyawan aktif. Tambahkan karyawan pertama — QR absensinya dibuat otomatis.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -448,7 +448,7 @@ class HrFrontend {
 						</td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $leaves ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada pengajuan izin/cuti.</td></tr><?php endif; ?>
+				<?php if ( ! $leaves ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada pengajuan izin/cuti. Pengajuan karyawan akan muncul di sini untuk disetujui.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>

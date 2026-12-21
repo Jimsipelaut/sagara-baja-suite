@@ -335,7 +335,7 @@ class MarketingPoPrintTest {
 
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'Penjualan' ) && str_contains( $html, 'Pembelian' ), 'Dashboard Marketing harus menampilkan tile Penjualan + Pembelian.' );
-		assert( ! str_contains( $html, 'POS Kasir' ), 'Marketing TIDAK boleh melihat tile POS.' );
+		assert( ! str_contains( $html, 'Kasir (POS)' ), 'Marketing TIDAK boleh melihat tile POS.' );
 		assert( str_contains( $html, 'Stok &amp; Gudang' ), 'Marketing kini melihat tile Stok (0.17.20, lihat saja).' );
 		assert( ! str_contains( $html, 'Pembukuan' ), 'Marketing TIDAK boleh melihat tile Pembukuan.' );
 		assert( ! str_contains( $html, 'Penggajian' ), 'Marketing TIDAK boleh melihat tile Penggajian.' );

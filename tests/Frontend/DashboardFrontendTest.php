@@ -47,7 +47,7 @@ class DashboardFrontendTest {
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'Masuk (Login)' ), 'Tamu harus melihat ajakan login.' );
 		assert( str_contains( $html, 'wp-login.php' ), 'Ajakan login harus menaut ke wp-login.php.' );
-		assert( ! str_contains( $html, 'POS Kasir' ), 'Tamu tidak boleh melihat tile modul.' );
+		assert( ! str_contains( $html, 'Kasir (POS)' ), 'Tamu tidak boleh melihat tile modul.' );
 		echo "  [PASS] test_guest_sees_login_invitation\n";
 	}
 
@@ -68,7 +68,7 @@ class DashboardFrontendTest {
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'Halo, Owner Sagara' ), 'Sapaan harus memuat nama user.' );
 		assert( str_contains( $html, 'Sagara Baja' ), 'Sapaan harus memuat nama toko.' );
-		assert( str_contains( $html, 'POS Kasir' ) && str_contains( $html, 'Penjualan' ), 'Tile kasir harus tampil.' );
+		assert( str_contains( $html, 'Kasir (POS)' ) && str_contains( $html, 'Penjualan' ), 'Tile kasir harus tampil.' );
 		assert( str_contains( $html, 'Terbuka' ) && str_contains( $html, 'Gudang Utama Setu' ), 'Ringkasan shift aktif harus tampil dengan nama gudang.' );
 		assert( str_contains( $html, 'Penjualan Hari Ini' ), 'Ringkasan penjualan hari ini harus tampil untuk sb_view_sales.' );
 		echo "  [PASS] test_cashier_tiles_and_shift_summary\n";

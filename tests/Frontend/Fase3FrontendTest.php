@@ -242,7 +242,7 @@ class Fase3FrontendTest {
 			assert( false, 'ajaxPoSave harus menjawab lewat wp_send_json_success (pengecualian mock).' );
 		} catch ( \SB_Test_Json_Exception $e ) {
 			assert( $e->payload['success'] === true, 'ajaxPoSave dengan cap harus sukses.' );
-			assert( str_contains( (string) $e->payload['data']['message'], 'Draft PO' ), 'Pesan sukses harus menyebut draft PO.' );
+			assert( str_contains( (string) $e->payload['data']['message'], 'Draf PO' ), 'Pesan sukses harus menyebut draft PO.' );
 			assert( isset( $e->payload['data']['fragments']['purchasing'] ), 'Jawaban AJAX harus memuat fragmen purchasing.' );
 			assert( DataVersion::get( 'purchasing' ) > $before, 'Versi data purchasing harus naik setelah simpan AJAX.' );
 		}
