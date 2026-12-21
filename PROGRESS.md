@@ -2,9 +2,13 @@
 
 Terakhir diperbarui: 2026-12-21
 
-**Status terkini:** versi **0.17.53** di `develop` (suite **939 tes lulus, exit 0**).
-Staging + live terpasang 0.17.52 (21 Des 2026); 0.17.53 belum dipasang — staging dulu,
-live sesudah persetujuan user. 0.17.53 (keputusan user 21 Des 2026): QR absensi unik
+**Status terkini:** versi **0.17.54** di `develop` (suite **942 tes lulus, exit 0**).
+Staging + live terpasang 0.17.53 (21 Des 2026); 0.17.54 belum dipasang — staging dulu,
+live sesudah persetujuan user. 0.17.54: tombol Terbitkan draf penjualan di daftar
+Penjualan wp-admin + detail /penjualan/ frontend (temuan uji staging 21 Des 2026:
+handler sb_sale_publish ada tetapi tidak ada tombolnya di UI mana pun); hanya status
+draft + sb_process_sale, nonce sb_sale_publish, gerbang shift tetap, tanpa pembayaran
+awal (dicatat sesudah terbit). Tanpa migrasi/capability baru. 0.17.53 (keputusan user 21 Des 2026): QR absensi unik
 dibuat OTOMATIS saat karyawan ditambahkan (Migration_038 kolom qr_code + backfill
 karyawan lama + ensure saat pertama dibutuhkan) — admin tidak membuat barcode manual
 lagi. Alur utama: admin (sb_manage_employees) men-scan QR karyawan di /scan-absensi/
@@ -35,7 +39,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 |---|---|
 | SRS v0.1 | Selesai (draft); pertanyaan terbuka yang tersisa ada di §4 (sebagian sudah terjawab dan ditandai di sana) |
 | Desain arsitektur gabungan | Selesai dan sudah terwujud di kode (plugin modular `wp_sb_*`, halaman front-end pola E-Knowledge) |
-| Kode | **0.17.52** di `develop` (suite 932 VM). Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
+| Kode | **0.17.54** di `develop` (suite 942 VM). Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
 | Klien: jawaban pertanyaan terbuka | Sebagian terjawab (ditandai di §4); yang masih menunggu Owner/user: data 6 vendor, surat pre order, warna ketebalan 1,5/3/4 mm, kalender hari kerja, kasbon karyawan lama, koreksi form 6 karyawan, skema gaji/BPJS/PPh 21 final, hosting/go-live |
 | Permintaan baru 2026-11-30 | 9 butir disebar ke Sprint 0–7 (lihat §2). Sudah dikerjakan antara lain: jatuh tempo piutang 14 hari, kategori warna ketebalan, surat jalan, edit harga kasir khusus Super Admin, tanda tangan nama pelaku (0.17.8), diskon pelanggan Mitra/manual (semua 0%, kasir tanya Owner lalu input manual). Masih terbuka: surat pre order, data 6 vendor, ikon dashboard per peran, koreksi form 6 karyawan (data asli hanya via admin, tidak di repo) — centang/angka tracker dipertahankan apa adanya menunggu keputusan, lihat catatan di butir terkait §2 |
 
@@ -286,6 +290,10 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 | Draft PO bersamaan deadlock — **DIPERBAIKI 14 Des 2026 (0.17.22)** | Dua user menyimpan draft PO pada detik yang sama (kunci idempotensi berbeda): hanya 1 yang berhasil, sisanya kena "Gagal mencatat kunci idempotensi" dan harus mengulang; data tidak rusak (tidak ada PO dobel/jurnal/stok salah). Temuan uji multi-user 13 Des 2026 (4 user, 108 request/46 detik, 104 berhasil, integritas sempurna) | Akar masalah terbukti gap/next-key lock dari `SELECT ... FOR UPDATE` pendahuluan di `IdempotencyRegistry::claim`; klaim kini upsert atomik bersentinel `result_id` (NULL klaim baru, 0 belum selesai ditolak, > 0 replay). Bukti MariaDB 4 proses: pola lama 20/20 hanya 1/4 sukses, pola baru 20/20 4/4 sukses kunci berbeda maupun sama; 6 tes regresi baru, suite VM 825 lulus exit 0. Berlaku juga untuk penerimaan barang, transfer stok, penyesuaian stok, dan biaya operasional. Sisa verifikasi: tes Laragon 825 + cek manual draft PO bersamaan oleh user. Risiko ini ditutup |
 
 ## 6. Changelog
+
+### 0.17.54-tombol-terbitkan-draf-penjualan (2026-12-21)
+
+0.17.54 temuan uji staging 21 Des 2026 (membuat contoh Invoice Resmi): draf penjualan dari wp-admin (Kasir/POS → Simpan sebagai Draft) TIDAK bisa diterbitkan dari UI mana pun — handler admin_post_sb_sale_publish + handleSalePublish() ada, tetapi daftar Penjualan wp-admin hanya merender Cetak/Surat Jalan/Retur dan detail frontend /penjualan hanya punya aksi untuk status terbit/lunas. Handler dibaca dulu: capability sb_process_sale, nonce sb_sale_publish, POST sale_id, SaleService::publish require_shift (Owner sb_edit_pos_price/manage_options dikecualikan), TANPA parameter pembayaran awal — jadi tombol sederhana + konfirmasi, pembayaran dicatat sesudah terbit lewat Catat Pembayaran. Perbaikan: (a) form Terbitkan inline di daftar Penjualan wp-admin, hanya baris status draft + pemegang sb_process_sale, action lama sb_sale_publish; pemberitahuan sukses ?published= ditampilkan. (b) Blok draf + tombol Terbitkan Penjualan di detail frontend /penjualan (peran lihat-saja hanya melihat penjelasan), handler baru sb_fe_sale_publish + AJAX sb_fe_sale_publish pola sb_fe_sale_void, capability/nonce sama persis (tidak dilonggarkan), processSalePublish cermin handler wp-admin termasuk audit sale_publish, redirect kembali ke detail frontend (bukan wp-admin). Suite 942 VM (3 tes baru DraftPublishUiTest: markup tombol wp-admin hanya draft+cap+nonce, blok frontend draft+cap+handler/AJAX terdaftar, handler lama+baru tidak dilonggarkan). Tanpa migrasi/capability baru. Belum dipasang ke staging/live. Catatan: 0.17.53 terpasang staging + live 21 Des 2026 (QR absensi karyawan; Migration_038 sudah jalan lewat nonaktifkan-aktifkan).
 
 ### 0.17.52-dashboard-katalog-opname-pembalik-wpadmin (2026-12-21)
 

@@ -2,8 +2,12 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> **Status (21 Des 2026): versi 0.17.53 di branch `develop`, suite 939 tes lulus (exit 0).**
-> Staging + live terpasang 0.17.52 — 0.17.53 belum dipasang (staging dulu, live sesudah persetujuan user).
+> **Status (21 Des 2026): versi 0.17.54 di branch `develop`, suite 942 tes lulus (exit 0).**
+> Staging + live terpasang 0.17.53 (21 Des 2026) — 0.17.54 belum dipasang (staging dulu, live sesudah persetujuan user).
+> 0.17.54: tombol **Terbitkan** untuk draf penjualan — dulu draf wp-admin tidak bisa
+> diterbitkan dari UI mana pun (handler ada, tombol tidak dirender). Kini ada di daftar
+> Penjualan wp-admin dan detail /penjualan/ frontend, hanya status draft +
+> sb_process_sale, gerbang shift tetap berlaku; pembayaran dicatat sesudah terbit.
 > 0.17.53: QR absensi unik OTOMATIS per karyawan (Migration_038 + backfill karyawan lama) —
 > admin tidak membuat barcode manual lagi; alur utama admin men-scan QR karyawan dari
 > /scan-absensi/ (kamera HP + fallback manual), QR bisa dilihat/diunduh/dicetak di detail
@@ -21,8 +25,8 @@ Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko materi
 
 | Situs | Isi | Versi plugin |
 |---|---|---|
-| https://sagarabaja.com (live) | Company profile publik (tema `sagara-baja-compro`, katalog 24 produk); aplikasi (`/dashboard/`, `/pos/`, dst.) hanya untuk login; data bersih tanpa dummy | 0.17.46 |
-| https://staging.sagarabaja.com | Uji coba dengan data dummy + akun uji per peran; label merah **STAGING** | 0.17.49 |
+| https://sagarabaja.com (live) | Company profile publik (tema `sagara-baja-compro`, katalog 24 produk); aplikasi (`/dashboard/`, `/pos/`, dst.) hanya untuk login; data bersih tanpa dummy | 0.17.53 |
+| https://staging.sagarabaja.com | Uji coba dengan data dummy + akun uji per peran; label merah **STAGING** | 0.17.53 |
 
 Alur rilis: kembangkan di `develop` → pasang & uji di **staging** → laporkan hasil →
 naik ke **live** hanya sesudah persetujuan eksplisit user. Di wp-admin live ada menu
