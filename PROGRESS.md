@@ -2,9 +2,11 @@
 
 Terakhir diperbarui: 2026-12-21
 
-**Status terkini:** versi **0.17.56** di `develop` (suite **943 tes lulus, exit 0**).
-Staging + live terpasang 0.17.55 (21 Des 2026); 0.17.56 belum dipasang —
-staging dulu, live sesudah persetujuan user. 0.17.56: warna ketebalan 1,5 mm =
+**Status terkini:** versi **0.17.57** di `develop` (suite **946 tes lulus, exit 0**).
+Staging + live terpasang 0.17.55 (21 Des 2026); 0.17.56/0.17.57 belum dipasang —
+staging dulu, live sesudah persetujuan user. 0.17.57: impor CSV produk
+mendukung kolom thickness_mm opsional (normalisasi '1,5 mm' → 1.5, kosong NULL,
+non-angka/negatif error per baris) untuk persiapan impor stok aktual. 0.17.56: warna ketebalan 1,5 mm =
 oranye #F97316 (keputusan pengguna 21 Des 2026: 0,8 kuning, 1 merah, 1,2 biru,
 1,5 oranye, 2 putih); 1,6 oranye lama dipertahankan, 3/4 mm tetap tanpa warna. 0.17.55: konfirmasi Terbitkan draf
 jadi dua langkah inline (keputusan user 21 Des 2026) menggantikan confirm()
@@ -44,7 +46,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 |---|---|
 | SRS v0.1 | Selesai (draft); pertanyaan terbuka yang tersisa ada di §4 (sebagian sudah terjawab dan ditandai di sana) |
 | Desain arsitektur gabungan | Selesai dan sudah terwujud di kode (plugin modular `wp_sb_*`, halaman front-end pola E-Knowledge) |
-| Kode | **0.17.56** di `develop` (suite 943 VM). Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
+| Kode | **0.17.57** di `develop` (suite 946 VM). Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
 | Klien: jawaban pertanyaan terbuka | Sebagian terjawab (ditandai di §4); yang masih menunggu Owner/user: data 6 vendor, surat pre order, warna ketebalan 3/4 mm, kalender hari kerja, kasbon karyawan lama, koreksi form 6 karyawan, skema gaji/BPJS/PPh 21 final, hosting/go-live |
 | Permintaan baru 2026-11-30 | 9 butir disebar ke Sprint 0–7 (lihat §2). Sudah dikerjakan antara lain: jatuh tempo piutang 14 hari, kategori warna ketebalan, surat jalan, edit harga kasir khusus Super Admin, tanda tangan nama pelaku (0.17.8), diskon pelanggan Mitra/manual (semua 0%, kasir tanya Owner lalu input manual). Masih terbuka: surat pre order, data 6 vendor, ikon dashboard per peran, koreksi form 6 karyawan (data asli hanya via admin, tidak di repo) — centang/angka tracker dipertahankan apa adanya menunggu keputusan, lihat catatan di butir terkait §2 |
 
@@ -295,6 +297,17 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 | Draft PO bersamaan deadlock — **DIPERBAIKI 14 Des 2026 (0.17.22)** | Dua user menyimpan draft PO pada detik yang sama (kunci idempotensi berbeda): hanya 1 yang berhasil, sisanya kena "Gagal mencatat kunci idempotensi" dan harus mengulang; data tidak rusak (tidak ada PO dobel/jurnal/stok salah). Temuan uji multi-user 13 Des 2026 (4 user, 108 request/46 detik, 104 berhasil, integritas sempurna) | Akar masalah terbukti gap/next-key lock dari `SELECT ... FOR UPDATE` pendahuluan di `IdempotencyRegistry::claim`; klaim kini upsert atomik bersentinel `result_id` (NULL klaim baru, 0 belum selesai ditolak, > 0 replay). Bukti MariaDB 4 proses: pola lama 20/20 hanya 1/4 sukses, pola baru 20/20 4/4 sukses kunci berbeda maupun sama; 6 tes regresi baru, suite VM 825 lulus exit 0. Berlaku juga untuk penerimaan barang, transfer stok, penyesuaian stok, dan biaya operasional. Sisa verifikasi: tes Laragon 825 + cek manual draft PO bersamaan oleh user. Risiko ini ditutup |
 
 ## 6. Changelog
+
+### 0.17.57-impor-thickness (2026-12-21)
+
+Persiapan impor data stok aktual (Excel pengguna 21 Des 2026, sheet RILLLL):
+`CsvImportService` kini menerima kolom `thickness_mm` opsional — dinormalisasi
+via `ThicknessColorService` ('1,5 mm' → 1.5, warna oranye), kosong = NULL,
+non-angka/negatif ditolak sebagai error baris itu saja tanpa menggagalkan
+baris lain. CSV pembersihan 522 produk terrekonsiliasi persis (qty 34.326,5,
+nilai modal Rp699.344.378) disiapkan di luar repo; impor staging menyusul
+sesudah 0.17.57 terpasang, live hanya persetujuan berikutnya. Suite 943 → 946.
+Tanpa migrasi/capability baru.
 
 ### 0.17.56-warna-1-5mm-oranye (2026-12-21)
 

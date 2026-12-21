@@ -38,7 +38,7 @@ class CsvImportService {
     /**
      * Impor dari baris array atau parsing stream CSV.
      * Format header yang diharapkan:
-     * sku, barcode, name, category, unit, cost_price, sell_price_retail, sell_price_wholesale, sell_price_project, min_stock, initial_stock, warehouse_code
+     * sku, barcode, name, category, unit, cost_price, sell_price_retail, sell_price_wholesale, sell_price_project, min_stock, initial_stock, warehouse_code, thickness_mm (opsional)
      */
     public function import_rows( array $rows ): array {
         if ( empty( $rows ) ) {
@@ -68,6 +68,19 @@ class CsvImportService {
                     continue;
                 }
 
+                // Ketebalan opsional (0.17.57): dinormalisasi seperti form
+                // produk ('1,5 mm' → 1.5). Non-angka/negatif = error baris
+                // ini saja, baris lain tetap diimpor.
+                $thickness_raw = $row['thickness_mm'] ?? null;
+                $thickness = null;
+                if ( $thickness_raw !== null && trim( (string) $thickness_raw ) !== '' ) {
+                    $thickness = ThicknessColorService::normalize( $thickness_raw );
+                    if ( $thickness === null ) {
+                        $errors[] = "Baris {$line}: ketebalan '{$thickness_raw}' tidak valid (harus angka ≥ 0 mm atau kosong).";
+                        continue;
+                    }
+                }
+
                 // Dapatkan atau buat unit
                 $unit_id = $this->resolve_or_create_unit( $unit_code );
 
@@ -88,6 +101,7 @@ class CsvImportService {
                     'sell_price_wholesale' => (int) ( $row['sell_price_wholesale'] ?? 0 ),
                     'sell_price_project'   => (int) ( $row['sell_price_project'] ?? 0 ),
                     'min_stock'            => (float) ( $row['min_stock'] ?? 0 ),
+                    'thickness_mm'         => $thickness,
                 ] );
 
                 // Inisialisasi stok awal jika ada
