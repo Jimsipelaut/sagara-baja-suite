@@ -152,6 +152,156 @@ class CsvImportService {
         }
     }
 
+    /** Kolom CSV yang dikenal (urutan contoh unduhan). */
+    public const COLUMNS = [ 'sku', 'barcode', 'name', 'category', 'unit', 'cost_price', 'sell_price_retail', 'sell_price_wholesale', 'sell_price_project', 'min_stock', 'initial_stock', 'warehouse_code', 'thickness_mm' ];
+
+    /**
+     * Parsing teks CSV jadi baris assoc siap import_rows() (0.17.59,
+     * dipakai UI Impor Barang). Tahan banting: BOM dibuang, delimiter
+     * koma/titik-koma terdeteksi dari baris header, kutip standar CSV,
+     * baris kosong dilewati, angka format Indonesia dibersihkan
+     * ('32.600' → 32600, '1,5' qty → 1.5). Header wajib memuat sku +
+     * name; kolom tak dikenal diabaikan dan dilaporkan di 'warnings'.
+     *
+     * @return array{rows: array<int,array<string,mixed>>, warnings: string[]}
+     * @throws \InvalidArgumentException pesan bahasa awam bila header salah/kosong.
+     */
+    public static function parse_csv( string $text ): array {
+        if ( str_starts_with( $text, "\xEF\xBB\xBF" ) ) {
+            $text = substr( $text, 3 );
+        }
+        $lines = preg_split( '/\r\n|\r|\n/', $text );
+        $header_line = null;
+        foreach ( (array) $lines as $line ) {
+            if ( trim( (string) $line ) !== '' ) {
+                $header_line = (string) $line;
+                break;
+            }
+        }
+        if ( $header_line === null ) {
+            throw new \InvalidArgumentException( 'File CSV kosong. Isi file dengan baris judul kolom lalu baris barang, contohnya bisa diunduh di halaman Impor Barang.' );
+        }
+        $delimiter = substr_count( $header_line, ';' ) > substr_count( $header_line, ',' ) ? ';' : ',';
+
+        $stream = fopen( 'php://temp', 'r+' );
+        fwrite( $stream, $text );
+        rewind( $stream );
+
+        $header = null;
+        $rows = [];
+        $warnings = [];
+        while ( ( $cells = fgetcsv( $stream, 0, $delimiter, '"', '\\' ) ) !== false ) {
+            if ( $cells === [ null ] || trim( implode( '', array_map( static fn( $c ) => (string) $c, $cells ) ) ) === '' ) {
+                continue;
+            }
+            if ( $header === null ) {
+                $header = array_map( static fn( $c ) => strtolower( trim( (string) $c ) ), $cells );
+                $missing = array_diff( [ 'sku', 'name' ], $header );
+                if ( $missing ) {
+                    fclose( $stream );
+                    throw new \InvalidArgumentException(
+                        'Judul kolom CSV tidak cocok: kolom wajib ' . implode( ' dan ', $missing ) . ' tidak ditemukan. Baris pertama harus berisi judul kolom, contoh: ' . implode( ',', self::COLUMNS ) . '.'
+                    );
+                }
+                foreach ( $header as $col ) {
+                    if ( $col !== '' && ! in_array( $col, self::COLUMNS, true ) ) {
+                        $warnings[] = "Kolom '{$col}' tidak dikenal dan diabaikan.";
+                    }
+                }
+                continue;
+            }
+            $row = [];
+            foreach ( $header as $i => $col ) {
+                if ( $col === '' || ! in_array( $col, self::COLUMNS, true ) ) {
+                    continue;
+                }
+                $row[ $col ] = trim( (string) ( $cells[ $i ] ?? '' ) );
+            }
+            foreach ( [ 'cost_price', 'sell_price_retail', 'sell_price_wholesale', 'sell_price_project' ] as $money ) {
+                if ( isset( $row[ $money ] ) ) {
+                    $row[ $money ] = (int) round( self::parse_id_number( $row[ $money ] ) );
+                }
+            }
+            foreach ( [ 'min_stock', 'initial_stock' ] as $qty ) {
+                if ( isset( $row[ $qty ] ) ) {
+                    $row[ $qty ] = self::parse_id_number( $row[ $qty ] );
+                }
+            }
+            $rows[] = $row;
+        }
+        fclose( $stream );
+
+        if ( empty( $rows ) ) {
+            throw new \InvalidArgumentException( 'File CSV hanya berisi judul kolom, belum ada baris barangnya.' );
+        }
+        return [ 'rows' => $rows, 'warnings' => $warnings ];
+    }
+
+    /** Angka Indonesia: '32.600'→32600, '1,5'→1.5, 'Rp 15.000'→15000, ''→0. */
+    public static function parse_id_number( $value ): float {
+        if ( is_int( $value ) || is_float( $value ) ) {
+            return (float) $value;
+        }
+        $s = trim( str_ireplace( [ 'rp', ' ' ], '', (string) $value ) );
+        if ( $s === '' || $s === '-' ) {
+            return 0.0;
+        }
+        if ( str_contains( $s, '.' ) && str_contains( $s, ',' ) ) {
+            $s = str_replace( [ '.', ',' ], [ '', '.' ], $s );
+        } elseif ( str_contains( $s, ',' ) ) {
+            $s = str_replace( ',', '.', $s );
+        } elseif ( preg_match( '/^-?\d{1,3}(\.\d{3})+$/', $s ) ) {
+            $s = str_replace( '.', '', $s );
+        }
+        return is_numeric( $s ) ? (float) $s : 0.0;
+    }
+
+    /**
+     * Ringkasan pratinjau sebelum impor (0.17.59): total baris, total
+     * qty stok awal, nilai modal (qty × harga pokok), dan baris
+     * bermasalah. $sku_exists: callable(string):bool untuk cek SKU
+     * yang sudah terdaftar (akan dilewati, tidak ditimpa).
+     */
+    public static function summarize( array $rows, callable $sku_exists ): array {
+        $problems = [];
+        $seen = [];
+        $total_qty = 0.0;
+        $total_value = 0;
+        foreach ( $rows as $index => $row ) {
+            $line = $index + 2; // baris 1 = header
+            $sku = strtoupper( trim( (string) ( $row['sku'] ?? '' ) ) );
+            $name = trim( (string) ( $row['name'] ?? '' ) );
+            if ( $sku === '' || $name === '' ) {
+                $problems[] = "Baris {$line}: SKU dan nama barang wajib diisi — baris ini akan dilewati.";
+                continue;
+            }
+            if ( isset( $seen[ $sku ] ) ) {
+                $problems[] = "Baris {$line}: SKU '{$sku}' dobel di dalam file (pertama di baris {$seen[$sku]}) — yang dobel akan dilewati.";
+                continue;
+            }
+            $seen[ $sku ] = $line;
+            if ( $sku_exists( $sku ) ) {
+                $problems[] = "Baris {$line}: SKU '{$sku}' sudah terdaftar — dilewati, data lama tidak ditimpa.";
+                continue;
+            }
+            $thickness = trim( (string) ( $row['thickness_mm'] ?? '' ) );
+            if ( $thickness !== '' && ThicknessColorService::normalize( $thickness ) === null ) {
+                $problems[] = "Baris {$line}: ketebalan '{$thickness}' tidak valid — baris ini akan dilewati.";
+                continue;
+            }
+            $qty = (float) ( $row['initial_stock'] ?? 0 );
+            $total_qty += $qty;
+            $total_value += (int) round( $qty * (int) ( $row['cost_price'] ?? 0 ) );
+        }
+        return [
+            'total_rows'  => count( $rows ),
+            'ready_rows'  => count( $rows ) - count( $problems ),
+            'total_qty'   => $total_qty,
+            'total_value' => $total_value,
+            'problems'    => $problems,
+        ];
+    }
+
     private function resolve_or_create_unit( string $code ): int {
         $id = $this->wpdb->get_var( $this->wpdb->prepare(
             "SELECT id FROM `{$this->table_units}` WHERE code = %s",

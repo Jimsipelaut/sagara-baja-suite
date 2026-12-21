@@ -37,6 +37,7 @@ require_once __DIR__ . '/Inventory/ProductRepositoryTest.php';
 require_once __DIR__ . '/Inventory/InventoryAdminTest.php';
 require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
 require_once __DIR__ . '/Inventory/CsvImportThicknessTest.php';
+require_once __DIR__ . '/Inventory/CsvImportUiTest.php';
 require_once __DIR__ . '/Inventory/StockOpnameTest.php';
 require_once __DIR__ . '/Inventory/DummyDataSeederTest.php';
 require_once __DIR__ . '/Inventory/VehicleDriverTest.php';
@@ -220,6 +221,7 @@ $tests = [
     'InventoryAdmin'       => new \SagaraBaja\Tests\Inventory\InventoryAdminTest(),
     'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),
     'CsvImportThickness'   => new \SagaraBaja\Tests\Inventory\CsvImportThicknessTest(),
+    'CsvImportUi'          => new \SagaraBaja\Tests\Inventory\CsvImportUiTest(),
     'StockOpname'          => new \SagaraBaja\Tests\Inventory\StockOpnameTest(),
     'DummyDataSeeder'      => new \SagaraBaja\Tests\Inventory\DummyDataSeederTest(),
     'VehicleDriver'        => new \SagaraBaja\Tests\Inventory\VehicleDriverTest(),

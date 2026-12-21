@@ -5,6 +5,7 @@ use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
+use SagaraBaja\Modules\Inventory\Services\CsvImportService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Modules\Inventory\Seeders\DummyDataSeeder;
@@ -22,6 +23,9 @@ class InventoryAdmin {
         add_action( 'admin_post_sb_seed_dummy_products', [ self::class, 'handle_seed_dummy' ] );
         add_action( 'admin_post_sb_save_product', [ self::class, 'handle_save_product' ] );
         add_action( 'admin_post_sb_delete_product', [ self::class, 'handle_delete_product' ] );
+        add_action( 'admin_post_sb_import_products_preview', [ self::class, 'handle_import_preview' ] );
+        add_action( 'admin_post_sb_import_products_run', [ self::class, 'handle_import_run' ] );
+        add_action( 'admin_post_sb_import_products_sample', [ self::class, 'handle_import_sample' ] );
     }
 
     /**
@@ -42,6 +46,17 @@ class InventoryAdmin {
             Capabilities::VIEW_INVENTORY,
             'sb-products',
             [ self::class, 'render_products_page' ]
+        );
+
+        // Submenu: Impor Barang (0.17.59) — hanya pengelola master
+        // barang (Owner/Admin), sama seperti CRUD produk.
+        add_submenu_page(
+            'sagara-baja',
+            __( 'Impor Barang dari CSV', 'sagara-baja-suite' ),
+            __( 'Impor Barang', 'sagara-baja-suite' ),
+            Capabilities::MANAGE_PRODUCTS,
+            'sb-import-products',
+            [ self::class, 'render_import_page' ]
         );
 
         // Submenu: Kartu Stok
@@ -195,6 +210,7 @@ class InventoryAdmin {
 
             <?php if ( $can_manage ) : ?>
                 <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-products', 'action' => 'add' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Tambah Barang', 'sagara-baja-suite' ); ?></a>
+                <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-import-products' ], admin_url( 'admin.php' ) ) ); ?>" class="page-title-action"><?php esc_html_e( 'Impor dari CSV', 'sagara-baja-suite' ); ?></a>
             <?php endif; ?>
 
             <?php if ( current_user_can( Capabilities::MANAGE_INVENTORY ) && empty( $products ) ) : ?>
@@ -432,6 +448,251 @@ class InventoryAdmin {
                     <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-products' ], admin_url( 'admin.php' ) ) ); ?>" class="button"><?php esc_html_e( 'Batal', 'sagara-baja-suite' ); ?></a>
                 </p>
             </form>
+        </div>
+        <?php
+    }
+
+    // ── Impor Barang dari CSV (0.17.59) ──────────────────────────────
+    // Alur aman dua langkah: upload → pratinjau ringkasan → konfirmasi
+    // dua langkah inline → hasil per baris. Baris hasil parsing disimpan
+    // di transient 15 menit (token sekali pakai), file tidak disimpan.
+
+    private static function import_guard(): void {
+        if ( ! self::can_manage_products() ) {
+            wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini. Impor barang hanya untuk Owner/Admin.', 'sagara-baja-suite' ) );
+        }
+    }
+
+    public static function render_import_page(): void {
+        self::import_guard();
+        $sample_url = wp_nonce_url(
+            add_query_arg( [ 'action' => 'sb_import_products_sample' ], admin_url( 'admin-post.php' ) ),
+            'sb_import_products_sample_action',
+            'sb_import_sample_nonce'
+        );
+        ?>
+        <div class="wrap">
+            <h1><?php esc_html_e( 'Impor Barang dari CSV', 'sagara-baja-suite' ); ?></h1>
+            <p style="max-width:760px;"><?php esc_html_e( 'Masukkan banyak barang sekaligus dari file CSV (bisa dibuat dari Excel: Simpan Sebagai → CSV). Langkahnya: 1) pilih file, 2) cek pratinjaunya, 3) klik Impor Sekarang. Barang yang SKU-nya sudah ada akan dilewati — data lama tidak ditimpa.', 'sagara-baja-suite' ); ?></p>
+
+            <?php if ( isset( $_GET['error'] ) ) : ?>
+                <div class="notice notice-error is-dismissible"><p><?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['error'] ) ) ); ?></p></div>
+            <?php endif; ?>
+
+            <div class="card" style="max-width:760px; padding:16px 20px;">
+                <h2 style="margin-top:0;"><?php esc_html_e( 'Langkah 1 — Pilih file CSV', 'sagara-baja-suite' ); ?></h2>
+                <p><?php esc_html_e( 'Baris pertama file harus berisi judul kolom seperti ini (kolom sku dan name wajib, sisanya boleh kosong):', 'sagara-baja-suite' ); ?></p>
+                <p><code style="word-break:break-all;"><?php echo esc_html( implode( ',', CsvImportService::COLUMNS ) ); ?></code></p>
+                <p><a href="<?php echo esc_url( $sample_url ); ?>" class="button"><?php esc_html_e( 'Unduh Contoh CSV', 'sagara-baja-suite' ); ?></a></p>
+                <form method="post" enctype="multipart/form-data" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+                    <input type="hidden" name="action" value="sb_import_products_preview">
+                    <?php wp_nonce_field( 'sb_import_products_action', 'sb_import_products_nonce' ); ?>
+                    <p>
+                        <label for="sb-import-file"><strong><?php esc_html_e( 'File CSV', 'sagara-baja-suite' ); ?></strong></label><br>
+                        <input type="file" id="sb-import-file" name="csv_file" accept=".csv,.txt" required>
+                    </p>
+                    <p class="description"><?php esc_html_e( 'Ukuran maksimal 2 MB. Pemisah koma atau titik-koma sama-sama bisa. Belum ada yang disimpan pada langkah ini — Anda melihat pratinjau dulu.', 'sagara-baja-suite' ); ?></p>
+                    <p><button type="submit" class="button button-primary button-hero"><?php esc_html_e( 'Lihat Pratinjau', 'sagara-baja-suite' ); ?></button></p>
+                </form>
+            </div>
+        </div>
+        <?php
+    }
+
+    public static function handle_import_sample(): void {
+        self::import_guard();
+        check_admin_referer( 'sb_import_products_sample_action', 'sb_import_sample_nonce' );
+        $csv = implode( ',', CsvImportService::COLUMNS ) . "\n"
+            . "HOLLO-HITAM-20X20-0-8,,\"HOLLO HITAM 20X20 0,8 mm\",Hollo Hitam,btg,32600,35860,35860,35860,0,16,GD-UTAMA,0.8\n"
+            . "BESI-BETON-10,,BESI BETON 10 mm,Besi Beton,btg,65000,72000,70000,68000,5,100,GD-UTAMA,\n";
+        if ( ! headers_sent() ) {
+            header( 'Content-Type: text/csv; charset=utf-8' );
+            header( 'Content-Disposition: attachment; filename="contoh-impor-barang.csv"' );
+        }
+        echo $csv; // phpcs:ignore -- unduhan CSV contoh statis.
+        exit;
+    }
+
+    public static function handle_import_preview(): void {
+        self::import_guard();
+        check_admin_referer( 'sb_import_products_action', 'sb_import_products_nonce' );
+        $back = add_query_arg( [ 'page' => 'sb-import-products' ], admin_url( 'admin.php' ) );
+
+        $file = $_FILES['csv_file'] ?? null;
+        if ( ! is_array( $file ) || (int) ( $file['error'] ?? UPLOAD_ERR_NO_FILE ) !== UPLOAD_ERR_OK || empty( $file['tmp_name'] ) ) {
+            wp_safe_redirect( add_query_arg( [ 'error' => __( 'File belum terpilih atau gagal diunggah. Pilih file CSV lalu coba lagi.', 'sagara-baja-suite' ) ], $back ) );
+            exit;
+        }
+        if ( (int) ( $file['size'] ?? 0 ) > 2 * 1024 * 1024 ) {
+            wp_safe_redirect( add_query_arg( [ 'error' => __( 'File terlalu besar (maksimal 2 MB). Pecah file menjadi beberapa bagian.', 'sagara-baja-suite' ) ], $back ) );
+            exit;
+        }
+        $ext = strtolower( pathinfo( (string) ( $file['name'] ?? '' ), PATHINFO_EXTENSION ) );
+        if ( ! in_array( $ext, [ 'csv', 'txt' ], true ) ) {
+            wp_safe_redirect( add_query_arg( [ 'error' => __( 'File harus berformat CSV. Dari Excel: Simpan Sebagai → CSV UTF-8.', 'sagara-baja-suite' ) ], $back ) );
+            exit;
+        }
+        $tmp = (string) $file['tmp_name'];
+        if ( ! is_uploaded_file( $tmp ) && ! ( defined( 'SB_TEST_SUITE' ) && is_file( $tmp ) ) ) {
+            wp_safe_redirect( add_query_arg( [ 'error' => __( 'File unggahan tidak valid. Coba unggah ulang.', 'sagara-baja-suite' ) ], $back ) );
+            exit;
+        }
+        $text = (string) file_get_contents( $tmp );
+
+        try {
+            $parsed = CsvImportService::parse_csv( $text );
+        } catch ( \InvalidArgumentException $e ) {
+            wp_safe_redirect( add_query_arg( [ 'error' => $e->getMessage() ], $back ) );
+            exit;
+        }
+
+        $repo = new ProductRepository();
+        $summary = CsvImportService::summarize( $parsed['rows'], static fn( string $sku ) => (bool) $repo->find_by_sku( $sku ) );
+
+        $token = wp_generate_uuid4();
+        set_transient( 'sb_import_' . $token, [
+            'user_id'  => get_current_user_id(),
+            'filename' => sanitize_file_name( (string) ( $file['name'] ?? 'impor.csv' ) ),
+            'rows'     => $parsed['rows'],
+        ], 900 );
+
+        self::render_import_preview( $token, $parsed, $summary );
+    }
+
+    private static function render_import_preview( string $token, array $parsed, array $summary ): void {
+        $rows = $parsed['rows'];
+        ?>
+        <div class="wrap">
+            <h1><?php esc_html_e( 'Pratinjau Impor Barang', 'sagara-baja-suite' ); ?></h1>
+            <p style="max-width:760px;"><?php esc_html_e( 'Langkah 2 — periksa ringkasannya. Belum ada yang disimpan. Bila angkanya sudah cocok, klik Impor Sekarang di bawah.', 'sagara-baja-suite' ); ?></p>
+
+            <table class="widefat striped" style="max-width:760px;">
+                <tbody>
+                    <tr><th><?php esc_html_e( 'Total baris barang', 'sagara-baja-suite' ); ?></th><td><strong><?php echo esc_html( number_format( $summary['total_rows'] ) ); ?></strong></td></tr>
+                    <tr><th><?php esc_html_e( 'Siap diimpor', 'sagara-baja-suite' ); ?></th><td><strong><?php echo esc_html( number_format( $summary['ready_rows'] ) ); ?></strong></td></tr>
+                    <tr><th><?php esc_html_e( 'Akan dilewati (bermasalah/sudah ada)', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( number_format( count( $summary['problems'] ) ) ); ?></td></tr>
+                    <tr><th><?php esc_html_e( 'Total stok awal (qty)', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( MoneyFormat::qty( (float) $summary['total_qty'] ) ); ?></td></tr>
+                    <tr><th><?php esc_html_e( 'Nilai modal stok awal', 'sagara-baja-suite' ); ?></th><td>Rp <?php echo esc_html( number_format( (float) $summary['total_value'], 0, ',', '.' ) ); ?></td></tr>
+                </tbody>
+            </table>
+
+            <?php foreach ( $parsed['warnings'] as $warning ) : ?>
+                <div class="notice notice-warning"><p><?php echo esc_html( $warning ); ?></p></div>
+            <?php endforeach; ?>
+
+            <?php if ( $summary['problems'] ) : ?>
+                <h2><?php esc_html_e( 'Baris yang akan dilewati', 'sagara-baja-suite' ); ?></h2>
+                <ul style="max-width:760px; list-style:disc; margin-left:20px;">
+                    <?php foreach ( array_slice( $summary['problems'], 0, 50 ) as $problem ) : ?>
+                        <li><?php echo esc_html( $problem ); ?></li>
+                    <?php endforeach; ?>
+                    <?php if ( count( $summary['problems'] ) > 50 ) : ?>
+                        <li><?php echo esc_html( sprintf( __( '…dan %d baris lainnya.', 'sagara-baja-suite' ), count( $summary['problems'] ) - 50 ) ); ?></li>
+                    <?php endif; ?>
+                </ul>
+            <?php endif; ?>
+
+            <h2><?php esc_html_e( 'Contoh 5 baris pertama', 'sagara-baja-suite' ); ?></h2>
+            <div style="overflow-x:auto; max-width:100%;">
+            <table class="widefat striped">
+                <thead><tr>
+                    <th>SKU</th><th><?php esc_html_e( 'Nama Barang', 'sagara-baja-suite' ); ?></th>
+                    <th><?php esc_html_e( 'Kategori', 'sagara-baja-suite' ); ?></th><th><?php esc_html_e( 'Satuan', 'sagara-baja-suite' ); ?></th>
+                    <th><?php esc_html_e( 'Harga Pokok', 'sagara-baja-suite' ); ?></th><th><?php esc_html_e( 'Harga Jual', 'sagara-baja-suite' ); ?></th>
+                    <th><?php esc_html_e( 'Stok Awal', 'sagara-baja-suite' ); ?></th><th><?php esc_html_e( 'Ketebalan', 'sagara-baja-suite' ); ?></th>
+                </tr></thead>
+                <tbody>
+                    <?php foreach ( array_slice( $rows, 0, 5 ) as $row ) : ?>
+                        <tr>
+                            <td><strong><?php echo esc_html( (string) ( $row['sku'] ?? '' ) ); ?></strong></td>
+                            <td><?php echo esc_html( (string) ( $row['name'] ?? '' ) ); ?></td>
+                            <td><?php echo esc_html( (string) ( $row['category'] ?? '' ) ); ?></td>
+                            <td><?php echo esc_html( (string) ( $row['unit'] ?? '' ) ); ?></td>
+                            <td>Rp <?php echo esc_html( number_format( (float) ( $row['cost_price'] ?? 0 ), 0, ',', '.' ) ); ?></td>
+                            <td>Rp <?php echo esc_html( number_format( (float) ( $row['sell_price_retail'] ?? 0 ), 0, ',', '.' ) ); ?></td>
+                            <td><?php echo esc_html( MoneyFormat::qty( (float) ( $row['initial_stock'] ?? 0 ) ) ); ?></td>
+                            <td><?php echo esc_html( (string) ( $row['thickness_mm'] ?? '' ) ); ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+            </div>
+
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:20px;">
+                <input type="hidden" name="action" value="sb_import_products_run">
+                <input type="hidden" name="import_token" value="<?php echo esc_attr( $token ); ?>">
+                <?php wp_nonce_field( 'sb_import_products_run_action', 'sb_import_products_run_nonce' ); ?>
+                <span data-sb-import-step1>
+                    <button type="submit" class="button button-primary button-hero"><?php echo esc_html( sprintf( __( 'Impor Sekarang (%d barang)', 'sagara-baja-suite' ), $summary['ready_rows'] ) ); ?></button>
+                </span>
+                <span data-sb-import-step2 hidden>
+                    <strong><?php esc_html_e( 'Yakin? Barang + stok awal akan langsung masuk dan tercatat di Kartu Stok.', 'sagara-baja-suite' ); ?></strong>
+                    <button type="submit" class="button button-primary button-hero"><?php esc_html_e( 'Ya, Impor Sekarang', 'sagara-baja-suite' ); ?></button>
+                    <button type="button" class="button button-hero" data-sb-import-cancel><?php esc_html_e( 'Batal', 'sagara-baja-suite' ); ?></button>
+                </span>
+                <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-import-products' ], admin_url( 'admin.php' ) ) ); ?>" class="button button-hero"><?php esc_html_e( 'Ganti File', 'sagara-baja-suite' ); ?></a>
+            </form>
+            <script>
+            (function(){
+                var form=document.currentScript.previousElementSibling;
+                var step1=form.querySelector('[data-sb-import-step1]');
+                var step2=form.querySelector('[data-sb-import-step2]');
+                var first=step1.querySelector('button');
+                first.type='button';
+                first.addEventListener('click',function(){step1.hidden=true;step2.hidden=false;});
+                form.querySelector('[data-sb-import-cancel]').addEventListener('click',function(){step2.hidden=true;step1.hidden=false;});
+            })();
+            </script>
+        </div>
+        <?php
+    }
+
+    public static function handle_import_run(): void {
+        self::import_guard();
+        check_admin_referer( 'sb_import_products_run_action', 'sb_import_products_run_nonce' );
+        $back = add_query_arg( [ 'page' => 'sb-import-products' ], admin_url( 'admin.php' ) );
+
+        $token = isset( $_POST['import_token'] ) ? sanitize_text_field( wp_unslash( $_POST['import_token'] ) ) : '';
+        $data = $token !== '' ? get_transient( 'sb_import_' . $token ) : false;
+        if ( ! is_array( $data ) || empty( $data['rows'] ) || (int) ( $data['user_id'] ?? 0 ) !== get_current_user_id() ) {
+            wp_safe_redirect( add_query_arg( [ 'error' => __( 'Pratinjau sudah kedaluwarsa (lebih dari 15 menit) atau bukan milik Anda. Unggah file lagi.', 'sagara-baja-suite' ) ], $back ) );
+            exit;
+        }
+        delete_transient( 'sb_import_' . $token ); // token sekali pakai
+
+        try {
+            $result = ( new CsvImportService() )->import_rows( $data['rows'] );
+        } catch ( \Throwable $e ) {
+            SafeError::logThrowable( $e, 'Impor barang CSV gagal' );
+            wp_safe_redirect( add_query_arg( [ 'error' => SafeError::publicMessage( $e, 'Impor gagal. Tidak ada barang yang masuk; coba lagi, bila berulang hubungi pengelola.' ) ], $back ) );
+            exit;
+        }
+
+        $imported = (int) ( $result['imported'] ?? 0 );
+        $errors = (array) ( $result['errors'] ?? [] );
+        ?>
+        <div class="wrap">
+            <h1><?php esc_html_e( 'Hasil Impor Barang', 'sagara-baja-suite' ); ?></h1>
+            <?php if ( $imported > 0 ) : ?>
+                <div class="notice notice-success"><p><strong><?php echo esc_html( sprintf( __( 'Berhasil: %d barang masuk beserta stok awalnya.', 'sagara-baja-suite' ), $imported ) ); ?></strong></p></div>
+            <?php else : ?>
+                <div class="notice notice-error"><p><strong><?php esc_html_e( 'Tidak ada barang yang masuk.', 'sagara-baja-suite' ); ?></strong></p></div>
+            <?php endif; ?>
+            <?php if ( $errors ) : ?>
+                <h2><?php echo esc_html( sprintf( __( 'Dilewati: %d baris', 'sagara-baja-suite' ), count( $errors ) ) ); ?></h2>
+                <ul style="max-width:760px; list-style:disc; margin-left:20px;">
+                    <?php foreach ( array_slice( $errors, 0, 100 ) as $error ) : ?>
+                        <li><?php echo esc_html( (string) $error ); ?></li>
+                    <?php endforeach; ?>
+                    <?php if ( count( $errors ) > 100 ) : ?>
+                        <li><?php echo esc_html( sprintf( __( '…dan %d baris lainnya.', 'sagara-baja-suite' ), count( $errors ) - 100 ) ); ?></li>
+                    <?php endif; ?>
+                </ul>
+            <?php endif; ?>
+            <p>
+                <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-products' ], admin_url( 'admin.php' ) ) ); ?>" class="button button-primary button-hero"><?php esc_html_e( 'Lihat Master Barang', 'sagara-baja-suite' ); ?></a>
+                <a href="<?php echo esc_url( $back ); ?>" class="button button-hero"><?php esc_html_e( 'Impor File Lain', 'sagara-baja-suite' ); ?></a>
+            </p>
         </div>
         <?php
     }

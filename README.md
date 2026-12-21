@@ -2,8 +2,13 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> **Status (21 Des 2026): versi 0.17.58 di branch `develop`, suite 947 tes lulus (exit 0).**
-> Staging + live terpasang 0.17.55 (21 Des 2026) — 0.17.56–0.17.58 belum dipasang (staging dulu, live sesudah persetujuan user).
+> **Status (21 Des 2026): versi 0.17.59 di branch `develop`, suite 954 tes lulus (exit 0).**
+> Staging + live terpasang 0.17.55 (21 Des 2026) — 0.17.56–0.17.59 belum dipasang (staging dulu, live sesudah persetujuan user).
+> 0.17.59: UI **Impor Barang** dari CSV (Sagara Baja → Impor Barang,
+> Owner/Admin): upload → pratinjau ringkasan (baris siap/dilewati, total
+> qty + nilai modal, 5 baris pertama) → konfirmasi dua langkah → hasil
+> per baris; SKU lama dilewati tidak ditimpa, contoh CSV bisa diunduh,
+> parser tahan BOM/titik-koma/angka Indonesia. Tanpa migrasi.
 > 0.17.58: UX pass bahasa awam — penjelasan satu kalimat tiap halaman,
 > label tile "Kasir (POS)"/"Hitung Stok (Opname)", Draft→"Draf (belum dikirim)",
 > empty state berlangkah berikut, buat ulang QR konfirmasi dua langkah,
