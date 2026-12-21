@@ -2,9 +2,12 @@
 
 Terakhir diperbarui: 2026-12-21
 
-**Status terkini:** versi **0.17.54** di `develop` (suite **942 tes lulus, exit 0**).
-Staging + live terpasang 0.17.53 (21 Des 2026); 0.17.54 belum dipasang — staging dulu,
-live sesudah persetujuan user. 0.17.54: tombol Terbitkan draf penjualan di daftar
+**Status terkini:** versi **0.17.55** di `develop` (suite **943 tes lulus, exit 0**).
+Staging terpasang 0.17.54, live 0.17.53 (21 Des 2026); 0.17.55 belum dipasang —
+staging dulu, live sesudah persetujuan user. 0.17.55: konfirmasi Terbitkan draf
+jadi dua langkah inline (keputusan user 21 Des 2026) menggantikan confirm()
+native wp-admin + modal data-sb-confirm frontend; progressive tanpa JS submit
+langsung tampil; handler/nonce/capability tidak berubah, tanpa migrasi. 0.17.54: tombol Terbitkan draf penjualan di daftar
 Penjualan wp-admin + detail /penjualan/ frontend (temuan uji staging 21 Des 2026:
 handler sb_sale_publish ada tetapi tidak ada tombolnya di UI mana pun); hanya status
 draft + sb_process_sale, nonce sb_sale_publish, gerbang shift tetap, tanpa pembayaran
@@ -39,7 +42,7 @@ Legenda: `[x]` selesai, `[~]` sedang dikerjakan, `[ ]` belum mulai, `[!]` terblo
 |---|---|
 | SRS v0.1 | Selesai (draft); pertanyaan terbuka yang tersisa ada di §4 (sebagian sudah terjawab dan ditandai di sana) |
 | Desain arsitektur gabungan | Selesai dan sudah terwujud di kode (plugin modular `wp_sb_*`, halaman front-end pola E-Knowledge) |
-| Kode | **0.17.54** di `develop` (suite 942 VM). Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
+| Kode | **0.17.55** di `develop` (suite 943 VM). Sprint 0–6 selesai; Sprint 7 (UAT/go-live) menunggu Owner. |
 | Klien: jawaban pertanyaan terbuka | Sebagian terjawab (ditandai di §4); yang masih menunggu Owner/user: data 6 vendor, surat pre order, warna ketebalan 1,5/3/4 mm, kalender hari kerja, kasbon karyawan lama, koreksi form 6 karyawan, skema gaji/BPJS/PPh 21 final, hosting/go-live |
 | Permintaan baru 2026-11-30 | 9 butir disebar ke Sprint 0–7 (lihat §2). Sudah dikerjakan antara lain: jatuh tempo piutang 14 hari, kategori warna ketebalan, surat jalan, edit harga kasir khusus Super Admin, tanda tangan nama pelaku (0.17.8), diskon pelanggan Mitra/manual (semua 0%, kasir tanya Owner lalu input manual). Masih terbuka: surat pre order, data 6 vendor, ikon dashboard per peran, koreksi form 6 karyawan (data asli hanya via admin, tidak di repo) — centang/angka tracker dipertahankan apa adanya menunggu keputusan, lihat catatan di butir terkait §2 |
 
@@ -290,6 +293,10 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 | Draft PO bersamaan deadlock — **DIPERBAIKI 14 Des 2026 (0.17.22)** | Dua user menyimpan draft PO pada detik yang sama (kunci idempotensi berbeda): hanya 1 yang berhasil, sisanya kena "Gagal mencatat kunci idempotensi" dan harus mengulang; data tidak rusak (tidak ada PO dobel/jurnal/stok salah). Temuan uji multi-user 13 Des 2026 (4 user, 108 request/46 detik, 104 berhasil, integritas sempurna) | Akar masalah terbukti gap/next-key lock dari `SELECT ... FOR UPDATE` pendahuluan di `IdempotencyRegistry::claim`; klaim kini upsert atomik bersentinel `result_id` (NULL klaim baru, 0 belum selesai ditolak, > 0 replay). Bukti MariaDB 4 proses: pola lama 20/20 hanya 1/4 sukses, pola baru 20/20 4/4 sukses kunci berbeda maupun sama; 6 tes regresi baru, suite VM 825 lulus exit 0. Berlaku juga untuk penerimaan barang, transfer stok, penyesuaian stok, dan biaya operasional. Sisa verifikasi: tes Laragon 825 + cek manual draft PO bersamaan oleh user. Risiko ini ditutup |
 
 ## 6. Changelog
+
+### 0.17.55-konfirmasi-dua-langkah-terbitkan (2026-12-21)
+
+0.17.55 keputusan user 21 Des 2026 ("Ganti konfirmasi native jadi tombol dua langkah"): uji staging 0.17.54 menunjukkan tombol Terbitkan wp-admin memakai confirm() native yang ter-dismiss otomatis oleh browser pengujian (status draf tidak berubah, tanpa pesan), dan kurang enak di HP. Perbaikan: konfirmasi dua langkah inline di kedua jalur — tombol "Terbitkan"/"Terbitkan Penjualan" (type=button) membuka "Yakin terbitkan? Stok berkurang dan dokumen tidak bisa diubah lagi. [Ya, Terbitkan] [Batal]"; Ya = submit form yang sama (wp-admin action sb_sale_publish, frontend sb_fe_sale_publish + data-sb-form AJAX; nonce sb_sale_publish + sale_id + capability sb_process_sale tidak berubah), Batal menyembunyikan lagi. Frontend tidak lagi memakai data-sb-confirm untuk publish (void/surat jalan tetap modal SbConfirm). Progressive: tanpa JS tombol submit langsung tampil dan tetap bekerja; JS inline kecil per halaman menyembunyikannya di balik langkah pertama. Suite 943 (1 tes baru DraftPublishUiTest: tidak ada confirm() native di kedua jalur Terbitkan, markup dua langkah + fallback tanpa JS ada, handler tidak dilonggarkan). Tanpa migrasi/capability baru. Belum dipasang ke staging/live (staging 0.17.54, live 0.17.53 per 21 Des 2026).
 
 ### 0.17.54-tombol-terbitkan-draf-penjualan (2026-12-21)
 

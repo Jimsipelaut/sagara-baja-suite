@@ -182,11 +182,21 @@ class SalesAdmin {
 			// awal, jadi tombol sederhana + konfirmasi. Gerbang
 			// shift tetap ditegakkan handler/service.
 			if ( $s['status'] === 'draft' && current_user_can( 'sb_process_sale' ) ) {
-				echo ' | <form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline" onsubmit="return confirm(\'Terbitkan penjualan ini? Stok akan berkurang dan dokumen tidak bisa diubah lagi.\');">';
+				// 0.17.55: konfirmasi dua langkah inline (keputusan
+				// pengguna) menggantikan confirm() native yang
+				// ter-dismiss otomatis oleh browser pengujian dan
+				// kurang enak di HP. Progressive: tanpa JS tombol
+				// submit langsung tampil; dengan JS langkah pertama
+				// "Terbitkan" membuka "Yakin? [Ya, Terbitkan] [Batal]".
+				echo ' | <form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline" data-sb-twostep>';
 				echo '<input type="hidden" name="action" value="sb_sale_publish">';
 				echo '<input type="hidden" name="sale_id" value="' . esc_attr( (int) $s['id'] ) . '">';
 				echo wp_nonce_field( 'sb_sale_publish', '_wpnonce', true, false );
-				echo '<button type="submit" class="button button-small button-primary">Terbitkan</button>';
+				echo '<button type="button" class="button button-small button-primary" data-sb-twostep-start hidden>Terbitkan</button>';
+				echo '<span data-sb-twostep-confirm hidden>Yakin terbitkan? Stok berkurang dan dokumen tidak bisa diubah lagi. ';
+				echo '<button type="submit" class="button button-small button-primary">Ya, Terbitkan</button> ';
+				echo '<button type="button" class="button button-small" data-sb-twostep-cancel>Batal</button></span>';
+				echo '<button type="submit" class="button button-small button-primary" data-sb-twostep-direct>Terbitkan</button>';
 				echo '</form>';
 			}
 			if ( in_array( $s['status'], [ 'terbit', 'lunas' ], true ) ) {
@@ -203,7 +213,10 @@ class SalesAdmin {
 			echo '</td>';
 			echo '</tr>';
 		}
-		echo '</tbody></table></div>';
+		echo '</tbody></table>';
+		// 0.17.55: penggerak konfirmasi dua langkah tombol Terbitkan.
+		echo '<script>(function(){document.querySelectorAll("form[data-sb-twostep]").forEach(function(f){var start=f.querySelector("[data-sb-twostep-start]"),confirmBox=f.querySelector("[data-sb-twostep-confirm]"),direct=f.querySelector("[data-sb-twostep-direct]"),cancel=f.querySelector("[data-sb-twostep-cancel]");if(!start||!confirmBox||!direct){return;}direct.hidden=true;start.hidden=false;start.addEventListener("click",function(){start.hidden=true;confirmBox.hidden=false;});if(cancel){cancel.addEventListener("click",function(){confirmBox.hidden=true;start.hidden=false;});}});})();</script>';
+		echo '</div>';
 	}
 
 	// ── Halaman: POS / Buat Penjualan ────────────────────────────────────────

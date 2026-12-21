@@ -27,6 +27,8 @@ class DraftPublishUiTest {
 		echo "  [PASS] test_frontend_detail_tombol_terbitkan_draf\n";
 		$this->test_handler_tidak_dilonggarkan();
 		echo "  [PASS] test_handler_tidak_dilonggarkan\n";
+		$this->test_konfirmasi_dua_langkah_tanpa_confirm_native();
+		echo "  [PASS] test_konfirmasi_dua_langkah_tanpa_confirm_native\n";
 	}
 
 	private function test_wp_admin_tombol_terbitkan_hanya_draft_dan_cap(): void {
@@ -83,5 +85,40 @@ class DraftPublishUiTest {
 		$process     = substr( $fe, (int) $process_pos, 900 );
 		assert( str_contains( $process, "'require_shift' => true" ), '0.17.54: publish frontend tetap wajib shift terbuka.' );
 		assert( str_contains( $process, "AuditLogger::log( 'sale_publish'" ), '0.17.54: publish frontend tercatat audit sale_publish seperti wp-admin.' );
+	}
+
+	/**
+	 * 0.17.55 — konfirmasi dua langkah inline menggantikan
+	 * confirm() native (keputusan pengguna 21 Des 2026): confirm()
+	 * ter-dismiss otomatis oleh browser pengujian dan kurang enak
+	 * di HP. Markup: tombol langkah pertama + kotak "Yakin?
+	 * [Ya, Terbitkan] [Batal]"; tanpa JS tombol submit langsung
+	 * tampil (progressive). Handler/nonce/capability tidak berubah.
+	 */
+	private function test_konfirmasi_dua_langkah_tanpa_confirm_native(): void {
+		$admin = (string) file_get_contents( __DIR__ . '/../../modules/sales/Admin/SalesAdmin.php' );
+		$fe    = (string) file_get_contents( __DIR__ . '/../../modules/sales/Frontend/SalesFrontend.php' );
+
+		// wp-admin: tidak ada confirm() native tersisa di file ini,
+		// form Terbitkan memakai pola dua langkah.
+		assert( ! str_contains( $admin, 'return confirm(' ), '0.17.55: tidak ada confirm() native di SalesAdmin.' );
+		foreach ( [ 'data-sb-twostep', 'data-sb-twostep-start', 'data-sb-twostep-confirm', 'data-sb-twostep-cancel', 'data-sb-twostep-direct', '>Ya, Terbitkan</button>', 'Yakin terbitkan? Stok berkurang' ] as $needle ) {
+			assert( str_contains( $admin, $needle ), "0.17.55: markup dua langkah wp-admin memuat {$needle}." );
+		}
+		// Submit langsung (tanpa JS) tetap ada dan tidak hidden.
+		assert( str_contains( $admin, 'data-sb-twostep-direct>Terbitkan</button>' ), '0.17.55: fallback tanpa JS wp-admin = submit langsung tampil.' );
+
+		// Frontend: blok draf memakai pola yang sama dan tidak lagi
+		// memakai data-sb-confirm untuk publish (void/SJ tetap modal).
+		$draft_pos = strpos( $fe, "\$sale['status'] === 'draft'" );
+		$publish_form_pos = strpos( $fe, 'value="sb_fe_sale_publish"' );
+		assert( $draft_pos !== false && $publish_form_pos !== false, '0.17.55: blok draf + form publish frontend ada.' );
+		$publish_block = substr( $fe, (int) $draft_pos, (int) $publish_form_pos - (int) $draft_pos + 1200 );
+		assert( ! str_contains( $publish_block, 'data-sb-confirm' ), '0.17.55: form Terbitkan frontend tidak memakai data-sb-confirm.' );
+		assert( ! str_contains( $publish_block, 'return confirm(' ) && ! str_contains( $publish_block, 'onsubmit' ), '0.17.55: tidak ada confirm() native di blok Terbitkan frontend.' );
+		foreach ( [ 'data-sb-twostep', 'data-sb-twostep-start', 'data-sb-twostep-confirm', 'data-sb-twostep-cancel', 'data-sb-twostep-direct', '>Ya, Terbitkan</button>', 'Yakin terbitkan? Stok berkurang' ] as $needle ) {
+			assert( str_contains( $publish_block, $needle ), "0.17.55: markup dua langkah frontend memuat {$needle}." );
+		}
+		assert( str_contains( $publish_block, 'data-sb-twostep-direct>Terbitkan Penjualan</button>' ), '0.17.55: fallback tanpa JS frontend = submit langsung tampil.' );
 	}
 }
