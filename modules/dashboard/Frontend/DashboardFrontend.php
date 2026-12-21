@@ -18,7 +18,10 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Halaman otomatis: /dashboard/ (id tersimpan di option
  * 'sb_dashboard_page_id', dibuat idempoten via PageManager).
  *
- * Isi: sapaan + nama toko, tile menu per capability user (tile modul
+ * Isi: sapaan + nama toko, tile jalan pintas per peran/capability
+ * user — Kasir (POS), Marketing (Penjualan/Pembelian/Katalog),
+ * Owner/Admin (semua modul + Pengaturan), Katalog Produk, dan
+ * Stock Opname untuk pengelola/persetuju stok (tile modul
  * yang halaman front-end-nya belum ada tampil nonaktif "Segera"), dan
  * ringkasan sesuai peran:
  *   - penjualan hari ini (sb_view_sales / sb_access_dashboard),
@@ -111,6 +114,22 @@ class DashboardFrontend {
 				'desc'  => 'Stok barang, opname, transfer gudang',
 				'caps'  => [ 'sb_view_inventory' ],
 				'url'   => PageManager::page_url( 'sb_stock_page_id', 'stok' ),
+			],
+			[
+				'key'   => 'katalog',
+				'label' => 'Katalog Produk',
+				'icon'  => '🏷️',
+				'desc'  => 'Daftar barang, SKU, ketebalan & harga bertingkat',
+				'caps'  => [ 'sb_view_inventory' ],
+				'url'   => add_query_arg( [ 'view' => 'master', 'master_tab' => 'products' ], PageManager::page_url( 'sb_stock_page_id', 'stok' ) ),
+			],
+			[
+				'key'   => 'opname',
+				'label' => 'Stock Opname',
+				'icon'  => '🔍',
+				'desc'  => 'Hitung fisik, draf selisih & persetujuan opname',
+				'caps'  => [ 'sb_manage_inventory', 'sb_approve_stock_opname' ],
+				'url'   => add_query_arg( 'tab', 'opname', PageManager::page_url( 'sb_stock_page_id', 'stok' ) ),
 			],
 			[
 				'key'   => 'pembelian',

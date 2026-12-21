@@ -1220,6 +1220,18 @@ class MockWPDB extends wpdb {
             return null;
         }
 
+        // Stock Opname + nama gudang by ID (UI opname 0.17.52:
+        // StockOpnameService::get_opname)
+        if ( preg_match( "/FROM [`]?wp_sb_stock_opnames[`]? o\b.*?WHERE o\.id = (\d+)/is", $query, $m ) ) {
+            $id = (int) $m[1];
+            $row = $this->tables['wp_sb_stock_opnames'][ $id ] ?? null;
+            if ( $row ) {
+                $row['warehouse_name'] = $this->tables['wp_sb_warehouses'][ $row['warehouse_id'] ]['name'] ?? null;
+                return $output === 'ARRAY_A' ? $row : (object) $row;
+            }
+            return null;
+        }
+
         // Stock Opname by ID
         if ( preg_match( "/FROM `wp_sb_stock_opnames` WHERE id = (\d+)/i", $query, $m ) ) {
             $id = (int) $m[1];
@@ -2063,6 +2075,38 @@ class MockWPDB extends wpdb {
             }
             usort( $rows, fn( $a, $b ) => strcmp( (string) $a['code'], (string) $b['code'] ) );
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Daftar stock opname + nama gudang (UI opname 0.17.52:
+        // StockOpnameService::list_opnames)
+        if ( preg_match( "/FROM [`]?wp_sb_stock_opnames[`]? o\b.*?ORDER BY o\.id DESC/is", $query, $m ) ) {
+            $rows = array_values( $this->tables['wp_sb_stock_opnames'] );
+            foreach ( $rows as &$row ) {
+                $row['warehouse_name'] = $this->tables['wp_sb_warehouses'][ $row['warehouse_id'] ]['name'] ?? null;
+            }
+            unset( $row );
+            usort( $rows, fn( $a, $b ) => (int) $b['id'] <=> (int) $a['id'] );
+            if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
+                $rows = array_slice( $rows, 0, (int) $lm[1] );
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Baris opname + SKU/nama barang (UI opname 0.17.52:
+        // StockOpnameService::items_for)
+        if ( preg_match( "/FROM [`]?wp_sb_stock_opname_items[`]? i\b.*?WHERE i\.opname_id = (\d+)/is", $query, $m ) ) {
+            $op_id = (int) $m[1];
+            $items = [];
+            foreach ( $this->tables['wp_sb_stock_opname_items'] as $item ) {
+                if ( (int) $item['opname_id'] === $op_id ) {
+                    $prod = $this->tables['wp_sb_products'][ $item['product_id'] ] ?? [];
+                    $item['sku'] = $prod['sku'] ?? null;
+                    $item['product_name'] = $prod['name'] ?? null;
+                    $items[] = $output === 'ARRAY_A' ? $item : (object) $item;
+                }
+            }
+            usort( $items, fn( $a, $b ) => (int) ( (array) $a )['id'] <=> (int) ( (array) $b )['id'] );
+            return $items;
         }
 
         // Stock Opname Items

@@ -31,8 +31,9 @@ use SagaraBaja\Modules\Sales\Services\ShiftService;
  *   penjualan, dipilih menurut invoice_type yang diminta.
  * - sb_void_transaction — SAMBUNG (gerbang OR dengan sb_process_sale)
  *   ke void penjualan wp-admin, front-end admin-post, dan AJAX.
- * - sb_approve_stock_opname — HAPUS: tidak ada handler yang memanggil
- *   StockOpnameService; cap tidak pernah dicek.
+ * - sb_approve_stock_opname — HAPUS di 0.17.6 (tidak ada handler
+ *   yang memanggil StockOpnameService); DISAMBUNGKAN LAGI di
+ *   0.17.52 saat UI stock opname dibangun (persetujuan Owner/Admin).
  * - sb_view_own_data — CADANGKAN: tetap ada, belum diwujudkan
  *   (bukan filter absensi — F4 dibatalkan user).
  *
@@ -72,7 +73,7 @@ class CapabilitiesF7Test {
         $this->test_invoice_caps_holders();
         $this->test_void_cap_holders_only_owner_admin();
         $this->test_view_own_data_reserved_unchanged();
-        $this->test_approve_stock_opname_removed();
+        $this->test_approve_stock_opname_reconnected();
 
         // Draft penjualan wp-admin (sb_create_sales + cap jenis).
         $this->test_draft_denied_without_any_create_cap();
@@ -242,18 +243,20 @@ class CapabilitiesF7Test {
         echo "  [PASS] test_view_own_data_reserved_unchanged\n";
     }
 
-    private function test_approve_stock_opname_removed(): void {
-        // Cap dihapus dari Capabilities (refleksi di
-        // get_all_capabilities) sehingga sync_existing_roles()
-        // otomatis mencabutnya dari peran tersimpan saat aktivasi.
-        assert( ! in_array( 'sb_approve_stock_opname', Roles::get_all_capabilities(), true ), 'Pelanggaran: sb_approve_stock_opname harus sudah tidak terdaftar di Capabilities.' );
-        assert( ! defined( Capabilities::class . '::APPROVE_STOCK_OPNAME' ), 'Pelanggaran: konstanta APPROVE_STOCK_OPNAME harus sudah dihapus.' );
-
+    private function test_approve_stock_opname_reconnected(): void {
+        // 0.17.52: UI stock opname ada — cap persetujuan terdaftar
+        // lagi dan hanya Owner (semua cap) + Admin yang memegangnya;
+        // Gudang membuat draf lewat sb_manage_inventory, bukan
+        // menyetujui opnamenya sendiri.
+        assert( in_array( 'sb_approve_stock_opname', Roles::get_all_capabilities(), true ), 'sb_approve_stock_opname harus terdaftar di Capabilities sejak UI opname 0.17.52.' );
         $roles = Roles::get_role_definitions();
-        foreach ( $roles as $role_key => $data ) {
-            assert( empty( $data['caps']['sb_approve_stock_opname'] ), "Pelanggaran: peran {$role_key} tidak boleh lagi memegang sb_approve_stock_opname." );
+        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN ] as $role ) {
+            assert( ! empty( $roles[ $role ]['caps'][ Capabilities::APPROVE_STOCK_OPNAME ] ), "Gagal: {$role} wajib memegang sb_approve_stock_opname." );
         }
-        echo "  [PASS] test_approve_stock_opname_removed\n";
+        foreach ( [ Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ] as $role ) {
+            assert( empty( $roles[ $role ]['caps'][ Capabilities::APPROVE_STOCK_OPNAME ] ), "Pelanggaran: {$role} tidak boleh memegang sb_approve_stock_opname." );
+        }
+        echo "  [PASS] test_approve_stock_opname_reconnected\n";
     }
 
     // ── Draft penjualan wp-admin ─────────────────────────────────────────────

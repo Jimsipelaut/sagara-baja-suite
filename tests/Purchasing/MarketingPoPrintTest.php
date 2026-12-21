@@ -328,10 +328,10 @@ class MarketingPoPrintTest {
 		// Scan Absensi ikut tampil lewat sb_record_attendance, sama
 		// seperti peran karyawan lain (absensi diri sendiri, bukan
 		// kelola karyawan).
-		assert( $keys === [ 'penjualan', 'stok', 'pembelian', 'karyawan', 'scan' ], 'Tile Marketing harus penjualan, stok, pembelian, karyawan, scan — berurutan. Dapat: ' . implode( ',', $keys ) );
+		assert( $keys === [ 'penjualan', 'stok', 'katalog', 'pembelian', 'karyawan', 'scan' ], 'Tile Marketing harus penjualan, stok, katalog, pembelian, karyawan, scan — berurutan (katalog 0.17.52). Dapat: ' . implode( ',', $keys ) );
 
 		$nav_keys = array_column( AppShell::nav_items(), 'key' );
-		assert( $nav_keys === [ 'dashboard', 'penjualan', 'stok', 'pembelian', 'karyawan', 'scan' ], 'Nav AppShell harus mengikuti tile (Dashboard + tile). Dapat: ' . implode( ',', $nav_keys ) );
+		assert( $nav_keys === [ 'dashboard', 'penjualan', 'stok', 'katalog', 'pembelian', 'karyawan', 'scan' ], 'Nav AppShell harus mengikuti tile (Dashboard + tile, katalog 0.17.52). Dapat: ' . implode( ',', $nav_keys ) );
 
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'Penjualan' ) && str_contains( $html, 'Pembelian' ), 'Dashboard Marketing harus menampilkan tile Penjualan + Pembelian.' );

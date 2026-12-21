@@ -10,6 +10,7 @@ use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Inventory\Repositories\MasterDataRepository;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
+use SagaraBaja\Modules\Inventory\Services\StockOpnameService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
@@ -34,7 +35,11 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   - aksi tulis untuk pemegang sb_manage_inventory (cap yang sama
  *     dengan aksi tulis back office): transfer antar-gudang dan
  *     penyesuaian stok — keduanya memakai StockService yang sudah ada,
- *     tanpa service baru.
+ *     tanpa service baru,
+ *   - tab Stock Opname (0.17.52): pemegang sb_manage_inventory
+ *     (Gudang/Owner/Admin) membuat draf hitung fisik; persetujuan
+ *     hanya pemegang sb_approve_stock_opname (Owner/Admin) dan
+ *     memposting selisih lewat StockOpnameService::approve().
  *
  * Aksi tulis berjalan lewat admin-post.php dengan action berawalan
  * sb_fe_ dan redirect kembali ke /stok/ (BUKAN wp-admin).
@@ -61,6 +66,11 @@ class StockFrontend {
 		add_action( 'wp_ajax_sb_fe_master_save',       [ self::class, 'ajaxMasterSave' ] );
 		add_action( 'admin_post_sb_fe_master_delete',  [ self::class, 'handleMasterDelete' ] );
 		add_action( 'wp_ajax_sb_fe_master_delete',     [ self::class, 'ajaxMasterDelete' ] );
+		// 0.17.52: stock opname (draf + persetujuan).
+		add_action( 'admin_post_sb_fe_opname_create',  [ self::class, 'handleOpnameCreate' ] );
+		add_action( 'wp_ajax_sb_fe_opname_create',     [ self::class, 'ajaxOpnameCreate' ] );
+		add_action( 'admin_post_sb_fe_opname_approve', [ self::class, 'handleOpnameApprove' ] );
+		add_action( 'wp_ajax_sb_fe_opname_approve',    [ self::class, 'ajaxOpnameApprove' ] );
 	}
 
 	public static function ensure_page(): int {
@@ -164,7 +174,7 @@ class StockFrontend {
 		$tab = sanitize_key( wp_unslash( $_GET['tab'] ?? 'stok' ) );
 		return [
 			'view'         => sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ) === 'master' ? 'master' : '',
-			'tab'          => in_array( $tab, [ 'stok', 'mutasi' ], true ) ? $tab : 'stok',
+			'tab'          => in_array( $tab, [ 'stok', 'mutasi', 'opname' ], true ) ? $tab : 'stok',
 			'master_tab'   => sanitize_key( wp_unslash( $_GET['master_tab'] ?? 'products' ) ),
 			'product_edit' => (int) ( $_GET['product_edit'] ?? 0 ),
 			'master_edit'  => (int) ( $_GET['master_edit'] ?? 0 ),
@@ -191,6 +201,12 @@ class StockFrontend {
 					'label'  => 'Mutasi',
 					'url'    => add_query_arg( 'tab', 'mutasi', self::page_url() ),
 					'params' => array_merge( $base, [ 'tab' => 'mutasi' ] ),
+				],
+				[
+					'key'    => 'opname',
+					'label'  => 'Stock Opname',
+					'url'    => add_query_arg( 'tab', 'opname', self::page_url() ),
+					'params' => array_merge( $base, [ 'tab' => 'opname' ] ),
 				],
 				[
 					'key'    => 'master',
@@ -232,9 +248,12 @@ class StockFrontend {
 		$warehouse_id = (int) ( $params['warehouse_id'] ?? 0 );
 		$tab          = (string) ( $params['tab'] ?? 'stok' );
 		$head         = AppShell::head( 'Stok & Gudang', self::page_url() )
-			. self::render_tabs( $tab === 'mutasi' ? 'mutasi' : 'stok', $warehouse_id );
+			. self::render_tabs( in_array( $tab, [ 'mutasi', 'opname' ], true ) ? $tab : 'stok', $warehouse_id );
 		if ( $tab === 'mutasi' ) {
 			return $head . self::render_moves_section();
+		}
+		if ( $tab === 'opname' ) {
+			return $head . self::render_opname_section();
 		}
 		return $head . self::render_stock_section( $params );
 	}
@@ -358,6 +377,90 @@ class StockFrontend {
 				</tbody>
 			</table>
 		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+
+	/**
+	 * Tab Stock Opname (0.17.52): daftar draf/disetujui + form
+	 * draf hitung fisik (sb_manage_inventory) + tombol persetujuan
+	 * (sb_approve_stock_opname, Owner/Admin). Qty sistem TIDAK
+	 * dikirim form — dihitung server saat draf dibuat
+	 * (processOpnameCreate), jadi tidak bisa dimanipulasi dari POST.
+	 */
+	private static function render_opname_section(): string {
+		$can_create  = current_user_can( Capabilities::MANAGE_INVENTORY );
+		$can_approve = current_user_can( Capabilities::APPROVE_STOCK_OPNAME );
+		$service     = new StockOpnameService( $GLOBALS['wpdb'] );
+		$opnames     = $service->list_opnames();
+		$warehouses  = self::warehouses();
+		$products    = ( new ProductRepository() )->all();
+		ob_start();
+		echo MoneyFormat::script();
+		?>
+		<h3>Stock Opname</h3>
+		<p style="font-size:14px;color:#64748b;">Hitung fisik barang di satu gudang, simpan sebagai draf, lalu Owner/Admin menyetujui — selisihnya baru menyesuaikan stok (berjurnal) sesudah disetujui. Draf belum mengubah stok apa pun.</p>
+		<?php if ( isset( $_GET['opname_created'] ) ) : ?><div class="sb-notice sb-notice-success">Draf stock opname berhasil dibuat — menunggu persetujuan Owner/Admin.</div><?php endif; ?>
+		<?php if ( isset( $_GET['opname_approved'] ) ) : ?><div class="sb-notice sb-notice-success">Stock opname disetujui — selisih sudah menyesuaikan stok.</div><?php endif; ?>
+
+		<?php if ( $can_create ) : ?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="display:grid;gap:10px;">
+			<input type="hidden" name="action" value="sb_fe_opname_create">
+			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_opname_create' ) ); ?>">
+			<h3 style="margin:0;">Buat Draf Opname</h3>
+			<label style="font-size:13px;">Gudang<br>
+				<select name="warehouse_id" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+					<?php foreach ( $warehouses as $w ) : ?><option value="<?php echo esc_attr( (int) $w['id'] ); ?>"><?php echo esc_html( $w['name'] ); ?></option><?php endforeach; ?>
+				</select></label>
+			<div class="sb-table-wrap"><table>
+				<thead><tr><th>Barang</th><th>Qty Fisik Terhitung</th><th>Catatan Baris</th></tr></thead>
+				<tbody>
+				<?php for ( $i = 0; $i < 10; $i++ ) : ?>
+					<tr>
+						<td><select name="product_id[]" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;">
+							<option value="0">— kosong —</option>
+							<?php foreach ( $products as $p ) : ?><option value="<?php echo esc_attr( (int) $p['id'] ); ?>"><?php echo esc_html( $p['sku'] . ' — ' . $p['name'] ); ?></option><?php endforeach; ?>
+						</select></td>
+						<td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="physical_qty[]" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
+						<td><input type="text" name="item_notes[]" style="width:100%;padding:8px;border:1px solid #cbd5e1;border-radius:6px;"></td>
+					</tr>
+				<?php endfor; ?>
+				</tbody>
+			</table></div>
+			<label style="font-size:13px;">Catatan Opname<br><input type="text" name="notes" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;" placeholder="mis. Opname akhir bulan"></label>
+			<button type="submit" class="sb-btn">Simpan Draf Opname</button>
+		</form>
+		<?php endif; ?>
+
+		<h3>Daftar Opname</h3>
+		<div class="sb-table-wrap"><table>
+			<thead><tr><th>No. Opname</th><th>Gudang</th><th>Status</th><th>Baris</th><th>Total Selisih</th><th>Rincian Selisih</th><?php if ( $can_approve ) : ?><th>Persetujuan</th><?php endif; ?></tr></thead>
+			<tbody>
+			<?php foreach ( $opnames as $o ) : ?>
+				<?php $detail = $service->get_opname( (int) $o['id'] ); ?>
+				<tr>
+					<td><strong><?php echo esc_html( $o['opname_number'] ); ?></strong><?php if ( ! empty( $o['notes'] ) ) : ?><br><span style="color:#64748b;font-size:12px;"><?php echo esc_html( $o['notes'] ); ?></span><?php endif; ?></td>
+					<td><?php echo esc_html( $o['warehouse_name'] ?? ( 'Gudang #' . (int) $o['warehouse_id'] ) ); ?></td>
+					<td><?php echo esc_html( $o['status'] === 'approved' ? 'Disetujui' : 'Draf — menunggu persetujuan' ); ?></td>
+					<td><?php echo esc_html( (string) (int) $o['item_count'] ); ?></td>
+					<td><?php echo esc_html( MoneyFormat::qty( (float) $o['total_diff'] ) ); ?></td>
+					<td><?php foreach ( (array) ( $detail['items'] ?? [] ) as $it ) : ?><?php if ( (float) $it['diff_qty'] !== 0.0 ) : ?><div style="font-size:13px;"><?php echo esc_html( ( $it['sku'] ?? '' ) . ' — ' . ( $it['product_name'] ?? '' ) . ': sistem ' . MoneyFormat::qty( (float) $it['system_qty'] ) . ', fisik ' . MoneyFormat::qty( (float) $it['physical_qty'] ) . ' (selisih ' . ( (float) $it['diff_qty'] > 0 ? '+' : '' ) . MoneyFormat::qty( (float) $it['diff_qty'] ) . ')' ); ?></div><?php endif; ?><?php endforeach; ?></td>
+					<?php if ( $can_approve ) : ?><td>
+						<?php if ( $o['status'] === 'draft' ) : ?>
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Setujui opname <?php echo esc_attr( $o['opname_number'] ); ?>? Selisih akan menyesuaikan stok dan berjurnal.">
+							<input type="hidden" name="action" value="sb_fe_opname_approve">
+							<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_opname_approve' ) ); ?>">
+							<input type="hidden" name="opname_id" value="<?php echo esc_attr( (int) $o['id'] ); ?>">
+							<button type="submit" class="sb-btn">Setujui</button>
+						</form>
+						<?php else : ?><span style="color:#64748b;font-size:12px;">sudah disetujui</span><?php endif; ?>
+					</td><?php endif; ?>
+				</tr>
+			<?php endforeach; ?>
+			<?php if ( ! $opnames ) : ?><tr><td colspan="<?php echo $can_approve ? 7 : 6; ?>" style="padding:20px;text-align:center;color:#64748b;">Belum ada stock opname.</td></tr><?php endif; ?>
+			</tbody>
+		</table></div>
 		<?php
 		return (string) ob_get_clean();
 	}
@@ -487,6 +590,63 @@ class StockFrontend {
 		$stock        = new StockService( $GLOBALS['wpdb'] );
 		$stock->adjust_stock( $product_id, $warehouse_id, $direction === 'out' ? 'out' : 'in', $qty, $reason, get_current_user_id(), null, false, 'manual_adjustment', null, sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null );
 		return [ 'message' => 'Penyesuaian stok berhasil dicatat.' ];
+	}
+
+
+	/**
+	 * Buat draf opname dari form tab Opname (0.17.52). Qty sistem
+	 * dibaca server dari saldo gudang terpilih — nilai sistem dari
+	 * POST (bila ada) sengaja diabaikan.
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processOpnameCreate( array $post ): array {
+		$warehouse_id = (int) ( $post['warehouse_id'] ?? 0 );
+		$product_ids  = (array) ( $post['product_id'] ?? [] );
+		$physical     = (array) ( $post['physical_qty'] ?? [] );
+		$item_notes   = (array) ( $post['item_notes'] ?? [] );
+		$balances     = [];
+		foreach ( self::stock_balances( $warehouse_id ) as $b ) {
+			$balances[ (int) $b['product_id'] ] = (float) $b['qty'];
+		}
+		$items = [];
+		foreach ( $product_ids as $i => $pid ) {
+			$pid = (int) $pid;
+			if ( $pid <= 0 ) {
+				continue;
+			}
+			$raw = $physical[ $i ] ?? '';
+			if ( $raw === '' || $raw === null ) {
+				throw new \InvalidArgumentException( 'Qty fisik wajib diisi untuk setiap barang opname yang dipilih.' );
+			}
+			$items[] = [
+				'product_id'   => $pid,
+				'system_qty'   => $balances[ $pid ] ?? 0.0,
+				'physical_qty' => MoneyFormat::parse_post_decimal( $raw ),
+				'notes'        => sanitize_text_field( $item_notes[ $i ] ?? '' ) ?: null,
+			];
+		}
+		$id = ( new StockOpnameService( $GLOBALS['wpdb'] ) )->create_draft(
+			$warehouse_id,
+			$items,
+			sanitize_text_field( $post['notes'] ?? '' ) ?: null,
+			get_current_user_id()
+		);
+		return [ 'message' => 'Draf stock opname berhasil dibuat — menunggu persetujuan Owner/Admin.', 'opname_id' => $id, 'frag_params' => [ 'tab' => 'opname' ] ];
+	}
+
+	/**
+	 * Setujui draf opname (0.17.52) — gerbang cap
+	 * sb_approve_stock_opname dijaga handler; service memposting
+	 * selisih + menolak persetujuan kedua.
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array{message:string, frag_params:array<string,mixed>}
+	 */
+	public static function processOpnameApprove( array $post ): array {
+		( new StockOpnameService( $GLOBALS['wpdb'] ) )->approve( (int) ( $post['opname_id'] ?? 0 ), get_current_user_id() );
+		return [ 'message' => 'Stock opname disetujui — selisih sudah menyesuaikan stok.', 'frag_params' => [ 'tab' => 'opname' ] ];
 	}
 
 	/**
@@ -954,6 +1114,31 @@ class StockFrontend {
 		exit;
 	}
 
+
+	public static function handleOpnameCreate(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_INVENTORY ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_opname_create' );
+		try {
+			self::processOpnameCreate( $_POST );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( 'Gagal membuat draf opname: ' . $e->getMessage() ) );
+		}
+		wp_safe_redirect( add_query_arg( [ 'tab' => 'opname', 'opname_created' => '1' ], self::page_url() ) );
+		exit;
+	}
+
+	public static function handleOpnameApprove(): void {
+		if ( ! current_user_can( Capabilities::APPROVE_STOCK_OPNAME ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_opname_approve' );
+		try {
+			self::processOpnameApprove( $_POST );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( 'Gagal menyetujui opname: ' . $e->getMessage() ) );
+		}
+		wp_safe_redirect( add_query_arg( [ 'tab' => 'opname', 'opname_approved' => '1' ], self::page_url() ) );
+		exit;
+	}
+
 	// ── Handler AJAX (tanpa reload, Fase 3) ──────────────────────────────────
 
 	public static function ajaxTransfer(): void {
@@ -978,5 +1163,13 @@ class StockFrontend {
 
 	public static function ajaxMasterDelete(): void {
 		SyncEngine::handle_ajax( Capabilities::DELETE_MASTER, 'sb_master_delete', static fn (): array => self::processMasterDelete( $_POST ), 'stock' );
+	}
+
+	public static function ajaxOpnameCreate(): void {
+		SyncEngine::handle_ajax( Capabilities::MANAGE_INVENTORY, 'sb_opname_create', static fn (): array => self::processOpnameCreate( $_POST ), 'stock' );
+	}
+
+	public static function ajaxOpnameApprove(): void {
+		SyncEngine::handle_ajax( Capabilities::APPROVE_STOCK_OPNAME, 'sb_opname_approve', static fn (): array => self::processOpnameApprove( $_POST ), 'stock' );
 	}
 }

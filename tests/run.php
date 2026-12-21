@@ -25,6 +25,8 @@ require_once __DIR__ . '/Core/AccessControlTest.php';
 // 0.17.14 Perbaikan T10+T2+T1 audit logika (migrasi gagal keras,
 // kunci wp-admin Driver/Kenek/jabatan, bayar hutang gaji & titipan)
 require_once __DIR__ . '/Core/AuditT10T2T1Test.php';
+// 0.17.52 jalan pintas dashboard per peran + UI opname + pembalik wp-admin
+require_once __DIR__ . '/Core/Release01752Test.php';
 
 // Sprint 1 Inventory Test Suites
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
@@ -293,6 +295,7 @@ $tests = [
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
     'AuditT10T2T1'         => new \SagaraBaja\Tests\Core\AuditT10T2T1Test(),
+    'Release01752'         => new \SagaraBaja\Tests\Core\Release01752Test(),
     'DashboardFrontend'    => new \SagaraBaja\Tests\Frontend\DashboardFrontendTest(),
     'SalesFrontend'        => new \SagaraBaja\Tests\Frontend\SalesFrontendTest(),
     'StockFrontend'        => new \SagaraBaja\Tests\Frontend\StockFrontendTest(),
