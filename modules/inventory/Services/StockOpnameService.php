@@ -45,6 +45,23 @@ class StockOpnameService {
         if ( empty( $items ) ) {
             throw new \InvalidArgumentException( "Daftar barang opname tidak boleh kosong." );
         }
+        // 0.17.52 (UI opname): satu barang satu baris per draf
+        // (unique index Migration_036) dan qty fisik tidak negatif —
+        // ditolak di service agar semua jalur sama, bukan gagal DB.
+        $seen = [];
+        foreach ( $items as $item ) {
+            $pid = (int) ( $item['product_id'] ?? 0 );
+            if ( $pid <= 0 ) {
+                throw new \InvalidArgumentException( "Barang opname tidak valid." );
+            }
+            if ( isset( $seen[ $pid ] ) ) {
+                throw new \InvalidArgumentException( "Barang yang sama tidak boleh muncul dua kali dalam satu opname." );
+            }
+            $seen[ $pid ] = true;
+            if ( (float) ( $item['physical_qty'] ?? -1 ) < 0 ) {
+                throw new \InvalidArgumentException( "Qty fisik opname tidak boleh negatif." );
+            }
+        }
         // SEDANG Tema 5 (0.17.33): opname hanya untuk gudang aktif.
         WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id );
 
@@ -106,6 +123,56 @@ class StockOpnameService {
             Transaction::rollback( $this->wpdb );
             throw $e;
         }
+    }
+
+    /**
+     * Daftar opname terbaru + nama gudang + jumlah baris/selisih
+     * (0.17.52, untuk UI tab Opname).
+     *
+     * @return array<int, array>
+     */
+    public function list_opnames( int $limit = 50 ): array {
+        $limit = max( 1, min( 200, $limit ) );
+        $prefix = $this->wpdb->prefix . SB_TABLE_PREFIX;
+        $rows = (array) $this->wpdb->get_results( $this->wpdb->prepare(
+            "SELECT o.id, o.opname_number, o.warehouse_id, o.status, o.notes, o.created_by, o.approved_by, o.created_at, o.approved_at, w.name AS warehouse_name FROM {$this->table_opnames} o LEFT JOIN {$prefix}warehouses w ON w.id = o.warehouse_id ORDER BY o.id DESC LIMIT %d",
+            $limit
+        ), \ARRAY_A );
+        foreach ( $rows as &$row ) {
+            $items = $this->items_for( (int) $row['id'] );
+            $row['item_count'] = count( $items );
+            $row['total_diff'] = 0.0;
+            foreach ( $items as $item ) {
+                $row['total_diff'] += abs( (float) $item['diff_qty'] );
+            }
+        }
+        unset( $row );
+        return $rows;
+    }
+
+    /**
+     * Satu opname + barisnya (nama/SKU barang ikut terbawa).
+     */
+    public function get_opname( int $opname_id ): ?array {
+        $prefix = $this->wpdb->prefix . SB_TABLE_PREFIX;
+        $opname = $this->wpdb->get_row( $this->wpdb->prepare(
+            "SELECT o.id, o.opname_number, o.warehouse_id, o.status, o.notes, o.created_by, o.approved_by, o.created_at, o.approved_at, w.name AS warehouse_name FROM {$this->table_opnames} o LEFT JOIN {$prefix}warehouses w ON w.id = o.warehouse_id WHERE o.id = %d",
+            $opname_id
+        ), \ARRAY_A );
+        if ( ! $opname ) {
+            return null;
+        }
+        $opname['items'] = $this->items_for( $opname_id );
+        return $opname;
+    }
+
+    /** @return array<int, array> */
+    private function items_for( int $opname_id ): array {
+        $prefix = $this->wpdb->prefix . SB_TABLE_PREFIX;
+        return (array) $this->wpdb->get_results( $this->wpdb->prepare(
+            "SELECT i.id, i.opname_id, i.product_id, i.system_qty, i.physical_qty, i.diff_qty, i.notes, p.sku, p.name AS product_name FROM {$this->table_items} i LEFT JOIN {$prefix}products p ON p.id = i.product_id WHERE i.opname_id = %d ORDER BY i.id ASC",
+            $opname_id
+        ), \ARRAY_A );
     }
 
     /**

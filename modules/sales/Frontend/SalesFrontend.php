@@ -64,6 +64,10 @@ class SalesFrontend {
 		add_action( 'wp_ajax_sb_fe_sale_payment',       [ self::class, 'ajaxSalePayment' ] );
 		add_action( 'admin_post_sb_fe_sale_void',       [ self::class, 'handleSaleVoid' ] );
 		add_action( 'wp_ajax_sb_fe_sale_void',          [ self::class, 'ajaxSaleVoid' ] );
+		// 0.17.54: terbitkan draf penjualan dari detail frontend —
+		// dulu draf wp-admin tidak punya jalur terbit di UI mana pun.
+		add_action( 'admin_post_sb_fe_sale_publish',    [ self::class, 'handleSalePublish' ] );
+		add_action( 'wp_ajax_sb_fe_sale_publish',       [ self::class, 'ajaxSalePublish' ] );
 		add_action( 'admin_post_sb_fe_customer_save',   [ self::class, 'handleCustomerSave' ] );
 		add_action( 'wp_ajax_sb_fe_customer_save',      [ self::class, 'ajaxCustomerSave' ] );
 		add_action( 'admin_post_sb_fe_customer_deactivate', [ self::class, 'handleCustomerDeactivate' ] );
@@ -298,6 +302,38 @@ class SalesFrontend {
 			Pelanggan: <strong><?php echo esc_html( $customer['name'] ?? 'Umum' ); ?></strong> · Status: <strong><?php echo esc_html( $sale['status'] ); ?></strong> ·
 			<a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak Invoice</a>
 		</p>
+		<?php if ( isset( $_GET['published'] ) ) : ?><div class="sb-notice sb-notice-success">Penjualan berhasil diterbitkan. Pembayaran dicatat lewat bagian Catat Pembayaran di bawah.</div><?php endif; ?>
+
+		<?php // 0.17.54: draf bisa diterbitkan dari sini — dulu tidak
+		// ada tombol Terbitkan di UI mana pun (wp-admin maupun
+		// frontend). Capability sama dengan handler wp-admin
+		// (sb_process_sale); gerbang shift ditegakkan service. ?>
+		<?php if ( $sale['status'] === 'draft' ) : ?>
+			<div class="sb-card sb-section" style="max-width:560px;">
+				<p style="margin:0 0 10px;font-size:14px;">Penjualan ini masih <strong>draf</strong> — stok belum berkurang dan belum berjurnal. Terbitkan untuk mengunci dokumen; pembayaran dicatat sesudahnya.</p>
+				<?php if ( $can_process ) : ?>
+					<?php // 0.17.55: konfirmasi dua langkah inline (keputusan
+					// pengguna), pola sama dengan daftar wp-admin — tanpa
+					// confirm() native/modal. Progressive: tanpa JS tombol
+					// submit langsung tampil; dengan JS langkah pertama
+					// membuka "Yakin? [Ya, Terbitkan] [Batal]". ?>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-twostep>
+						<input type="hidden" name="action" value="sb_fe_sale_publish">
+						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_publish' ) ); ?>">
+						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
+						<button type="button" class="sb-btn sb-btn-primary" data-sb-twostep-start hidden>Terbitkan Penjualan</button>
+						<span data-sb-twostep-confirm hidden>Yakin terbitkan? Stok berkurang dan dokumen tidak bisa diubah lagi.
+							<button type="submit" class="sb-btn sb-btn-primary">Ya, Terbitkan</button>
+							<button type="button" class="sb-btn" data-sb-twostep-cancel>Batal</button>
+						</span>
+						<button type="submit" class="sb-btn sb-btn-primary" data-sb-twostep-direct>Terbitkan Penjualan</button>
+					</form>
+					<script>(function(){document.querySelectorAll("form[data-sb-twostep]").forEach(function(f){var start=f.querySelector("[data-sb-twostep-start]"),confirmBox=f.querySelector("[data-sb-twostep-confirm]"),direct=f.querySelector("[data-sb-twostep-direct]"),cancel=f.querySelector("[data-sb-twostep-cancel]");if(!start||!confirmBox||!direct){return;}direct.hidden=true;start.hidden=false;start.addEventListener("click",function(){start.hidden=true;confirmBox.hidden=false;});if(cancel){cancel.addEventListener("click",function(){confirmBox.hidden=true;start.hidden=false;});}});})();</script>
+				<?php else : ?>
+					<p style="margin:0;font-size:13px;color:#64748b;">Hanya kasir/Admin/Owner yang bisa menerbitkan draf ini.</p>
+				<?php endif; ?>
+			</div>
+		<?php endif; ?>
 
 		<?php
 		// Stepper + satu aksi utama berikutnya (Fase 3.1), pola yang sama
@@ -727,6 +763,27 @@ class SalesFrontend {
 	}
 
 	/**
+	 * 0.17.54: terbitkan draf — cermin persis handler wp-admin
+	 * (SalesAdmin::handleSalePublish): shift terbuka milik penerbit
+	 * wajib, pemegang sb_edit_pos_price (Owner) dikecualikan, audit
+	 * sale_publish. Tanpa pembayaran awal (handler lama memang
+	 * tidak mendukungnya); pembayaran dicatat sesudah terbit.
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processSalePublish( array $post ): array {
+		$sale_id = (int) ( $post['sale_id'] ?? 0 );
+		self::sales()->publish( $sale_id, [
+			'require_shift' => true,
+			'actor_user_id' => get_current_user_id(),
+			'shift_exempt'  => current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' ),
+		] );
+		AuditLogger::log( 'sale_publish', 'sb_sales', (string) $sale_id, null, [] );
+		return [ 'message' => 'Penjualan berhasil diterbitkan.' ];
+	}
+
+	/**
 	 * @param array<string,mixed> $post
 	 * @return array{message:string}
 	 */
@@ -886,6 +943,20 @@ class SalesFrontend {
 		exit;
 	}
 
+	public static function handleSalePublish(): void {
+		// Capability sama persis dengan handler wp-admin — tidak dilonggarkan.
+		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		check_admin_referer( 'sb_sale_publish' );
+		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
+		try {
+			self::processSalePublish( $_POST );
+			wp_safe_redirect( self::detail_url( $sale_id ) . '&published=1' );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( 'Gagal menerbitkan penjualan: ' . $e->getMessage() ) );
+		}
+		exit;
+	}
+
 	public static function handleSaleVoid(): void {
 		// 0.17.6 (F7) — sb_void_transaction disambungkan, gerbang OR
 		// dengan sb_process_sale (kasir void lewat sb_process_sale;
@@ -950,6 +1021,10 @@ class SalesFrontend {
 
 	public static function ajaxSalePayment(): void {
 		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_sale_payment', static fn (): array => self::processSalePayment( $_POST ), 'sales' );
+	}
+
+	public static function ajaxSalePublish(): void {
+		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_sale_publish', static fn (): array => self::processSalePublish( $_POST ), 'sales' );
 	}
 
 	public static function ajaxSaleVoid(): void {

@@ -516,6 +516,9 @@ class HrFrontend {
 			echo self::render_employee_history( $employee );
 		} else {
 			echo self::render_employee_form( $employee, $can_manage );
+			if ( ! $is_new && $can_manage ) {
+				echo ScanFrontend::render_qr_card( $employee, true );
+			}
 		}
 		return (string) ob_get_clean();
 	}

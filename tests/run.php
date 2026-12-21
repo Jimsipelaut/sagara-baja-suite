@@ -25,6 +25,8 @@ require_once __DIR__ . '/Core/AccessControlTest.php';
 // 0.17.14 Perbaikan T10+T2+T1 audit logika (migrasi gagal keras,
 // kunci wp-admin Driver/Kenek/jabatan, bayar hutang gaji & titipan)
 require_once __DIR__ . '/Core/AuditT10T2T1Test.php';
+// 0.17.52 jalan pintas dashboard per peran + UI opname + pembalik wp-admin
+require_once __DIR__ . '/Core/Release01752Test.php';
 
 // Sprint 1 Inventory Test Suites
 require_once __DIR__ . '/Inventory/UnitConversionTest.php';
@@ -58,6 +60,8 @@ require_once __DIR__ . '/Sales/CapabilitiesF7Test.php';
 require_once __DIR__ . '/Sales/CustomerRequiredTest.php';
 require_once __DIR__ . '/Sales/FaseBTest.php';
 require_once __DIR__ . '/Sales/ActorSignatureTest.php';
+// 0.17.54 tombol Terbitkan draf penjualan (wp-admin + frontend)
+require_once __DIR__ . '/Sales/DraftPublishUiTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -149,6 +153,8 @@ require_once __DIR__ . '/HR/EmployeeLoginLinkTest.php';
 // Sprint 5 Attendance Test Suites
 require_once __DIR__ . '/Attendance/AttendanceServiceTest.php';
 require_once __DIR__ . '/Attendance/BarcodeScanTest.php';
+// 0.17.53: QR otomatis per karyawan + admin scan QR
+require_once __DIR__ . '/Attendance/EmployeeQrAdminScanTest.php';
 require_once __DIR__ . '/Attendance/AttendanceAdminHandlerTest.php';
 // 0.17.29 SEDANG Tema 1: titik absen Owner, jeda scan, backdate beralasan, koreksi jam
 require_once __DIR__ . '/Attendance/AuditSedangTema1Test.php';
@@ -232,6 +238,7 @@ $tests = [
     'CustomerRequired'     => new \SagaraBaja\Tests\Sales\CustomerRequiredTest(),
     'FaseB'                => new \SagaraBaja\Tests\Sales\FaseBTest(),
     'ActorSignature'       => new \SagaraBaja\Tests\Sales\ActorSignatureTest(),
+    'DraftPublishUi'       => new \SagaraBaja\Tests\Sales\DraftPublishUiTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),
@@ -277,6 +284,7 @@ $tests = [
     'OrgChart'                   => new \SagaraBaja\Tests\Hr\OrgChartTest(),
     'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
     'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),
+    'EmployeeQrAdminScan'  => new \SagaraBaja\Tests\Attendance\EmployeeQrAdminScanTest(),
     'AttendanceAdminHandler' => new \SagaraBaja\Tests\Attendance\AttendanceAdminHandlerTest(),
     'AuditSedangTema1'     => new \SagaraBaja\Tests\Attendance\AuditSedangTema1Test(),
     'AuditSedangTema2'     => new \SagaraBaja\Tests\Attendance\AuditSedangTema2Test(),
@@ -293,6 +301,7 @@ $tests = [
     'PayrollReportService' => new \SagaraBaja\Tests\Payroll\PayrollReportServiceTest(),
     'AccessControl'        => new \SagaraBaja\Tests\Core\AccessControlTest(),
     'AuditT10T2T1'         => new \SagaraBaja\Tests\Core\AuditT10T2T1Test(),
+    'Release01752'         => new \SagaraBaja\Tests\Core\Release01752Test(),
     'DashboardFrontend'    => new \SagaraBaja\Tests\Frontend\DashboardFrontendTest(),
     'SalesFrontend'        => new \SagaraBaja\Tests\Frontend\SalesFrontendTest(),
     'StockFrontend'        => new \SagaraBaja\Tests\Frontend\StockFrontendTest(),

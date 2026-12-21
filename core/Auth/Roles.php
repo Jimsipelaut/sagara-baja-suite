@@ -137,6 +137,7 @@ class Roles {
                     Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::MANAGE_INVENTORY       => true,
                     Capabilities::DELETE_MASTER          => true,
+                    Capabilities::APPROVE_STOCK_OPNAME   => true,
                     Capabilities::ACCESS_POS             => true,
                     Capabilities::VIEW_SALES             => true,
                     Capabilities::PROCESS_SALE           => true,

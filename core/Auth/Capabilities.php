@@ -30,6 +30,12 @@ final class Capabilities {
     // hapus hanya Owner/Admin (sekelas hapus produk yang sudah
     // sb_manage_products khusus Owner).
     public const DELETE_MASTER        = 'sb_delete_master';
+    // 0.17.52: UI stock opname dibangun (tab Opname halaman Stok) —
+    // cap persetujuan yang dihapus 0.17.6 karena belum ada alurnya
+    // kini disambungkan: Gudang membuat draf (MANAGE_INVENTORY),
+    // menyetujui hanya Owner/Admin. Perlu nonaktifkan-aktifkan
+    // sekali sesudah update agar peran tersimpan menerima cap ini.
+    public const APPROVE_STOCK_OPNAME = 'sb_approve_stock_opname';
 
     // Penjualan & POS
     public const ACCESS_POS           = 'sb_access_pos';

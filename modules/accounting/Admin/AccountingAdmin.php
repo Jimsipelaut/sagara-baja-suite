@@ -23,7 +23,12 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *     akun (buku besar dengan saldo berjalan), dan formulir Catat Biaya
  *     Operasional.
  *   - Bagan Akun: daftar akun + saldo saat ini (Slice D).
- *   - Jurnal: daftar jurnal + detail barisnya (Slice D).
+ *   - Jurnal: daftar jurnal + detail barisnya (Slice D), plus form
+ *     jurnal pembalik manual (0.17.52, reverseManual — sebelumnya
+ *     hanya ada di halaman front-end Laporan; gerbang
+ *     sb_manage_journal = Owner/Admin/Keuangan, di wp-admin
+ *     praktis Owner/administrator karena peran operasional
+ *     terkunci dari wp-admin).
  *   - Laporan: laba rugi, neraca, arus kas, buku besar, dan formulir
  *     Tutup Periode (Slice D).
  *
@@ -43,8 +48,8 @@ class AccountingAdmin {
 	private ExpenseService $expense_service;
 	private PayablePaymentService $payable_service;
 	private JournalService $journal;
-	private ReportService $reports;
-	private PeriodService $periods;
+	private ?ReportService $reports;
+	private ?PeriodService $periods;
 
 	public function __construct(
 		CashBankService $cash_bank,
@@ -69,6 +74,7 @@ class AccountingAdmin {
 		add_action( 'admin_post_sb_record_expense', [ $instance, 'handleRecordExpense' ] );
 		add_action( 'admin_post_sb_pay_payable', [ $instance, 'handlePayPayable' ] );
 		add_action( 'admin_post_sb_close_period', [ $instance, 'handleClosePeriod' ] );
+		add_action( 'admin_post_sb_reverse_journal', [ $instance, 'handleReverseJournal' ] );
 	}
 
 	private static function boot(): self {
@@ -294,6 +300,16 @@ class AccountingAdmin {
 		$journal_id = (int) ( $_GET['journal_id'] ?? 0 );
 
 		echo '<div class="wrap"><h1>Jurnal</h1>';
+		if ( isset( $_GET['reversed'] ) && $_GET['reversed'] === '1' ) {
+			$rev_no = isset( $_GET['reversal_no'] ) ? sanitize_text_field( wp_unslash( $_GET['reversal_no'] ) ) : '';
+			echo '<div class="notice notice-success is-dismissible"><p>Jurnal pembalik' . ( $rev_no !== '' ? ' ' . esc_html( $rev_no ) : '' ) . ' berhasil dibuat. Jurnal asal tidak diubah.</p></div>';
+		}
+		if ( isset( $_GET['reverse_error'] ) ) {
+			echo '<div class="notice notice-error is-dismissible"><p>' . esc_html( sanitize_text_field( wp_unslash( $_GET['reverse_error'] ) ) ) . '</p></div>';
+		}
+		if ( current_user_can( 'sb_manage_journal' ) ) {
+			echo '<p class="description">Jurnal biaya operasional manual yang salah dikoreksi dengan <strong>jurnal pembalik</strong> beralasan — jurnal asal tidak diubah/dihapus, dan jurnal yang sudah dibalik tidak bisa dibalik lagi. Jurnal lain dikoreksi lewat dokumen sumbernya.</p>';
+		}
 
 		if ( $journal_id > 0 ) {
 			$journal = $this->journal->getJournal( $journal_id );
@@ -330,14 +346,20 @@ class AccountingAdmin {
 				echo '</tr>';
 			}
 			echo '<tr><th>Total</th><th>' . esc_html( $this->rp( $total_debit ) ) . '</th><th>' . esc_html( $this->rp( $total_credit ) ) . '</th></tr>';
-			echo '</tbody></table></div>';
+			echo '</tbody></table>';
+			$reverse_form = $this->reverseFormHtml( $journal );
+			if ( $reverse_form !== '' ) {
+				echo '<h2>Koreksi Jurnal</h2>' . $reverse_form;
+			}
+			echo '</div>';
 			return;
 		}
 
 		$journals = $this->journal->listJournals();
-		echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>Tanggal</th><th>No. Jurnal</th><th>Ref</th><th>Keterangan</th><th>Total Debit</th></tr></thead><tbody>';
+		$can_manage = current_user_can( 'sb_manage_journal' );
+		echo '<table class="wp-list-table widefat fixed striped"><thead><tr><th>Tanggal</th><th>No. Jurnal</th><th>Ref</th><th>Keterangan</th><th>Total Debit</th>' . ( $can_manage ? '<th>Koreksi (Jurnal Pembalik)</th>' : '' ) . '</tr></thead><tbody>';
 		if ( empty( $journals ) ) {
-			echo '<tr><td colspan="5">Belum ada jurnal.</td></tr>';
+			echo '<tr><td colspan="' . ( $can_manage ? 6 : 5 ) . '">Belum ada jurnal.</td></tr>';
 		}
 		foreach ( $journals as $row ) {
 			$total_debit = 0;
@@ -351,9 +373,47 @@ class AccountingAdmin {
 			echo '<td>' . esc_html( $row['ref_type'] . ' #' . (int) $row['ref_id'] ) . '</td>';
 			echo '<td>' . esc_html( $row['description'] ?? '-' ) . '</td>';
 			echo '<td>' . esc_html( $this->rp( $total_debit ) ) . '</td>';
+			if ( $can_manage ) {
+				echo '<td>' . $this->reverseFormHtml( $row ) . '</td>';
+			}
 			echo '</tr>';
 		}
 		echo '</tbody></table></div>';
+	}
+
+
+	/**
+	 * Form jurnal pembalik satu jurnal (0.17.52) — hanya untuk
+	 * pemegang sb_manage_journal dan jurnal yang memang boleh
+	 * dikoreksi manual (JournalService::CORRECTABLE_REF_TYPES,
+	 * kini hanya biaya operasional manual), belum pernah dibalik,
+	 * dan bukan jurnal pembalik itu sendiri. Alasan wajib;
+	 * service menegakkan semuanya lagi di server.
+	 */
+	private function reverseFormHtml( array $journal ): string {
+		if ( ! current_user_can( 'sb_manage_journal' ) ) {
+			return '';
+		}
+		if ( ! empty( $journal['reversal_of'] ) ) {
+			return '<span style="color:#64748b;">jurnal pembalik</span>';
+		}
+		if ( ! in_array( (string) ( $journal['ref_type'] ?? '' ), JournalService::CORRECTABLE_REF_TYPES, true ) ) {
+			return '<span style="color:#94a3b8;">—</span>';
+		}
+		$existing = $this->journal->findReversalOf( (int) $journal['id'] );
+		if ( $existing !== null ) {
+			return '<span style="color:#64748b;">sudah dibalik (' . esc_html( $existing['journal_no'] ) . ')</span>';
+		}
+		$nonce = wp_create_nonce( 'sb_reverse_journal_admin' );
+		$today = substr( SbTime::now(), 0, 10 );
+		return '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" data-sb-confirm="Balik jurnal ' . esc_attr( $journal['journal_no'] ) . '? Jurnal pembalik akan dibuat; jurnal asal tetap ada." style="display:flex;gap:6px;flex-wrap:wrap;">'
+			. '<input type="hidden" name="action" value="sb_reverse_journal">'
+			. '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">'
+			. '<input type="hidden" name="journal_id" value="' . esc_attr( (int) $journal['id'] ) . '">'
+			. '<input type="date" name="date" value="' . esc_attr( $today ) . '" required>'
+			. '<input type="text" name="reason" required placeholder="Alasan koreksi (wajib)">'
+			. '<button type="submit" class="button">Balik Jurnal</button>'
+			. '</form>';
 	}
 
 	// ── Halaman: Laporan (Slice D) ───────────────────────────────────────────
@@ -623,6 +683,35 @@ class AccountingAdmin {
 		} catch ( \Throwable $e ) {
 			wp_redirect( admin_url( 'admin.php?page=sb-cash-bank&expense_error=' . urlencode( $e->getMessage() ) ) );
 		}
+		exit;
+	}
+
+
+	/**
+	 * Jurnal pembalik manual dari wp-admin (0.17.52). Gerbang sama
+	 * dengan jalur front-end Laporan: sb_manage_journal
+	 * (Owner/Admin/Keuangan) + nonce; jenis jurnal, alasan,
+	 * tanggal, dan belum-pernah-dibalik ditegakkan
+	 * JournalService::reverseManual().
+	 */
+	public function handleReverseJournal(): void {
+		if ( ! current_user_can( 'sb_manage_journal' ) ) {
+			wp_die( 'Akses ditolak.', 403 );
+		}
+		check_admin_referer( 'sb_reverse_journal_admin' );
+
+		try {
+			$journal = $this->journal->reverseManual(
+				(int) ( $_POST['journal_id'] ?? 0 ),
+				sanitize_text_field( wp_unslash( $_POST['date'] ?? '' ) ) ?: substr( SbTime::now(), 0, 10 ),
+				sanitize_textarea_field( wp_unslash( $_POST['reason'] ?? '' ) ),
+				get_current_user_id()
+			);
+		} catch ( \Throwable $e ) {
+			wp_redirect( admin_url( 'admin.php?page=sb-journals&reverse_error=' . urlencode( $e->getMessage() ) ) );
+			exit;
+		}
+		wp_redirect( admin_url( 'admin.php?page=sb-journals&reversed=1&reversal_no=' . urlencode( (string) $journal['journal_no'] ) ) );
 		exit;
 	}
 
