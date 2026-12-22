@@ -106,6 +106,37 @@ class ShiftService {
 	}
 
 	/**
+	 * Buka shift, atau LANJUTKAN shift yang sudah terbuka (0.17.71).
+	 *
+	 * Bug staging 22 Des 2026: /pos/ menampilkan form "Buka Shift
+	 * Kasir Baru" padahal kasir (Owner) masih punya shift terbuka,
+	 * dan menekan Buka hanya menghasilkan error buntu "Kasir masih
+	 * memiliki shift terbuka (ID: 6)" tanpa jalan keluar di UI.
+	 * Perilaku benar: shift terbuka milik kasir+gudang yang sama
+	 * dipakai lagi (resume) — tidak membuat shift baru, kas awal
+	 * lama tidak ditimpa. open() tetap menolak duplikat untuk
+	 * pemanggil lain yang memang wajib shift baru.
+	 *
+	 * @return array{shift_id:int,resumed:bool}
+	 */
+	public function open_or_resume( int $cashier_user_id, int $warehouse_id, int $opening_cash = 0, string $notes = '' ): array {
+		$existing = $this->getOpenShift( $cashier_user_id, $warehouse_id );
+		if ( $existing ) {
+			return [ 'shift_id' => (int) $existing['id'], 'resumed' => true ];
+		}
+		try {
+			return [ 'shift_id' => $this->open( $cashier_user_id, $warehouse_id, $opening_cash, $notes ), 'resumed' => false ];
+		} catch ( \RuntimeException $e ) {
+			// Balapan: shift terbuka muncul di antara cek dan buka.
+			$existing = $this->getOpenShift( $cashier_user_id, $warehouse_id );
+			if ( $existing ) {
+				return [ 'shift_id' => (int) $existing['id'], 'resumed' => true ];
+			}
+			throw $e;
+		}
+	}
+
+	/**
 	 * Tutup shift. Catat uang fisik akhir (closing_cash).
 	 *
 	 * @param int $actor_user_id User yang menutup (0 = user login saat ini).

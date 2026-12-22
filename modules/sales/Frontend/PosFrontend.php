@@ -1428,13 +1428,19 @@ class PosFrontend {
 		// WordPress nyata langsung exit, tapi di harness tes ia melempar
 		// SB_Test_Json_Exception — bila dikirim di dalam try, catch
 		// menangkapnya dan membungkus lagi jadi respons error.
+		// 0.17.71: shift yang sudah terbuka dilanjutkan (resume),
+		// bukan error buntu — form buka shift bisa tampil basi
+		// (cache) padahal shift kasir masih terbuka; sukses di sini
+		// membuat JS reload dan /pos/ langsung masuk terminal
+		// dengan shift terbuka itu (tombol Tutup Shift tersedia).
+		$result = [ 'shift_id' => 0, 'resumed' => false ];
 		try {
-			$shift_id = $shift_service->open( $user_id, $warehouse_id, $opening_cash, $notes );
+			$result = $shift_service->open_or_resume( $user_id, $warehouse_id, $opening_cash, $notes );
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
 
-		wp_send_json_success( [ 'shift_id' => $shift_id ] );
+		wp_send_json_success( $result );
 	}
 
 	public static function ajaxCloseShift(): void {
