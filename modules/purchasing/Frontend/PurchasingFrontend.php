@@ -137,7 +137,7 @@ class PurchasingFrontend {
 
 	public static function status_label( string $status ): string {
 		return [
-			'draft'            => 'Draft',
+			'draft'            => 'Draf (belum dikirim)',
 			'disetujui'        => 'Disetujui',
 			'diterima_sebagian' => 'Diterima Sebagian',
 			'diterima'         => 'Diterima',
@@ -295,7 +295,7 @@ class PurchasingFrontend {
 		echo AppShell::head( 'Pembelian', self::page_url() );
 		echo self::render_tabs( 'po' );
 		?>
-		<?php if ( isset( $_GET['created'] ) ) : ?><div class="sb-notice sb-notice-success">Draft PO baru berhasil dibuat.</div><?php endif; ?>
+		<?php if ( isset( $_GET['created'] ) ) : ?><div class="sb-notice sb-notice-success">Draf PO berhasil dibuat — periksa isinya, lalu minta persetujuan Owner sebelum barang dipesan.</div><?php endif; ?>
 		<?php if ( $can_manage ) : ?>
 			<p class="sb-actions" style="margin-bottom:14px;">
 				<a class="sb-btn sb-btn-primary" href="<?php echo esc_url( add_query_arg( 'view', 'new', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'new', 'po_id' => 0, 'status' => '', 'supplier_edit' => 0 ] ); ?>>+ Buat PO Baru</a>
@@ -304,7 +304,7 @@ class PurchasingFrontend {
 		<form method="get" class="sb-filterbar" data-sb-nav-form>
 			<label>Status:
 				<select name="status" onchange="this.form.submit()">
-					<?php foreach ( [ '' => '— Semua —', 'draft' => 'Draft', 'disetujui' => 'Disetujui', 'diterima_sebagian' => 'Diterima Sebagian', 'diterima' => 'Diterima', 'batal' => 'Batal' ] as $value => $label ) : ?>
+					<?php foreach ( [ '' => '— Semua —', 'draft' => 'Draf (belum dikirim)', 'disetujui' => 'Disetujui', 'diterima_sebagian' => 'Diterima Sebagian', 'diterima' => 'Diterima', 'batal' => 'Batal' ] as $value => $label ) : ?>
 						<option value="<?php echo esc_attr( $value ); ?>" <?php echo $status_filter === $value ? 'selected' : ''; ?>><?php echo esc_html( $label ); ?></option>
 					<?php endforeach; ?>
 				</select>
@@ -333,7 +333,7 @@ class PurchasingFrontend {
 						<td><?php echo esc_html( $pay_status ); ?></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $pos ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada PO.</td></tr><?php endif; ?>
+				<?php if ( ! $pos ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada pesanan pembelian. Buat PO baru untuk memesan barang ke supplier.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -387,7 +387,7 @@ class PurchasingFrontend {
 		</p>
 		<?php if ( isset( $_GET['paid'] ) ) : ?><div class="sb-notice sb-notice-success">Pembayaran hutang berhasil dicatat.</div><?php endif; ?>
 		<?php if ( isset( $_GET['received'] ) ) : ?><div class="sb-notice sb-notice-success">Penerimaan barang berhasil dicatat.</div><?php endif; ?>
-		<?php if ( isset( $_GET['updated'] ) ) : ?><div class="sb-notice sb-notice-success">Draft PO berhasil diubah.</div><?php endif; ?>
+		<?php if ( isset( $_GET['updated'] ) ) : ?><div class="sb-notice sb-notice-success">Draf PO berhasil diubah.</div><?php endif; ?>
 		<?php if ( isset( $_GET['approved'] ) ) : ?><div class="sb-notice sb-notice-success">PO berhasil disetujui.</div><?php endif; ?>
 		<?php if ( isset( $_GET['cancelled'] ) ) : ?><div class="sb-notice sb-notice-error">PO dibatalkan.</div><?php endif; ?>
 
@@ -507,7 +507,7 @@ class PurchasingFrontend {
 		<h3>Tanda Terima</h3>
 		<div class="sb-card sb-section" style="padding-top:6px;padding-bottom:6px;">
 			<?php if ( ! $receipts ) : ?>
-				<p style="font-size:14px;color:#64748b;">Belum ada penerimaan barang untuk PO ini.</p>
+				<p style="font-size:14px;color:#64748b;">Barang belum diterima. Saat barang datang, catat penerimaannya di formulir di bawah.</p>
 			<?php else : ?>
 				<?php foreach ( $receipts as $r ) : ?>
 					<?php
@@ -525,7 +525,7 @@ class PurchasingFrontend {
 		<h3>Riwayat Pembayaran Hutang</h3>
 		<div class="sb-card sb-section" style="padding-top:6px;padding-bottom:6px;">
 			<?php if ( ! $payments ) : ?>
-				<p style="font-size:14px;color:#64748b;">Belum ada pembayaran untuk PO ini.</p>
+				<p style="font-size:14px;color:#64748b;">Belum ada pembayaran ke supplier untuk PO ini.</p>
 			<?php else : ?>
 				<?php foreach ( $payments as $pay ) : ?>
 					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( $pay['payment_number'] ); ?></strong> — <?php echo esc_html( $pay['payment_date'] ); ?> · <?php echo esc_html( $pay['method'] === 'transfer' ? 'Transfer' : 'Tunai' ); ?> <?php echo $can_price ? '· Rp ' . esc_html( number_format( (int) $pay['amount'], 0, ',', '.' ) ) : ''; ?><?php echo ! empty( $pay['reference'] ) ? ' · Ref: ' . esc_html( $pay['reference'] ) : ''; ?></p>
@@ -650,7 +650,7 @@ class PurchasingFrontend {
 				<label style="font-size:13px;">Catatan / Syarat<br>
 					<input type="text" name="notes" value="<?php echo esc_attr( (string) ( $po['notes'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 			</div>
-			<button type="submit" class="sb-btn sb-btn-primary"><?php echo $is_edit ? 'Simpan Perubahan PO' : 'Simpan Draft PO'; ?></button>
+			<button type="submit" class="sb-btn sb-btn-primary"><?php echo $is_edit ? 'Simpan Perubahan PO' : 'Simpan Draf PO'; ?></button>
 			<?php if ( $is_edit ) : ?>
 				<a href="<?php echo esc_url( self::detail_url( (int) $po['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'po_id' => (int) $po['id'], 'status' => '', 'supplier_edit' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal</a>
 			<?php else : ?>
@@ -716,7 +716,7 @@ class PurchasingFrontend {
 						<?php endif; ?>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $rows ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada supplier.</td></tr><?php endif; ?>
+				<?php if ( ! $rows ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada supplier. Tambahkan supplier dulu sebelum membuat PO.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -831,7 +831,7 @@ class PurchasingFrontend {
 			$data['updated_by'] = get_current_user_id();
 			self::po_service()->updateDraft( $po_id, $data );
 			return [
-				'message'     => 'Draft PO berhasil diubah.',
+				'message'     => 'Draf PO berhasil diubah.',
 				'frag_params' => [ 'view' => '', 'po_id' => $po_id ],
 			];
 		}
@@ -840,7 +840,7 @@ class PurchasingFrontend {
 		$data['idempotency_key'] = sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null;
 		$new_id = self::po_service()->createDraft( $data );
 		return [
-			'message'     => 'Draft PO baru berhasil dibuat.',
+			'message'     => 'Draf PO berhasil dibuat — periksa isinya, lalu minta persetujuan Owner sebelum barang dipesan.',
 			'frag_params' => [ 'view' => '', 'po_id' => $new_id ],
 		];
 	}

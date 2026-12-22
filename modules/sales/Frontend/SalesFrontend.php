@@ -264,7 +264,7 @@ class SalesFrontend {
 						</td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $sales ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada penjualan.</td></tr><?php endif; ?>
+				<?php if ( ! $sales ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada penjualan. Transaksi pertama dibuat lewat menu Kasir (POS).</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>

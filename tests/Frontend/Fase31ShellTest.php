@@ -145,7 +145,7 @@ class Fase31ShellTest {
 		// Kasir: POS + Penjualan saja (plus Dashboard).
 		$this->loginWithCaps( [ 'sb_access_pos', 'sb_process_sale', 'sb_view_sales' ] );
 		$bar = AppShell::bar( 'penjualan' );
-		assert( str_contains( $bar, 'POS Kasir' ), 'Kasir harus melihat nav POS.' );
+		assert( str_contains( $bar, 'Kasir (POS)' ), 'Kasir harus melihat nav POS.' );
 		assert( str_contains( $bar, 'Penjualan' ), 'Kasir harus melihat nav Penjualan.' );
 		assert( ! str_contains( $bar, 'Pembelian' ), 'Kasir TIDAK boleh melihat nav Pembelian.' );
 		assert( ! str_contains( $bar, 'Pengaturan' ), 'Kasir TIDAK boleh melihat nav Pengaturan.' );

@@ -2,8 +2,30 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
-> **Status (21 Des 2026): versi 0.17.55 di branch `develop`, suite 943 tes lulus (exit 0).**
-> Staging terpasang 0.17.54, live 0.17.53 (21 Des 2026) — 0.17.55 belum dipasang (staging dulu, live sesudah persetujuan user).
+> **Status (22 Des 2026): versi 0.17.60 di branch `develop`** (merge pekerjaan Naufal dari `dev` atas keputusan pengguna, suite 961 tes lulus exit 0).
+> Staging terpasang 0.17.59 + data stok aktual 522 produk terimpor, live 0.17.56 (21 Des 2026) — 0.17.60 belum dipasang (staging dulu, live sesudah persetujuan user).
+> 0.17.60: form Tambah Karyawan wp-admin bisa **membuat akun login sekalian**
+> (centang khusus Owner: username + email + centang peran Sagara, kata sandi acak
+> ditampilkan sekali sesudah simpan, tanpa email notifikasi, akun langsung tertaut,
+> rollback bila simpan karyawan gagal); penanda daftar karyawan jadi
+> **"Belum tertaut akun"** (wp-admin + frontend, karyawan aktif saja di wp-admin);
+> peringatan ringan sesudah simpan bila jabatan dan peran akun tertaut tidak selaras.
+> Tanpa migrasi/capability baru.
+> 0.17.59: UI **Impor Barang** dari CSV (Sagara Baja → Impor Barang,
+> Owner/Admin): upload → pratinjau ringkasan (baris siap/dilewati, total
+> qty + nilai modal, 5 baris pertama) → konfirmasi dua langkah → hasil
+> per baris; SKU lama dilewati tidak ditimpa, contoh CSV bisa diunduh,
+> parser tahan BOM/titik-koma/angka Indonesia. Tanpa migrasi.
+> 0.17.58: UX pass bahasa awam — penjelasan satu kalimat tiap halaman,
+> label tile "Kasir (POS)"/"Hitung Stok (Opname)", Draft→"Draf (belum dikirim)",
+> empty state berlangkah berikut, buat ulang QR konfirmasi dua langkah,
+> tombol/input target sentuh 44px. Tanpa ubah logika/capability/migrasi.
+> 0.17.57: impor CSV produk mendukung kolom `thickness_mm` opsional (dinormalisasi
+> '1,5 mm' → 1.5, kosong = NULL, non-angka/negatif ditolak per baris) untuk
+> persiapan impor data stok aktual 21 Des 2026.
+> 0.17.56: warna ketebalan **1,5 mm = oranye** (#F97316) sesuai keputusan pengguna
+> 21 Des 2026 (0,8 kuning, 1 merah, 1,2 biru, 1,5 oranye, 2 putih); 1,6 oranye lama
+> dipertahankan, 3/4 mm tetap tanpa warna menunggu keputusan.
 > 0.17.55: konfirmasi tombol Terbitkan draf jadi **dua langkah inline**
 > ("Terbitkan" → "Yakin? [Ya, Terbitkan] [Batal]") di daftar Penjualan wp-admin +
 > detail /penjualan/, menggantikan confirm() native (keputusan user 21 Des 2026);

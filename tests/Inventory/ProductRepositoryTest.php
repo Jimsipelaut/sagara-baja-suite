@@ -122,12 +122,12 @@ class ProductRepositoryTest {
         ] );
         $product = $this->repo->find_by_sku( 'SB-TBL-15' );
         assert( (float) $product['thickness_mm'] === 1.5, "thickness_mm 1,5 harus tersimpan sebagai 1.5." );
-        assert( $product['thickness_color'] === null, "Ketebalan 1,5 mm tidak boleh punya warna." );
-        assert( $product['thickness_color_hex'] === null, "Hex 1,5 mm harus null." );
+        assert( $product['thickness_color'] === 'oranye', "Ketebalan 1,5 mm harus oranye (0.17.56)." );
+        assert( $product['thickness_color_hex'] === '#F97316', "Hex 1,5 mm harus #F97316." );
 
         // find_by_id dan all() juga menyertakan warna (atau null).
         $by_id = $this->repo->find_by_id( (int) $product['id'] );
-        assert( $by_id['thickness_color'] === null, "find_by_id 1,5 mm harus tanpa warna." );
+        assert( $by_id['thickness_color'] === 'oranye', "find_by_id 1,5 mm harus oranye." );
         $all = $this->repo->all();
         $found = array_filter( $all, static fn( $p ) => $p['sku'] === 'SB-TBL-12' );
         $found = array_values( $found );

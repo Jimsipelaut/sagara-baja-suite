@@ -265,12 +265,22 @@ class ScanFrontend {
 				<button type="button" class="sb-btn sb-btn-secondary" onclick="window.print()">Cetak Kartu</button>
 			</p>
 			<?php if ( $can_regenerate ) : ?>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" onsubmit="return confirm('Buat ulang QR karyawan ini? QR lama langsung tidak bisa dipakai.');" style="margin-top:12px;">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:12px;">
 				<input type="hidden" name="action" value="sb_employee_qr_regenerate">
 				<?php wp_nonce_field( 'sb_employee_qr_regenerate_action', 'sb_employee_qr_regenerate_nonce' ); ?>
 				<input type="hidden" name="employee_id" value="<?php echo esc_attr( (int) $employee['id'] ); ?>">
-				<button type="submit" style="padding:9px 14px;background:#fff;border:1px solid #d97706;color:#92400e;border-radius:8px;font-weight:600;cursor:pointer;">Buat Ulang QR (kode lama mati)</button>
+				<span data-sb-twostep>
+					<button type="button" data-sb-twostep-open style="min-height:44px;padding:9px 14px;background:#fff;border:1px solid #d97706;color:#92400e;border-radius:8px;font-weight:600;cursor:pointer;">Buat Ulang QR (kode lama mati)</button>
+					<span data-sb-twostep-confirm hidden>
+						<span style="display:block;font-size:14px;margin-bottom:8px;">Yakin? QR lama langsung tidak bisa dipakai lagi.</span>
+						<button type="submit" style="min-height:44px;padding:9px 14px;background:#d97706;border:1px solid #d97706;color:#fff;border-radius:8px;font-weight:600;cursor:pointer;">Ya, Buat Ulang</button>
+						<button type="button" data-sb-twostep-cancel style="min-height:44px;padding:9px 14px;background:#fff;border:1px solid #cbd5e1;border-radius:8px;font-weight:600;cursor:pointer;">Batal</button>
+					</span>
+				</span>
 			</form>
+			<script>
+			(function(){document.querySelectorAll('[data-sb-twostep]').forEach(function(w){var o=w.querySelector('[data-sb-twostep-open]'),c=w.querySelector('[data-sb-twostep-confirm]'),x=w.querySelector('[data-sb-twostep-cancel]');if(!o||!c)return;o.addEventListener('click',function(){o.hidden=true;c.hidden=false;});if(x)x.addEventListener('click',function(){c.hidden=true;o.hidden=false;});});})();
+			</script>
 			<?php endif; ?>
 		</div>
 		<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>

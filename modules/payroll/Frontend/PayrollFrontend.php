@@ -175,7 +175,7 @@ class PayrollFrontend {
 	private static function notices(): string {
 		$out = '';
 		if ( isset( $_GET['processed'] ) ) {
-			$out .= '<div class="sb-notice sb-notice-success">Periode berhasil diproses menjadi draft.</div>';
+			$out .= '<div class="sb-notice sb-notice-success">Gaji berhasil dihitung sebagai draf — periksa dulu, kunci periode bila sudah benar.</div>';
 		}
 		if ( isset( $_GET['locked'] ) ) {
 			$out .= '<div class="sb-notice sb-notice-success">Periode berhasil dikunci dan jurnal gaji diposting.</div>';
@@ -248,7 +248,7 @@ class PayrollFrontend {
 						<td class="sb-num"><strong><?php echo esc_html( self::rp( (int) ( $p['total_net'] ?? 0 ) ) ); ?></strong></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $periods ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada periode penggajian.</td></tr><?php endif; ?>
+				<?php if ( ! $periods ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada periode gaji. Pilih bulan di atas lalu proses untuk menghitung gaji karyawan.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -289,7 +289,7 @@ class PayrollFrontend {
 
 			if ( (string) $row['status'] === 'draft' ) {
 				if ( $can_process ) {
-					echo self::action_form( 'sb_fe_payroll_process', 'sb_payroll_process_action', 'sb_payroll_process_nonce', $period, 'Hitung Ulang Draft', false );
+					echo self::action_form( 'sb_fe_payroll_process', 'sb_payroll_process_action', 'sb_payroll_process_nonce', $period, 'Hitung Ulang Draf Gaji', false );
 				}
 				if ( $can_lock ) {
 					echo self::action_form( 'sb_fe_payroll_lock', 'sb_payroll_lock_action', 'sb_payroll_lock_nonce', $period, 'Kunci Periode + Posting Jurnal', true );
@@ -332,7 +332,7 @@ class PayrollFrontend {
 		ob_start();
 		echo MoneyFormat::script();
 		?>
-		<h3>Ubah Item Draft</h3>
+		<h3>Ubah Rincian Draf Gaji</h3>
 		<?php foreach ( $items as $item ) : ?>
 			<?php $item_components = $component_service->listItemComponents( (int) $item['id'] ); ?>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card" style="margin-bottom:12px;">
@@ -373,7 +373,7 @@ class PayrollFrontend {
 			<table>
 				<thead><tr><th>Kode</th><th>Nama</th><th>Gaji Pokok</th><th>Lembur</th><th>Bruto</th><th>Kasbon</th><th>Potongan</th><th>Neto</th><?php echo $stored ? '<th>Aksi</th>' : ''; ?></tr></thead>
 				<tbody>
-				<?php if ( ! $items ) : ?><tr><td colspan="<?php echo $stored ? 9 : 8; ?>" style="padding:20px;text-align:center;color:#64748b;">Tidak ada karyawan aktif pada periode ini.</td></tr><?php endif; ?>
+				<?php if ( ! $items ) : ?><tr><td colspan="<?php echo $stored ? 9 : 8; ?>" style="padding:20px;text-align:center;color:#64748b;">Tidak ada karyawan aktif — tambahkan karyawan dulu di menu Karyawan & Absensi.</td></tr><?php endif; ?>
 				<?php foreach ( $items as $item ) : ?>
 					<tr>
 						<td><strong><?php echo esc_html( (string) ( $item['employee_code'] ?? '' ) ); ?></strong></td>
@@ -519,7 +519,7 @@ class PayrollFrontend {
 					</select></label>
 				<label style="font-size:13px;">Cara Hitung<br>
 					<select name="calc_type" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
-						<option value="manual" <?php echo ( $editing['calc_type'] ?? 'manual' ) === 'manual' ? 'selected' : ''; ?>>Manual — nilai diisi per item gaji (draft)</option>
+						<option value="manual" <?php echo ( $editing['calc_type'] ?? 'manual' ) === 'manual' ? 'selected' : ''; ?>>Manual — nilai diisi per rincian gaji (draf)</option>
 						<option value="tetap" <?php echo ( $editing['calc_type'] ?? '' ) === 'tetap' ? 'selected' : ''; ?>>Tetap — Rp tetap per periode</option>
 						<option value="persen_gaji" <?php echo ( $editing['calc_type'] ?? '' ) === 'persen_gaji' ? 'selected' : ''; ?>>Persen gaji — % dari gaji pokok</option>
 						<option value="pengali" <?php echo ( $editing['calc_type'] ?? '' ) === 'pengali' ? 'selected' : ''; ?>>Pengali — pengali tarif lembur per jam (khusus jenis Lembur)</option>
@@ -782,7 +782,7 @@ class PayrollFrontend {
 		$period = sanitize_text_field( wp_unslash( $post['period'] ?? '' ) );
 		$result = ( new PayrollService() )->process( $period, get_current_user_id() );
 		AuditLogger::log( 'payroll_process', 'payroll_period', $period, null, [ 'total_gross' => (int) $result['total_gross'], 'total_net' => (int) $result['total_net'] ] );
-		return [ 'message' => 'Periode berhasil diproses menjadi draft.', 'frag_params' => [ 'view' => '', 'period' => $period ] ];
+		return [ 'message' => 'Gaji berhasil dihitung sebagai draf — periksa dulu, kunci periode bila sudah benar.', 'frag_params' => [ 'view' => '', 'period' => $period ] ];
 	}
 
 	/**
