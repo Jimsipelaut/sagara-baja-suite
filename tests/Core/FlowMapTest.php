@@ -1,0 +1,87 @@
+<?php
+namespace SagaraBaja\Tests\Core;
+
+use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Auth\Roles;
+use SagaraBaja\Core\Frontend\FlowMapFrontend;
+use SagaraBaja\Core\Frontend\SyncEngine;
+use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
+
+/**
+ * 0.17.64 — halaman "Peta Alur" gaya n8n (Owner/Admin saja):
+ * diagram node + pipa animasi aliran data antar akun/peran.
+ * Tes membuktikan gerbang perannya, node/pipa lengkap dan saling
+ * terhubung, render berisi diagram + daftar aliran, dan tile
+ * dashboard hanya untuk Owner/Admin.
+ */
+class FlowMapTest {
+
+	public function run(): void {
+		$this->test_gate_owner_admin_only();
+		$this->test_nodes_and_edges_complete();
+		$this->test_render_diagram_and_denied();
+		$GLOBALS['_mock_caps'] = [];
+		$GLOBALS['_mock_logged_in'] = false;
+	}
+
+	private function loginCaps( array $caps, int $userId = 1 ): void {
+		$GLOBALS['_mock_logged_in'] = true;
+		$GLOBALS['_mock_caps'] = array_fill_keys( $caps, true );
+		$GLOBALS['_mock_current_user_id'] = $userId;
+	}
+
+	private function roleCaps( string $role ): array {
+		return array_keys( array_filter( Roles::get_role_definitions()[ $role ]['caps'] ) );
+	}
+
+	private function test_gate_owner_admin_only(): void {
+		$defs = Roles::get_role_definitions();
+		assert( ! empty( $defs[ Roles::ROLE_OWNER ]['caps'][ Capabilities::VIEW_FLOW_MAP ] ), 'Owner wajib memegang sb_view_flow_map.' );
+		assert( ! empty( $defs[ Roles::ROLE_ADMIN ]['caps'][ Capabilities::VIEW_FLOW_MAP ] ), 'Admin wajib memegang sb_view_flow_map.' );
+		foreach ( [ Roles::ROLE_CASHIER, Roles::ROLE_MARKETING, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ] as $role ) {
+			assert( empty( $defs[ $role ]['caps'][ Capabilities::VIEW_FLOW_MAP ] ), "{$role} tidak boleh membuka Peta Alur." );
+		}
+		$this->loginCaps( $this->roleCaps( Roles::ROLE_ADMIN ), 5 );
+		$keys = array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
+		assert( in_array( 'peta-alur', $keys, true ), 'Tile Peta Alur tampil untuk Admin.' );
+		$this->loginCaps( $this->roleCaps( Roles::ROLE_MARKETING ), 2 );
+		$keys = array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
+		assert( ! in_array( 'peta-alur', $keys, true ), 'Tile Peta Alur tidak tampil untuk Marketing.' );
+		assert( SyncEngine::fragment_caps( 'flowmap' ) === [ 'sb_view_flow_map' ], 'Fragmen flowmap digerbang sb_view_flow_map.' );
+		echo "  [PASS] test_flow_map_gate_owner_admin_only\n";
+	}
+
+	private function test_nodes_and_edges_complete(): void {
+		$nodes = FlowMapFrontend::nodes();
+		foreach ( [ 'konsumen', 'marketing', 'kasir', 'ramdan', 'supplier', 'stok', 'jurnal', 'penggajian' ] as $key ) {
+			assert( isset( $nodes[ $key ] ), "Node {$key} hilang dari Peta Alur." );
+			assert( $nodes[ $key ]['tasks'] !== [] && $nodes[ $key ]['desc'] !== '', "Node {$key} wajib berisi tugas + penjelasan." );
+		}
+		$edges = FlowMapFrontend::edges();
+		assert( count( $edges ) >= 12, 'Pipa Peta Alur minimal 12 aliran.' );
+		$connected = [];
+		foreach ( $edges as $edge ) {
+			assert( isset( $nodes[ $edge['from'] ], $nodes[ $edge['to'] ] ), "Pipa {$edge['from']}->{$edge['to']} menunjuk node tidak dikenal." );
+			assert( $edge['label'] !== '', 'Setiap pipa wajib berlabel data yang mengalir.' );
+			$connected[ $edge['from'] ] = true;
+			$connected[ $edge['to'] ] = true;
+		}
+		foreach ( array_keys( $nodes ) as $key ) {
+			assert( ! empty( $connected[ $key ] ), "Node {$key} tidak terhubung pipa mana pun." );
+		}
+		echo "  [PASS] test_flow_map_nodes_edges_complete\n";
+	}
+
+	private function test_render_diagram_and_denied(): void {
+		$this->loginCaps( $this->roleCaps( Roles::ROLE_ADMIN ), 5 );
+		$html = FlowMapFrontend::render_fragment( [] );
+		foreach ( [ 'Peta Alur', 'Marketing (2 orang)', 'Kasir (1 orang)', 'Ramdan (Owner)', 'sb-flow-pipe', 'animateMotion', 'uang lunas', 'PO + kasbon minta approve', 'capaian lunas' ] as $needle ) {
+			assert( str_contains( $html, $needle ), "Render Peta Alur harus berisi: {$needle}" );
+		}
+		assert( substr_count( $html, 'class="sb-flow-node"' ) === 8, 'Diagram harus merender 8 node.' );
+		$this->loginCaps( $this->roleCaps( Roles::ROLE_CASHIER ), 4 );
+		$denied = FlowMapFrontend::render_fragment( [] );
+		assert( str_contains( $denied, 'Akses Ditolak' ) && ! str_contains( $denied, 'sb-flow-node' ), 'Halaman Peta Alur menolak Kasir.' );
+		echo "  [PASS] test_flow_map_render_and_denied\n";
+	}
+}

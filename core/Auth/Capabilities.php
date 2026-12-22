@@ -18,6 +18,9 @@ final class Capabilities {
     // aktifkan sekali sesudah update agar peran tersimpan menerima
     // cap ini.
     public const RUN_SELF_TEST        = 'sb_run_self_test';
+    // 0.17.64: halaman Peta Alur gaya n8n (diagram node + pipa
+    // aliran data antar peran) hanya Owner/Admin.
+    public const VIEW_FLOW_MAP        = 'sb_view_flow_map';
 
     // Inventory & Gudang
     public const VIEW_INVENTORY       = 'sb_view_inventory';

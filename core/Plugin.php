@@ -122,6 +122,9 @@ class Plugin {
         // terkunci dari wp-admin jadi permukaan utamanya di sini).
         \SagaraBaja\Core\Frontend\SelfTestFrontend::register();
 
+        // 0.17.64: halaman depan Peta Alur gaya n8n (Owner/Admin).
+        \SagaraBaja\Core\Frontend\FlowMapFrontend::register();
+
         // Retensi kunci idempotensi (RENDAH Batch C, 0.17.40):
         // pembersihan harian klaim selesai > 90 hari. Jadwal
         // dipastikan di sini juga (bukan hanya aktivasi) supaya
@@ -221,6 +224,9 @@ class Plugin {
 
         // 9. Pastikan laman Uji Otomatis terpasang (0.17.63, idempoten)
         \SagaraBaja\Core\Frontend\SelfTestFrontend::ensure_page();
+
+        // 10. Pastikan laman Peta Alur terpasang (0.17.64, idempoten)
+        \SagaraBaja\Core\Frontend\FlowMapFrontend::ensure_page();
 
         flush_rewrite_rules();
     }

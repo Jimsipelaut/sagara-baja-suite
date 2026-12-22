@@ -185,6 +185,7 @@ class AppShell {
 		'Pembukuan & Laporan' => 'Lihat uang masuk-keluar, laba, piutang, dan jurnal — semua otomatis dari transaksi.',
 		'Pengaturan Toko'     => 'Nama, alamat, telepon, dan aturan toko yang tampil di nota/invoice.',
 		'Uji Otomatis'        => 'Sekali klik memeriksa alur Marketing, kasir, dan Ramdan — data uji dibersihkan otomatis.',
+		'Peta Alur'           => 'Gambar aliran data antar akun: siapa mengerjakan apa, data mengalir ke mana.',
 	];
 
 	public static function head( string $module_label, string $module_url, ?string $sub_label = null ): string {

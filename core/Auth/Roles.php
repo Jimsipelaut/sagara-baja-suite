@@ -145,6 +145,8 @@ class Roles {
                     Capabilities::VIEW_AUDIT_LOGS        => true,
                     // 0.17.63: Uji Otomatis hanya Owner/Admin.
                     Capabilities::RUN_SELF_TEST          => true,
+                    // 0.17.64: Peta Alur hanya Owner/Admin.
+                    Capabilities::VIEW_FLOW_MAP          => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::MANAGE_INVENTORY       => true,

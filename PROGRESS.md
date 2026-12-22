@@ -2,8 +2,8 @@
 
 Terakhir diperbarui: 2026-12-22
 
-**Status terkini:** versi **0.17.63** di `develop` (suite **983 tes lulus, exit 0**).
-Staging terpasang 0.17.60, live 0.17.56; 0.17.61/0.17.62/0.17.63 belum dipasang —
+**Status terkini:** versi **0.17.64** di `develop` (suite **986 tes lulus, exit 0**).
+Staging terpasang 0.17.60, live 0.17.56; 0.17.61/0.17.62/0.17.63/0.17.64 belum dipasang —
 staging dulu (+ nonaktifkan-aktifkan sekali: Migration_039/040 + capability baru),
 live sesudah persetujuan user. 0.17.57: impor CSV produk
 mendukung kolom thickness_mm opsional (normalisasi '1,5 mm' → 1.5, kosong NULL,
@@ -298,6 +298,10 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 | Draft PO bersamaan deadlock — **DIPERBAIKI 14 Des 2026 (0.17.22)** | Dua user menyimpan draft PO pada detik yang sama (kunci idempotensi berbeda): hanya 1 yang berhasil, sisanya kena "Gagal mencatat kunci idempotensi" dan harus mengulang; data tidak rusak (tidak ada PO dobel/jurnal/stok salah). Temuan uji multi-user 13 Des 2026 (4 user, 108 request/46 detik, 104 berhasil, integritas sempurna) | Akar masalah terbukti gap/next-key lock dari `SELECT ... FOR UPDATE` pendahuluan di `IdempotencyRegistry::claim`; klaim kini upsert atomik bersentinel `result_id` (NULL klaim baru, 0 belum selesai ditolak, > 0 replay). Bukti MariaDB 4 proses: pola lama 20/20 hanya 1/4 sukses, pola baru 20/20 4/4 sukses kunci berbeda maupun sama; 6 tes regresi baru, suite VM 825 lulus exit 0. Berlaku juga untuk penerimaan barang, transfer stok, penyesuaian stok, dan biaya operasional. Sisa verifikasi: tes Laragon 825 + cek manual draft PO bersamaan oleh user. Risiko ini ditutup |
 
 ## 6. Changelog
+
+### 0.17.64-peta-alur (2026-12-22)
+
+Permintaan user 22 Des 2026: chart alur kaya n8n — kelihatan data masuk ke mana saja, ada pipanya, dari semua akun dan apa yang dikerjakan. Halaman **Peta Alur** untuk Owner/Admin saja (capability baru `sb_view_flow_map`, total 46; Admin diberi cap, Owner/administrator lewat semua cap): tile Dashboard + halaman depan `/peta-alur/` (`FlowMapFrontend`, shortcode `[sb_flow_map]`, halaman dibuat idempoten saat aktivasi/init, fragmen sinkron `flowmap` digerbang cap yang sama). Diagram 8 node (Konsumen, Marketing 2 orang, Kasir 1 orang, Ramdan/Owner, Supplier/Gudang, Stok Barang, Jurnal/Laporan/Laba, Penggajian) di kanvas titik-titik gaya n8n, tiap node berisi tugas bahasa sederhana + port masuk/keluar; 13 pipa SVG berlabel data yang mengalir (pesanan, nota/invoice + surat jalan, uang lunas, PO + kasbon minta approve, PO disetujui, barang datang, penjualan & retur tukar, uang masuk + laba, modal/bayar supplier/laporan, nilai stok & HPP, absensi scan QR, capaian lunas → bonus target, gaji + atur target/bonus) dengan garis putus bergerak + titik kuning mengalir (`animateMotion`), warna putih-biru `#1256C4`/`#0B3C8C` kuning `#FFC400` aksen. Klik node menyorot pipa + node terkait (yang lain meredup) dan panel penjelasan singkat; klik lagi melepas. Daftar aliran teks di bawah diagram (aksesibel + terbaca di HP); layar ≤900px node tumpuk vertikal dengan panah bawah, pipa SVG disembunyikan; `prefers-reduced-motion` mematikan animasi. Tanpa library berat (SVG + CSS + JS inline kecil), tanpa migrasi; **capability baru — nonaktifkan-aktifkan sekali sesudah update** agar peran tersimpan menerima `sb_view_flow_map` (halaman /peta-alur/ ikut dibuat). Tes baru `FlowMapTest` +3 (gerbang Owner/Admin + tile + fragmen; node/pipa lengkap terhubung berlabel; render diagram 8 node + pipa animasi + halaman menolak Kasir), jumlah capability 45→46. Suite 986 lulus exit 0. Belum dipasang staging/live.
 
 ### 0.17.63-uji-otomatis (2026-12-22)
 

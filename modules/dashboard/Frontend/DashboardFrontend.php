@@ -12,6 +12,7 @@ use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
 use SagaraBaja\Core\Frontend\SelfTestFrontend;
+use SagaraBaja\Core\Frontend\FlowMapFrontend;
 use SagaraBaja\Modules\Sales\Services\SalesTargetService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -317,6 +318,16 @@ class DashboardFrontend {
 				'desc'  => 'Sekali klik uji alur Marketing, kasir & Ramdan — data uji dibersihkan otomatis',
 				'caps'  => [ 'sb_run_self_test' ],
 				'url'   => SelfTestFrontend::page_url(),
+			],
+			[
+				// 0.17.64: Peta Alur gaya n8n hanya Owner/Admin
+				// (sb_view_flow_map) — halaman depan /peta-alur/.
+				'key'   => 'peta-alur',
+				'label' => 'Peta Alur',
+				'icon'  => '🗺️',
+				'desc'  => 'Gambar aliran data antar akun — klik kotak untuk sorot pipanya',
+				'caps'  => [ 'sb_view_flow_map' ],
+				'url'   => FlowMapFrontend::page_url(),
 			],
 		];
 
