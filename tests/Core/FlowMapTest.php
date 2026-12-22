@@ -75,7 +75,7 @@ class FlowMapTest {
 	private function test_render_diagram_and_denied(): void {
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_ADMIN ), 5 );
 		$html = FlowMapFrontend::render_fragment( [] );
-		foreach ( [ 'Peta Alur', 'Marketing (2 orang)', 'Kasir (1 orang)', 'Ramdan (Owner)', 'sb-flow-pipe', 'animateMotion', 'uang lunas', 'minta approve', 'bonus target' ] as $needle ) {
+		foreach ( [ 'Peta Alur', 'Marketing (2 orang)', 'Kasir (1 orang)', 'Ramdan (Owner)', 'sb-flow-pipe', 'animateMotion', 'uang lunas', 'minta approve', 'gaji + bonus' ] as $needle ) {
 			assert( str_contains( $html, $needle ), "Render Peta Alur harus berisi: {$needle}" );
 		}
 		assert( substr_count( $html, 'class="sb-flow-node"' ) === 8, 'Diagram harus merender 8 node.' );
@@ -120,7 +120,14 @@ class FlowMapTest {
 		assert( str_contains( $html, 'data-sb-flowmap-labels' ), 'Label pipa wajib lapisan SVG terpisah di atas node.' );
 		assert( str_contains( $html, 'z-index:3' ), 'Lapisan label pipa harus paling atas (z-index 3).' );
 		assert( str_contains( $html, 'sb-flow-pipe-label-bg' ), 'Label pipa wajib latar pill solid.' );
-		assert( str_contains( $html, 'var lx=(x1+x2)/2, ly=(y1+y2)/2' ), 'Label pipa harus di tengah celah antar node.' );
+		assert( str_contains( $html, 'pipa ORTOGONAL siku rapi' ), 'Pipa Peta Alur harus ortogonal siku, bukan kurva menyilang.' );
+		assert( ! str_contains( $html, "' C'" ), 'Kurva bezier pipa lama harus hilang.' );
+		assert( str_contains( $html, "' H'+mx+' V'" ), 'Pipa siku horizontal-vertikal harus ada.' );
+		assert( FlowMapFrontend::nodes()['ramdan']['row'] === 2, 'Ramdan di baris tengah mengikuti alur.' );
+		foreach ( FlowMapFrontend::edges() as $edge ) {
+			assert( ! ( $edge['from'] === 'marketing' && $edge['to'] === 'penggajian' ), 'Pipa silang jauh marketing->penggajian harus dibuang.' );
+			assert( in_array( $edge['route'], [ 'elbow', 'top1', 'top2', 'bottom' ], true ), 'Rute pipa tidak dikenal.' );
+		}
 		$pos = (string) file_get_contents( dirname( __DIR__, 2 ) . '/modules/sales/Frontend/PosFrontend.php' );
 		assert( str_contains( $pos, 'max-width:1280px;margin:0 auto' ), 'POS harus container 1280px margin sama halaman lain.' );
 		assert( str_contains( $css, '0.17.68 Label pipa' ), 'CSS 0.17.68 harus ada.' );

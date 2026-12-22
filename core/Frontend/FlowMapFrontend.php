@@ -82,7 +82,7 @@ class FlowMapFrontend {
 				'label' => 'Ramdan (Owner)',
 				'icon'  => '👑',
 				'col' => 3,
-				'row' => 3,
+				'row' => 2,
 				'tasks' => [ 'Approve PO + kasbon', 'Atur harga modal + target/bonus', 'Terima barang, bayar supplier', 'Penggajian + semua laporan' ],
 				'desc'  => 'Ramdan pegang semuanya: approve PO/kasbon, harga modal, target dan bonus Marketing, terima barang, bayar supplier, penggajian, dan dashboard lengkap.',
 			],
@@ -124,23 +124,22 @@ class FlowMapFrontend {
 	/**
 	 * Pipa aliran data antar node + label data yang mengalir.
 	 *
-	 * @return array<int,array{from:string,to:string,label:string}>
+	 * @return array<int,array{from:string,to:string,label:string,route:string}>
 	 */
 	public static function edges(): array {
 		return [
-			[ 'from' => 'konsumen', 'to' => 'marketing', 'label' => 'pesanan' ],
-			[ 'from' => 'marketing', 'to' => 'kasir', 'label' => 'nota + surat jalan' ],
-			[ 'from' => 'konsumen', 'to' => 'kasir', 'label' => 'uang lunas' ],
-			[ 'from' => 'marketing', 'to' => 'ramdan', 'label' => 'minta approve' ],
-			[ 'from' => 'ramdan', 'to' => 'supplier', 'label' => 'PO disetujui' ],
-			[ 'from' => 'supplier', 'to' => 'stok', 'label' => 'barang datang' ],
-			[ 'from' => 'marketing', 'to' => 'stok', 'label' => 'jual & retur' ],
-			[ 'from' => 'kasir', 'to' => 'jurnal', 'label' => 'uang + laba' ],
-			[ 'from' => 'ramdan', 'to' => 'jurnal', 'label' => 'bayar supplier' ],
-			[ 'from' => 'stok', 'to' => 'jurnal', 'label' => 'stok & HPP' ],
-			[ 'from' => 'kasir', 'to' => 'ramdan', 'label' => 'absensi QR' ],
-			[ 'from' => 'marketing', 'to' => 'penggajian', 'label' => 'bonus target' ],
-			[ 'from' => 'ramdan', 'to' => 'penggajian', 'label' => 'gaji + target' ],
+			[ 'from' => 'konsumen', 'to' => 'marketing', 'label' => 'pesanan', 'route' => 'elbow' ],
+			[ 'from' => 'marketing', 'to' => 'kasir', 'label' => 'nota + surat jalan', 'route' => 'elbow' ],
+			[ 'from' => 'konsumen', 'to' => 'kasir', 'label' => 'uang lunas', 'route' => 'top2' ],
+			[ 'from' => 'marketing', 'to' => 'ramdan', 'label' => 'minta approve', 'route' => 'elbow' ],
+			[ 'from' => 'ramdan', 'to' => 'supplier', 'label' => 'PO disetujui', 'route' => 'elbow' ],
+			[ 'from' => 'supplier', 'to' => 'stok', 'label' => 'barang datang', 'route' => 'bottom' ],
+			[ 'from' => 'marketing', 'to' => 'stok', 'label' => 'jual & retur', 'route' => 'top1' ],
+			[ 'from' => 'kasir', 'to' => 'jurnal', 'label' => 'uang + laba', 'route' => 'elbow' ],
+			[ 'from' => 'ramdan', 'to' => 'jurnal', 'label' => 'bayar supplier', 'route' => 'elbow' ],
+			[ 'from' => 'stok', 'to' => 'jurnal', 'label' => 'stok & HPP', 'route' => 'elbow' ],
+			[ 'from' => 'kasir', 'to' => 'ramdan', 'label' => 'absensi QR', 'route' => 'elbow' ],
+			[ 'from' => 'ramdan', 'to' => 'penggajian', 'label' => 'gaji + bonus', 'route' => 'elbow' ],
 		];
 	}
 
@@ -221,7 +220,7 @@ class FlowMapFrontend {
 			<style>
 				.sb-flowmap{color:#0f172a;max-width:100%}
 				.sb-flowmap-hint{color:#475569;font-size:14px;margin:0 0 14px}
-				.sb-flowmap-canvas{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,1fr);column-gap:72px;row-gap:48px;padding:32px;min-height:640px;background:#f8fafc radial-gradient(#cbd5e1 1.2px,transparent 1.2px);background-size:22px 22px;border:1px solid #dbeafe;border-radius:16px}
+				.sb-flowmap-canvas{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,1fr);column-gap:88px;row-gap:56px;padding:72px 36px;min-height:680px;background:#f8fafc radial-gradient(#cbd5e1 1.2px,transparent 1.2px);background-size:22px 22px;border:1px solid #dbeafe;border-radius:16px}
 				.sb-flowmap-pipes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:0}
 				.sb-flowmap-labels{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:3}
 				.sb-flow-pipe{fill:none;stroke:#1256C4;stroke-width:2.5;stroke-dasharray:7 6;opacity:.5;animation:sb-flow-dash 1.2s linear infinite;transition:opacity .2s}
@@ -244,7 +243,7 @@ class FlowMapFrontend {
 				.sb-flowmap-info{margin-top:16px;background:#eff6ff;border:1px solid #bfdbfe;border-left:5px solid #FFC400;border-radius:12px;padding:14px 16px;font-size:15px;line-height:1.55}
 				.sb-flowmap-list{margin:16px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:10px}
 				.sb-flowmap-list li{background:#fff;border:1px solid #dbeafe;border-radius:10px;padding:11px 13px;font-size:14px;line-height:1.5;transition:opacity .2s}
-				@media (max-width:1024px){.sb-flowmap-canvas{column-gap:44px;padding:22px}}
+				@media (max-width:1024px){.sb-flowmap-canvas{column-gap:52px;padding:64px 22px}}
 				@media (max-width:860px){
 					.sb-flowmap-canvas{display:flex;flex-direction:column;gap:30px;padding:18px}
 					.sb-flowmap-pipes,.sb-flowmap-labels{display:none}
@@ -280,15 +279,30 @@ class FlowMapFrontend {
 						var a=nodeEl(edge.from),b=nodeEl(edge.to);
 						if(!a||!b){return;}
 						var ar=a.getBoundingClientRect(),br=b.getBoundingClientRect();
-						var x1,y1,x2,y2;
-						if(br.left>=ar.right-4){x1=ar.right-cr.left;y1=ar.top-cr.top+ar.height/2;x2=br.left-cr.left;y2=br.top-cr.top+br.height/2;}
-						else if(br.right<=ar.left+4){x1=ar.left-cr.left;y1=ar.top-cr.top+ar.height/2;x2=br.right-cr.left;y2=br.top-cr.top+br.height/2;}
-						else if(br.top>=ar.bottom-4){x1=ar.left-cr.left+ar.width/2;y1=ar.bottom-cr.top;x2=br.left-cr.left+br.width/2;y2=br.top-cr.top;}
-						else{x1=ar.left-cr.left+ar.width/2;y1=ar.top-cr.top;x2=br.left-cr.left+br.width/2;y2=br.bottom-cr.top;}
-						var mx=(x1+x2)/2,my=(y1+y2)/2;
-						var horiz=Math.abs(x2-x1)>=Math.abs(y2-y1);
-						var d=horiz?('M'+x1+','+y1+' C'+mx+','+y1+' '+mx+','+y2+' '+x2+','+y2)
-						           :('M'+x1+','+y1+' C'+x1+','+my+' '+x2+','+my+' '+x2+','+y2);
+						var ax=ar.left-cr.left,ay=ar.top-cr.top,aw=ar.width,ah=ar.height;
+						var bx=br.left-cr.left,by=br.top-cr.top,bw=br.width,bh=br.height;
+						var acx=ax+aw/2,acy=ay+ah/2,bcx=bx+bw/2,bcy=by+bh/2;
+						/* 0.17.68 redesign: pipa ORTOGONAL siku rapi gaya n8n,
+						   bukan kurva menyilang. Label di segmen lurus. */
+						var d,lx,ly,route=edge.route||'elbow';
+						if(route==='top1'||route==='top2'){
+							var laneY=(route==='top1'?26:50);
+							d='M'+acx+','+ay+' V'+laneY+' H'+bcx+' V'+by;
+							lx=(acx+bcx)/2;ly=laneY;
+						}else if(route==='bottom'){
+							var laneB=cr.height-30,rx=cr.width-18;
+							d='M'+acx+','+(ay+ah)+' V'+laneB+' H'+rx+' V'+bcy+' H'+(bx+bw);
+							lx=(acx+rx)/2;ly=laneB;
+						}else if(Math.abs(acx-bcx)<4){
+							var vy1=bcy>acy?ay+ah:ay,vy2=bcy>acy?by:by+bh;
+							d='M'+acx+','+vy1+' V'+vy2;
+							lx=acx;ly=(vy1+vy2)/2;
+						}else{
+							var fwd=bcx>acx;
+							var x1=fwd?ax+aw:ax,x2=fwd?bx:bx+bw,mx=(x1+x2)/2;
+							d='M'+x1+','+acy+' H'+mx+' V'+bcy+' H'+x2;
+							lx=mx;ly=(acy+bcy)/2;
+						}
 						var related=activeKey&&(edge.from===activeKey||edge.to===activeKey);
 						var path=document.createElementNS(NS,'path');
 						path.setAttribute('class','sb-flow-pipe'+(related?' is-related':''));
@@ -301,9 +315,6 @@ class FlowMapFrontend {
 						var anim=document.createElementNS(NS,'animateMotion');
 						anim.setAttribute('dur',(3+(i%4))+'s');anim.setAttribute('repeatCount','indefinite');anim.setAttribute('path',d);
 						dot.appendChild(anim);svg.appendChild(dot);
-						/* 0.17.68: label di lapisan atas, tepat di tengah celah
-						   antar tepi node (bukan menempel kotak), latar pill solid. */
-						var lx=(x1+x2)/2, ly=(y1+y2)/2;
 						var wrap=document.createElementNS(NS,'g');
 						wrap.setAttribute('class','sb-flow-pipe-label-wrap'+(related?' is-related':''));
 						wrap.dataset.from=edge.from;wrap.dataset.to=edge.to;
