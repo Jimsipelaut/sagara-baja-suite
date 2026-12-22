@@ -1,10 +1,11 @@
 # PROGRESS
 
-Terakhir diperbarui: 2026-12-21
+Terakhir diperbarui: 2026-12-22
 
-**Status terkini:** versi **0.17.59** di `develop` (suite **954 tes lulus, exit 0**).
-Staging + live terpasang 0.17.55 (21 Des 2026); 0.17.56–0.17.59 belum dipasang —
-staging dulu, live sesudah persetujuan user. 0.17.57: impor CSV produk
+**Status terkini:** versi **0.17.61** di `develop` (suite **973 tes lulus, exit 0**).
+Staging terpasang 0.17.60, live 0.17.56; 0.17.61 belum dipasang —
+staging dulu (+ nonaktifkan-aktifkan sekali: Migration_039 + capability baru),
+live sesudah persetujuan user. 0.17.57: impor CSV produk
 mendukung kolom thickness_mm opsional (normalisasi '1,5 mm' → 1.5, kosong NULL,
 non-angka/negatif error per baris) untuk persiapan impor stok aktual. 0.17.56: warna ketebalan 1,5 mm =
 oranye #F97316 (keputusan pengguna 21 Des 2026: 0,8 kuning, 1 merah, 1,2 biru,
@@ -297,6 +298,10 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 | Draft PO bersamaan deadlock — **DIPERBAIKI 14 Des 2026 (0.17.22)** | Dua user menyimpan draft PO pada detik yang sama (kunci idempotensi berbeda): hanya 1 yang berhasil, sisanya kena "Gagal mencatat kunci idempotensi" dan harus mengulang; data tidak rusak (tidak ada PO dobel/jurnal/stok salah). Temuan uji multi-user 13 Des 2026 (4 user, 108 request/46 detik, 104 berhasil, integritas sempurna) | Akar masalah terbukti gap/next-key lock dari `SELECT ... FOR UPDATE` pendahuluan di `IdempotencyRegistry::claim`; klaim kini upsert atomik bersentinel `result_id` (NULL klaim baru, 0 belum selesai ditolak, > 0 replay). Bukti MariaDB 4 proses: pola lama 20/20 hanya 1/4 sukses, pola baru 20/20 4/4 sukses kunci berbeda maupun sama; 6 tes regresi baru, suite VM 825 lulus exit 0. Berlaku juga untuk penerimaan barang, transfer stok, penyesuaian stok, dan biaya operasional. Sisa verifikasi: tes Laragon 825 + cek manual draft PO bersamaan oleh user. Risiko ini ditutup |
 
 ## 6. Changelog
+
+### 0.17.61-alur-marketing-kasir-ramdan (2026-12-22)
+
+Keputusan user 22 Des 2026: konsumen beli ke **Marketing** (2 user hak sama), bukan kasir. Marketing membuat penjualan sampai nota/invoice terbit (stok berkurang, surat jalan ikut terbit dengan kolom supir kosong tulis tangan), dicetak + dibayar di kasir; membuat PO yang di-approve Ramdan (segregasi pembuat tidak bisa approve sendiri tetap). Daftar/detail/cetak penjualan + PO Marketing hanya punya sendiri (filter server-side, `sb_sales.created_by` Migration_039 + backfill dari kasir lama). Diskon Marketing fleksibel + audit `sale_discount`, tetapi harga bersih per baris (sesudah diskon baris + jatah diskon dokumen/Mitra) tidak boleh di bawah modal/HPP — ditolak server-side, Owner override. Stok habis/kurang ditolak. Kasbon/tempo Marketing berstatus `menunggu_ramdan` (draft, stok belum berkurang) sampai Ramdan approve (`sb_approve_kasbon`), baru terbit + surat jalan + janji kasbon tercatat. Marketing boleh tambah pelanggan baru (tidak mengubah lama), melihat jumlah stok tanpa harga modal/nilai stok, dan mencatat **retur tukar barang** (`sb_create_sale_return`, `return_type=tukar` + `replacement_json` Migration_039): uang tidak kembali, nilai pengganti (qty × retail master) harus sama dengan nilai bersih retur, stok lama baik kembali + pengganti keluar, jurnal hanya HPP/persediaan, total penjualan/pembayaran tetap, void membalik stok dua arah. **Kasir** (1 orang): antrean Terima Uang (belum bayar), terima pembayaran harus **lunas tepat sisa** (sebagian ditolak, kasbon di kasir ditolak — tempo hanya kasbon disetujui Ramdan), tunai wajib shift terbuka, riwayat transaksi, cetak nota/invoice/surat jalan, dashboard + laporan Laba Rugi (`sb_view_profit`, hanya Kasir+Owner; Marketing tanpa laba). **Ramdan/Owner**: semua tile/menu, approve PO (`sb_approve_po`) + kasbon, terima barang/bayar supplier/stok/laporan (kerjaan Gudang/Keuangan pindah ke Owner; peran Gudang/Keuangan tetap ada di kode), dan **harga modal master barang hanya Ramdan** (`sb_manage_cost_price`, Admin/administrator WP pun tidak; form frontend/wp-admin + impor CSV menjaga modal lama/0 untuk bukan Owner). Batalkan penjualan hanya Ramdan + kasir (`sb_void_transaction` dicabut dari Admin; Marketing tidak bisa). Dashboard bahasa awam per peran: Marketing (Buat Penjualan, Penjualan Saya, PO Saya, Lihat Stok, Katalog), Kasir (Terima Uang, Riwayat Transaksi, Laba Kotor & Bersih), Ramdan semua. Capability baru: `sb_view_profit`, `sb_approve_po`, `sb_approve_kasbon`, `sb_create_sale_return`, `sb_manage_cost_price` (total 42). Suite 973 lulus exit 0 (12 tes baru MarketingKasirFlowTest + penyesuaian tes lama ke aturan baru). **Migration_039 + capability baru — nonaktifkan-aktifkan sekali sesudah update.** Belum dipasang staging/live.
 
 ### 0.17.60-akun-login-sekalian-karyawan (2026-12-22)
 

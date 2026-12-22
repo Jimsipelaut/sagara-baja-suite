@@ -127,7 +127,7 @@ class ReportsFrontend {
 		}
 		$can_reports = current_user_can( 'sb_view_financial_reports' );
 		$can_books   = current_user_can( 'sb_view_accounting' );
-		if ( ! $can_reports && ! $can_books ) {
+		if ( ! $can_reports && ! $can_books && ! current_user_can( 'sb_view_profit' ) ) {
 			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang melihat pembukuan & laporan.' );
 		}
 		SyncEngine::enqueue();
@@ -160,7 +160,7 @@ class ReportsFrontend {
 		}
 		$can_reports = current_user_can( 'sb_view_financial_reports' );
 		$can_books   = current_user_can( 'sb_view_accounting' );
-		if ( ! $can_reports && ! $can_books ) {
+		if ( ! $can_reports && ! $can_books && ! current_user_can( 'sb_view_profit' ) ) {
 			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang melihat pembukuan & laporan.' );
 		}
 		return self::render_main_inner( $params );
@@ -179,7 +179,10 @@ class ReportsFrontend {
 			$report = 'labarugi';
 		}
 		// Jatuh kembali ke tampilan yang boleh diakses user.
-		if ( in_array( $report, [ 'labarugi', 'neraca', 'aruskas', 'bukubesar', 'piutang' ], true ) && ! $can_reports ) {
+		if ( in_array( $report, [ 'neraca', 'aruskas', 'bukubesar', 'piutang' ], true ) && ! $can_reports ) {
+			$report = 'labarugi';
+		}
+		if ( $report === 'labarugi' && ! $can_reports && ! current_user_can( 'sb_view_profit' ) ) {
 			$report = 'jurnal';
 		}
 		if ( in_array( $report, [ 'jurnal', 'kas' ], true ) && ! $can_books ) {

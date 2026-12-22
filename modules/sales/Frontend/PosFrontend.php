@@ -128,6 +128,13 @@ class PosFrontend {
 	/**
 	 * Render Shortcode [sb_pos].
 	 */
+	/** 0.17.61: Marketing membuat penjualan, kasir terima uang. */
+	public static function is_marketing_scope(): bool {
+		return current_user_can( Capabilities::CREATE_SALES )
+			&& ! current_user_can( Capabilities::PROCESS_SALE )
+			&& ! current_user_can( 'manage_options' );
+	}
+
 	public static function render_shortcode(): string {
 		if ( ! is_user_logged_in() ) {
 			return self::render_login_view();
@@ -153,6 +160,10 @@ class PosFrontend {
 			ARRAY_A
 		);
 
+		if ( ! $shift && self::is_marketing_scope() ) {
+			$wh = $wpdb->get_row( "SELECT id, name FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC LIMIT 1", ARRAY_A );
+			$shift = [ 'id' => 0, 'warehouse_id' => (int) ( $wh['id'] ?? 1 ), 'warehouse_name' => (string) ( $wh['name'] ?? 'Gudang Utama' ), 'opened_at' => date( 'Y-m-d H:i:s' ), 'opening_cash' => 0 ];
+		}
 		if ( ! $shift ) {
 			return self::render_open_shift_view( $user );
 		}
@@ -388,11 +399,15 @@ class PosFrontend {
 				</div>
 
 				<div style="display:flex;align-items:center;gap:16px;">
+					<?php if ( self::is_marketing_scope() ) : ?>
+					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">Mode Marketing — pembayaran diterima kasir</div>
+					<?php else : ?>
 					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">
 						Shift #<?php echo esc_html( $shift['id'] ); ?> (Buka: <?php echo esc_html( date( 'H:i', strtotime( $shift['opened_at'] ) ) ); ?> | Kas Awal: Rp <?php echo number_format( (int) $shift['opening_cash'], 0, ',', '.' ); ?>)
 					</div>
 
 					<button onclick="openCloseShiftModal()" style="background:#dc2626;color:#fff;border:none;padding:8px 14px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">Tutup Shift</button>
+					<?php endif; ?>
 
 					<?php if ( current_user_can( 'manage_options' ) || current_user_can( 'sb_access_dashboard' ) ): ?>
 						<a href="<?php echo esc_url( admin_url( 'admin.php?page=sagara-baja' ) ); ?>" target="_blank" style="color:#94a3b8;font-size:12px;text-decoration:none;border:1px solid #334155;padding:7px 12px;border-radius:6px;">Dashboard Admin ↗</a>
@@ -660,6 +675,8 @@ class PosFrontend {
 		const cashierId = <?php echo (int) $user->ID; ?>;
 		const ajaxUrl = '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>';
 		const checkoutNonce = '<?php echo esc_attr( $nonce_checkout ); ?>';
+		window.SB_MARKETING_MODE = <?php echo self::is_marketing_scope() ? 'true' : 'false'; ?>;
+		if (window.SB_MARKETING_MODE) { document.querySelectorAll('#quick-cash-row').forEach(function(el){el.style.display='none';}); var inp=document.getElementById('inp-cash-paid'); if(inp){inp.closest('div').style.display='none';} var bt=document.getElementById('btn-submit-text'); if(bt){bt.textContent='BUAT PENJUALAN — KIRIM KE KASIR';} var hint=document.getElementById('payment-hint'); if(hint){hint.textContent='Pilih cara bayar pelanggan. Uang diterima kasir; kasbon/tempo menunggu persetujuan Ramdan dulu.';} }
 		const customerNonce = '<?php echo esc_attr( $nonce_customer ); ?>';
 		const canEditPrice = <?php echo $can_edit_price ? 'true' : 'false'; ?>;
 
@@ -1189,6 +1206,7 @@ class PosFrontend {
 
 			const method = document.getElementById('pos-payment-method').value;
 			let paid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
+		if (window.SB_MARKETING_MODE) { proceedSale(disc, method, 0); return; }
 
 			// 0.17.41: transfer/QRIS selalu pas sebesar total (kotak
 			// nominal terkunci) — kasir tidak bisa salah ketik dan
@@ -1454,7 +1472,7 @@ class PosFrontend {
 	public static function ajaxCustomerQuick(): void {
 		check_ajax_referer( 'sb_pos_customer_nonce', '_nonce' );
 
-		if ( ! current_user_can( 'sb_access_pos' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( 'sb_access_pos' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( Capabilities::CREATE_SALES ) && ! current_user_can( 'manage_options' ) ) {
 			wp_send_json_error( [ 'message' => 'Akses ditolak.' ] );
 		}
 
@@ -1543,8 +1561,10 @@ class PosFrontend {
 				'shift_id'        => (int) ( $data['shift_id'] ?? 0 ),
 				'customer_id'     => ! empty( $data['customer_id'] ) ? (int) $data['customer_id'] : null,
 				'cashier_user_id' => $user_id,
+				'created_by'      => $user_id,
+				'marketing_checkout' => self::is_marketing_scope(),
 				'discount_amount' => MoneyFormat::parse_post_money( $data['discount_amount'] ?? 0 ),
-				'notes'           => 'Kasir POS Frontend',
+				'notes'           => self::is_marketing_scope() ? 'Penjualan Marketing — pembayaran di kasir' : 'Kasir POS Frontend',
 				'items'           => $data['items'] ?? [],
 				// K5 (0.17.15): token yang sama menjadi kunci
 				// idempotensi level checkout di dokumen penjualan —
@@ -1642,7 +1662,7 @@ class PosFrontend {
 		$pdf       = new PdfInvoiceService();
 
 		$sale = $sales->find( $sale_id );
-		if ( ! $sale ) {
+		if ( ! $sale || ( self::is_marketing_scope() && (int) ( $sale['created_by'] ?? $sale['cashier_user_id'] ?? 0 ) !== get_current_user_id() ) ) {
 			wp_die( 'Transaksi tidak ditemukan.' );
 		}
 

@@ -328,15 +328,15 @@ class MarketingPoPrintTest {
 		// Scan Absensi ikut tampil lewat sb_record_attendance, sama
 		// seperti peran karyawan lain (absensi diri sendiri, bukan
 		// kelola karyawan).
-		assert( $keys === [ 'penjualan', 'stok', 'katalog', 'pembelian', 'karyawan', 'scan' ], 'Tile Marketing harus penjualan, stok, katalog, pembelian, karyawan, scan — berurutan (katalog 0.17.52). Dapat: ' . implode( ',', $keys ) );
+		assert( $keys === [ 'pos', 'penjualan', 'stok', 'katalog', 'pembelian', 'karyawan', 'scan' ], 'Tile Marketing 0.17.61: Buat Penjualan, Penjualan Saya, Lihat Stok, Katalog, PO Saya, Karyawan, Scan. Dapat: ' . implode( ',', $keys ) );
 
 		$nav_keys = array_column( AppShell::nav_items(), 'key' );
-		assert( $nav_keys === [ 'dashboard', 'penjualan', 'stok', 'katalog', 'pembelian', 'karyawan', 'scan' ], 'Nav AppShell harus mengikuti tile (Dashboard + tile, katalog 0.17.52). Dapat: ' . implode( ',', $nav_keys ) );
+		assert( $nav_keys === [ 'dashboard', 'pos', 'penjualan', 'stok', 'katalog', 'pembelian', 'karyawan', 'scan' ], 'Nav AppShell harus mengikuti tile. Dapat: ' . implode( ',', $nav_keys ) );
 
 		$html = DashboardFrontend::render_shortcode();
-		assert( str_contains( $html, 'Penjualan' ) && str_contains( $html, 'Pembelian' ), 'Dashboard Marketing harus menampilkan tile Penjualan + Pembelian.' );
-		assert( ! str_contains( $html, 'Kasir (POS)' ), 'Marketing TIDAK boleh melihat tile POS.' );
-		assert( str_contains( $html, 'Stok &amp; Gudang' ), 'Marketing kini melihat tile Stok (0.17.20, lihat saja).' );
+		assert( str_contains( $html, 'Penjualan Saya' ) && str_contains( $html, 'PO Saya' ), 'Dashboard Marketing harus menampilkan Penjualan Saya + PO Saya.' );
+		assert( str_contains( $html, 'Buat Penjualan' ), 'Marketing melihat tile Buat Penjualan.' );
+		assert( str_contains( $html, 'Lihat Stok' ) && ! str_contains( $html, 'Stok &amp; Gudang' ), 'Marketing melihat Lihat Stok (jumlah, tanpa modal).' );
 		assert( ! str_contains( $html, 'Pembukuan' ), 'Marketing TIDAK boleh melihat tile Pembukuan.' );
 		assert( ! str_contains( $html, 'Penggajian' ), 'Marketing TIDAK boleh melihat tile Penggajian.' );
 		assert( ! str_contains( $html, 'Pengaturan' ), 'Marketing TIDAK boleh melihat tile Pengaturan.' );

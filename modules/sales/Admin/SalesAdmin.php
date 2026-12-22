@@ -717,12 +717,9 @@ class SalesAdmin {
 	}
 
 	public function handleSaleVoid(): void {
-		// 0.17.6 (F7) — sb_void_transaction disambungkan, gerbang OR
-		// dengan sb_process_sale: kasir hari ini void lewat
-		// sb_process_sale dan TIDAK memegang sb_void_transaction
-		// (hanya Owner + SB Admin) — mengganti ceknya akan mencabut
-		// akses void kasir, jadi dipakai OR, bukan pengganti.
-		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_void_transaction' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.61: batalkan penjualan hanya Ramdan + kasir
+		// (sb_void_transaction hanya Owner + Kasir).
+		if ( ! current_user_can( 'sb_void_transaction' ) && ! current_user_can( 'manage_options' ) ) wp_die( 'Akses ditolak. Batalkan penjualan hanya Ramdan dan kasir.' );
 		check_admin_referer( 'sb_sale_void' );
 		$id     = (int) ( $_POST['sale_id'] ?? 0 );
 		$reason = sanitize_textarea_field( $_POST['void_reason'] ?? '' );
@@ -1129,7 +1126,8 @@ class SalesAdmin {
 	// ── Handler Retur (0.17.11 Gel.3, S10) ───────────────────────────────────
 
 	public function handleSaleReturnCreate(): void {
-		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.61: retur dicatat Marketing/Ramdan, bukan kasir.
+		if ( ! current_user_can( \SagaraBaja\Core\Auth\Capabilities::CREATE_SALE_RETURN ) ) wp_die( 'Akses ditolak. Retur dicatat Marketing/Ramdan.' );
 		check_admin_referer( 'sb_sale_return_create' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		// C-13: pengiriman ulang (klik ganda) langsung kembali tanpa

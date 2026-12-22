@@ -680,6 +680,11 @@ class StockFrontend {
 		$product_id = (int) ( $post['product_id'] ?? 0 );
 		$data       = self::product_data_from_post( $post );
 		$repo       = new ProductRepository();
+		// 0.17.61: harga modal hanya Ramdan (Owner) isi/ubah.
+		if ( ! current_user_can( Capabilities::MANAGE_COST_PRICE ) ) {
+			$existing = $product_id > 0 ? $repo->find_by_id( $product_id ) : null;
+			$data['cost_price'] = $existing ? (int) $existing['cost_price'] : 0;
+		}
 		if ( $product_id > 0 ) {
 			unset( $data['sku'] ); // SKU tidak bisa diubah (sama seperti wp-admin).
 			$repo->update( $product_id, $data );
@@ -873,7 +878,7 @@ class StockFrontend {
 							<?php foreach ( $units as $u ) : ?><option value="<?php echo esc_attr( (int) $u['id'] ); ?>" <?php echo $editing && (int) $editing['base_unit_id'] === (int) $u['id'] ? 'selected' : ''; ?>><?php echo esc_html( $u['code'] . ' — ' . $u['name'] ); ?></option><?php endforeach; ?>
 						</select></label>
 					<label style="font-size:13px;">Ketebalan (mm)<br><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="thickness_mm" value="<?php echo esc_attr( $editing && $editing['thickness_mm'] !== null ? MoneyFormat::decimal( (float) $editing['thickness_mm'], 1 ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<label style="font-size:13px;">Harga Pokok (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="cost_price" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['cost_price'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<?php if ( current_user_can( Capabilities::MANAGE_COST_PRICE ) ) : ?><label style="font-size:13px;">Harga Modal (Rp) — hanya Ramdan<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="cost_price" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['cost_price'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label><?php endif; ?>
 					<label style="font-size:13px;">Harga Retail (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sell_price_retail" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['sell_price_retail'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Harga Grosir (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sell_price_wholesale" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['sell_price_wholesale'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Harga Proyek (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="sell_price_project" value="<?php echo esc_attr( $editing ? MoneyFormat::rupiah( (int) $editing['sell_price_project'] ) : '' ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>

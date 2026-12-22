@@ -52,6 +52,20 @@ final class Capabilities {
     // terpisah dari sb_process_sale agar kasir tidak bisa menjadikan
     // pelanggan Mitra diskon 100% sendiri.
     public const MANAGE_SPECIAL_CUSTOMERS = 'sb_manage_special_customers';
+    // 0.17.61 (keputusan user 22 Des 2026): laba kotor/bersih hanya
+    // Kasir + Owner. Marketing membuat penjualan tetapi TIDAK
+    // melihat laba; cap ini membuka kartu laba dashboard + laporan
+    // Laba Rugi saja (bukan neraca/jurnal).
+    public const VIEW_PROFIT          = 'sb_view_profit';
+    // 0.17.61: kasbon/tempo dari Marketing menunggu approve Ramdan
+    // (Owner) sebelum penjualan terbit / uang diterima kasir.
+    public const APPROVE_KASBON       = 'sb_approve_kasbon';
+    // 0.17.61: retur dicatat Marketing, tukar barang saja (uang
+    // tidak kembali). Kasir tidak mencatat retur.
+    public const CREATE_SALE_RETURN   = 'sb_create_sale_return';
+    // 0.17.61: harga modal/HPP master barang hanya Ramdan (Owner)
+    // yang isi/ubah — Admin pun tidak. Tanpa bypass manage_options.
+    public const MANAGE_COST_PRICE    = 'sb_manage_cost_price';
 
     // Pembelian & Supplier
     // 0.17.17 (T11 audit 8 Des 2026): segregasi tugas PO → GR → bayar.
@@ -70,6 +84,11 @@ final class Capabilities {
     public const MANAGE_PURCHASING    = 'sb_manage_purchasing';
     public const RECEIVE_GOODS        = 'sb_receive_goods';
     public const PAY_SUPPLIER         = 'sb_pay_supplier';
+    // 0.17.61: PO dibuat Marketing, di-approve Ramdan (Owner) saja.
+    // Cap tersendiri agar pemegang MANAGE_PURCHASING (Marketing)
+    // tidak bisa approve PO siapa pun; segregasi pembuat/pengedit
+    // terakhir tetap ditegakkan PurchaseOrderService.
+    public const APPROVE_PO           = 'sb_approve_po';
 
     // Akuntansi & Keuangan
     public const VIEW_ACCOUNTING      = 'sb_view_accounting';

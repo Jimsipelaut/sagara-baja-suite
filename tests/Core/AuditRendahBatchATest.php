@@ -130,7 +130,7 @@ class AuditRendahBatchATest {
 		}
 
 		$constants = ( new \ReflectionClass( Capabilities::class ) )->getConstants();
-		assert( count( $constants ) === 37, 'Jumlah capability terdaftar berubah — sapu ulang cap mati/tak terjangkau. (37 sejak sb_approve_stock_opname disambungkan lagi 0.17.52.)' );
+		assert( count( $constants ) === 42, 'Jumlah capability terdaftar berubah — sapu ulang cap mati/tak terjangkau. (42 sejak +sb_create_sale_return/sb_manage_cost_price 0.17.61.)' );
 		foreach ( $constants as $name => $value ) {
 			$referenced = str_contains( $corpus, "'{$value}'" )
 				|| str_contains( $corpus, 'Capabilities::' . $name );

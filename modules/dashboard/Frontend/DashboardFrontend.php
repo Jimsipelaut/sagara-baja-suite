@@ -6,6 +6,9 @@ use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
+use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Modules\Accounting\Services\ReportService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -96,8 +99,16 @@ class DashboardFrontend {
 				'label' => 'Kasir (POS)',
 				'icon'  => '🧾',
 				'desc'  => 'Jual barang, terima pembayaran, cetak nota',
-				'caps'  => [ 'sb_access_pos', 'sb_process_sale' ],
+				'caps'  => [ 'sb_access_pos', 'sb_process_sale', 'sb_create_sales' ],
 				'url'   => home_url( '/pos/' ),
+			],
+			[
+				'key'   => 'terima-uang',
+				'label' => 'Terima Uang',
+				'icon'  => '💵',
+				'desc'  => 'Antrean penjualan belum bayar — terima uang & cetak nota/invoice',
+				'caps'  => [ 'sb_process_sale' ],
+				'url'   => add_query_arg( 'antrean', '1', PageManager::page_url( 'sb_sales_page_id', 'penjualan' ) ),
 			],
 			[
 				'key'   => 'penjualan',
@@ -138,6 +149,14 @@ class DashboardFrontend {
 				'desc'  => 'Pesan barang ke supplier & terima barang datang',
 				'caps'  => [ 'sb_view_purchasing' ],
 				'url'   => PageManager::page_url( 'sb_purchasing_page_id', 'pembelian' ),
+			],
+			[
+				'key'   => 'laba',
+				'label' => 'Laba Kotor & Bersih',
+				'icon'  => '📈',
+				'desc'  => 'Laba bulan ini (hanya kasir & Owner)',
+				'caps'  => [ 'sb_view_profit' ],
+				'url'   => add_query_arg( 'report', 'labarugi', PageManager::page_url( 'sb_reports_page_id', 'laporan' ) ),
 			],
 			[
 				'key'   => 'pembukuan',
@@ -181,6 +200,23 @@ class DashboardFrontend {
 			],
 		];
 
+		// 0.17.61: label sederhana per peran.
+		$marketing = current_user_can( 'sb_create_sales' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' );
+		$kasir     = current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_approve_po' ) && ! current_user_can( 'manage_options' );
+		foreach ( $all as &$tile ) {
+			if ( $marketing ) {
+				if ( $tile['key'] === 'pos' ) { $tile['label'] = 'Buat Penjualan'; $tile['desc'] = 'Buat nota/invoice untuk pelanggan — uang diterima kasir'; }
+				if ( $tile['key'] === 'penjualan' ) { $tile['label'] = 'Penjualan Saya'; $tile['desc'] = 'Penjualan yang saya buat saja'; }
+				if ( $tile['key'] === 'pembelian' ) { $tile['label'] = 'PO Saya'; $tile['desc'] = 'PO yang saya buat — disetujui Ramdan'; }
+				if ( $tile['key'] === 'stok' ) { $tile['label'] = 'Lihat Stok'; $tile['desc'] = 'Jumlah stok barang (tanpa harga modal)'; }
+			}
+			if ( $kasir && $tile['key'] === 'penjualan' ) {
+				$tile['label'] = 'Riwayat Transaksi';
+				$tile['desc']  = 'Semua transaksi, cetak nota/invoice & surat jalan';
+			}
+		}
+		unset( $tile );
+
 		$tiles = [];
 		foreach ( $all as $tile ) {
 			foreach ( $tile['caps'] as $cap ) {
@@ -203,9 +239,11 @@ class DashboardFrontend {
 	 */
 	public static function sales_today_summary(): array {
 		global $wpdb;
+		$marketing = current_user_can( 'sb_create_sales' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' );
+		$own = $marketing ? ' AND COALESCE(created_by, cashier_user_id) = ' . (int) get_current_user_id() : '';
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT COUNT(*) AS cnt, COALESCE(SUM(grand_total), 0) AS total FROM {$wpdb->prefix}sb_sales WHERE sale_date = %s AND status IN ('terbit', 'lunas')",
+				"SELECT COUNT(*) AS cnt, COALESCE(SUM(grand_total), 0) AS total FROM {$wpdb->prefix}sb_sales WHERE sale_date = %s AND status IN ('terbit', 'lunas'){$own}",
 				date( 'Y-m-d' )
 			),
 			ARRAY_A
@@ -330,6 +368,20 @@ class DashboardFrontend {
 				. '<div class="sb-card-label">Penjualan Hari Ini</div>'
 				. '<div class="sb-card-value">' . esc_html( MoneyFormat::rupiah( $sum['total'] ) ) . '</div>'
 				. '<div class="sb-card-sub">' . esc_html( MoneyFormat::decimal( (float) $sum['count'], 0 ) ) . ' dokumen terbit/lunas</div></div>';
+		}
+
+		// 0.17.61: laba hanya kasir + Owner (sb_view_profit).
+		if ( current_user_can( 'sb_view_profit' ) ) {
+			try {
+				$report = new ReportService( $wpdb, new JournalService( $wpdb, new NumberingService( $wpdb ) ) );
+				$pl = $report->incomeStatement( date( 'Y-m-01' ), date( 'Y-m-d' ) );
+				$cards .= '<div class="sb-card">'
+					. '<div class="sb-card-label">Laba Kotor Bulan Ini</div>'
+					. '<div class="sb-card-value">' . esc_html( MoneyFormat::rupiah( (int) $pl['gross_profit'] ) ) . '</div>'
+					. '<div class="sb-card-sub">Laba bersih: ' . esc_html( MoneyFormat::rupiah( (int) $pl['net_profit'] ) ) . '</div></div>';
+			} catch ( \Throwable $e ) {
+				// Kartu laba tidak boleh menjatuhkan dashboard.
+			}
 		}
 
 		if ( current_user_can( 'sb_view_inventory' ) ) {

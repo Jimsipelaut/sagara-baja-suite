@@ -171,7 +171,7 @@ class FaseABugfixTest {
 		$out = $pay->getOutstanding( $this->po_id );
 		assert( (int) $out['outstanding'] === 0, 'PO harus lunas setelah bayar penuh. Sisa: ' . $out['outstanding'] . '.' );
 
-		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_manage_purchasing' ] );
+		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_manage_purchasing', 'sb_receive_goods', 'sb_pay_supplier', 'sb_approve_po' ] );
 		$detail = PurchasingFrontend::render_fragment( [ 'view' => '', 'po_id' => $this->po_id, 'status' => '', 'supplier_edit' => 0 ] );
 		assert( $this->count_done_stages( $detail ) === 5, 'Detail PO lunas harus mencentang 5/5 tahap stepper. Dapat: ' . $this->count_done_stages( $detail ) . '.' );
 		assert( $this->current_stage_label( $detail ) === '', 'Detail PO lunas tidak boleh punya tahap semasa.' );

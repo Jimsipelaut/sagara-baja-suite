@@ -190,6 +190,8 @@ class Fase3FrontendTest {
 		global $wpdb;
 		$wpdb->update( $wpdb->prefix . 'sb_purchase_orders', [ 'created_by' => 10, 'updated_by' => 10 ], [ 'id' => $this->po_id ] );
 
+		// 0.17.61: approve PO hanya pemegang sb_approve_po (Owner).
+		$this->loginWithCaps( [ 'sb_approve_po' ] );
 		PurchasingFrontend::processPoApprove( [ 'po_id' => $this->po_id ] );
 		$po = $this->po_service()->find( $this->po_id );
 		assert( $po['status'] === 'disetujui', 'PO harus disetujui lewat processPoApprove.' );
@@ -373,7 +375,7 @@ class Fase3FrontendTest {
 		$this->loginWithCaps( [
 			'sb_view_purchasing', 'sb_manage_purchasing', 'sb_view_inventory', 'sb_manage_inventory',
 			'sb_view_payroll', 'sb_view_financial_reports', 'sb_view_accounting', 'sb_manage_settings',
-			'sb_view_sales', 'sb_process_sale', 'sb_view_employees',
+			'sb_view_sales', 'sb_process_sale', 'sb_view_employees', 'sb_receive_goods', 'sb_pay_supplier', 'sb_approve_po',
 		] );
 		$purchasing = SyncEngine::render_fragment( 'purchasing', [] );
 		assert( str_contains( $purchasing, 'PO-SB/' ) || str_contains( $purchasing, 'Pembelian' ), 'Fragmen purchasing harus merender daftar PO.' );

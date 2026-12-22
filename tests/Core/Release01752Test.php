@@ -57,7 +57,7 @@ class Release01752Test {
 
 		$marketing = $this->tileKeysForRole( Roles::ROLE_MARKETING );
 		assert( in_array( 'penjualan', $marketing, true ) && in_array( 'pembelian', $marketing, true ) && in_array( 'katalog', $marketing, true ), 'Marketing harus punya jalan pintas Penjualan + Pembelian + Katalog. Dapat: ' . implode( ',', $marketing ) );
-		assert( ! in_array( 'pos', $marketing, true ) && ! in_array( 'opname', $marketing, true ), 'Marketing tidak boleh punya tile POS/Opname.' );
+		assert( in_array( 'pos', $marketing, true ) && ! in_array( 'opname', $marketing, true ) && ! in_array( 'laba', $marketing, true ), 'Marketing punya Buat Penjualan, tanpa Opname/Laba.' );
 
 		$admin = $this->tileKeysForRole( Roles::ROLE_ADMIN );
 		assert( in_array( 'katalog', $admin, true ) && in_array( 'opname', $admin, true ) && in_array( 'pos', $admin, true ), 'Admin harus punya tile Katalog + Opname + POS. Dapat: ' . implode( ',', $admin ) );

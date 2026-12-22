@@ -182,6 +182,12 @@ class SaleService {
 			if ( $checkout_key !== null ) {
 				$sale_row['checkout_idempotency_key'] = $checkout_key;
 			}
+			// 0.17.61: pembuat (Marketing) terpisah dari kasir
+			// penerima uang — hanya ditulis bila pemanggil
+			// mengirimnya (kolom Migration_039).
+			if ( ! empty( $data['created_by'] ) ) {
+				$sale_row['created_by'] = (int) $data['created_by'];
+			}
 			$ok = $this->wpdb->insert( $this->t_sales, $sale_row );
 
 			if ( $ok === false ) {
@@ -419,6 +425,13 @@ class SaleService {
 				);
 			}
 
+			// 0.17.61: invoice marketing terbit = surat jalan ikut
+			// terbit (supir kosong, tulis tangan).
+			if ( ! empty( $options['auto_delivery_note'] ) ) {
+				( new DeliveryNoteService( $this->wpdb, $this->numbering ) )
+					->createAutoForInvoice( $sale_id, (int) ( $options['actor_user_id'] ?? $sale['created_by'] ?? $sale['cashier_user_id'] ) );
+			}
+
 			ChangeLog::note( 'sales', "Penjualan {$sale['doc_number']} diterbitkan — total " . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . ( $publish_status === 'lunas' ? ' dan langsung lunas.' : '.' ) );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
@@ -426,6 +439,59 @@ class SaleService {
 		} catch ( \Throwable $e ) {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
+		}
+	}
+
+	/**
+	 * 0.17.61: Marketing boleh diskon fleksibel (audit tetap di
+	 * publish), tetapi harga bersih per baris sesudah diskon baris +
+	 * alokasi diskon dokumen/Mitra tidak boleh di bawah modal/HPP
+	 * barang itu. Owner override lewat jalur non-marketing.
+	 * Modal 0 (belum ada dasar biaya) = lantai 0.
+	 *
+	 * @param array<int,array<string,mixed>> $items
+	 */
+	public function assertNotBelowCost( array $items, int $doc_discount = 0, int $special_discount = 0 ): void {
+		$lines = [];
+		$subtotal = 0;
+		foreach ( $items as $item ) {
+			$qty   = (float) ( $item['qty'] ?? 0 );
+			$price = (int) ( $item['unit_price'] ?? 0 );
+			$gross = (int) round( $qty * $price );
+			$disc  = max( 0, min( (int) ( $item['discount_amount'] ?? 0 ), $gross ) );
+			$net   = isset( $item['line_total'] ) ? (int) $item['line_total'] : $gross - $disc;
+			$lines[] = [ 'item' => $item, 'qty' => $qty, 'net' => $net ];
+			$subtotal += $net;
+		}
+		$total_disc = max( 0, $doc_discount ) + max( 0, $special_discount );
+		foreach ( $lines as $line ) {
+			$item = $line['item'];
+			$product_id = (int) ( $item['product_id'] ?? 0 );
+			if ( $product_id <= 0 || $line['qty'] <= 0 ) {
+				continue;
+			}
+			$share = $subtotal > 0 ? (int) round( $total_disc * $line['net'] / $subtotal ) : 0;
+			$net_after = $line['net'] - $share;
+			// Faktor satuan baris ke satuan dasar.
+			$factor = 1.0;
+			$prod = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT name, base_unit_id FROM {$this->wpdb->prefix}sb_products WHERE id = %d", $product_id ),
+				ARRAY_A
+			);
+			$unit_id = (int) ( $item['unit_id'] ?? 0 );
+			$base_id = (int) ( $prod['base_unit_id'] ?? 0 );
+			if ( $unit_id > 0 && $base_id > 0 && $unit_id !== $base_id ) {
+				$factor = ( new UnitConversionService( $this->wpdb ) )->convert( 1, $unit_id, $base_id, $product_id );
+			}
+			$modal = $this->products->unitCostForCogs( $product_id ) * $factor * $line['qty'];
+			if ( $modal > 0 && $net_after + 0.5 < $modal ) {
+				throw new \InvalidArgumentException(
+					'Harga barang ' . (string) ( $prod['name'] ?? ( '#' . $product_id ) )
+					. ' sesudah diskon (Rp ' . number_format( $net_after, 0, ',', '.' )
+					. ') di bawah modal (Rp ' . number_format( (int) round( $modal ), 0, ',', '.' )
+					. '). Kurangi diskonnya — jual di bawah modal hanya boleh Owner.'
+				);
+			}
 		}
 	}
 
@@ -474,7 +540,22 @@ class SaleService {
 
 		Transaction::begin( $this->wpdb );
 		try {
-			if ( ! empty( $data['pos_checkout'] ) ) {
+			// 0.17.61: checkout Marketing — tanpa shift, tanpa terima
+			// uang. Dokumen terbit belum bayar masuk antrean kasir;
+			// pembayaran apa pun yang ikut terkirim diabaikan server.
+			$marketing_checkout = ! empty( $data['marketing_checkout'] );
+			$marketing_kasbon   = $marketing_checkout && ( $payment['method'] ?? '' ) === 'kasbon';
+			if ( $marketing_checkout ) {
+				// Lantai modal dicek sebelum dokumen dibuat.
+				$special = $this->specialDiscountFor( (int) ( $data['customer_id'] ?? 0 ), (int) array_sum( array_map(
+					static fn( $i ) => max( 0, (int) round( (float) ( $i['qty'] ?? 0 ) * (int) ( $i['unit_price'] ?? 0 ) ) - max( 0, (int) ( $i['discount_amount'] ?? 0 ) ) ),
+					(array) ( $data['items'] ?? [] )
+				) ) );
+				$this->assertNotBelowCost( (array) ( $data['items'] ?? [] ), max( 0, (int) ( $data['discount_amount'] ?? 0 ) ), $special );
+				$payment = array_merge( $payment, [ 'method' => 'tunai', 'amount' => 0 ] );
+				$data['shift_id'] = null;
+			}
+			if ( ! empty( $data['pos_checkout'] ) && ! $marketing_checkout ) {
 				$this->assertOpenShift(
 					(int) $data['cashier_user_id'],
 					(int) $data['warehouse_id'],
@@ -482,6 +563,16 @@ class SaleService {
 				);
 			}
 			$sale_id = $this->createDraft( $data );
+			if ( $marketing_kasbon && ( $this->find( $sale_id )['status'] ?? '' ) === 'draft' ) {
+				// Kasbon Marketing: berhenti di draf menunggu approve
+				// Ramdan — belum terbit, stok belum berkurang, kasir
+				// belum bisa menerima uang.
+				$this->wpdb->update( $this->t_sales, [ 'kasbon_approval_status' => 'menunggu_ramdan' ], [ 'id' => $sale_id ] );
+				ChangeLog::note( 'sales', 'Penjualan kasbon Marketing menunggu persetujuan Ramdan (Owner).' );
+				DataVersion::bump( 'sales' );
+				Transaction::commit( $this->wpdb );
+				return $sale_id;
+			}
 			// Balapan dua pengiriman kunci sama: createDraft bisa
 			// mengembalikan dokumen pemenang yang sudah terbit —
 			// jangan terbitkan/bayar lagi.
@@ -489,7 +580,10 @@ class SaleService {
 				Transaction::commit( $this->wpdb );
 				return $sale_id;
 			}
-			$this->publish( $sale_id );
+			$this->publish( $sale_id, $marketing_checkout ? [
+				'auto_delivery_note' => true,
+				'actor_user_id'      => (int) ( $data['created_by'] ?? $data['cashier_user_id'] ?? 0 ),
+			] : [] );
 			$amount = (int) ( $payment['amount'] ?? 0 );
 			$method = $payment['method'] ?? 'tunai';
 			$grand_total = (int) ( $this->find( $sale_id )['grand_total'] ?? 0 );

@@ -64,6 +64,8 @@ require_once __DIR__ . '/Sales/FaseBTest.php';
 require_once __DIR__ . '/Sales/ActorSignatureTest.php';
 // 0.17.54 tombol Terbitkan draf penjualan (wp-admin + frontend)
 require_once __DIR__ . '/Sales/DraftPublishUiTest.php';
+// 0.17.61 alur Marketing -> Kasir, Ramdan approve PO/kasbon
+require_once __DIR__ . '/Sales/MarketingKasirFlowTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -245,6 +247,7 @@ $tests = [
     'FaseB'                => new \SagaraBaja\Tests\Sales\FaseBTest(),
     'ActorSignature'       => new \SagaraBaja\Tests\Sales\ActorSignatureTest(),
     'DraftPublishUi'       => new \SagaraBaja\Tests\Sales\DraftPublishUiTest(),
+    'MarketingKasirFlow'   => new \SagaraBaja\Tests\Sales\MarketingKasirFlowTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),

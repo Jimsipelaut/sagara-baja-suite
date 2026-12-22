@@ -55,7 +55,7 @@ class InventoryAdminTest {
     }
 
     private function as_owner(): void {
-        $GLOBALS['_mock_caps'] = [ Capabilities::MANAGE_PRODUCTS => true ];
+        $GLOBALS['_mock_caps'] = [ Capabilities::MANAGE_PRODUCTS => true, Capabilities::MANAGE_COST_PRICE => true ]; // Ramdan (Owner)
     }
 
     private function valid_save_nonce(): void {

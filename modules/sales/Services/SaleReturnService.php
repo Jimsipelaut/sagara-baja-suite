@@ -462,6 +462,194 @@ class SaleReturnService {
 		}
 	}
 
+
+	/**
+	 * 0.17.61: retur TUKAR BARANG (keputusan user 22 Des 2026) —
+	 * dicatat Marketing, uang TIDAK kembali, ganti barang
+	 * sejenis/nilai sama. Stok barang lama (kondisi baik) kembali,
+	 * barang pengganti keluar, total penjualan & pembayaran TIDAK
+	 * berubah, tidak ada refund/piutang berubah. Nilai pengganti
+	 * (qty × harga retail master) harus sama dengan nilai bersih
+	 * barang yang diretur.
+	 *
+	 * @param array{sale_id:int,return_date:string,created_by:int,reason?:string,notes?:string,idempotency_key?:string,items:array,replacements:array<array{product_id:int,qty:float,unit_id?:int}>} $data
+	 */
+	public function createExchange( array $data ): int {
+		$sale_id = (int) ( $data['sale_id'] ?? 0 );
+		if ( $sale_id <= 0 ) {
+			throw new \InvalidArgumentException( 'Penjualan asal wajib dipilih.' );
+		}
+		$return_date = substr( (string) ( $data['return_date'] ?? '' ), 0, 10 );
+		if ( $return_date === '' ) {
+			throw new \InvalidArgumentException( 'Tanggal retur wajib diisi.' );
+		}
+		$items = $this->validateItems( $data['items'] ?? [] );
+		$replacements = [];
+		foreach ( (array) ( $data['replacements'] ?? [] ) as $row ) {
+			$qty = (float) ( $row['qty'] ?? 0 );
+			if ( (int) ( $row['product_id'] ?? 0 ) <= 0 || $qty <= 0 ) {
+				throw new \InvalidArgumentException( 'Barang pengganti wajib dipilih dengan qty lebih dari nol.' );
+			}
+			$replacements[] = [ 'product_id' => (int) $row['product_id'], 'qty' => $qty, 'unit_id' => (int) ( $row['unit_id'] ?? 0 ) ];
+		}
+		if ( ! $replacements ) {
+			throw new \InvalidArgumentException( 'Retur tukar barang wajib ada barang penggantinya.' );
+		}
+		$idem_key = SaleService::normalizeIdempotencyKey( $data['idempotency_key'] ?? null );
+
+		Transaction::begin( $this->wpdb );
+		try {
+			$sale = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->wpdb->prefix}sb_sales WHERE id = %d FOR UPDATE", $sale_id ),
+				ARRAY_A
+			);
+			if ( ! $sale ) {
+				throw new \RuntimeException( "Dokumen penjualan ID {$sale_id} tidak ditemukan." );
+			}
+			if ( $idem_key !== null ) {
+				$existing = $this->findByIdempotencyKey( $sale_id, $idem_key );
+				if ( $existing !== null ) {
+					Transaction::commit( $this->wpdb );
+					return (int) $existing['id'];
+				}
+			}
+			if ( $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( $return_date );
+			}
+			if ( ! in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
+				throw new \RuntimeException( "Retur tukar hanya dari penjualan terbit/lunas. Status saat ini: {$sale['status']}." );
+			}
+			$sale_items = [];
+			foreach ( $this->sales->getItems( $sale_id ) as $row ) {
+				$sale_items[ (int) $row['id'] ] = $row;
+			}
+			$returned_qty = $this->returnedQtyBySaleItem( $sale_id );
+			$doc_subtotal = (int) $sale['subtotal'];
+			$doc_discount = (int) $sale['discount_amount'];
+			$lines = [];
+			$total = 0;
+			$requested = [];
+			foreach ( $items as $item ) {
+				$origin = $sale_items[ $item['sale_item_id'] ] ?? null;
+				if ( $origin === null ) {
+					throw new \InvalidArgumentException( "Baris penjualan ID {$item['sale_item_id']} bukan bagian dari penjualan {$sale['doc_number']}." );
+				}
+				$sold = (float) $origin['qty'];
+				$already = round( ( $returned_qty[ $item['sale_item_id'] ] ?? 0.0 ) + ( $requested[ $item['sale_item_id'] ] ?? 0.0 ), 4 );
+				if ( $item['qty'] > round( $sold - $already, 4 ) ) {
+					throw new \InvalidArgumentException( "Qty retur melebihi sisa yang bisa diretur untuk '{$origin['product_name']}'." );
+				}
+				$requested[ $item['sale_item_id'] ] = round( ( $requested[ $item['sale_item_id'] ] ?? 0.0 ) + $item['qty'], 4 );
+				$gross = $sold > 0 ? Decimal::divRoundHalfUp( (int) $origin['line_total'] * Decimal::toScaled( $item['qty'] ), Decimal::toScaled( $sold ) ) : 0;
+				$line_disc = $sold > 0 ? Decimal::divRoundHalfUp( (int) ( $origin['discount_amount'] ?? 0 ) * Decimal::toScaled( $item['qty'] ), Decimal::toScaled( $sold ) ) : 0;
+				$share = $doc_subtotal > 0 ? Decimal::divRoundHalfUp( $gross * $doc_discount, $doc_subtotal ) : 0;
+				$share = max( 0, min( $share, $gross ) );
+				$net = $gross - $share;
+				$lines[] = [
+					'sale_item_id' => $item['sale_item_id'],
+					'product_id' => (int) $origin['product_id'],
+					'unit_id' => (int) $origin['unit_id'],
+					'qty' => $item['qty'],
+					'condition' => $item['condition'],
+					'unit_price' => (int) $origin['unit_price'],
+					'discount_amount' => $line_disc + $share,
+					'line_total' => $net,
+				];
+				$total += $net;
+			}
+			// Nilai pengganti = qty × harga retail master barang.
+			$repl_total = 0;
+			foreach ( $replacements as &$repl ) {
+				$product = $this->products->find_by_id( $repl['product_id'] );
+				if ( ! $product ) {
+					throw new \InvalidArgumentException( 'Barang pengganti tidak ditemukan.' );
+				}
+				if ( $repl['unit_id'] <= 0 ) {
+					$repl['unit_id'] = (int) $product['base_unit_id'];
+				}
+				$repl['unit_price'] = (int) $product['sell_price_retail'];
+				$repl['line_total'] = (int) round( $repl['qty'] * $repl['unit_price'] );
+				$repl_total += $repl['line_total'];
+			}
+			unset( $repl );
+			if ( $repl_total !== $total ) {
+				throw new \InvalidArgumentException( 'Nilai barang pengganti (Rp ' . number_format( $repl_total, 0, ',', '.' ) . ') harus sama dengan nilai barang yang diretur (Rp ' . number_format( $total, 0, ',', '.' ) . ') — retur hanya tukar barang sejenis/nilai sama, uang tidak kembali.' );
+			}
+
+			$doc_no = $this->numbering->generate( 'sale_return' );
+			$ok = $this->wpdb->insert( $this->t_returns, [
+				'doc_number' => $doc_no,
+				'sale_id' => $sale_id,
+				'return_date' => $return_date,
+				'status' => 'selesai',
+				'refund_method' => 'tunai',
+				'total_amount' => $total,
+				'refund_receivable_amount' => 0,
+				'refund_cash_amount' => 0,
+				'cogs_amount' => 0,
+				'reason' => $data['reason'] ?? null,
+				'notes' => trim( 'Tukar barang (uang tidak kembali). ' . (string) ( $data['notes'] ?? '' ) ),
+				'idempotency_key' => $idem_key,
+				'created_by' => (int) $data['created_by'],
+				'return_type' => 'tukar',
+				'replacement_json' => wp_json_encode( $replacements ),
+			] );
+			if ( $ok === false ) {
+				throw SafeError::dbException( $this->wpdb, 'Gagal mencatat retur tukar barang.' );
+			}
+			$return_id = (int) $this->wpdb->insert_id;
+			foreach ( $lines as $line ) {
+				$ok = $this->wpdb->insert( $this->t_return_items, array_merge( [ 'return_id' => $return_id ], $line ) );
+				if ( $ok === false ) {
+					throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan baris retur.' );
+				}
+			}
+			// Stok lama kembali (baik saja), pengganti keluar.
+			$cogs_return = 0;
+			foreach ( $lines as $line ) {
+				if ( $line['condition'] !== 'baik' ) {
+					continue;
+				}
+				$added = $this->stock->add_stock( $line['product_id'], (int) $sale['warehouse_id'], (float) $line['qty'], 'sale_return', $doc_no, $line['unit_id'], 0, 'Retur tukar barang ' . $sale['doc_number'], (int) $data['created_by'] );
+				$base = (float) ( $added['qty_added'] ?? $line['qty'] );
+				if ( $base > 0 ) {
+					$cogs_return += (int) round( $base * $this->products->unitCostForCogs( $line['product_id'], true ) );
+				}
+			}
+			$cogs_repl = 0;
+			foreach ( $replacements as $repl ) {
+				$deducted = $this->stock->deduct_stock( $repl['product_id'], (int) $sale['warehouse_id'], (float) $repl['qty'], 'sale_exchange', $doc_no, $repl['unit_id'], 0, 'Barang pengganti retur ' . $sale['doc_number'], (int) $data['created_by'] );
+				$base = (float) ( $deducted['qty_deducted'] ?? $repl['qty'] );
+				if ( $base > 0 ) {
+					$cogs_repl += (int) round( $base * $this->products->unitCostForCogs( $repl['product_id'], true ) );
+				}
+			}
+			if ( $cogs_return > 0 || $cogs_repl > 0 ) {
+				$this->wpdb->update( $this->t_returns, [ 'cogs_amount' => $cogs_return ], [ 'id' => $return_id ] );
+			}
+			// Jurnal hanya HPP/persediaan — penjualan & uang tetap.
+			if ( $this->journal !== null && $cogs_return > 0 ) {
+				$this->journal->post( 'sale_return_cogs', $return_id, $return_date, [
+					[ 'account_code' => '1104', 'debit' => $cogs_return, 'credit' => 0 ],
+					[ 'account_code' => '5101', 'debit' => 0, 'credit' => $cogs_return ],
+				], 'Harga pokok retur tukar ' . $sale['doc_number'] . ' (' . $doc_no . ')', (int) $data['created_by'] );
+			}
+			if ( $this->journal !== null && $cogs_repl > 0 ) {
+				$this->journal->post( 'sale_exchange_cogs', $return_id, $return_date, [
+					[ 'account_code' => '5101', 'debit' => $cogs_repl, 'credit' => 0 ],
+					[ 'account_code' => '1104', 'debit' => 0, 'credit' => $cogs_repl ],
+				], 'Harga pokok barang pengganti ' . $sale['doc_number'] . ' (' . $doc_no . ')', (int) $data['created_by'] );
+			}
+			ChangeLog::note( 'sales', "Retur tukar barang {$doc_no} atas penjualan {$sale['doc_number']} — nilai " . MoneyFormat::rupiah( $total ) . ', uang tidak kembali.' );
+			DataVersion::bump( 'sales' );
+			Transaction::commit( $this->wpdb );
+			return $return_id;
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
+	}
+
 	// ── Pembatalan Retur ─────────────────────────────────────────────────────
 
 	/**
@@ -509,6 +697,39 @@ class SaleReturnService {
 					"Retur {$retur['doc_number']} tidak bisa dibatalkan — penjualan asal {$sale['doc_number']} berstatus '{$sale['status']}'"
 					. ( $sale['status'] === 'batal' ? ' (sudah dibatalkan; penjualan batal tidak bisa dihidupkan lagi lewat void retur).' : '.' )
 				);
+			}
+
+			// 0.17.61: void retur tukar — stok dibalik dua arah,
+			// jurnal HPP dibalik, total penjualan tidak disentuh.
+			if ( ( $retur['return_type'] ?? 'refund' ) === 'tukar' ) {
+				$return_items_x = $this->getItems( $return_id );
+				foreach ( $return_items_x as $line ) {
+					if ( ( $line['condition'] ?? '' ) !== 'baik' ) {
+						continue;
+					}
+					$this->stock->deduct_stock( (int) $line['product_id'], (int) $sale['warehouse_id'], (float) $line['qty'], 'sale_return_void', $retur['doc_number'] . '/VOID', (int) $line['unit_id'], 0, 'Pembatalan retur tukar: ' . $reason, $voided_by );
+				}
+				foreach ( (array) json_decode( (string) ( $retur['replacement_json'] ?? '[]' ), true ) as $repl ) {
+					$this->stock->add_stock( (int) $repl['product_id'], (int) $sale['warehouse_id'], (float) $repl['qty'], 'sale_exchange_void', $retur['doc_number'] . '/VOID', (int) ( $repl['unit_id'] ?? 0 ) ?: null, 0, 'Pembatalan retur tukar: ' . $reason, $voided_by );
+				}
+				if ( $this->journal !== null ) {
+					$reversal_date = substr( SbTime::now(), 0, 10 );
+					foreach ( [ 'sale_return_cogs', 'sale_exchange_cogs' ] as $ref ) {
+						$j = $this->journal->findByRef( $ref, $return_id );
+						if ( $j !== null ) {
+							$this->journal->reverse( (int) $j['id'], $reversal_date, 'Pembatalan retur tukar ' . $retur['doc_number'], $voided_by );
+						}
+					}
+				}
+				WriteGuard::mustAffect(
+					$this->wpdb->update( $this->t_returns, [ 'status' => 'batal', 'void_reason' => $reason ], [ 'id' => $return_id, 'status' => 'selesai' ] ),
+					$this->wpdb,
+					'Gagal membatalkan retur tukar'
+				);
+				ChangeLog::note( 'sales', "Retur tukar {$retur['doc_number']} dibatalkan — alasan: {$reason}." );
+				DataVersion::bump( 'sales' );
+				Transaction::commit( $this->wpdb );
+				return;
 			}
 
 			// T-13 (0.17.25): kunci saldo item baik urutan kanonis

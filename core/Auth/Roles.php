@@ -37,6 +37,13 @@ class Roles {
         $admin_role = get_role( 'administrator' );
         if ( $admin_role ) {
             foreach ( self::get_all_capabilities() as $cap ) {
+                // 0.17.61: harga modal hanya Ramdan (Owner) dan
+                // retur hanya Marketing/Owner — administrator WP
+                // bawaan tidak ikut menerima dua cap ini.
+                if ( in_array( $cap, [ Capabilities::MANAGE_COST_PRICE, Capabilities::CREATE_SALE_RETURN ], true ) ) {
+                    $admin_role->remove_cap( $cap );
+                    continue;
+                }
                 $admin_role->add_cap( $cap );
             }
         }
@@ -145,7 +152,6 @@ class Roles {
                     Capabilities::CREATE_SALES           => true,
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
-                    Capabilities::VOID_TRANSACTION       => true,
                     Capabilities::MANAGE_SPECIAL_CUSTOMERS => true,
                     Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::VIEW_PURCHASE_PRICE    => true,
@@ -177,6 +183,12 @@ class Roles {
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
                     Capabilities::VIEW_INVENTORY         => true,
+                    // 0.17.61: kasir menerima uang penjualan marketing,
+                    // riwayat transaksi, administrasi + laba.
+                    Capabilities::ACCESS_DASHBOARD       => true,
+                    Capabilities::VIEW_PROFIT            => true,
+                    // 0.17.61: batalkan penjualan hanya Ramdan + kasir.
+                    Capabilities::VOID_TRANSACTION       => true,
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
                 ] ),
@@ -250,6 +262,15 @@ class Roles {
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
                     Capabilities::VIEW_SALES             => true,
+                    // 0.17.61: konsumen beli ke Marketing — ia membuat
+                    // penjualan sampai nota/invoice terbit (tanpa
+                    // terima uang: tanpa PROCESS_SALE/shift), dicetak
+                    // + dibayar di kasir. Daftar penjualan/PO hanya
+                    // punya sendiri (filter server-side).
+                    Capabilities::CREATE_SALES           => true,
+                    Capabilities::CREATE_INVOICE_RESMI   => true,
+                    Capabilities::CREATE_NOTA_NONRESMI   => true,
+                    Capabilities::CREATE_SALE_RETURN     => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::VIEW_PURCHASE_PRICE    => true,
