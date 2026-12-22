@@ -1179,3 +1179,10 @@ body.sb-app-page { margin: 0; background: #eef4fd; }
 	.sb-app .sb-appbar { padding: 14px; }
 	.sb-userbox { flex-wrap: wrap; }
 }
+
+/* ── 0.17.68 Label pipa Peta Alur di lapisan atas + POS selebar halaman lain ──
+   Label pipa kini lapisan SVG terpisah z-index 3 dengan pill solid di tengah
+   celah antar node (tidak tertutup kotak). POS layar-penuh sebelumnya
+   membentang selebar monitor; kini container 1280px margin sama seperti
+   halaman aplikasi lain. */
+#sb-pos-app { width: 100%; max-width: 1280px; margin-left: auto; margin-right: auto; }

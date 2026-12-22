@@ -200,6 +200,9 @@ class FlowMapFrontend {
 						<span class="sb-flow-port sb-flow-port-out" aria-hidden="true"></span>
 					</button>
 				<?php endforeach; ?>
+				<?php /* 0.17.68: lapisan label TERPISAH di atas node (z-index 3)
+				         dengan latar pill solid — label tidak lagi tertutup kotak. */ ?>
+				<svg class="sb-flowmap-labels" data-sb-flowmap-labels aria-hidden="true"></svg>
 			</div>
 			<script type="application/json" data-sb-flowmap-edges><?php echo wp_json_encode( $edges ); ?></script>
 			<div class="sb-flowmap-info" data-sb-flowmap-info aria-live="polite">
@@ -219,10 +222,13 @@ class FlowMapFrontend {
 				.sb-flowmap{color:#0f172a;max-width:100%}
 				.sb-flowmap-hint{color:#475569;font-size:14px;margin:0 0 14px}
 				.sb-flowmap-canvas{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,1fr);column-gap:72px;row-gap:48px;padding:32px;min-height:640px;background:#f8fafc radial-gradient(#cbd5e1 1.2px,transparent 1.2px);background-size:22px 22px;border:1px solid #dbeafe;border-radius:16px}
-				.sb-flowmap-pipes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+				.sb-flowmap-pipes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:0}
+				.sb-flowmap-labels{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:3}
 				.sb-flow-pipe{fill:none;stroke:#1256C4;stroke-width:2.5;stroke-dasharray:7 6;opacity:.5;animation:sb-flow-dash 1.2s linear infinite;transition:opacity .2s}
 				.sb-flow-dot{fill:#FFC400;stroke:#1256C4;stroke-width:1.5;transition:opacity .2s}
-				.sb-flow-pipe-label{font-size:13px;font-weight:700;fill:#0B3C8C;paint-order:stroke;stroke:#f8fafc;stroke-width:7px;stroke-linejoin:round;transition:opacity .2s}
+				.sb-flow-pipe-label{font-size:13px;font-weight:700;fill:#0B3C8C}
+				.sb-flow-pipe-label-bg{fill:#ffffff;stroke:#93c5fd;stroke-width:1.5}
+				.sb-flow-pipe-label-wrap{transition:opacity .2s}
 				@keyframes sb-flow-dash{to{stroke-dashoffset:-13}}
 				.sb-flow-node{position:relative;z-index:1;width:100%;height:100%;min-width:0;text-align:left;background:#fff;border:2px solid #1256C4;border-radius:14px;padding:18px 20px;cursor:pointer;box-shadow:0 4px 14px rgba(11,60,140,.12);transition:opacity .2s,box-shadow .2s,border-color .2s;font:inherit;align-self:stretch}
 				.sb-flow-node:hover,.sb-flow-node:focus-visible{box-shadow:0 6px 20px rgba(11,60,140,.25);outline:none}
@@ -232,7 +238,7 @@ class FlowMapFrontend {
 				.sb-flow-node-task::before{content:"• ";color:#1256C4;font-weight:700}
 				.sb-flow-port{position:absolute;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:#fff;border:3px solid #1256C4}
 				.sb-flow-port-in{left:-8px}.sb-flow-port-out{right:-8px;background:#FFC400}
-				.sb-flowmap.has-selection .sb-flow-pipe,.sb-flowmap.has-selection .sb-flow-dot,.sb-flowmap.has-selection .sb-flow-pipe-label,.sb-flowmap.has-selection .sb-flow-node,.sb-flowmap.has-selection .sb-flowmap-list li{opacity:.15}
+				.sb-flowmap.has-selection .sb-flow-pipe,.sb-flowmap.has-selection .sb-flow-dot,.sb-flowmap.has-selection .sb-flow-pipe-label-wrap,.sb-flowmap.has-selection .sb-flow-node,.sb-flowmap.has-selection .sb-flowmap-list li{opacity:.15}
 				.sb-flowmap.has-selection .is-related{opacity:1}
 				.sb-flowmap.has-selection .sb-flow-pipe.is-related{stroke-width:4}
 				.sb-flowmap-info{margin-top:16px;background:#eff6ff;border:1px solid #bfdbfe;border-left:5px solid #FFC400;border-radius:12px;padding:14px 16px;font-size:15px;line-height:1.55}
@@ -241,7 +247,7 @@ class FlowMapFrontend {
 				@media (max-width:1024px){.sb-flowmap-canvas{column-gap:44px;padding:22px}}
 				@media (max-width:860px){
 					.sb-flowmap-canvas{display:flex;flex-direction:column;gap:30px;padding:18px}
-					.sb-flowmap-pipes{display:none}
+					.sb-flowmap-pipes,.sb-flowmap-labels{display:none}
 					.sb-flow-node{height:auto}
 					.sb-flow-node::after{content:"↓";position:absolute;left:50%;bottom:-27px;transform:translateX(-50%);color:#1256C4;font-weight:800;font-size:18px}
 					.sb-flow-node:last-of-type::after{display:none}
@@ -256,6 +262,7 @@ class FlowMapFrontend {
 				root.dataset.sbFlowReady='1';
 				var canvas=root.querySelector('[data-sb-flowmap-canvas]');
 				var svg=root.querySelector('[data-sb-flowmap-pipes]');
+				var labelSvg=root.querySelector('[data-sb-flowmap-labels]');
 				var edges=[];
 				try{edges=JSON.parse(root.querySelector('[data-sb-flowmap-edges]').textContent||'[]');}catch(e){}
 				var NS='http://www.w3.org/2000/svg';
@@ -264,7 +271,9 @@ class FlowMapFrontend {
 					if(window.innerWidth<=860){return;}
 					var cr=canvas.getBoundingClientRect();
 					svg.setAttribute('viewBox','0 0 '+cr.width+' '+cr.height);
-					svg.querySelectorAll('.sb-flow-pipe,.sb-flow-dot,.sb-flow-pipe-label').forEach(function(el){el.remove();});
+					labelSvg.setAttribute('viewBox','0 0 '+cr.width+' '+cr.height);
+					svg.querySelectorAll('.sb-flow-pipe,.sb-flow-dot').forEach(function(el){el.remove();});
+					labelSvg.querySelectorAll('.sb-flow-pipe-label-wrap').forEach(function(el){el.remove();});
 					var active=root.querySelector('.sb-flow-node.is-active');
 					var activeKey=active?active.getAttribute('data-node'):null;
 					edges.forEach(function(edge,i){
@@ -292,16 +301,24 @@ class FlowMapFrontend {
 						var anim=document.createElementNS(NS,'animateMotion');
 						anim.setAttribute('dur',(3+(i%4))+'s');anim.setAttribute('repeatCount','indefinite');anim.setAttribute('path',d);
 						dot.appendChild(anim);svg.appendChild(dot);
+						/* 0.17.68: label di lapisan atas, tepat di tengah celah
+						   antar tepi node (bukan menempel kotak), latar pill solid. */
+						var lx=(x1+x2)/2, ly=(y1+y2)/2;
+						var wrap=document.createElementNS(NS,'g');
+						wrap.setAttribute('class','sb-flow-pipe-label-wrap'+(related?' is-related':''));
+						wrap.dataset.from=edge.from;wrap.dataset.to=edge.to;
+						var bg=document.createElementNS(NS,'rect');
+						bg.setAttribute('class','sb-flow-pipe-label-bg');bg.setAttribute('rx','10');
 						var label=document.createElementNS(NS,'text');
-						label.setAttribute('class','sb-flow-pipe-label'+(related?' is-related':''));
-						/* Geser label bergantian supaya tidak bertumpuk di tengah. */
-						var off=((i%3)-1)*22; var tt=0.5+((i%3)-1)*0.14; var lx=x1+(x2-x1)*tt, ly=y1+(y2-y1)*tt;
-						label.setAttribute('x',horiz?lx:lx+off);
-						label.setAttribute('y',(horiz?ly+off:ly)-6);
+						label.setAttribute('class','sb-flow-pipe-label');
+						label.setAttribute('x',lx);label.setAttribute('y',ly+4.5);
 						label.setAttribute('text-anchor','middle');
-						label.dataset.from=edge.from;label.dataset.to=edge.to;
 						label.textContent=edge.label;
-						svg.appendChild(label);
+						wrap.appendChild(bg);wrap.appendChild(label);
+						labelSvg.appendChild(wrap);
+						var tw=label.getComputedTextLength()+18;
+						bg.setAttribute('x',lx-tw/2);bg.setAttribute('y',ly-11);
+						bg.setAttribute('width',tw);bg.setAttribute('height','22');
 					});
 				}
 				draw();

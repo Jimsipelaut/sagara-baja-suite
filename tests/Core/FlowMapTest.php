@@ -116,6 +116,14 @@ class FlowMapTest {
 		foreach ( FlowMapFrontend::edges() as $edge ) {
 			assert( strlen( $edge['label'] ) <= 18, "Label pipa terlalu panjang: {$edge['label']}" );
 		}
+		// 0.17.68 label pipa di lapisan atas + POS selebar halaman lain.
+		assert( str_contains( $html, 'data-sb-flowmap-labels' ), 'Label pipa wajib lapisan SVG terpisah di atas node.' );
+		assert( str_contains( $html, 'z-index:3' ), 'Lapisan label pipa harus paling atas (z-index 3).' );
+		assert( str_contains( $html, 'sb-flow-pipe-label-bg' ), 'Label pipa wajib latar pill solid.' );
+		assert( str_contains( $html, 'var lx=(x1+x2)/2, ly=(y1+y2)/2' ), 'Label pipa harus di tengah celah antar node.' );
+		$pos = (string) file_get_contents( dirname( __DIR__, 2 ) . '/modules/sales/Frontend/PosFrontend.php' );
+		assert( str_contains( $pos, 'max-width:1280px;margin:0 auto' ), 'POS harus container 1280px margin sama halaman lain.' );
+		assert( str_contains( $css, '0.17.68 Label pipa' ), 'CSS 0.17.68 harus ada.' );
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_CASHIER ), 4 );
 		$denied = FlowMapFrontend::render_fragment( [] );
 		assert( str_contains( $denied, 'Akses Ditolak' ) && ! str_contains( $denied, 'sb-flow-node' ), 'Halaman Peta Alur menolak Kasir.' );
