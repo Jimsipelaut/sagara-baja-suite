@@ -13,6 +13,11 @@ final class Capabilities {
     public const ACCESS_DASHBOARD     = 'sb_access_dashboard';
     public const MANAGE_SETTINGS       = 'sb_manage_settings';
     public const VIEW_AUDIT_LOGS      = 'sb_view_audit_logs';
+    // 0.17.63: tombol Uji Otomatis (alur nyata data uji berlabel,
+    // dibersihkan otomatis) hanya Owner/Admin. Perlu nonaktifkan-
+    // aktifkan sekali sesudah update agar peran tersimpan menerima
+    // cap ini.
+    public const RUN_SELF_TEST        = 'sb_run_self_test';
 
     // Inventory & Gudang
     public const VIEW_INVENTORY       = 'sb_view_inventory';

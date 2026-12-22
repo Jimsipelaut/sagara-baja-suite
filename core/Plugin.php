@@ -6,6 +6,7 @@ use SagaraBaja\Core\Auth\UserRolesAdmin;
 use SagaraBaja\Core\Database\IdempotencyRegistry;
 use SagaraBaja\Core\Database\Migrator;
 use SagaraBaja\Core\Admin\AdminMenu;
+use SagaraBaja\Core\Admin\SelfTestAdmin;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Modules\Inventory\Admin\InventoryAdmin;
@@ -49,6 +50,8 @@ class Plugin {
         // Registrasi menu dan antarmuka admin
         if ( is_admin() ) {
             AdminMenu::register();
+            // 0.17.63: halaman Uji Otomatis (Owner/Admin saja).
+            SelfTestAdmin::register();
 
             // Penjaga versi skema (0.17.14, T10 audit logika): kode
             // lebih baru dari skema DB (migrasi tertunda karena plugin
@@ -114,6 +117,10 @@ class Plugin {
         // versi data + fragmen) dan halaman Pengaturan Toko front-end.
         \SagaraBaja\Core\Frontend\SyncEngine::register();
         \SagaraBaja\Core\Frontend\SettingsFrontend::register();
+
+        // 0.17.63: halaman depan Uji Otomatis (Owner/Admin; Admin
+        // terkunci dari wp-admin jadi permukaan utamanya di sini).
+        \SagaraBaja\Core\Frontend\SelfTestFrontend::register();
 
         // Retensi kunci idempotensi (RENDAH Batch C, 0.17.40):
         // pembersihan harian klaim selesai > 90 hari. Jadwal
@@ -211,6 +218,9 @@ class Plugin {
 
         // 8. Pastikan laman Pengaturan Toko front-end terpasang (Fase 3, idempoten)
         \SagaraBaja\Core\Frontend\SettingsFrontend::ensure_page();
+
+        // 9. Pastikan laman Uji Otomatis terpasang (0.17.63, idempoten)
+        \SagaraBaja\Core\Frontend\SelfTestFrontend::ensure_page();
 
         flush_rewrite_rules();
     }

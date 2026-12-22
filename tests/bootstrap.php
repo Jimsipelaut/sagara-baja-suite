@@ -433,7 +433,13 @@ if ( ! function_exists( 'add_shortcode' ) ) {
 if ( ! function_exists( 'apply_filters' ) ) {
     function apply_filters( $tag, $value = null, ...$args ) {
         if ( isset( $GLOBALS['_mock_filters'][ $tag ] ) && is_callable( $GLOBALS['_mock_filters'][ $tag ] ) ) {
-            return ( $GLOBALS['_mock_filters'][ $tag ] )( $value, ...$args );
+            $value = ( $GLOBALS['_mock_filters'][ $tag ] )( $value, ...$args );
+        }
+        // 0.17.63: callback yang didaftarkan lewat add_filter ikut
+        // diterapkan berantai seperti WordPress nyata (dipakai
+        // simulasi cap peran Uji Otomatis lewat user_has_cap).
+        foreach ( (array) ( $GLOBALS['_mock_filter_callbacks'][ $tag ] ?? [] ) as $cb ) {
+            $value = $cb( $value, ...$args );
         }
         return $value;
     }
@@ -441,7 +447,14 @@ if ( ! function_exists( 'apply_filters' ) ) {
 
 if ( ! function_exists( 'current_user_can' ) ) {
     function current_user_can( $cap ) {
-        return ! empty( $GLOBALS['_mock_caps'][ $cap ] );
+        $caps = $GLOBALS['_mock_caps'];
+        // 0.17.63: cermin WordPress — filter user_has_cap menerima
+        // seluruh cap user dan boleh menggantinya (simulasi peran
+        // Uji Otomatis). Tanpa filter terdaftar perilaku lama sama.
+        foreach ( (array) ( $GLOBALS['_mock_filter_callbacks']['user_has_cap'] ?? [] ) as $cb ) {
+            $caps = $cb( $caps, [ $cap ], [], (object) [ 'ID' => get_current_user_id() ] );
+        }
+        return ! empty( $caps[ $cap ] );
     }
 }
 

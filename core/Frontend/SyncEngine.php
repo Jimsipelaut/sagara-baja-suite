@@ -67,6 +67,7 @@ class SyncEngine {
 			'payroll'    => \SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend::class,
 			'accounting' => \SagaraBaja\Modules\Accounting\Frontend\ReportsFrontend::class,
 			'settings'   => \SagaraBaja\Core\Frontend\SettingsFrontend::class,
+			'selftest'   => \SagaraBaja\Core\Frontend\SelfTestFrontend::class,
 		];
 	}
 
@@ -144,6 +145,7 @@ class SyncEngine {
 			'payroll'    => [ 'sb_view_payroll' ],
 			'accounting' => [ 'sb_view_accounting', 'sb_view_financial_reports' ],
 			'settings'   => [ 'sb_manage_settings' ],
+			'selftest'   => [ 'sb_run_self_test' ],
 		];
 		return $map[ $module ] ?? [];
 	}

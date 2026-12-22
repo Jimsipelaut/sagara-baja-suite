@@ -9,7 +9,9 @@ use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
+use SagaraBaja\Core\Frontend\SelfTestFrontend;
 use SagaraBaja\Modules\Sales\Services\SalesTargetService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -305,6 +307,17 @@ class DashboardFrontend {
 				'caps'  => [ 'sb_manage_settings' ],
 				'url'   => PageManager::page_url( 'sb_settings_page_id', 'pengaturan' ),
 			],
+			[
+				// 0.17.63: Uji Otomatis hanya Owner/Admin
+				// (sb_run_self_test) — halaman depan /uji-otomatis/
+				// (Admin terkunci dari wp-admin).
+				'key'   => 'uji-otomatis',
+				'label' => 'Uji Otomatis',
+				'icon'  => '✅',
+				'desc'  => 'Sekali klik uji alur Marketing, kasir & Ramdan — data uji dibersihkan otomatis',
+				'caps'  => [ 'sb_run_self_test' ],
+				'url'   => SelfTestFrontend::page_url(),
+			],
 		];
 
 		// 0.17.61: label sederhana per peran.
@@ -484,7 +497,11 @@ class DashboardFrontend {
 		// 0.17.61: laba hanya kasir + Owner (sb_view_profit).
 		if ( current_user_can( 'sb_view_profit' ) ) {
 			try {
-				$report = new ReportService( $wpdb, new JournalService( $wpdb, new NumberingService( $wpdb ) ) );
+				// 0.17.63: ReportService butuh PeriodService —
+				// tanpa argumen ketiga kartu laba selalu gagal
+				// diam-diam di catch di bawah (temuan Uji Otomatis).
+				$journal = new JournalService( $wpdb, new NumberingService( $wpdb ) );
+				$report = new ReportService( $wpdb, $journal, new PeriodService( $wpdb, $journal ) );
 				$pl = $report->incomeStatement( date( 'Y-m-01' ), date( 'Y-m-d' ) );
 				$cards .= '<div class="sb-card">'
 					. '<div class="sb-card-label">Laba Kotor Bulan Ini</div>'
