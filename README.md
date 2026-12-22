@@ -2,6 +2,14 @@
 
 Sistem inventory, kasir (POS), dan invoice untuk **Sagara Baja** — toko material dan logistik bangunan di Setu, Bekasi. Dibangun sebagai plugin WordPress kustom dengan tabel database sendiri (prefix `wp_sb_*`), tanpa dependensi WooCommerce.
 
+> **Status (22 Des 2026): usulan 0.17.60 di branch `dev` (suite 950 tes lulus VM, exit 0; verifikasi Laragon menyusul), di atas 0.17.55. Nomor final ditentukan Jim karena develop sudah memakai 0.17.56–0.17.59.**
+> 0.17.60 (usulan): form Tambah Karyawan wp-admin bisa **membuat akun login sekalian**
+> (centang khusus Owner: username + email + centang peran Sagara, kata sandi acak
+> ditampilkan sekali sesudah simpan, tanpa email notifikasi, akun langsung tertaut,
+> rollback bila simpan karyawan gagal); penanda daftar karyawan jadi
+> **"Belum tertaut akun"** (wp-admin + frontend, karyawan aktif saja di wp-admin);
+> peringatan ringan sesudah simpan bila jabatan dan peran akun tertaut tidak selaras.
+> Tanpa migrasi/capability baru; belum di-push/dipasang.
 > **Status (21 Des 2026): versi 0.17.55 di branch `develop`, suite 943 tes lulus (exit 0).**
 > Staging terpasang 0.17.54, live 0.17.53 (21 Des 2026) — 0.17.55 belum dipasang (staging dulu, live sesudah persetujuan user).
 > 0.17.55: konfirmasi tombol Terbitkan draf jadi **dua langkah inline**

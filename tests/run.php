@@ -149,6 +149,8 @@ require_once __DIR__ . '/HR/EmployeeHistoryTest.php';
 require_once __DIR__ . '/HR/AuditSedangTema3Test.php';
 // 0.17.51: dropdown Akun Login karyawan + error form wp-admin
 require_once __DIR__ . '/HR/EmployeeLoginLinkTest.php';
+// 0.17.60: buat akun login sekalian + penanda/peringatan tertaut
+require_once __DIR__ . '/HR/EmployeeAccountProvisioningTest.php';
 
 // Sprint 5 Attendance Test Suites
 require_once __DIR__ . '/Attendance/AttendanceServiceTest.php';
@@ -281,6 +283,7 @@ $tests = [
     'EmployeeHistory'            => new \SagaraBaja\Tests\Hr\EmployeeHistoryTest(),
     'AuditSedangTema3'           => new \SagaraBaja\Tests\Hr\AuditSedangTema3Test(),
     'EmployeeLoginLink'          => new \SagaraBaja\Tests\Hr\EmployeeLoginLinkTest(),
+    'EmployeeAccountProvisioning' => new \SagaraBaja\Tests\Hr\EmployeeAccountProvisioningTest(),
     'OrgChart'                   => new \SagaraBaja\Tests\Hr\OrgChartTest(),
     'AttendanceService'    => new \SagaraBaja\Tests\Attendance\AttendanceServiceTest(),
     'BarcodeScan'          => new \SagaraBaja\Tests\Attendance\BarcodeScanTest(),

@@ -11,6 +11,7 @@ use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeHistoryRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Hr\Repositories\PositionRepository;
+use SagaraBaja\Modules\Hr\Services\EmployeeAccountProvisioning;
 use SagaraBaja\Modules\Hr\Services\OrgChart;
 use SagaraBaja\Modules\Hr\Seeders\EmployeeSeeder;
 
@@ -192,6 +193,63 @@ class HrAdmin {
 			self::redirect_employee_form_error( $id, 'Jabatan wajib dipilih dari daftar master Jabatan.', $data );
 		}
 
+		// 0.17.60: "Buat akun login sekalian" hanya untuk karyawan
+		// baru dan hanya Owner/administrator (pemberian peran hanya
+		// Owner) — dicek server-side, bukan hanya disembunyikan UI.
+		$create_account = $id === 0 && ! empty( $_POST['create_account'] );
+		$account_input  = [
+			'create_account'   => $create_account ? '1' : '',
+			'account_username' => isset( $_POST['account_username'] ) ? sanitize_text_field( wp_unslash( $_POST['account_username'] ) ) : '',
+			'account_email'    => isset( $_POST['account_email'] ) ? sanitize_email( wp_unslash( $_POST['account_email'] ) ) : '',
+			'account_roles'    => isset( $_POST['account_roles'] ) && is_array( $_POST['account_roles'] )
+				? array_map( 'sanitize_text_field', wp_unslash( $_POST['account_roles'] ) )
+				: [],
+		];
+		$form_values = array_merge( $data, $account_input );
+		$new_account = null;
+
+		if ( $create_account ) {
+			$actor       = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+			$actor_roles = $actor ? (array) ( $actor->roles ?? [] ) : [];
+			if ( ! EmployeeAccountProvisioning::can_provision( $actor_roles ) ) {
+				self::redirect_employee_form_error( $id, 'Hanya Owner yang boleh membuatkan akun login dan memberi peran dari form karyawan.', $form_values );
+			}
+			if ( $data['user_id'] > 0 ) {
+				self::redirect_employee_form_error( $id, 'Pilih salah satu: tautkan akun yang sudah ada, atau buat akun login baru — bukan keduanya.', $form_values );
+			}
+			// Validasi karyawan dulu (nama + NIK dobel) sebelum akun
+			// dibuat, agar kegagalan simpan tidak meninggalkan akun
+			// yatim. Repository tetap memvalidasi ulang saat create.
+			if ( trim( $data['name'] ) === '' ) {
+				self::redirect_employee_form_error( $id, 'Nama karyawan wajib diisi.', $form_values );
+			}
+			if ( $data['nik'] !== null && $repo->findByNik( $data['nik'] ) ) {
+				self::redirect_employee_form_error( $id, 'NIK sudah terdaftar untuk karyawan lain.', $form_values );
+			}
+			$account_error = EmployeeAccountProvisioning::validate_new_account(
+				$account_input['account_username'],
+				$account_input['account_email'],
+				$account_input['account_roles'],
+				Roles::assignable_role_keys(),
+				function_exists( 'username_exists' ) && (bool) username_exists( EmployeeAccountProvisioning::normalize_username( $account_input['account_username'] ) ),
+				function_exists( 'email_exists' ) && (bool) email_exists( $account_input['account_email'] )
+			);
+			if ( $account_error !== null ) {
+				self::redirect_employee_form_error( $id, $account_error, $form_values );
+			}
+			$created_account = EmployeeAccountProvisioning::create_account(
+				$account_input['account_username'],
+				$account_input['account_email'],
+				$data['name'],
+				$account_input['account_roles']
+			);
+			if ( is_string( $created_account ) ) {
+				self::redirect_employee_form_error( $id, $created_account, $form_values );
+			}
+			$new_account    = $created_account;
+			$data['user_id'] = $new_account['user_id'];
+		}
+
 		try {
 			if ( $id > 0 ) {
 				$existing = $repo->find( $id );
@@ -204,13 +262,77 @@ class HrAdmin {
 				$new_id  = $repo->create( $data );
 				$created = $repo->find( $new_id );
 				AuditLogger::log( 'create_employee', 'employee', (string) ( $created['employee_code'] ?? $new_id ), null, [ 'name' => $data['name'] ] );
+				if ( $new_account !== null ) {
+					// Audit tanpa kata sandi: cukup username + peran.
+					AuditLogger::log( 'create_employee_account', 'employee', (string) ( $created['employee_code'] ?? $new_id ), null, [
+						'username' => EmployeeAccountProvisioning::normalize_username( $account_input['account_username'] ),
+						'roles'    => array_values( $account_input['account_roles'] ),
+					] );
+				}
 			}
 		} catch ( \InvalidArgumentException $e ) {
-			self::redirect_employee_form_error( $id, $e->getMessage(), $data );
+			if ( $new_account !== null ) {
+				EmployeeAccountProvisioning::delete_account( $new_account['user_id'] );
+			}
+			self::redirect_employee_form_error( $id, $e->getMessage(), $form_values );
+		}
+
+		// Pemberitahuan sekali tampil di daftar karyawan: kata sandi
+		// akun baru (hanya untuk Owner pembuatnya, lewat transient
+		// per pengguna) dan/atau peringatan jabatan-peran.
+		$held_roles = $new_account !== null
+			? array_values( $account_input['account_roles'] )
+			: self::held_roles_of( $data['user_id'] );
+		$notice = [
+			'username' => $new_account !== null ? EmployeeAccountProvisioning::normalize_username( $account_input['account_username'] ) : '',
+			'password' => $new_account !== null ? $new_account['password'] : '',
+			'warning'  => $data['user_id'] > 0
+				? ( EmployeeAccountProvisioning::position_role_warning( $data['position'], $held_roles ) ?? '' )
+				: '',
+		];
+		if ( ( $notice['password'] !== '' || $notice['warning'] !== '' ) && function_exists( 'set_transient' ) ) {
+			set_transient( 'sb_emp_save_notice_' . get_current_user_id(), $notice, 300 );
 		}
 
 		wp_safe_redirect( add_query_arg( [ 'page' => 'sb-employees', 'saved' => '1' ], admin_url( 'admin.php' ) ) );
 		exit;
+	}
+
+	/**
+	 * Peran yang dipegang satu akun login, [] bila tidak ada.
+	 *
+	 * @return string[]
+	 */
+	private static function held_roles_of( int $user_id ): array {
+		if ( $user_id <= 0 || ! function_exists( 'get_user_by' ) ) {
+			return [];
+		}
+		$user = get_user_by( 'id', $user_id );
+		return $user ? array_values( (array) ( $user->roles ?? [] ) ) : [];
+	}
+
+	/**
+	 * Ambil (sekali pakai) pemberitahuan sesudah simpan karyawan
+	 * milik pengguna yang sedang login.
+	 *
+	 * @return array{username:string,password:string,warning:string}|null
+	 */
+	public static function take_employee_save_notice(): ?array {
+		if ( ! function_exists( 'get_transient' ) ) {
+			return null;
+		}
+		$stored = get_transient( 'sb_emp_save_notice_' . get_current_user_id() );
+		if ( ! is_array( $stored ) ) {
+			return null;
+		}
+		if ( function_exists( 'delete_transient' ) ) {
+			delete_transient( 'sb_emp_save_notice_' . get_current_user_id() );
+		}
+		return [
+			'username' => (string) ( $stored['username'] ?? '' ),
+			'password' => (string) ( $stored['password'] ?? '' ),
+			'warning'  => (string) ( $stored['warning'] ?? '' ),
+		];
 	}
 
 	public static function handle_deactivate_employee(): void {
@@ -707,6 +829,16 @@ class HrAdmin {
 			<?php endif; ?>
 			<?php if ( isset( $_GET['saved'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Data karyawan berhasil disimpan.', 'sagara-baja-suite' ); ?></p></div>
+				<?php $save_notice = self::take_employee_save_notice(); ?>
+				<?php if ( $save_notice !== null && $save_notice['password'] !== '' ) : ?>
+					<div class="notice notice-success"><p>
+						<?php echo esc_html( sprintf( __( 'Akun login baru dibuat dan langsung tertaut ke karyawan ini. Username: %s — Kata sandi awal: %s', 'sagara-baja-suite' ), $save_notice['username'], $save_notice['password'] ) ); ?><br>
+						<strong><?php esc_html_e( 'Catat kata sandi ini sekarang dan serahkan ke karyawan — kata sandi hanya ditampilkan sekali ini dan tidak dikirim lewat email. Minta karyawan menggantinya sesudah login pertama.', 'sagara-baja-suite' ); ?></strong>
+					</p></div>
+				<?php endif; ?>
+				<?php if ( $save_notice !== null && $save_notice['warning'] !== '' ) : ?>
+					<div class="notice notice-warning is-dismissible"><p><?php echo esc_html( $save_notice['warning'] ); ?></p></div>
+				<?php endif; ?>
 			<?php endif; ?>
 			<?php if ( isset( $_GET['deactivated'] ) ) : ?>
 				<div class="notice notice-success is-dismissible"><p><?php esc_html_e( 'Karyawan berhasil dinonaktifkan.', 'sagara-baja-suite' ); ?></p></div>
@@ -746,9 +878,11 @@ class HrAdmin {
 								<td>
 									<?php if ( (int) ( $emp['user_id'] ?? 0 ) > 0 ) : ?>
 										<?php echo esc_html( self::linked_account_label( $emp ) ); ?>
-									<?php else : ?>
-										<span style="color:#b91c1c;font-weight:600;"><?php esc_html_e( 'Belum ditautkan', 'sagara-baja-suite' ); ?></span><br>
+									<?php elseif ( EmployeeAccountProvisioning::needs_unlinked_badge( $emp ) ) : ?>
+										<span style="color:#b91c1c;font-weight:600;"><?php esc_html_e( 'Belum tertaut akun', 'sagara-baja-suite' ); ?></span><br>
 										<span style="color:#64748b;font-size:12px;"><?php esc_html_e( 'tidak bisa scan absensi', 'sagara-baja-suite' ); ?></span>
+									<?php else : ?>
+										<span style="color:#64748b;">—</span>
 									<?php endif; ?>
 								</td>
 								<td><?php echo (int) ( $emp['is_active'] ?? 1 ) === 1 ? esc_html__( 'Aktif', 'sagara-baja-suite' ) : esc_html__( 'Nonaktif', 'sagara-baja-suite' ); ?></td>
@@ -981,6 +1115,47 @@ class HrAdmin {
 							<p class="description"><?php esc_html_e( 'Akun ini dipakai karyawan untuk scan absensi dari HP di halaman /scan-absensi/. Satu akun hanya untuk satu karyawan.', 'sagara-baja-suite' ); ?></p>
 						</td>
 					</tr>
+					<?php
+					// 0.17.60: jalan pintas buat akun sekalian, hanya
+					// karyawan baru + Owner/administrator. Server
+					// memeriksa ulang; ini hanya tampilan.
+					$actor        = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+					$can_create   = ! $is_edit && EmployeeAccountProvisioning::can_provision( $actor ? (array) ( $actor->roles ?? [] ) : [] );
+					$create_checked = $val( 'create_account' ) === '1';
+					$checked_roles  = isset( $values['account_roles'] ) && is_array( $values['account_roles'] ) ? $values['account_roles'] : [];
+					?>
+					<?php if ( $can_create ) : ?>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Akun Login Baru', 'sagara-baja-suite' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" id="sb-emp-create-account" name="create_account" value="1" <?php checked( $create_checked ); ?>>
+								<strong><?php esc_html_e( 'Buat akun login sekalian', 'sagara-baja-suite' ); ?></strong>
+							</label>
+							<p class="description"><?php esc_html_e( 'Untuk karyawan yang belum punya akun: akun dibuatkan sistem, langsung tertaut ke karyawan ini, dan kata sandi awalnya ditampilkan sekali sesudah simpan untuk Anda serahkan. Kosongkan pilihan Akun Login di atas bila memakai opsi ini.', 'sagara-baja-suite' ); ?></p>
+							<div id="sb-emp-account-fields" style="margin-top:10px;<?php echo $create_checked ? '' : 'display:none;'; ?>">
+								<p>
+									<label for="sb-emp-account-username"><?php esc_html_e( 'Username', 'sagara-baja-suite' ); ?></label><br>
+									<input type="text" id="sb-emp-account-username" name="account_username" value="<?php echo esc_attr( $val( 'account_username' ) ); ?>" class="regular-text" autocomplete="off">
+								</p>
+								<p>
+									<label for="sb-emp-account-email"><?php esc_html_e( 'Email', 'sagara-baja-suite' ); ?></label><br>
+									<input type="email" id="sb-emp-account-email" name="account_email" value="<?php echo esc_attr( $val( 'account_email' ) ); ?>" class="regular-text" autocomplete="off">
+								</p>
+								<p style="margin-bottom:4px;"><?php esc_html_e( 'Peran Sagara (boleh lebih dari satu):', 'sagara-baja-suite' ); ?></p>
+								<?php foreach ( Roles::assignable_role_keys() as $role_key ) : ?>
+									<label style="display:inline-block;margin:0 14px 6px 0;">
+										<input type="checkbox" name="account_roles[]" value="<?php echo esc_attr( $role_key ); ?>" <?php checked( in_array( $role_key, $checked_roles, true ) ); ?>>
+										<?php echo esc_html( Roles::role_label( $role_key ) ); ?>
+									</label>
+								<?php endforeach; ?>
+							</div>
+							<script>
+							(function(){var c=document.getElementById('sb-emp-create-account'),f=document.getElementById('sb-emp-account-fields');if(c&&f){c.addEventListener('change',function(){f.style.display=c.checked?'':'none';});}})();
+							</script>
+						</td>
+					</tr>
+					<?php endif; ?>
 				</table>
 
 				<p class="submit">

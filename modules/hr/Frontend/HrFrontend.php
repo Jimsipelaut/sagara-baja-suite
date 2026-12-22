@@ -303,9 +303,9 @@ class HrFrontend {
 							<?php if ( ! empty( $emp['user_id'] ) ) : ?>
 								Tertaut
 							<?php elseif ( $can_manage ) : ?>
-								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'], 'tab' => 'data', 'section' => 'karyawan', 'month' => '', 's' => '' ] ); ?> style="color:#b91c1c;font-weight:600;">Belum tertaut — tautkan</a>
+								<a href="<?php echo esc_url( add_query_arg( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'] ], self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'employee', 'employee_id' => (int) $emp['id'], 'tab' => 'data', 'section' => 'karyawan', 'month' => '', 's' => '' ] ); ?> style="color:#b91c1c;font-weight:600;">Belum tertaut akun — tautkan</a>
 							<?php else : ?>
-								<span style="color:#b91c1c;">Belum tertaut</span>
+								<span style="color:#b91c1c;">Belum tertaut akun</span>
 							<?php endif; ?>
 						</td>
 						<td><?php echo esc_html( ! empty( $emp['is_active'] ) ? 'Aktif' : 'Nonaktif' ); ?></td>
