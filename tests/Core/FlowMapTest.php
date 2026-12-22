@@ -79,6 +79,18 @@ class FlowMapTest {
 			assert( str_contains( $html, $needle ), "Render Peta Alur harus berisi: {$needle}" );
 		}
 		assert( substr_count( $html, 'class="sb-flow-node"' ) === 8, 'Diagram harus merender 8 node.' );
+		// 0.17.65 kerapihan: node grid sejajar (bukan kanvas 1180px kepotong),
+		// pipa digambar JS dari posisi node nyata, label digeser anti-tumpuk.
+		assert( str_contains( $html, 'grid-template-columns:repeat(4' ), 'Node Peta Alur harus grid 4 kolom sejajar.' );
+		assert( ! str_contains( $html, '1180' ), 'Kanvas tetap 1180px yang kepotong harus hilang.' );
+		assert( str_contains( $html, 'getBoundingClientRect' ), 'Pipa harus digambar dari posisi node nyata.' );
+		foreach ( FlowMapFrontend::nodes() as $node ) {
+			assert( $node['col'] >= 1 && $node['col'] <= 4 && $node['row'] >= 1 && $node['row'] <= 3, 'Posisi grid node di luar 4x3.' );
+		}
+		$css = (string) file_get_contents( dirname( __DIR__, 2 ) . '/assets/css/sb-frontend.css' );
+		assert( str_contains( $css, '0.17.65 Kerapihan' ), 'CSS kerapihan 0.17.65 harus ada.' );
+		assert( str_contains( $css, '.sb-brand-logo { width: 34px' ), 'Logo header harus kecil 34px.' );
+		assert( str_contains( $css, 'clamp(16px, 4vw, 36px)' ), 'Margin container harus penuh aman tepi.' );
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_CASHIER ), 4 );
 		$denied = FlowMapFrontend::render_fragment( [] );
 		assert( str_contains( $denied, 'Akses Ditolak' ) && ! str_contains( $denied, 'sb-flow-node' ), 'Halaman Peta Alur menolak Kasir.' );

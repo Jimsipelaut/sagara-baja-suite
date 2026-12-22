@@ -147,7 +147,7 @@ class SettingsFrontend {
 				<span style="color:#64748b;font-size:12px;">Logo tampil di surat jalan, invoice/nota, slip gaji, kasir, Dashboard, dan Scan Absensi. Kosongkan untuk menyembunyikan logo.</span>
 			</label>
 			<?php if ( ! empty( $s['store_logo'] ) ) : ?>
-				<p style="margin:0;"><img src="<?php echo esc_url( (string) $s['store_logo'] ); ?>" alt="Logo toko" style="max-height:60px;max-width:180px;object-fit:contain;"></p>
+				<p style="margin:0;"><img src="<?php echo esc_url( (string) $s['store_logo'] ); ?>" alt="Logo toko" class="sb-dash-logo"></p>
 			<?php endif; ?>
 			<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;">
 				<label style="display:grid;gap:6px;font-size:14px;">Zona Waktu

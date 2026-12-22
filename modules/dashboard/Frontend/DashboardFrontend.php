@@ -555,7 +555,7 @@ class DashboardFrontend {
 		?>
 		<div class="sb-app sb-auth-card" style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
 			<?php if ( ! empty( $settings['store_logo'] ) ) : ?>
-				<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" style="max-height:64px;max-width:200px;object-fit:contain;margin-bottom:12px;">
+				<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" class="sb-dash-logo">
 			<?php else : ?>
 				<div style="font-size:40px;margin-bottom:12px;">🏗️</div>
 			<?php endif; ?>

@@ -2,7 +2,7 @@
 
 Terakhir diperbarui: 2026-12-22
 
-**Status terkini:** versi **0.17.64** di `develop` (suite **986 tes lulus, exit 0**).
+**Status terkini:** versi **0.17.65** di `develop` (suite **986 tes lulus, exit 0**). 0.17.65: **kerapihan tampilan** (keluhan pengguna 22 Des: berantakan, font tidak seragam, konten kepotong, logo kegedean) — Peta Alur node **grid 4×3 sejajar rapi** (kanvas tetap 1180px yang kepotong di container dihapus), pipa digambar JS dari posisi node nyata + label digeser bergantian anti-tumpuk, jarak konsisten, HP tumpuk vertikal; **font seragam** satu keluarga sistem di semua halaman aplikasi (judul 22/16, isi 15, tabel/tombol/label 14, kecil 13) menang atas gaya inline lama; **margin penuh** container max 1200px padding clamp 16–36px, tanpa overflow horizontal; **logo diperkecil** header 44→34px (HP 30px), kartu login maks 44px, dashboard/pengaturan maks 40px. Tanpa migrasi/capability baru.
 Staging terpasang 0.17.60, live 0.17.56; 0.17.61/0.17.62/0.17.63/0.17.64 belum dipasang —
 staging dulu (+ nonaktifkan-aktifkan sekali: Migration_039/040 + capability baru),
 live sesudah persetujuan user. 0.17.57: impor CSV produk
