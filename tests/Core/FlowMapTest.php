@@ -99,6 +99,20 @@ class FlowMapTest {
 		assert( in_array( 'uji-otomatis', \SagaraBaja\Core\Frontend\FrontendAssets::page_slugs(), true ), 'Slug uji-otomatis wajib memicu CSS aplikasi.' );
 		$post = (object) [ 'post_name' => 'peta-alur', 'post_content' => '[sb_flow_map]' ];
 		assert( \SagaraBaja\Core\Frontend\FrontendAssets::post_needs_assets( $post ), 'Halaman peta-alur wajib butuh aset aplikasi.' );
+		// 0.17.67 audit UI/UX: satu lebar penuh sama semua halaman,
+		// tidak ada container sempit/khusus yang memadatkan isi ke tengah.
+		assert( str_contains( $css, '0.17.67 Audit UI/UX' ), 'CSS audit UI/UX 0.17.67 harus ada.' );
+		assert( str_contains( $css, 'max-width: 1280px' ), 'Lebar container seragam 1280px.' );
+		foreach ( [ 'SalesFrontend', 'StockFrontend', 'PurchasingFrontend', 'HrFrontend', 'PayrollFrontend', 'ReportsFrontend', 'SettingsFrontend', 'ScanFrontend', 'FlowMapFrontend' ] as $cls ) {
+			$found = glob( dirname( __DIR__, 2 ) . '/{core,modules}/*/{Frontend,}/' . $cls . '.php', GLOB_BRACE );
+			foreach ( $found as $file ) {
+				$src = (string) file_get_contents( $file );
+				assert( ! str_contains( $src, 'max-width:1100px;margin' ), "{$cls} masih container inline 1100px." );
+				assert( ! str_contains( $src, 'sb-container-narrow' ), "{$cls} masih container sempit." );
+				assert( ! str_contains( $src, 'sb-container-wide' ), "{$cls} masih container khusus." );
+			}
+		}
+		assert( str_contains( $html, 'font-size:17px' ), 'Judul node Peta Alur harus besar terbaca.' );
 		foreach ( FlowMapFrontend::edges() as $edge ) {
 			assert( strlen( $edge['label'] ) <= 18, "Label pipa terlalu panjang: {$edge['label']}" );
 		}

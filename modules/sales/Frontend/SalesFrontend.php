@@ -263,7 +263,7 @@ class SalesFrontend {
 	}
 
 	private static function wrap( string $inner ): string {
-		return '<div class="sb-app sb-container" style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
+		return '<div class="sb-app sb-container">'
 			. '<p style="margin:0 0 14px;font-size:13px;"><a href="' . esc_url( \SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend::page_url() ) . '" style="color:#2563eb;text-decoration:none;">← Dashboard</a></p>'
 			. $inner . '</div>';
 	}

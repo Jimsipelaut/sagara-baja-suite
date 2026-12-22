@@ -152,7 +152,7 @@ class FlowMapFrontend {
 			return self::render_denied_view();
 		}
 		SyncEngine::enqueue();
-		return AppShell::page( 'peta-alur', 'flowmap', [], self::render_fragment( [] ), 'sb-app sb-container sb-container-wide' );
+		return AppShell::page( 'peta-alur', 'flowmap', [], self::render_fragment( [] ), 'sb-app sb-container' );
 	}
 
 	/**
@@ -218,17 +218,17 @@ class FlowMapFrontend {
 			<style>
 				.sb-flowmap{color:#0f172a;max-width:100%}
 				.sb-flowmap-hint{color:#475569;font-size:14px;margin:0 0 14px}
-				.sb-flowmap-canvas{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,1fr);column-gap:64px;row-gap:44px;padding:28px;background:#f8fafc radial-gradient(#cbd5e1 1.2px,transparent 1.2px);background-size:22px 22px;border:1px solid #dbeafe;border-radius:16px}
+				.sb-flowmap-canvas{position:relative;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,1fr);column-gap:72px;row-gap:48px;padding:32px;min-height:640px;background:#f8fafc radial-gradient(#cbd5e1 1.2px,transparent 1.2px);background-size:22px 22px;border:1px solid #dbeafe;border-radius:16px}
 				.sb-flowmap-pipes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 				.sb-flow-pipe{fill:none;stroke:#1256C4;stroke-width:2.5;stroke-dasharray:7 6;opacity:.5;animation:sb-flow-dash 1.2s linear infinite;transition:opacity .2s}
 				.sb-flow-dot{fill:#FFC400;stroke:#1256C4;stroke-width:1.5;transition:opacity .2s}
-				.sb-flow-pipe-label{font-size:11.5px;font-weight:600;fill:#0B3C8C;paint-order:stroke;stroke:#f8fafc;stroke-width:7px;stroke-linejoin:round;transition:opacity .2s}
+				.sb-flow-pipe-label{font-size:13px;font-weight:700;fill:#0B3C8C;paint-order:stroke;stroke:#f8fafc;stroke-width:7px;stroke-linejoin:round;transition:opacity .2s}
 				@keyframes sb-flow-dash{to{stroke-dashoffset:-13}}
-				.sb-flow-node{position:relative;z-index:1;width:100%;height:100%;min-width:0;text-align:left;background:#fff;border:2px solid #1256C4;border-radius:14px;padding:14px 16px;cursor:pointer;box-shadow:0 4px 14px rgba(11,60,140,.12);transition:opacity .2s,box-shadow .2s,border-color .2s;font:inherit;align-self:stretch}
+				.sb-flow-node{position:relative;z-index:1;width:100%;height:100%;min-width:0;text-align:left;background:#fff;border:2px solid #1256C4;border-radius:14px;padding:18px 20px;cursor:pointer;box-shadow:0 4px 14px rgba(11,60,140,.12);transition:opacity .2s,box-shadow .2s,border-color .2s;font:inherit;align-self:stretch}
 				.sb-flow-node:hover,.sb-flow-node:focus-visible{box-shadow:0 6px 20px rgba(11,60,140,.25);outline:none}
 				.sb-flow-node.is-active{border-color:#FFC400;box-shadow:0 0 0 3px #FFC400,0 8px 22px rgba(11,60,140,.3)}
-				.sb-flow-node-head{display:block;font-weight:700;color:#0B3C8C;font-size:15px;line-height:1.35;margin-bottom:7px}
-				.sb-flow-node-task{display:block;font-size:13px;color:#334155;line-height:1.5}
+				.sb-flow-node-head{display:block;font-weight:700;color:#0B3C8C;font-size:17px;line-height:1.35;margin-bottom:7px}
+				.sb-flow-node-task{display:block;font-size:14.5px;color:#334155;line-height:1.5}
 				.sb-flow-node-task::before{content:"• ";color:#1256C4;font-weight:700}
 				.sb-flow-port{position:absolute;top:50%;width:12px;height:12px;margin-top:-6px;border-radius:50%;background:#fff;border:3px solid #1256C4}
 				.sb-flow-port-in{left:-8px}.sb-flow-port-out{right:-8px;background:#FFC400}

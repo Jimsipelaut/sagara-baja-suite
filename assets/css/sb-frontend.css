@@ -1121,3 +1121,61 @@ a.sb-tile:hover {
    belum terdaftar di FrontendAssets sehingga CSS aplikasi + template
    kanvas tidak termuat. Container lebar khusus diagram. */
 .sb-app.sb-container-wide { max-width: 1400px; }
+
+/* ── 0.17.67 Audit UI/UX semua halaman ──
+   Temuan: lebar container tidak konsisten (inline 1100px di 7 halaman,
+   scan 680px, peta-alur 1400px khusus), kartu/form sempit dipadatkan
+   ke kiri-tengah (560-760px), font kecil 11-12px + tombol <44px di POS
+   & label bantuan, tabel bisa meluber, body tema menyisakan margin,
+   POS dua kolom tidak menumpuk di HP. Perbaikan: SATU lebar penuh
+   sama untuk semua halaman aplikasi, isi memakai lebar itu. */
+body.sb-app-page { margin: 0; background: #eef4fd; }
+.sb-canvas { width: 100%; max-width: none; margin: 0; padding: 0; }
+.sb-canvas > p { margin: 0; }
+.sb-app.sb-container, .sb-app.sb-container-wide, .sb-app.sb-container-narrow {
+	max-width: 1280px; width: 100%;
+	margin-left: auto; margin-right: auto;
+	padding: 24px clamp(16px, 3.5vw, 40px) 48px;
+}
+/* Kartu/form tidak lagi sempit menggantung: pakai lebar halaman */
+.sb-app .sb-card, .sb-app form.sb-card, .sb-app .sb-section { max-width: 100% !important; }
+.sb-app .sb-card { padding: 20px; margin-bottom: 16px; }
+.sb-app form .sb-card, .sb-app .sb-filterbar { width: 100%; }
+/* Font minimum terbaca di semua halaman (label bantuan lama 12px) */
+.sb-app [style*="font-size:11px"], .sb-app [style*="font-size:12px"] { font-size: 13px !important; }
+.sb-app .sb-badge { font-size: 12px; padding: 3px 9px; }
+/* Tombol & target sentuh seragam */
+.sb-app button, .sb-app .sb-btn, .sb-app input[type="submit"] { min-height: 44px; font-size: 14px; }
+.sb-app input, .sb-app select, .sb-app textarea { min-height: 44px; font-size: 15px; max-width: 100%; }
+.sb-app textarea { min-height: 88px; width: 100%; }
+/* Tabel: gulir horizontal rapi, tidak meluber/kepotong */
+.sb-app .sb-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 16px; }
+.sb-app table { min-width: 640px; }
+.sb-app .sb-table-wrap table { margin: 0; }
+.sb-app th { white-space: nowrap; }
+.sb-app td { vertical-align: top; overflow-wrap: anywhere; }
+/* Grid kartu/tile memakai lebar penuh, sejajar */
+.sb-app .sb-tile-grid { grid-template-columns: repeat(auto-fill, minmax(min(260px,100%),1fr)); }
+.sb-app .sb-summary-grid { grid-template-columns: repeat(auto-fill, minmax(min(240px,100%),1fr)); }
+.sb-app .sb-mainnav { row-gap: 8px; }
+.sb-app .sb-mainnav a { font-size: 14px; padding: 8px 14px; }
+.sb-app .sb-appbar { padding: 18px 22px 14px; }
+.sb-app .sb-pageintro { max-width: none; }
+/* POS: font/tombol terbaca, kolom menumpuk di layar kecil */
+#sb-pos-app button { min-height: 44px !important; font-size: 13.5px !important; }
+#sb-pos-app label, #sb-pos-app .cat-pill { font-size: 13px !important; }
+#sb-pos-app input, #sb-pos-app select { min-height: 44px; font-size: 14px !important; }
+@media (max-width: 900px) {
+	#sb-pos-app > div:nth-of-type(2) { flex-direction: column !important; overflow-y: auto !important; }
+	#sb-pos-app section { flex: none !important; width: 100%; border-right: none !important; }
+	#products-grid { grid-template-columns: repeat(auto-fill,minmax(min(160px,100%),1fr)) !important; padding: 14px !important; }
+}
+@media (max-width: 720px) {
+	.sb-app.sb-container { padding: 16px 14px 36px; }
+	.sb-app .sb-card { padding: 16px; }
+	.sb-app table { min-width: 560px; font-size: 13.5px; }
+	.sb-app .sb-filterbar > *, .sb-app .sb-actions > * { max-width: 100%; }
+	.sb-app input[type="search"], .sb-app input[type="text"] { min-width: 0 !important; }
+	.sb-app .sb-appbar { padding: 14px; }
+	.sb-userbox { flex-wrap: wrap; }
+}

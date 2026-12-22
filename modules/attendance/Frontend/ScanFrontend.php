@@ -319,7 +319,7 @@ class ScanFrontend {
 		// Kerangka aplikasi yang sama seperti halaman lain (Fase 3.1),
 		// dalam container sempit khas halaman kios scan. Alur scan tetap
 		// redirect admin-post — halaman ini memang tanpa fragmen AJAX.
-		return '<div class="sb-app sb-container sb-container-narrow">'
+		return '<div class="sb-app sb-container">'
 			. AppShell::bar( 'scan' )
 			. $inner . '</div>';
 	}
