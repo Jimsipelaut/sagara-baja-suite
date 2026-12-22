@@ -128,19 +128,19 @@ class FlowMapFrontend {
 	 */
 	public static function edges(): array {
 		return [
-			[ 'from' => 'konsumen', 'to' => 'marketing', 'label' => 'pesanan / beli barang' ],
-			[ 'from' => 'marketing', 'to' => 'kasir', 'label' => 'nota/invoice + surat jalan' ],
+			[ 'from' => 'konsumen', 'to' => 'marketing', 'label' => 'pesanan' ],
+			[ 'from' => 'marketing', 'to' => 'kasir', 'label' => 'nota + surat jalan' ],
 			[ 'from' => 'konsumen', 'to' => 'kasir', 'label' => 'uang lunas' ],
-			[ 'from' => 'marketing', 'to' => 'ramdan', 'label' => 'PO + kasbon minta approve' ],
+			[ 'from' => 'marketing', 'to' => 'ramdan', 'label' => 'minta approve' ],
 			[ 'from' => 'ramdan', 'to' => 'supplier', 'label' => 'PO disetujui' ],
 			[ 'from' => 'supplier', 'to' => 'stok', 'label' => 'barang datang' ],
-			[ 'from' => 'marketing', 'to' => 'stok', 'label' => 'penjualan & retur tukar' ],
-			[ 'from' => 'kasir', 'to' => 'jurnal', 'label' => 'uang masuk + laba' ],
-			[ 'from' => 'ramdan', 'to' => 'jurnal', 'label' => 'modal, bayar supplier, laporan' ],
-			[ 'from' => 'stok', 'to' => 'jurnal', 'label' => 'nilai stok & HPP' ],
-			[ 'from' => 'kasir', 'to' => 'ramdan', 'label' => 'absensi karyawan (scan QR)' ],
-			[ 'from' => 'marketing', 'to' => 'penggajian', 'label' => 'capaian lunas → bonus target' ],
-			[ 'from' => 'ramdan', 'to' => 'penggajian', 'label' => 'gaji + atur target/bonus' ],
+			[ 'from' => 'marketing', 'to' => 'stok', 'label' => 'jual & retur' ],
+			[ 'from' => 'kasir', 'to' => 'jurnal', 'label' => 'uang + laba' ],
+			[ 'from' => 'ramdan', 'to' => 'jurnal', 'label' => 'bayar supplier' ],
+			[ 'from' => 'stok', 'to' => 'jurnal', 'label' => 'stok & HPP' ],
+			[ 'from' => 'kasir', 'to' => 'ramdan', 'label' => 'absensi QR' ],
+			[ 'from' => 'marketing', 'to' => 'penggajian', 'label' => 'bonus target' ],
+			[ 'from' => 'ramdan', 'to' => 'penggajian', 'label' => 'gaji + target' ],
 		];
 	}
 
@@ -152,7 +152,7 @@ class FlowMapFrontend {
 			return self::render_denied_view();
 		}
 		SyncEngine::enqueue();
-		return AppShell::page( 'peta-alur', 'flowmap', [], self::render_fragment( [] ) );
+		return AppShell::page( 'peta-alur', 'flowmap', [], self::render_fragment( [] ), 'sb-app sb-container sb-container-wide' );
 	}
 
 	/**
@@ -222,7 +222,7 @@ class FlowMapFrontend {
 				.sb-flowmap-pipes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 				.sb-flow-pipe{fill:none;stroke:#1256C4;stroke-width:2.5;stroke-dasharray:7 6;opacity:.5;animation:sb-flow-dash 1.2s linear infinite;transition:opacity .2s}
 				.sb-flow-dot{fill:#FFC400;stroke:#1256C4;stroke-width:1.5;transition:opacity .2s}
-				.sb-flow-pipe-label{font-size:11.5px;font-weight:600;fill:#0B3C8C;paint-order:stroke;stroke:#f8fafc;stroke-width:5px;stroke-linejoin:round;transition:opacity .2s}
+				.sb-flow-pipe-label{font-size:11.5px;font-weight:600;fill:#0B3C8C;paint-order:stroke;stroke:#f8fafc;stroke-width:7px;stroke-linejoin:round;transition:opacity .2s}
 				@keyframes sb-flow-dash{to{stroke-dashoffset:-13}}
 				.sb-flow-node{position:relative;z-index:1;width:100%;height:100%;min-width:0;text-align:left;background:#fff;border:2px solid #1256C4;border-radius:14px;padding:14px 16px;cursor:pointer;box-shadow:0 4px 14px rgba(11,60,140,.12);transition:opacity .2s,box-shadow .2s,border-color .2s;font:inherit;align-self:stretch}
 				.sb-flow-node:hover,.sb-flow-node:focus-visible{box-shadow:0 6px 20px rgba(11,60,140,.25);outline:none}
@@ -295,9 +295,9 @@ class FlowMapFrontend {
 						var label=document.createElementNS(NS,'text');
 						label.setAttribute('class','sb-flow-pipe-label'+(related?' is-related':''));
 						/* Geser label bergantian supaya tidak bertumpuk di tengah. */
-						var off=((i%3)-1)*16;
-						label.setAttribute('x',horiz?mx:mx+off);
-						label.setAttribute('y',(horiz?my+off:my)-6);
+						var off=((i%3)-1)*22; var tt=0.5+((i%3)-1)*0.14; var lx=x1+(x2-x1)*tt, ly=y1+(y2-y1)*tt;
+						label.setAttribute('x',horiz?lx:lx+off);
+						label.setAttribute('y',(horiz?ly+off:ly)-6);
 						label.setAttribute('text-anchor','middle');
 						label.dataset.from=edge.from;label.dataset.to=edge.to;
 						label.textContent=edge.label;

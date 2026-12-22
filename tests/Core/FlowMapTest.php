@@ -75,7 +75,7 @@ class FlowMapTest {
 	private function test_render_diagram_and_denied(): void {
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_ADMIN ), 5 );
 		$html = FlowMapFrontend::render_fragment( [] );
-		foreach ( [ 'Peta Alur', 'Marketing (2 orang)', 'Kasir (1 orang)', 'Ramdan (Owner)', 'sb-flow-pipe', 'animateMotion', 'uang lunas', 'PO + kasbon minta approve', 'capaian lunas' ] as $needle ) {
+		foreach ( [ 'Peta Alur', 'Marketing (2 orang)', 'Kasir (1 orang)', 'Ramdan (Owner)', 'sb-flow-pipe', 'animateMotion', 'uang lunas', 'minta approve', 'bonus target' ] as $needle ) {
 			assert( str_contains( $html, $needle ), "Render Peta Alur harus berisi: {$needle}" );
 		}
 		assert( substr_count( $html, 'class="sb-flow-node"' ) === 8, 'Diagram harus merender 8 node.' );
@@ -91,6 +91,17 @@ class FlowMapTest {
 		assert( str_contains( $css, '0.17.65 Kerapihan' ), 'CSS kerapihan 0.17.65 harus ada.' );
 		assert( str_contains( $css, '.sb-brand-logo { width: 34px' ), 'Logo header harus kecil 34px.' );
 		assert( str_contains( $css, 'clamp(16px, 4vw, 36px)' ), 'Margin container harus penuh aman tepi.' );
+		// 0.17.66 akar logo raksasa/menu polos: slug + shortcode Peta Alur
+		// (dan Uji Otomatis) wajib terdaftar agar CSS aplikasi + kanvas termuat.
+		assert( in_array( 'sb_flow_map', \SagaraBaja\Core\Frontend\FrontendAssets::shortcodes(), true ), 'sb_flow_map wajib memicu CSS aplikasi.' );
+		assert( in_array( 'peta-alur', \SagaraBaja\Core\Frontend\FrontendAssets::page_slugs(), true ), 'Slug peta-alur wajib memicu CSS aplikasi.' );
+		assert( in_array( 'sb_self_test', \SagaraBaja\Core\Frontend\FrontendAssets::shortcodes(), true ), 'sb_self_test wajib memicu CSS aplikasi.' );
+		assert( in_array( 'uji-otomatis', \SagaraBaja\Core\Frontend\FrontendAssets::page_slugs(), true ), 'Slug uji-otomatis wajib memicu CSS aplikasi.' );
+		$post = (object) [ 'post_name' => 'peta-alur', 'post_content' => '[sb_flow_map]' ];
+		assert( \SagaraBaja\Core\Frontend\FrontendAssets::post_needs_assets( $post ), 'Halaman peta-alur wajib butuh aset aplikasi.' );
+		foreach ( FlowMapFrontend::edges() as $edge ) {
+			assert( strlen( $edge['label'] ) <= 18, "Label pipa terlalu panjang: {$edge['label']}" );
+		}
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_CASHIER ), 4 );
 		$denied = FlowMapFrontend::render_fragment( [] );
 		assert( str_contains( $denied, 'Akses Ditolak' ) && ! str_contains( $denied, 'sb-flow-node' ), 'Halaman Peta Alur menolak Kasir.' );

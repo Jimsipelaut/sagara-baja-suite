@@ -1115,3 +1115,9 @@ a.sb-tile:hover {
 	.sb-brand-logo { width: 30px !important; height: 30px !important; }
 	.sb-brand-name { font-size: 16px; }
 }
+
+/* ── 0.17.66 Peta Alur memakai shell aplikasi penuh ──
+   Akar logo raksasa/menu polos: slug peta-alur + shortcode sb_flow_map
+   belum terdaftar di FrontendAssets sehingga CSS aplikasi + template
+   kanvas tidak termuat. Container lebar khusus diagram. */
+.sb-app.sb-container-wide { max-width: 1400px; }
