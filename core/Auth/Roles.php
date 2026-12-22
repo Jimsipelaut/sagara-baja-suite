@@ -40,7 +40,10 @@ class Roles {
                 // 0.17.61: harga modal hanya Ramdan (Owner) dan
                 // retur hanya Marketing/Owner — administrator WP
                 // bawaan tidak ikut menerima dua cap ini.
-                if ( in_array( $cap, [ Capabilities::MANAGE_COST_PRICE, Capabilities::CREATE_SALE_RETURN ], true ) ) {
+                // 0.17.62: target/bonus Marketing + penggajian
+                // hanya Ramdan — administrator WP tidak menerima
+                // cap target dan cap penggajian.
+                if ( in_array( $cap, [ Capabilities::MANAGE_COST_PRICE, Capabilities::CREATE_SALE_RETURN, Capabilities::MANAGE_SALES_TARGET, Capabilities::VIEW_PAYROLL, Capabilities::PROCESS_PAYROLL, Capabilities::LOCK_PAYROLL ], true ) ) {
                     $admin_role->remove_cap( $cap );
                     continue;
                 }
@@ -189,6 +192,14 @@ class Roles {
                     Capabilities::VIEW_PROFIT            => true,
                     // 0.17.61: batalkan penjualan hanya Ramdan + kasir.
                     Capabilities::VOID_TRANSACTION       => true,
+                    // 0.17.62: kasir men-scan QR absensi karyawan.
+                    Capabilities::SCAN_EMPLOYEE_QR       => true,
+                    // 0.17.62: Ramdan tidak di tempat — kasir boleh
+                    // approve SEMENTARA PO + kasbon (teraudit
+                    // "approve sementara kasir"); Ramdan approve utama.
+                    Capabilities::APPROVE_PO             => true,
+                    Capabilities::APPROVE_KASBON         => true,
+                    Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
                 ] ),
@@ -229,9 +240,8 @@ class Roles {
                     // 0.17.17 (T11): Keuangan membayar hutang supplier —
                     // tanpa cap PO dan tanpa cap terima barang.
                     Capabilities::PAY_SUPPLIER           => true,
-                    Capabilities::VIEW_PAYROLL           => true,
-                    Capabilities::PROCESS_PAYROLL        => true,
-                    Capabilities::LOCK_PAYROLL           => true,
+                    // 0.17.62: penggajian hanya Ramdan (Owner) —
+                    // Keuangan tidak lagi memegang cap penggajian.
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
                 ] ),

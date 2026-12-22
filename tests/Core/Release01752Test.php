@@ -53,7 +53,7 @@ class Release01752Test {
 
 		$kasir = $this->tileKeysForRole( Roles::ROLE_CASHIER );
 		assert( in_array( 'pos', $kasir, true ) && in_array( 'katalog', $kasir, true ), 'Kasir harus punya jalan pintas POS + Katalog Produk. Dapat: ' . implode( ',', $kasir ) );
-		assert( ! in_array( 'opname', $kasir, true ) && ! in_array( 'pembelian', $kasir, true ) && ! in_array( 'pengaturan', $kasir, true ), 'Kasir tidak boleh punya tile Opname/Pembelian/Pengaturan.' );
+		assert( ! in_array( 'opname', $kasir, true ) && ! in_array( 'pengaturan', $kasir, true ), 'Kasir tidak boleh punya tile Opname/Pengaturan. (Pembelian ada sejak 0.17.62 untuk approve PO sementara.)' );
 
 		$marketing = $this->tileKeysForRole( Roles::ROLE_MARKETING );
 		assert( in_array( 'penjualan', $marketing, true ) && in_array( 'pembelian', $marketing, true ) && in_array( 'katalog', $marketing, true ), 'Marketing harus punya jalan pintas Penjualan + Pembelian + Katalog. Dapat: ' . implode( ',', $marketing ) );

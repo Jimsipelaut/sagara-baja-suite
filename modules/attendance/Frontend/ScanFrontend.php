@@ -86,8 +86,9 @@ class ScanFrontend {
 		}
 
 		// Alur utama 0.17.53: Owner/Admin men-scan QR karyawan.
+		// 0.17.62: kasir yang men-scan (sb_scan_employee_qr).
 		$mode = isset( $_GET['mode'] ) ? sanitize_text_field( wp_unslash( $_GET['mode'] ) ) : '';
-		if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) && $mode !== 'self' ) {
+		if ( self::can_scan_others() && $mode !== 'self' ) {
 			return self::render_admin_scan_view();
 		}
 
@@ -100,6 +101,12 @@ class ScanFrontend {
 		}
 
 		return self::render_scan_view( $employee );
+	}
+
+	/** Boleh men-scan QR karyawan lain: kasir, Ramdan/Owner, pengelola karyawan. */
+	public static function can_scan_others(): bool {
+		return current_user_can( Capabilities::SCAN_EMPLOYEE_QR )
+			|| current_user_can( Capabilities::MANAGE_EMPLOYEES );
 	}
 
 	private static function render_scan_view( array $employee ): string {
@@ -257,7 +264,7 @@ class ScanFrontend {
 		?>
 		<div class="sb-card" style="max-width:360px;text-align:center;margin-top:16px;">
 			<h3 style="margin:0 0 4px;font-size:16px;">QR Absensi</h3>
-			<p style="margin:0 0 12px;color:#475569;font-size:14px;"><?php echo esc_html( $employee['name'] . ' (' . $employee['employee_code'] . ')' ); ?><br>Tunjukkan QR ini ke admin untuk absen masuk/pulang.</p>
+			<p style="margin:0 0 12px;color:#475569;font-size:14px;"><?php echo esc_html( $employee['name'] . ' (' . $employee['employee_code'] . ')' ); ?><br>Tunjukkan QR ini ke kasir untuk absen masuk/pulang.</p>
 			<div id="<?php echo esc_attr( $uid ); ?>" style="display:flex;justify-content:center;"></div>
 			<p style="margin:10px 0;font-family:monospace;font-size:13px;"><?php echo esc_html( $code ); ?></p>
 			<p style="margin:0;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">

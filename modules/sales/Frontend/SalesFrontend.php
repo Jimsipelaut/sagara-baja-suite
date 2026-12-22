@@ -857,18 +857,9 @@ class SalesFrontend {
 				throw new \RuntimeException( 'Pembayaran di kasir harus lunas: bayar tepat sisa tagihan Rp ' . number_format( $sisa, 0, ',', '.' ) . ' (tidak bisa sebagian).' );
 			}
 		}
-		// 0.17.61: kasir terima uang tunai wajib shift terbuka
-		// (Owner dikecualikan); transfer/QRIS/kasbon tidak masuk laci.
-		$method = sanitize_text_field( $post['method'] ?? 'tunai' );
-		if ( $method === 'tunai' && ! current_user_can( Capabilities::EDIT_POS_PRICE ) && ! current_user_can( 'manage_options' ) ) {
-			$sale = self::sales()->find( (int) ( $post['sale_id'] ?? 0 ) );
-			global $wpdb;
-			$shift = ( new \SagaraBaja\Modules\Sales\Services\ShiftService( $wpdb ) )
-				->getOpenShift( get_current_user_id(), (int) ( $sale['warehouse_id'] ?? 0 ) );
-			if ( $shift === null ) {
-				throw new \RuntimeException( 'Buka shift kasir dulu sebelum menerima uang tunai.' );
-			}
-		}
+		// 0.17.62: kasir LANGSUNG terima uang tanpa buka/tutup
+		// shift — fitur shift tetap ada tapi tidak menghalangi
+		// terima uang kasir (keputusan user 22 Des 2026).
 		self::sales()->addPayment( (int) ( $post['sale_id'] ?? 0 ), [
 			'amount'          => MoneyFormat::parse_post_money( $post['amount'] ?? 0 ),
 			'method'          => sanitize_text_field( $post['method'] ?? 'tunai' ),
@@ -918,7 +909,7 @@ class SalesFrontend {
 		self::sales()->publish( $sale_id, [
 			'require_shift' => true,
 			'actor_user_id' => get_current_user_id(),
-			'shift_exempt'  => current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' ),
+			'shift_exempt'  => true, // 0.17.62: shift tidak menghalangi kasir
 		] );
 		AuditLogger::log( 'sale_publish', 'sb_sales', (string) $sale_id, null, [] );
 		return [ 'message' => 'Penjualan berhasil diterbitkan.' ];
@@ -935,13 +926,19 @@ class SalesFrontend {
 	 */
 	public static function processKasbonApprove( array $post ): array {
 		if ( ! current_user_can( Capabilities::APPROVE_KASBON ) && ! current_user_can( 'manage_options' ) ) {
-			throw new \RuntimeException( 'Hanya Ramdan (Owner) yang bisa menyetujui kasbon.' );
+			throw new \RuntimeException( 'Hanya Ramdan (Owner) atau kasir (approve sementara) yang bisa menyetujui kasbon.' );
 		}
 		$sale_id = (int) ( $post['sale_id'] ?? 0 );
 		$sale = self::sales()->find( $sale_id );
 		if ( ! $sale || ( $sale['kasbon_approval_status'] ?? '' ) !== 'menunggu_ramdan' || $sale['status'] !== 'draft' ) {
 			throw new \RuntimeException( 'Penjualan kasbon yang menunggu persetujuan tidak ditemukan.' );
 		}
+		// Pembuat penjualan tidak boleh approve kasbon sendiri.
+		if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) && (int) ( $sale['created_by'] ?? 0 ) > 0 && (int) $sale['created_by'] === get_current_user_id() ) {
+			throw new \RuntimeException( 'Pembuat penjualan tidak boleh menyetujui kasbon buatannya sendiri.' );
+		}
+		// 0.17.62: approve kasir = sementara, tercatat audit.
+		$temporary = ! current_user_can( Capabilities::MANAGE_SETTINGS ) && ! current_user_can( 'manage_options' );
 		self::sales()->publish( $sale_id, [
 			'auto_delivery_note' => true,
 			'actor_user_id'      => get_current_user_id(),
@@ -956,12 +953,12 @@ class SalesFrontend {
 		if ( $total > 0 ) {
 			self::sales()->addPayment( $sale_id, [
 				'method' => 'kasbon', 'amount' => $total,
-				'notes' => 'Kasbon disetujui Ramdan (Owner)',
+				'notes' => $temporary ? 'Kasbon disetujui sementara oleh kasir (Ramdan tidak di tempat)' : 'Kasbon disetujui Ramdan (Owner)',
 				'created_by' => get_current_user_id(),
 			] );
 		}
-		AuditLogger::log( 'kasbon_approve', 'sb_sales', (string) $sale_id, null, [] );
-		return [ 'message' => 'Kasbon disetujui dan penjualan diterbitkan.' ];
+		AuditLogger::log( $temporary ? 'kasbon_approve_sementara_kasir' : 'kasbon_approve', 'sb_sales', (string) $sale_id, null, [ 'temporary_by_kasir' => $temporary ] );
+		return [ 'message' => $temporary ? 'Kasbon disetujui sementara oleh kasir dan penjualan diterbitkan.' : 'Kasbon disetujui dan penjualan diterbitkan.' ];
 	}
 
 	/**
@@ -1188,7 +1185,7 @@ class SalesFrontend {
 	}
 
 	public static function handleKasbonApprove(): void {
-		if ( ! current_user_can( Capabilities::APPROVE_KASBON ) && ! current_user_can( 'manage_options' ) ) wp_die( 'Akses ditolak. Hanya Ramdan (Owner) yang bisa menyetujui kasbon.' );
+		if ( ! current_user_can( Capabilities::APPROVE_KASBON ) && ! current_user_can( 'manage_options' ) ) wp_die( 'Akses ditolak. Hanya Ramdan (Owner) atau kasir (approve sementara) yang bisa menyetujui kasbon.' );
 		check_admin_referer( 'sb_kasbon_approve' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {

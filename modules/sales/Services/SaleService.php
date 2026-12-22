@@ -10,6 +10,7 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
@@ -545,6 +546,12 @@ class SaleService {
 			// pembayaran apa pun yang ikut terkirim diabaikan server.
 			$marketing_checkout = ! empty( $data['marketing_checkout'] );
 			$marketing_kasbon   = $marketing_checkout && ( $payment['method'] ?? '' ) === 'kasbon';
+			// 0.17.62: kasbon tidak dianjurkan — selama Ramdan belum
+			// mengaktifkannya di Pengaturan, checkout kasbon
+			// Marketing ditolak server (tombolnya juga disembunyikan).
+			if ( $marketing_kasbon && ! SettingsRepository::kasbonEnabled() ) {
+				throw new \InvalidArgumentException( 'Kasbon/tempo tidak diaktifkan. Penjualan harus dibayar lunas di kasir — minta Ramdan mengaktifkan kasbon di Pengaturan bila memang perlu.' );
+			}
 			if ( $marketing_checkout ) {
 				// Lantai modal dicek sebelum dokumen dibuat.
 				$special = $this->specialDiscountFor( (int) ( $data['customer_id'] ?? 0 ), (int) array_sum( array_map(

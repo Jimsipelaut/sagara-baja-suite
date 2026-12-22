@@ -2,9 +2,9 @@
 
 Terakhir diperbarui: 2026-12-22
 
-**Status terkini:** versi **0.17.61** di `develop` (suite **973 tes lulus, exit 0**).
-Staging terpasang 0.17.60, live 0.17.56; 0.17.61 belum dipasang —
-staging dulu (+ nonaktifkan-aktifkan sekali: Migration_039 + capability baru),
+**Status terkini:** versi **0.17.62** di `develop` (suite **979 tes lulus, exit 0**).
+Staging terpasang 0.17.60, live 0.17.56; 0.17.61/0.17.62 belum dipasang —
+staging dulu (+ nonaktifkan-aktifkan sekali: Migration_039/040 + capability baru),
 live sesudah persetujuan user. 0.17.57: impor CSV produk
 mendukung kolom thickness_mm opsional (normalisasi '1,5 mm' → 1.5, kosong NULL,
 non-angka/negatif error per baris) untuk persiapan impor stok aktual. 0.17.56: warna ketebalan 1,5 mm =
@@ -298,6 +298,10 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 | Draft PO bersamaan deadlock — **DIPERBAIKI 14 Des 2026 (0.17.22)** | Dua user menyimpan draft PO pada detik yang sama (kunci idempotensi berbeda): hanya 1 yang berhasil, sisanya kena "Gagal mencatat kunci idempotensi" dan harus mengulang; data tidak rusak (tidak ada PO dobel/jurnal/stok salah). Temuan uji multi-user 13 Des 2026 (4 user, 108 request/46 detik, 104 berhasil, integritas sempurna) | Akar masalah terbukti gap/next-key lock dari `SELECT ... FOR UPDATE` pendahuluan di `IdempotencyRegistry::claim`; klaim kini upsert atomik bersentinel `result_id` (NULL klaim baru, 0 belum selesai ditolak, > 0 replay). Bukti MariaDB 4 proses: pola lama 20/20 hanya 1/4 sukses, pola baru 20/20 4/4 sukses kunci berbeda maupun sama; 6 tes regresi baru, suite VM 825 lulus exit 0. Berlaku juga untuk penerimaan barang, transfer stok, penyesuaian stok, dan biaya operasional. Sisa verifikasi: tes Laragon 825 + cek manual draft PO bersamaan oleh user. Risiko ini ditutup |
 
 ## 6. Changelog
+
+### 0.17.62-target-kasbon-scan-kasir (2026-12-22)
+
+Jawaban terakhir user 22 Des 2026: (1) retur tukar boleh **beda barang asal nilai sama** (tes 2 Hollow 100rb → 1 Pipa 100rb, stok dua arah, uang tidak kembali). (2) **Kasbon tidak dianjurkan**: `sb_kasbon_enabled` bawaan 0 — tombol Kasbon/Tempo disembunyikan dari Marketing di POS dan checkout kasbon Marketing ditolak server; hanya Ramdan (`sb_manage_settings`, form Pengaturan) yang mengaktifkan, sesudah aktif kasbon tetap menunggu approve Ramdan/kasir-sementara. (3) Marketing **tidak dapat komisi, gaji + target**: Migration_040 `sb_sales_targets` (user Marketing + periode YYYY-MM unik, target_amount, bonus_percent) + `sb_payroll_items.bonus_amount`; `SalesTargetService` capaian = grand_total penjualan **lunas saja** milik Marketing itu pada bulan sale_date, bonus = **persen dari kelebihan** capaian di atas target (diatur Ramdan di form dashboard `sb_manage_sales_target`, Marketing hanya progres sendiri, Ramdan semua Marketing); bonus masuk bruto item gaji periode sama (karyawan tertaut akun Marketing via user_id) + baris slip "Bonus Target Penjualan", snapshot saat proses gaji. (4) **Kasir scan QR absensi** (`sb_scan_employee_qr`) semua karyawan termasuk Marketing + kasir sendiri; Ramdan/pengelola karyawan tetap bisa; tile kasir "Scan QR Karyawan". (5) Kasir **langsung terima uang tanpa buka/tutup shift**: POS kasir tanpa shift langsung masuk (shift sintetis gudang pertama), checkout tanpa shift_id tidak kena gerbang shift, terima uang tunai di Penjualan tanpa shift, terbit draf kasir bebas shift — fitur shift tidak dihapus dan tetap jalan bila dibuka. (6) Ramdan tidak di tempat: kasir memegang `sb_approve_po` + `sb_approve_kasbon` + `sb_view_purchasing` untuk **approve sementara** PO/kasbon, tercatat audit `po_approve_sementara_kasir`/`kasbon_approve_sementara_kasir` + catatan dokumen; Ramdan approve utama; pembuat/pengedit terakhir PO dan pembuat penjualan kasbon tetap tidak bisa approve sendiri (Marketing tetap tanpa cap approve). (7) **Penggajian hanya Ramdan**: cap view/process/lock payroll dicabut dari Keuangan dan tidak diberikan ke administrator WP (seperti modal/target). Capability baru `sb_manage_sales_target`, `sb_scan_employee_qr` (total 44). Suite 979 lulus exit 0 (6 tes baru TargetKasbonScanPayrollTest + penyesuaian tes lama). **Migration_040 + capability baru — nonaktifkan-aktifkan sekali sesudah update.** Belum dipasang staging/live.
 
 ### 0.17.61-alur-marketing-kasir-ramdan (2026-12-22)
 

@@ -379,7 +379,8 @@ class AttendanceAdmin {
 	 * mengambil user login) + karyawan + aksi masuk/pulang.
 	 */
 	public static function handle_admin_qr_scan(): void {
-		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+		// 0.17.62: kasir men-scan QR karyawan; Ramdan/pengelola tetap bisa.
+		if ( ! current_user_can( Capabilities::SCAN_EMPLOYEE_QR ) && ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
 		}
 		check_admin_referer( 'sb_admin_qr_scan_action', 'sb_admin_qr_scan_nonce' );

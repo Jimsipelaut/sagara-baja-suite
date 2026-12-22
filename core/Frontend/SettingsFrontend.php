@@ -201,6 +201,16 @@ class SettingsFrontend {
 					<span style="color:#64748b;font-size:12px;">Modal uang di laci yang sama tiap buka shift, mis. Rp 2.000.000. Form Buka Shift akan menampilkan modal tetap ini dan totalnya terisi otomatis — kasir tinggal menghitung total isi laci dan mencocokkannya. Isi Rp 0 bila modal tidak ditetapkan (kasir mengisi sendiri).</span>
 				</label>
 			</fieldset>
+			<fieldset style="border:1px solid #e2e8f0;border-radius:8px;padding:14px;display:grid;gap:12px;">
+				<legend style="font-size:14px;font-weight:600;padding:0 6px;">Kasbon / Tempo</legend>
+				<label style="display:grid;gap:6px;font-size:14px;">Pilihan Kasbon untuk Marketing
+					<select name="sb_kasbon_enabled" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
+						<option value="0" <?php selected( (int) ( $s['sb_kasbon_enabled'] ?? 0 ), 0 ); ?>>Tidak — kasbon disembunyikan (dianjurkan)</option>
+						<option value="1" <?php selected( (int) ( $s['sb_kasbon_enabled'] ?? 0 ), 1 ); ?>>Ya — Marketing boleh ajukan kasbon, tetap menunggu persetujuan Ramdan</option>
+					</select>
+					<span style="color:#64748b;font-size:12px;">Bawaan tidak aktif: penjualan Marketing harus dibayar lunas di kasir. Hanya Ramdan yang mengubah ini.</span>
+				</label>
+			</fieldset>
 			<p style="margin:4px 0 0;"><button type="submit" class="sb-btn sb-btn-primary">Simpan Pengaturan</button></p>
 		</form>
 		<?php

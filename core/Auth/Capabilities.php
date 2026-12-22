@@ -66,6 +66,10 @@ final class Capabilities {
     // 0.17.61: harga modal/HPP master barang hanya Ramdan (Owner)
     // yang isi/ubah — Admin pun tidak. Tanpa bypass manage_options.
     public const MANAGE_COST_PRICE    = 'sb_manage_cost_price';
+    // 0.17.62 (keputusan user 22 Des 2026): target penjualan +
+    // bonus Marketing hanya Ramdan (Owner) yang atur. Marketing
+    // hanya melihat progres target punya sendiri di dashboard.
+    public const MANAGE_SALES_TARGET  = 'sb_manage_sales_target';
 
     // Pembelian & Supplier
     // 0.17.17 (T11 audit 8 Des 2026): segregasi tugas PO → GR → bayar.
@@ -100,6 +104,9 @@ final class Capabilities {
     public const VIEW_EMPLOYEES       = 'sb_view_employees';
     public const MANAGE_EMPLOYEES     = 'sb_manage_employees';
     public const RECORD_ATTENDANCE    = 'sb_record_attendance';
+    // 0.17.62: scan QR absensi karyawan dilakukan KASIR (Ramdan/
+    // Owner tetap bisa; pemegang MANAGE_EMPLOYEES lama tetap bisa).
+    public const SCAN_EMPLOYEE_QR     = 'sb_scan_employee_qr';
     public const APPROVE_LEAVE        = 'sb_approve_leave';
     public const APPROVE_OVERTIME     = 'sb_approve_overtime';
     public const VIEW_PAYROLL         = 'sb_view_payroll';

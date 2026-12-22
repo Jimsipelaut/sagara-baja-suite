@@ -8,7 +8,9 @@ use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
+use SagaraBaja\Modules\Sales\Services\SalesTargetService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -42,6 +44,111 @@ class DashboardFrontend {
 	public static function register(): void {
 		add_shortcode( 'sb_dashboard', [ self::class, 'render_shortcode' ] );
 		add_action( 'init', [ self::class, 'maybe_ensure_page' ] );
+		add_action( 'admin_post_sb_sales_target_save', [ self::class, 'handleTargetSave' ] );
+	}
+
+	/**
+	 * Simpan target Marketing (hanya Ramdan, sb_manage_sales_target).
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array progres target tersimpan
+	 */
+	public static function processTargetSave( array $post ): array {
+		if ( ! current_user_can( Capabilities::MANAGE_SALES_TARGET ) ) {
+			throw new \RuntimeException( 'Hanya Ramdan (Owner) yang mengatur target penjualan Marketing.' );
+		}
+		$user_id = (int) ( $post['marketing_user_id'] ?? 0 );
+		$period  = isset( $post['period'] ) ? sanitize_text_field( wp_unslash( $post['period'] ) ) : date( 'Y-m' );
+		return ( new SalesTargetService() )->setTarget(
+			$user_id,
+			$period,
+			max( 0, MoneyFormat::parse_post_money( $post['target_amount'] ?? 0 ) ),
+			max( 0.0, min( 100.0, (float) str_replace( ',', '.', (string) ( $post['bonus_percent'] ?? 0 ) ) ) ),
+			get_current_user_id()
+		);
+	}
+
+	public static function handleTargetSave(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_SALES_TARGET ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+		check_admin_referer( 'sb_sales_target_save_action', 'sb_sales_target_nonce' );
+		try {
+			self::processTargetSave( $_POST );
+			$args = [ 'target_saved' => '1' ];
+		} catch ( \Throwable $e ) {
+			$args = [ 'target_error' => $e->getMessage() ];
+		}
+		wp_safe_redirect( add_query_arg( $args, self::page_url() ) );
+		exit;
+	}
+
+	/**
+	 * Blok target penjualan (0.17.62): Marketing melihat progres
+	 * punya sendiri; Ramdan melihat semua Marketing + form atur
+	 * target/bonus per bulan.
+	 */
+	public static function render_sales_target_section( ?string $period = null ): string {
+		$period   = $period !== null && preg_match( '/^\d{4}-(0[1-9]|1[0-2])$/', $period ) ? $period : date( 'Y-m' );
+		$service  = new SalesTargetService();
+		$is_ramdan = current_user_can( Capabilities::MANAGE_SALES_TARGET );
+		$marketing = current_user_can( Capabilities::CREATE_SALES ) && ! current_user_can( Capabilities::PROCESS_SALE ) && ! current_user_can( 'manage_options' );
+		if ( ! $is_ramdan && ! $marketing ) {
+			return '';
+		}
+		$rows = [];
+		if ( $is_ramdan ) {
+			$users = function_exists( 'get_users' ) ? get_users( [ 'role' => 'sb_marketing', 'orderby' => 'display_name', 'order' => 'ASC' ] ) : [];
+			foreach ( (array) $users as $u ) {
+				$rows[] = [ 'name' => (string) ( $u->display_name ?? $u->user_login ?? ( '#' . (int) $u->ID ) ), 'progress' => $service->progress( (int) $u->ID, $period ) ];
+			}
+		} else {
+			$rows[] = [ 'name' => 'Target Saya', 'progress' => $service->progress( get_current_user_id(), $period ) ];
+		}
+		ob_start();
+		?>
+		<div class="sb-card" style="margin:20px 0;">
+			<h3 style="margin:0 0 6px;font-size:18px;">🎯 Target Penjualan <?php echo esc_html( $period ); ?></h3>
+			<p style="margin:0 0 14px;color:#64748b;font-size:14px;">Marketing tidak dapat komisi — gaji + target. Bonus = persen dari kelebihan penjualan LUNAS di atas target, masuk gaji bulan ini.</p>
+			<?php if ( isset( $_GET['target_saved'] ) ) : ?><div class="sb-notice sb-notice-success">Target tersimpan.</div><?php endif; ?>
+			<?php if ( isset( $_GET['target_error'] ) ) : ?><div class="sb-notice sb-notice-error"><?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['target_error'] ) ) ); ?></div><?php endif; ?>
+			<?php if ( ! $rows ) : ?>
+				<p style="margin:0;color:#64748b;font-size:14px;">Belum ada akun Marketing.</p>
+			<?php endif; ?>
+			<?php foreach ( $rows as $row ) : $pr = $row['progress']; ?>
+				<div style="border-top:1px solid #e2e8f0;padding:12px 0;">
+					<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:15px;">
+						<strong><?php echo esc_html( $row['name'] ); ?></strong>
+						<span><?php echo esc_html( MoneyFormat::rupiah( $pr['achieved'] ) ); ?> / <?php echo esc_html( $pr['target'] > 0 ? MoneyFormat::rupiah( $pr['target'] ) : 'target belum diatur' ); ?><?php echo $pr['target'] > 0 ? ' (' . esc_html( number_format( $pr['percent'], 1, ',', '.' ) ) . '%)' : ''; ?></span>
+					</div>
+					<?php if ( $pr['target'] > 0 ) : ?>
+						<div style="height:10px;background:#e2e8f0;border-radius:6px;margin:8px 0;overflow:hidden;"><div style="height:100%;width:<?php echo esc_attr( (string) min( 100, $pr['percent'] ) ); ?>%;background:<?php echo $pr['exceeded'] ? '#059669' : '#2563eb'; ?>;"></div></div>
+						<div style="font-size:14px;color:#475569;"><?php echo $pr['exceeded']
+							? esc_html( 'Target terlampaui ' . MoneyFormat::rupiah( $pr['excess'] ) . ' — bonus ' . MoneyFormat::rupiah( $pr['bonus_due'] ) . ' masuk gaji bulan ini.' )
+							: esc_html( 'Kurang ' . MoneyFormat::rupiah( $pr['remaining'] ) . ' lagi (penjualan lunas). Bonus bila terlampaui: ' . rtrim( rtrim( number_format( $pr['bonus_percent'], 2, ',', '.' ), '0' ), ',' ) . '% dari kelebihan.' ); ?></div>
+					<?php endif; ?>
+					<?php if ( $is_ramdan ) : ?>
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end;">
+							<input type="hidden" name="action" value="sb_sales_target_save">
+							<?php wp_nonce_field( 'sb_sales_target_save_action', 'sb_sales_target_nonce' ); ?>
+							<input type="hidden" name="marketing_user_id" value="<?php echo esc_attr( (string) $pr['user_id'] ); ?>">
+							<label style="font-size:13px;display:grid;gap:4px;">Bulan
+								<input type="month" name="period" value="<?php echo esc_attr( $period ); ?>" required style="padding:9px;border:1px solid #cbd5e1;border-radius:8px;min-height:44px;">
+							</label>
+							<label style="font-size:13px;display:grid;gap:4px;">Target (Rp)
+								<input type="text" inputmode="numeric" data-sb-money name="target_amount" value="<?php echo esc_attr( 'Rp ' . number_format( $pr['target'], 0, ',', '.' ) ); ?>" style="padding:9px;border:1px solid #cbd5e1;border-radius:8px;min-height:44px;">
+							</label>
+							<label style="font-size:13px;display:grid;gap:4px;">Bonus dari kelebihan (%)
+								<input type="text" inputmode="decimal" name="bonus_percent" value="<?php echo esc_attr( rtrim( rtrim( number_format( $pr['bonus_percent'], 2, ',', '.' ), '0' ), ',' ) ); ?>" style="padding:9px;border:1px solid #cbd5e1;border-radius:8px;min-height:44px;">
+							</label>
+							<button type="submit" class="sb-btn sb-btn-primary" style="min-height:44px;">Simpan Target</button>
+						</form>
+					<?php endif; ?>
+				</div>
+			<?php endforeach; ?>
+		</div>
+		<?php
+		return (string) ob_get_clean();
 	}
 
 	public static function ensure_page(): int {
@@ -202,7 +309,7 @@ class DashboardFrontend {
 
 		// 0.17.61: label sederhana per peran.
 		$marketing = current_user_can( 'sb_create_sales' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' );
-		$kasir     = current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_approve_po' ) && ! current_user_can( 'manage_options' );
+		$kasir     = current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_manage_settings' ) && ! current_user_can( 'manage_options' ); // kasir kini ikut approve sementara
 		foreach ( $all as &$tile ) {
 			if ( $marketing ) {
 				if ( $tile['key'] === 'pos' ) { $tile['label'] = 'Buat Penjualan'; $tile['desc'] = 'Buat nota/invoice untuk pelanggan — uang diterima kasir'; }
@@ -210,6 +317,8 @@ class DashboardFrontend {
 				if ( $tile['key'] === 'pembelian' ) { $tile['label'] = 'PO Saya'; $tile['desc'] = 'PO yang saya buat — disetujui Ramdan'; }
 				if ( $tile['key'] === 'stok' ) { $tile['label'] = 'Lihat Stok'; $tile['desc'] = 'Jumlah stok barang (tanpa harga modal)'; }
 			}
+			if ( $kasir && $tile['key'] === 'scan' ) { $tile['label'] = 'Scan QR Karyawan'; $tile['desc'] = 'Scan QR absensi karyawan (masuk/pulang)'; }
+			if ( $kasir && $tile['key'] === 'pembelian' ) { $tile['label'] = 'Approve PO (Sementara)'; $tile['desc'] = 'Setujui PO Marketing bila Ramdan tidak di tempat'; }
 			if ( $kasir && $tile['key'] === 'penjualan' ) {
 				$tile['label'] = 'Riwayat Transaksi';
 				$tile['desc']  = 'Semua transaksi, cetak nota/invoice & surat jalan';
@@ -315,6 +424,8 @@ class DashboardFrontend {
 			</div>
 
 			<div<?php echo SyncEngine::fragment_attrs( 'dashboard' ); ?>><?php echo self::render_summaries( (int) $user->ID ); ?></div>
+			<?php echo MoneyFormat::script(); ?>
+			<?php echo self::render_sales_target_section( isset( $_GET['target_period'] ) ? sanitize_text_field( wp_unslash( $_GET['target_period'] ) ) : null ); ?>
 
 			<div class="sb-tile-grid">
 				<?php foreach ( $tiles as $tile ) : ?>
@@ -399,7 +510,7 @@ class DashboardFrontend {
 				. '<div class="sb-card-label">Shift Kasir Saya</div>'
 				. ( $shift
 					? '<div class="sb-card-value" style="color:#059669;">Terbuka</div><div class="sb-card-sub">' . esc_html( (string) ( $shift['warehouse_name'] ?? '' ) ) . ' — sejak ' . esc_html( date( 'H:i', strtotime( (string) $shift['opened_at'] ) ) ) . '</div>'
-					: '<div class="sb-card-value" style="color:#94a3b8;">Belum Dibuka</div><div class="sb-card-sub">Buka shift dari terminal POS sebelum bertransaksi.</div>' )
+					: '<div class="sb-card-value" style="color:#94a3b8;">Tanpa Shift</div><div class="sb-card-sub">Kasir langsung terima uang — shift tidak wajib.</div>' )
 				. '</div>';
 		}
 

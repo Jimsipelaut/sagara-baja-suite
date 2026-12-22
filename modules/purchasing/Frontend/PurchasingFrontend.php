@@ -884,11 +884,14 @@ class PurchasingFrontend {
 	 */
 	public static function processPoApprove( array $post ): array {
 		if ( ! current_user_can( Capabilities::APPROVE_PO ) && ! current_user_can( 'manage_options' ) ) {
-			throw new \RuntimeException( 'Hanya Ramdan (Owner) yang bisa menyetujui PO.' );
+			throw new \RuntimeException( 'Hanya Ramdan (Owner) atau kasir (approve sementara) yang bisa menyetujui PO.' );
 		}
-		// 0.17.3: penyetuju dicatat (kolom approved_by, Migration_021).
-		self::po_service()->approve( (int) ( $post['po_id'] ?? 0 ), get_current_user_id() );
-		return [ 'message' => 'PO berhasil disetujui.' ];
+		// 0.17.62: approve kasir = sementara (Ramdan tidak di
+		// tempat), tercatat audit; pembuat/pengedit terakhir tetap
+		// tidak bisa approve sendiri (segregasi di service).
+		$temporary = ! current_user_can( Capabilities::MANAGE_SETTINGS ) && ! current_user_can( 'manage_options' );
+		self::po_service()->approve( (int) ( $post['po_id'] ?? 0 ), get_current_user_id(), $temporary );
+		return [ 'message' => $temporary ? 'PO disetujui sementara oleh kasir.' : 'PO berhasil disetujui.' ];
 	}
 
 	/**
@@ -979,7 +982,7 @@ class PurchasingFrontend {
 	}
 
 	public static function handlePoApprove(): void {
-		if ( ! current_user_can( Capabilities::APPROVE_PO ) && ! current_user_can( 'manage_options' ) ) wp_die( 'Akses ditolak. Hanya Ramdan (Owner) yang bisa menyetujui PO.' );
+		if ( ! current_user_can( Capabilities::APPROVE_PO ) && ! current_user_can( 'manage_options' ) ) wp_die( 'Akses ditolak. Hanya Ramdan (Owner) atau kasir (approve sementara) yang bisa menyetujui PO.' );
 		check_admin_referer( 'sb_po_approve' );
 		$po_id = (int) ( $_POST['po_id'] ?? 0 );
 		try {

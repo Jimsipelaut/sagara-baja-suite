@@ -13,6 +13,7 @@ use SagaraBaja\Modules\Sales\Frontend\SalesFrontend;
 use SagaraBaja\Modules\Sales\Services\DeliveryNoteService;
 use SagaraBaja\Modules\Sales\Services\SaleService;
 use SagaraBaja\Modules\Sales\Services\ShiftService;
+use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Inventory\Frontend\StockFrontend;
 
 /**
@@ -153,6 +154,8 @@ class MarketingKasirFlowTest {
 	}
 
 	private function test_kasbon_waits_ramdan_then_kasir_paid(): void {
+		// 0.17.62: kasbon bawaan mati — Ramdan mengaktifkan dulu.
+		SettingsRepository::update( [ 'sb_kasbon_enabled' => 1 ] );
 		global $wpdb;
 		$id = $this->checkoutMarketing( [ 'payment' => [ 'method' => 'kasbon', 'amount' => 0 ] ] );
 		$sale = $this->svc->find( $id );
@@ -171,17 +174,12 @@ class MarketingKasirFlowTest {
 		try { SalesFrontend::processKasbonApprove( [ 'sale_id' => $id ] ); } catch ( \Throwable $e ) { $thrown = $e; }
 		assert( $thrown !== null, 'Approve kasbon tanpa cap Owner ditolak.' );
 		// Ramdan approve.
-		$this->loginCaps( [ Capabilities::APPROVE_KASBON, Capabilities::VIEW_SALES ] );
+		$this->loginCaps( [ Capabilities::APPROVE_KASBON, Capabilities::VIEW_SALES, Capabilities::MANAGE_SETTINGS ] ); // Ramdan
 		SalesFrontend::processKasbonApprove( [ 'sale_id' => $id ] );
 		$sale = $this->svc->find( $id );
 		assert( $sale['status'] === 'terbit' && ( $sale['kasbon_approval_status'] ?? '' ) === 'disetujui', 'Kasbon disetujui Ramdan lalu terbit.' );
-		// Kasir terima tunai wajib shift.
+		// 0.17.62: kasir langsung terima tunai tanpa shift.
 		$this->loginCaps( [ Capabilities::PROCESS_SALE, Capabilities::VIEW_SALES ] );
-		$thrown = null;
-		try { SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 100000, 'method' => 'tunai' ] ); }
-		catch ( \Throwable $e ) { $thrown = $e; }
-		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'Buka shift' ), 'Terima tunai tanpa shift ditolak.' );
-		( new ShiftService( $wpdb ) )->open( 1, 1, 0 );
 		SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 100000, 'method' => 'tunai' ] );
 		assert( $this->svc->find( $id )['status'] === 'lunas', 'Kasir menerima pelunasan kasbon.' );
 		echo "  [PASS] test_kasbon_waits_ramdan_then_kasir_paid\n";

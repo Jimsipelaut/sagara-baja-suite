@@ -66,6 +66,8 @@ require_once __DIR__ . '/Sales/ActorSignatureTest.php';
 require_once __DIR__ . '/Sales/DraftPublishUiTest.php';
 // 0.17.61 alur Marketing -> Kasir, Ramdan approve PO/kasbon
 require_once __DIR__ . '/Sales/MarketingKasirFlowTest.php';
+// 0.17.62 target Marketing, kasbon sembunyi, scan kasir, gaji Ramdan
+require_once __DIR__ . '/Sales/TargetKasbonScanPayrollTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -248,6 +250,7 @@ $tests = [
     'ActorSignature'       => new \SagaraBaja\Tests\Sales\ActorSignatureTest(),
     'DraftPublishUi'       => new \SagaraBaja\Tests\Sales\DraftPublishUiTest(),
     'MarketingKasirFlow'   => new \SagaraBaja\Tests\Sales\MarketingKasirFlowTest(),
+    'TargetKasbonScanPayroll' => new \SagaraBaja\Tests\Sales\TargetKasbonScanPayrollTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),
