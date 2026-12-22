@@ -72,6 +72,8 @@ require_once __DIR__ . '/Sales/TargetKasbonScanPayrollTest.php';
 require_once __DIR__ . '/Core/SelfTestRunnerTest.php';
 // 0.17.64 halaman Peta Alur gaya n8n (Owner/Admin)
 require_once __DIR__ . '/Core/FlowMapTest.php';
+// 0.17.69 Kosongkan Data Uji khusus staging (Owner/Admin, ketik KOSONGKAN)
+require_once __DIR__ . '/Core/StagingDataWipeTest.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -257,6 +259,7 @@ $tests = [
     'TargetKasbonScanPayroll' => new \SagaraBaja\Tests\Sales\TargetKasbonScanPayrollTest(),
     'SelfTestRunner'       => new \SagaraBaja\Tests\Core\SelfTestRunnerTest(),
     'FlowMap'              => new \SagaraBaja\Tests\Core\FlowMapTest(),
+    'StagingDataWipe'      => new \SagaraBaja\Tests\Core\StagingDataWipeTest(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),

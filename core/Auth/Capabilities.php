@@ -21,6 +21,14 @@ final class Capabilities {
     // 0.17.64: halaman Peta Alur gaya n8n (diagram node + pipa
     // aliran data antar peran) hanya Owner/Admin.
     public const VIEW_FLOW_MAP        = 'sb_view_flow_map';
+    // 0.17.69: tombol Kosongkan Data Uji khusus staging (hapus
+    // seluruh data operasional sampai 0 seperti live) hanya
+    // Owner/Admin. Capability saja tidak cukup: server juga
+    // menolak bila situs bukan staging (judul mengandung STAGING
+    // atau domain staging.*) dan kata konfirmasi tidak persis
+    // KOSONGKAN. Perlu nonaktifkan-aktifkan sekali sesudah update
+    // agar peran tersimpan menerima cap ini.
+    public const WIPE_TEST_DATA       = 'sb_wipe_test_data';
 
     // Inventory & Gudang
     public const VIEW_INVENTORY       = 'sb_view_inventory';

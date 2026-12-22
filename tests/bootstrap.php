@@ -957,6 +957,9 @@ class MockWPDB extends wpdb {
             'wp_sb_sale_returns' => [],
             'wp_sb_sale_return_items' => [],
             'wp_sb_positions' => [],
+            // 0.17.69: target Marketing (Migration_040) ikut tabel mock
+            // agar Kosongkan Data Uji bisa membuktikan target ikut 0.
+            'wp_sb_sales_targets' => [],
             'wp_sb_schema_versions' => [],
             'wp_sb_idempotency_keys' => [],
         ];
@@ -1041,6 +1044,28 @@ class MockWPDB extends wpdb {
                     $affected++;
                 }
             }
+        } elseif ( preg_match( "/^DELETE FROM [`]?(wp_sb_[a-z_]+)[`]?$/i", trim( $query ), $m ) ) {
+            // 0.17.69: DELETE seluruh isi tabel tanpa WHERE (Kosongkan
+            // Data Uji khusus staging) — kosongkan tabel mock dan
+            // kembalikan jumlah baris terhapus seperti wpdb asli.
+            $affected = count( $this->tables[ $m[1] ] ?? [] );
+            if ( isset( $this->tables[ $m[1] ] ) ) {
+                $this->tables[ $m[1] ] = [];
+                if ( $m[1] === 'wp_sb_document_sequences' ) {
+                    $this->sequences =& $this->tables['wp_sb_document_sequences'];
+                }
+            }
+        } elseif ( preg_match( "/^UPDATE [`]?wp_sb_document_sequences[`]? SET current_number = 0, last_period = NULL$/i", trim( $query ) ) ) {
+            // 0.17.69: reset penomoran dokumen (Kosongkan Data Uji) —
+            // affected = baris yang benar-benar berubah, semantik MySQL.
+            foreach ( $this->tables['wp_sb_document_sequences'] as $row_key => $row ) {
+                if ( (int) ( $row['current_number'] ?? 0 ) !== 0 || ( $row['last_period'] ?? null ) !== null ) {
+                    $this->tables['wp_sb_document_sequences'][ $row_key ]['current_number'] = 0;
+                    $this->tables['wp_sb_document_sequences'][ $row_key ]['last_period'] = null;
+                    $affected++;
+                }
+            }
+            $this->sequences =& $this->tables['wp_sb_document_sequences'];
         } elseif ( $q === 'ROLLBACK' ) {
             $snap = array_pop( $this->tx_stack );
             if ( $snap !== null ) {

@@ -147,6 +147,10 @@ class Roles {
                     Capabilities::RUN_SELF_TEST          => true,
                     // 0.17.64: Peta Alur hanya Owner/Admin.
                     Capabilities::VIEW_FLOW_MAP          => true,
+                    // 0.17.69: Kosongkan Data Uji khusus staging
+                    // hanya Owner/Admin (server tetap menolak di
+                    // luar staging walau cap ini dimiliki).
+                    Capabilities::WIPE_TEST_DATA         => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::MANAGE_INVENTORY       => true,
