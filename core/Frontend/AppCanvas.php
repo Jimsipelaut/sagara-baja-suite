@@ -45,6 +45,13 @@ class AppCanvas {
 		add_filter( 'template_include', [ self::class, 'filter_template' ], 99 );
 		add_filter( 'show_admin_bar', [ self::class, 'filter_admin_bar' ], 20 );
 		add_action( 'wp', [ self::class, 'maybe_hide_admin_bar' ] );
+		// 0.17.70: halaman aplikasi TIDAK boleh masuk cache halaman
+		// (LiteSpeed Cache di staging/live). Cache per-peran pernah
+		// menyimpan redirect lama /dashboard/ -> beranda untuk peran
+		// Owner: akses langsung terlempar ke beranda, sedangkan klik
+		// internal (fragmen), reload (no-cache), dan ?query lolos,
+		// dan Administrator tidak kena karena tidak di-cache.
+		add_action( 'template_redirect', [ self::class, 'maybe_no_cache_app_page' ], 0 );
 	}
 
 	/** Lokasi absolut berkas template kanvas di dalam plugin. */
@@ -83,6 +90,17 @@ class AppCanvas {
 		return FrontendAssets::post_needs_assets( $post, $elementor_data );
 	}
 
+	/**
+	 * Keputusan murni (0.17.70): apakah respons halaman ini wajib
+	 * no-cache? Hanya halaman aplikasi — isinya per-pengguna/peran
+	 * (dashboard Owner, POS kasir, dst.) dan tidak pernah boleh
+	 * disimpan cache halaman. Halaman publik (Beranda compro)
+	 * tetap boleh di-cache.
+	 */
+	public static function should_no_cache( object $post, string $elementor_data = '' ): bool {
+		return self::should_hide_admin_bar( $post, $elementor_data );
+	}
+
 	/** Apakah halaman yang sedang diminta adalah halaman aplikasi? */
 	public static function current_page_is_app(): bool {
 		if ( function_exists( 'is_admin' ) && is_admin() ) {
@@ -113,6 +131,37 @@ class AppCanvas {
 			return false;
 		}
 		return $show;
+	}
+
+	/**
+	 * Hook template_redirect (prioritas 0, sebelum redirect kanonis
+	 * WordPress): tandai respons halaman aplikasi sebagai no-cache
+	 * untuk semua peran termasuk Owner (sb_owner) dan tamu (gerbang
+	 * login), agar cache halaman tidak menyimpan respons/redirect
+	 * basi per-peran. DONOTCACHEPAGE adalah konstanta yang dihormati
+	 * LiteSpeed Cache & plugin cache lain.
+	 */
+	public static function maybe_no_cache_app_page(): void {
+		if ( function_exists( 'is_admin' ) && is_admin() ) {
+			return;
+		}
+		global $post;
+		if ( ! is_object( $post ) || ! self::should_no_cache( $post, self::elementor_data_of( $post ) ) ) {
+			return;
+		}
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		if ( function_exists( 'nocache_headers' ) ) {
+			nocache_headers();
+		}
+		if ( function_exists( 'do_action' ) ) {
+			// API resmi LiteSpeed Cache: jangan simpan respons ini.
+			do_action( 'litespeed_control_set_nocache', 'halaman aplikasi Sagara Baja' );
+		}
+		if ( ! headers_sent() ) {
+			header( 'X-LiteSpeed-Cache-Control: no-cache' );
+		}
 	}
 
 	public static function maybe_hide_admin_bar(): void {

@@ -229,6 +229,14 @@ class Plugin {
         \SagaraBaja\Core\Frontend\FlowMapFrontend::ensure_page();
 
         flush_rewrite_rules();
+
+        // 0.17.70: bersihkan cache halaman (LiteSpeed Cache bila ada)
+        // agar redirect/respons basi halaman aplikasi per-peran yang
+        // tersimpan sebelum halaman aplikasi ditandai no-cache tidak
+        // terus disajikan. Tanpa plugin cache, aksi ini tidak berefek.
+        if ( function_exists( 'do_action' ) ) {
+            do_action( 'litespeed_purge_all' );
+        }
     }
 
     /**
