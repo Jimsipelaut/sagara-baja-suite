@@ -515,7 +515,7 @@ class PosFrontend {
 								<div>
 									<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
 										<span style="font-size:11px;color:#94a3b8;font-family:monospace;"><?php echo esc_html( $prod['sku'] ); ?></span>
-										<?php // 0.17.93: tampilkan stok TERSEDIA (fisik − reservasi antrean kasir) agar sama dengan validasi server. ?>
+										<?php // 0.17.94: tampilkan stok TERSEDIA (fisik − reservasi antrean kasir) agar sama dengan validasi server. ?>
 										<?php $sb_available = max( 0.0, (float) $prod['stock_qty'] - (float) ( $prod['reserved_qty'] ?? 0 ) ); ?>
 										<span style="font-size:11px;padding:2px 8px;border-radius:10px;background:<?php echo $sb_available > 0 ? '#064e3b' : '#7f1d1d'; ?>;color:<?php echo $sb_available > 0 ? '#34d399' : '#f87171'; ?>;">
 											Tersedia: <?php echo number_format( $sb_available, 0 ); ?> <?php echo esc_html( $prod['unit_name'] ); ?><?php if ( (float) ( $prod['reserved_qty'] ?? 0 ) > 0 ) : ?> (gudang <?php echo number_format( (float) $prod['stock_qty'], 0 ); ?>)<?php endif; ?>

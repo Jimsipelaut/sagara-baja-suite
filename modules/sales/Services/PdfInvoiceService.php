@@ -204,7 +204,7 @@ class PdfInvoiceService {
 		// 0.17.41: cara bayar tercetak di faktur (sebelumnya tidak ada).
 		$cara_bayar  = esc_html( PaymentMethod::summary( $payments ) );
 		$status_lbl  = esc_html( $pay_status['label'] );
-		// 0.17.93: subtotal kotor (header bersih + diskon baris) agar
+		// 0.17.94: subtotal kotor (header bersih + diskon baris) agar
 		// selisih harga satuan vs subtotal terjelaskan di faktur.
 		$line_disc_total = 0;
 		foreach ( $items as $item ) {
@@ -417,7 +417,7 @@ class PdfInvoiceService {
 		}
 
 		// ── Angka Ringkasan ─────────────────────────────────────────────────
-		// 0.17.93 (UAT 25 Des): subtotal header sudah BERSIH dari diskon
+		// 0.17.94 (UAT 25 Des): subtotal header sudah BERSIH dari diskon
 		// baris, discount_amount header hanya diskon dokumen — nota
 		// lama mencetak "Diskon Dokumen - Rp0" walau ada diskon baris
 		// Rp1.000. Tampilkan subtotal kotor + diskon baris + diskon

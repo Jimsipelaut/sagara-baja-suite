@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Purchasing\Admin;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Helpers\MoneyFormat;
@@ -269,7 +270,7 @@ class PurchasingAdmin {
 			echo '<p><label>Jumlah Bayar (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="' . esc_attr( MoneyFormat::rupiah( (int) $out['max_payable'] ) ) . '" required></p>';
 			echo '<p class="description">Sisa hutang: Rp ' . esc_html( number_format( $out['outstanding'], 0, ',', '.' ) ) . ( (int) $out['max_payable'] < (int) $out['outstanding'] ? '. Yang bisa dibayar sekarang maks. Rp ' . esc_html( number_format( $out['max_payable'], 0, ',', '.' ) ) . ' (nilai barang yang sudah diterima dan belum dibayar; sisanya dibayar setelah barang diterima).' : '. Jumlah bayar tidak boleh melebihi sisa hutang.' ) . '</p>';
 			echo '<p><label>Metode:</label><br><select name="method"><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select></p>';
-			echo '<p><label>Tanggal Bayar:</label><br><input type="date" name="payment_date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
+			echo '<p><label>Tanggal Bayar:</label><br><input type="date" name="payment_date" value="' . esc_attr( SbTime::today() ) . '" required></p>';
 			echo '<p><label>Referensi (no. bukti transfer / kuitansi):</label><br><input type="text" name="reference" style="width:400px"></p>';
 			echo '<p><label>Catatan:</label><br><input type="text" name="notes" style="width:400px"></p>';
 			echo '<button type="submit" class="button button-primary">Simpan Pembayaran</button>';

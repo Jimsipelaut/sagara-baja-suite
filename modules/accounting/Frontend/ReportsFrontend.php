@@ -256,7 +256,7 @@ class ReportsFrontend {
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_record_expense' ) ); ?>">
 			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<div style="display:grid;gap:10px;">
-				<label style="font-size:13px;">Tanggal<br><input type="date" name="date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Tanggal<br><input type="date" name="date" value="<?php echo esc_attr( SbTime::today() ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<label style="font-size:13px;">Akun Beban<br>
 					<select name="expense_account_code" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 						<?php foreach ( $accounts as $acc ) : ?><option value="<?php echo esc_attr( (string) $acc['code'] ); ?>"><?php echo esc_html( (string) $acc['code'] . ' — ' . (string) $acc['name'] ); ?></option><?php endforeach; ?>
@@ -311,7 +311,7 @@ class ReportsFrontend {
 			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_pay_payable' ) ); ?>">
 			<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 			<div style="display:grid;gap:10px;">
-				<label style="font-size:13px;">Tanggal<br><input type="date" name="date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Tanggal<br><input type="date" name="date" value="<?php echo esc_attr( SbTime::today() ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<label style="font-size:13px;">Akun Hutang<br>
 					<select name="account_code" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
 						<?php foreach ( $balances as $entry ) : ?><option value="<?php echo esc_attr( (string) $entry['account']['code'] ); ?>"><?php echo esc_html( (string) $entry['account']['code'] . ' — ' . (string) $entry['account']['name'] . ' (sisa ' . self::rp( (int) $entry['outstanding'] ) . ')' ); ?></option><?php endforeach; ?>
@@ -744,7 +744,7 @@ class ReportsFrontend {
 	public static function processReverseJournal( array $post ): array {
 		$journal = self::journal()->reverseManual(
 			(int) ( $post['journal_id'] ?? 0 ),
-			sanitize_text_field( wp_unslash( $post['date'] ?? '' ) ) ?: date( 'Y-m-d' ),
+			sanitize_text_field( wp_unslash( $post['date'] ?? '' ) ) ?: SbTime::today(),
 			sanitize_textarea_field( wp_unslash( $post['reason'] ?? '' ) ),
 			get_current_user_id()
 		);

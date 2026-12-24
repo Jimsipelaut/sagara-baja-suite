@@ -126,7 +126,7 @@ class Plugin {
     }
 
     /**
-     * 0.17.93 (UAT 25 Des): purge cache halaman sekali setiap versi
+     * 0.17.94 (UAT 25 Des): purge cache halaman sekali setiap versi
      * berubah. Update lewat ZIP replace TIDAK menjalankan hook
      * aktivasi, jadi purge di activate() saja tidak cukup: LiteSpeed
      * terus menyajikan redirect basi /dashboard/ -> beranda dari

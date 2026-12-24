@@ -465,7 +465,7 @@ class SaleService {
 					ARRAY_A
 				);
 				$label = (string) ( $prod['sku'] ?? $prod['name'] ?? ( '#' . $pid ) );
-				// 0.17.93 (UAT 25 Des): angka yang divalidasi adalah stok
+				// 0.17.94 (UAT 25 Des): angka yang divalidasi adalah stok
 				// TERSEDIA (fisik − reservasi antrean kasir), sedangkan
 				// kartu POS menampilkan stok fisik — pesan lama menyebut
 				// tersedia sebagai "Sisa stok" sehingga terlihat beda
@@ -659,7 +659,7 @@ class SaleService {
 				$unit_net   = (int) round( $net_after / $line['qty'] );
 				$unit_modal = (int) round( $modal / $line['qty'] );
 				$has_disc   = $line['disc'] > 0 || $share > 0 || $line['net'] < $line['gross'];
-				// 0.17.93 (UAT 25 Des): angka modal TIDAK boleh bocor ke
+				// 0.17.94 (UAT 25 Des): angka modal TIDAK boleh bocor ke
 				// Marketing lewat pesan error — modal hanya Ramdan
 				// (sb_manage_cost_price). Non-Owner cukup tahu harga
 				// bersihnya di bawah batas minimum, tanpa angkanya.

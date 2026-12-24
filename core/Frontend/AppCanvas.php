@@ -148,7 +148,7 @@ class AppCanvas {
 		global $post;
 		$is_app = is_object( $post ) && self::should_no_cache( $post, self::elementor_data_of( $post ) );
 		if ( ! $is_app ) {
-			// 0.17.93 (UAT 25 Des): cadangan deteksi dari path URL —
+			// 0.17.94 (UAT 25 Des): cadangan deteksi dari path URL —
 			// akses langsung /dashboard/ tidak boleh lolos dari
 			// penanda no-cache hanya karena global $post belum
 			// menunjuk halaman aplikasi saat template_redirect.

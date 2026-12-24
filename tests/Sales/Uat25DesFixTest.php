@@ -5,7 +5,7 @@ use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 
 /**
- * 0.17.93 — perbaikan 5 bug UAT staging 25 Des 2026:
+ * 0.17.94 — perbaikan 5 bug UAT staging 25 Des 2026:
  * 2) angka modal tidak bocor ke Marketing lewat pesan error,
  * 3) stok tersedia vs fisik konsisten (pesan + badge POS),
  * 4) nota/faktur menampilkan diskon baris, bukan "Diskon Rp0",

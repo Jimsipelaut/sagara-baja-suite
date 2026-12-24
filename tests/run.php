@@ -77,7 +77,7 @@ require_once __DIR__ . '/Sales/PosBaseUnitNewProductTest.php';
 require_once __DIR__ . '/Sales/ReUatTerbitkanShiftPosTest.php';
 // 0.17.61 alur Marketing -> Kasir, Ramdan approve PO/kasbon
 require_once __DIR__ . '/Sales/MarketingKasirFlowTest.php';
-// 0.17.93 perbaikan 5 bug UAT 25 Des
+// 0.17.94 perbaikan 5 bug UAT 25 Des
 require_once __DIR__ . '/Sales/Uat25DesFixTest.php';
 // 0.17.89 meja kasir terpisah dari POS (SJ ditahan, bukti BB-SB, rekap harian)
 require_once __DIR__ . '/Sales/CashierWorkspaceTest.php';

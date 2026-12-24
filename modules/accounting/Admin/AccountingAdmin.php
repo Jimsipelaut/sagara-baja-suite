@@ -204,7 +204,7 @@ class AccountingAdmin {
 			echo '<input type="hidden" name="action" value="sb_record_expense">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
 			echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( wp_generate_uuid4() ) . '">';
-			echo '<p><label>Tanggal:</label><br><input type="date" name="date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
+			echo '<p><label>Tanggal:</label><br><input type="date" name="date" value="' . esc_attr( SbTime::today() ) . '" required></p>';
 			echo '<p><label>Akun Beban:</label><br><select name="expense_account_code" required>';
 			foreach ( $expense_accounts as $acc ) {
 				echo '<option value="' . esc_attr( $acc['code'] ) . '">' . esc_html( $acc['code'] . ' — ' . $acc['name'] ) . '</option>';
@@ -241,7 +241,7 @@ class AccountingAdmin {
 			echo '<input type="hidden" name="action" value="sb_pay_payable">';
 			echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
 			echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( wp_generate_uuid4() ) . '">';
-			echo '<p><label>Tanggal:</label><br><input type="date" name="date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
+			echo '<p><label>Tanggal:</label><br><input type="date" name="date" value="' . esc_attr( SbTime::today() ) . '" required></p>';
 			echo '<p><label>Akun Hutang:</label><br><select name="account_code" required>';
 			foreach ( $payable_balances as $entry ) {
 				echo '<option value="' . esc_attr( $entry['account']['code'] ) . '">' . esc_html( $entry['account']['code'] . ' — ' . $entry['account']['name'] . ' (sisa Rp ' . number_format( (int) $entry['outstanding'], 0, ',', '.' ) . ')' ) . '</option>';

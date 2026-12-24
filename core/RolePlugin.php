@@ -73,6 +73,12 @@ class RolePlugin {
         SurfaceCatalog::ensure_pages( $components );
         do_action( 'sb_role_plugin_activated', $slug );
         flush_rewrite_rules();
+        // 0.17.94: purge cache juga sesudah plugin role aktif —
+        // purge Core saja menyisakan redirect basi /dashboard/
+        // yang ter-cache sebelum semua permukaan terdeklarasi.
+        if ( function_exists( 'do_action' ) ) {
+            do_action( 'litespeed_purge_all' );
+        }
     }
 
     public static function deactivate( string $slug ): void {

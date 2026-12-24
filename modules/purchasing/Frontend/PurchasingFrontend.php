@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Purchasing\Frontend;
 
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
@@ -585,7 +586,7 @@ class PurchasingFrontend {
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Metode<br>
 					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option></select></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Tanggal Bayar<br>
-					<input type="date" name="payment_date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;"></label>
+					<input type="date" name="payment_date" value="<?php echo esc_attr( SbTime::today() ); ?>" required style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Referensi (no. bukti transfer / kuitansi)<br>
 					<input type="text" name="reference" style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:12px;">Catatan<br>
@@ -652,7 +653,7 @@ class PurchasingFrontend {
 						<?php endforeach; ?>
 					</select></label>
 				<label style="font-size:13px;">Tanggal PO<br>
-					<input type="date" name="po_date" value="<?php echo esc_attr( $po['po_date'] ?? date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<input type="date" name="po_date" value="<?php echo esc_attr( $po['po_date'] ?? SbTime::today() ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<label style="font-size:13px;">Perkiraan Datang<br>
 					<input type="date" name="expected_date" value="<?php echo esc_attr( (string) ( $po['expected_date'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 			</div>
