@@ -298,6 +298,9 @@ class SalesFrontend {
 		<?php endif; ?>
 		<?php if ( isset( $_GET['sj_created'] ) ) : ?><div class="sb-notice sb-notice-success">Surat jalan berhasil diterbitkan.</div><?php endif; ?>
 		<?php if ( isset( $_GET['sj_voided'] ) ) : ?><div class="sb-notice" style="background:#fff7ed;border:1px solid #fed7aa;">Surat jalan berhasil dibatalkan (void).</div><?php endif; ?>
+		<?php if ( $unpaid_queue ) : $antrean_total = array_sum( array_map( static fn( $x ) => max( 0, (int) $x['grand_total'] - (int) ( $x['paid_amount'] ?? 0 ) ), $sales ) ); ?>
+			<div class="sb-kasir-queue-head"><strong><?php echo count( $sales ); ?> pelanggan belum bayar</strong><span>Total yang harus diterima: <b>Rp <?php echo esc_html( number_format( (int) $antrean_total, 0, ',', '.' ) ); ?></b> — klik <b>Terima Uang</b>, pilih cara bayar, selesai. Harus lunas penuh.</span></div>
+		<?php endif; ?>
 		<form method="get" class="sb-filterbar" data-sb-nav-form>
 			<?php if ( $unpaid_queue ) : ?><input type="hidden" name="antrean" value="1"><?php endif; ?>
 			<?php global $wpdb; echo ThicknessColorService::grade_select_html( $wpdb, $grade ); ?>
@@ -318,12 +321,12 @@ class SalesFrontend {
 						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $s['grand_total'], 0, ',', '.' ) ); ?></td>
 						<td><?php echo esc_html( $s['payment_methods'] ?? '—' ); ?></td>
 						<td><?php echo esc_html( $s['status'] ); ?></td>
-						<td style="white-space:nowrap;"><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak</a>
+						<td class="sb-kasir-actions"><?php if ( $unpaid_queue ) : ?><a class="sb-btn sb-btn-primary sb-kasir-pay-btn" href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>#sb-sale-pay"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Terima Uang Rp <?php echo esc_html( number_format( max( 0, (int) $s['grand_total'] - (int) ( $s['paid_amount'] ?? 0 ) ), 0, ',', '.' ) ); ?></a> <?php endif; ?><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak</a>
 						<?php if ( in_array( $s['status'], [ 'terbit', 'lunas' ], true ) ) : ?> | <a href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Surat Jalan</a><?php endif; ?>
 						</td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $sales ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada penjualan di daftar ini.</td></tr><?php endif; ?>
+				<?php if ( ! $sales ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;"><?php echo $unpaid_queue ? 'Antrean kosong — semua pelanggan sudah bayar. Kerja bagus!' : 'Belum ada penjualan di daftar ini.'; ?></td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -463,20 +466,24 @@ class SalesFrontend {
 		<?php echo MoneyFormat::script(); ?>
 		<?php if ( $can_process && $sale['status'] === 'terbit' && $outstanding > 0 ) : ?>
 			<h3 id="sb-sale-pay">Terima Uang — Harus Lunas</h3><p style="font-size:13px;color:#475569;">Kasir menerima pembayaran lunas penuh. Tempo hanya kasbon yang sudah disetujui Ramdan (Owner).</p>
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:560px;">
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section sb-kasir-pay-card">
 				<input type="hidden" name="action" value="sb_fe_sale_payment">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_payment' ) ); ?>">
 				<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 				<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Jumlah Bayar (Rp) — sisa tagihan Rp <?php echo esc_html( number_format( $outstanding, 0, ',', '.' ) ); ?><br>
 					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( $outstanding ) ); ?>" required style="width:100%;"></label>
-				<label style="font-size:13px;display:block;margin-bottom:10px;">Dibayar pakai apa?<br>
-					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option><?php if ( current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' ) ) : ?><option value="kasbon">Kasbon / Tempo — catat janji bayar saja (bukan uang masuk, sisa tidak berkurang)</option><?php endif; ?></select></label>
+				<fieldset class="sb-pay-methods"><legend>Dibayar pakai apa?</legend>
+					<label><input type="radio" name="method" value="tunai" checked> Tunai</label>
+					<label><input type="radio" name="method" value="transfer"> Transfer</label>
+					<label><input type="radio" name="method" value="qris"> QRIS</label>
+					<?php if ( current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' ) ) : ?><label><input type="radio" name="method" value="kasbon"> Kasbon / Tempo — catat janji bayar saja (bukan uang masuk, sisa tidak berkurang)</label><?php endif; ?>
+				</fieldset>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Referensi<br>
 					<input type="text" name="reference" style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:12px;">Catatan<br>
 					<input type="text" name="notes" style="width:100%;"></label>
-				<button type="submit" class="sb-btn">Simpan Pembayaran</button>
+				<button type="submit" class="sb-btn sb-btn-primary sb-kasir-pay-submit">Terima Uang — Lunas Rp <?php echo esc_html( number_format( $outstanding, 0, ',', '.' ) ); ?></button>
 			</form>
 		<?php endif; ?>
 

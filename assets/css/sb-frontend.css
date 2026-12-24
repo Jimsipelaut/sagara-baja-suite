@@ -1404,3 +1404,64 @@ body.sb-app-page { margin: 0; background: #eef4fd; }
 	#products-grid, #pos-right-panel { overflow-y: visible !important; }
 	body:has(#sb-pos-app) { overflow-y: auto !important; height: auto !important; }
 }
+
+/* ── 0.17.82 UI/UX kasir total ──
+   POS: langkah 1-2-3, grid tidak kepotong, keranjang membungkus,
+   pembayaran sticky, tombol besar. Dashboard/antrean kasir sama. */
+#sb-pos-app{width:100%;max-width:1280px;margin:0 auto;font-size:15px}
+.sb-pos-header{flex-wrap:wrap;gap:10px 16px;padding:12px 20px!important}
+.sb-pos-header h1{font-size:18px!important}
+.sb-pos-header a,.sb-pos-header button{min-height:44px;display:inline-flex;align-items:center;padding:8px 14px!important}
+.sb-pos-steps{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 20px;background:#0b3b2e;color:#d1fae5;font-size:14px}
+.sb-pos-steps b{display:inline-flex;width:24px;height:24px;border-radius:50%;background:#10b981;color:#fff;align-items:center;justify-content:center;margin-right:6px}
+.sb-pos-main{display:grid!important;grid-template-columns:minmax(0,1.35fr) minmax(360px,1fr);flex:1;min-height:0}
+.sb-pos-catalog,#pos-right-panel{min-width:0;min-height:0}
+#pos-search{min-height:52px;font-size:16px!important}
+#category-pills .cat-pill{min-height:44px;padding:8px 16px!important;font-size:14px!important}
+#products-grid{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))!important;gap:12px!important;padding:16px!important;overflow-y:auto;scrollbar-gutter:stable}
+.product-card{min-height:150px}
+.product-card:hover,.product-card:focus-visible{border-color:#38bdf8!important;outline:2px solid #38bdf8;outline-offset:1px}
+.product-card>div:last-child>span:last-child{width:44px!important;height:44px!important;border-radius:10px!important}
+#pos-right-panel{overflow-y:auto;overflow-x:hidden;scrollbar-gutter:stable}
+.sb-pos-options>div{flex-wrap:wrap}
+.sb-pos-options select,.sb-pos-options input{min-height:48px;font-size:15px!important}
+#cart-list{padding:12px 16px!important}
+.sb-cart-controls{flex-wrap:wrap!important}
+.sb-cart-controls>*{min-width:0}
+.pos-method-btn{min-height:56px!important;font-size:16px!important}
+#quick-cash-row{flex-wrap:wrap}
+#quick-cash-row button{min-height:44px;flex:1 1 64px;font-size:14px!important}
+.sb-pos-pay{position:sticky;bottom:0;z-index:6;box-shadow:0 -12px 24px rgba(0,0,0,.35)}
+#txt-grandtotal{font-size:26px}
+#btn-submit-sale{min-height:60px;font-size:18px!important;border-radius:12px!important}
+#sb-pos-app button:focus-visible,#sb-pos-app a:focus-visible,#sb-pos-app input:focus-visible,#sb-pos-app select:focus-visible{outline:3px solid #facc15;outline-offset:2px}
+.sb-kasir-queue-head{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;background:#ecfdf5;border:1px solid #6ee7b7;border-radius:12px;padding:14px 16px;margin:0 0 14px;font-size:15px}
+.sb-kasir-queue-head strong{font-size:18px;color:#065f46}
+.sb-kasir-actions{white-space:normal!important}
+.sb-kasir-pay-btn{min-height:48px;display:inline-flex;align-items:center;font-size:15px;font-weight:700;margin:2px 6px 2px 0}
+.sb-kasir-pay-card{max-width:640px}
+.sb-kasir-pay-card input[type="text"]{min-height:52px;font-size:18px;font-weight:700}
+.sb-pay-methods{border:0;padding:0;margin:0 0 12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.sb-pay-methods legend{font-size:14px;font-weight:600;margin-bottom:8px}
+.sb-pay-methods label{display:flex;align-items:center;gap:8px;min-height:52px;padding:10px 12px;border:2px solid #cbd5e1;border-radius:10px;cursor:pointer;font-size:15px;font-weight:600}
+.sb-pay-methods label:has(input:checked){border-color:#059669;background:#ecfdf5}
+.sb-pay-methods input{width:20px;height:20px;flex:0 0 auto}
+.sb-kasir-pay-submit{width:100%;min-height:60px;font-size:18px;font-weight:800;border-radius:12px}
+.sb-role-kasir .sb-primary-action{min-height:84px;font-size:18px}
+.sb-role-kasir .sb-tile-grid{grid-template-columns:repeat(auto-fill,minmax(min(240px,100%),1fr))}
+.sb-role-kasir .sb-role-tile{min-height:104px}
+@media (max-width:1100px){
+ #sb-pos-app{height:auto!important;min-height:100dvh}
+ .sb-pos-main{grid-template-columns:minmax(0,1fr)}
+ .sb-pos-catalog{border-right:0!important;border-bottom:1px solid #1e293b}
+ #products-grid{max-height:48dvh}
+ #pos-right-panel{overflow:visible}
+ .sb-pos-pay{position:static}
+}
+@media (max-width:640px){
+ .sb-pos-header,.sb-pos-steps{padding-left:14px!important;padding-right:14px!important}
+ #products-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))!important;padding:12px!important}
+ .sb-pos-options>div{flex-direction:column}
+ .sb-pay-methods{grid-template-columns:1fr 1fr}
+}
+@media (prefers-reduced-motion:reduce){#sb-pos-app *{transition:none!important;animation:none!important}}

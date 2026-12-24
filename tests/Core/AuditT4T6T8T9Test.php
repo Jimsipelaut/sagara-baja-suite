@@ -211,7 +211,7 @@ class AuditT4T6T8T9Test {
 	private function test_form_pembayaran_frontend_menawarkan_kasbon(): void {
 		$src = (string) file_get_contents( __DIR__ . '/../../modules/sales/Frontend/SalesFrontend.php' );
 		assert(
-			str_contains( $src, '<option value="kasbon">' ),
+			str_contains( $src, 'name="method" value="kasbon"' ),
 			'Form Catat Pembayaran front-end harus menawarkan metode kasbon (pesan gerbang SJ menyuruh mencatat kasbon lewat form itu).'
 		);
 		echo "  [PASS] test_form_pembayaran_frontend_menawarkan_kasbon\n";

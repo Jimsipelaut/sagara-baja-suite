@@ -115,7 +115,7 @@ class RoleExperience {
 			self::KASIR => [
 				'label'       => 'Kasir',
 				'title'       => 'Meja Kasir',
-				'subtitle'    => 'Mulai dari POS. Pembayaran, shift, dan persetujuan sementara ada di sini.',
+				'subtitle'    => 'Terima uang pelanggan sampai lunas, cetak nota, lalu lihat riwayat dan laba.',
 				'icon'        => '▣',
 				'accent'      => '#15803d',
 				'accent_dark' => '#166534',

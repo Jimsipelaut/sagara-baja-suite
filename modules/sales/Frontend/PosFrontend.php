@@ -403,7 +403,7 @@ class PosFrontend {
 		?>
 		<div id="sb-pos-app" class="sb-app sb-pos-app" style="display:flex;flex-direction:column;height:100dvh;width:100%;max-width:1280px;margin:0 auto;background:#090d16;box-shadow:0 0 0 1px #1e293b;">
 			<!-- Header Atas -->
-			<header style="background:#131c2e;border-bottom:1px solid #1e293b;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
+			<header class="sb-pos-header" style="background:#131c2e;border-bottom:1px solid #1e293b;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
 				<div style="display:flex;align-items:center;gap:12px;">
 					<?php if ( ! empty( $store['store_logo'] ) ) : ?>
 						<img src="<?php echo esc_url( $store['store_logo'] ); ?>" alt="Logo Sagara Baja" style="width:36px;height:36px;object-fit:contain;background:#fff;border-radius:8px;padding:3px;">
@@ -437,11 +437,12 @@ class PosFrontend {
 				</div>
 			</header>
 
+			<div class="sb-pos-steps" aria-label="Langkah kasir"><span><b>1</b> Pilih barang</span><span aria-hidden="true">→</span><span><b>2</b> Pilih pelanggan</span><span aria-hidden="true">→</span><span><b>3</b> <?php echo self::is_marketing_scope() ? 'Buat penjualan, kirim ke kasir' : 'Terima uang lunas, lalu cetak'; ?></span></div>
 			<!-- Konten Utama 2 Kolom -->
-			<div style="display:flex;flex:1;min-height:0;overflow:hidden;">
+			<div class="sb-pos-main" style="display:flex;flex:1;min-height:0;overflow:hidden;">
 
 				<!-- Kolom Kiri: Katalog & Pencarian Material (60%) -->
-				<section style="flex:6;display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid #1e293b;background:#090d16;overflow:hidden;">
+				<section class="sb-pos-catalog" style="flex:6;display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid #1e293b;background:#090d16;overflow:hidden;">
 					<!-- Search Bar & Kategori -->
 					<div style="padding:16px 20px;background:#0f172a;border-bottom:1px solid #1e293b;">
 						<div style="display:flex;gap:12px;margin-bottom:12px;">
@@ -500,7 +501,7 @@ class PosFrontend {
 				<!-- Kolom Kanan: Keranjang Kasir & Pembayaran (40%) -->
 				<section id="pos-right-panel" style="flex:4;display:flex;flex-direction:column;min-height:0;min-width:0;background:#0f172a;overflow-y:auto;overflow-x:hidden;">
 					<!-- Opsi Transaksi (Nota vs Resmi & Pelanggan) -->
-					<div style="padding:16px 20px;border-bottom:1px solid #1e293b;background:#131c2e;">
+					<div class="sb-pos-options" style="padding:16px 20px;border-bottom:1px solid #1e293b;background:#131c2e;">
 						<div style="display:flex;gap:12px;margin-bottom:12px;">
 							<div style="flex:1;">
 								<label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:4px;">Jenis Dokumen</label>
@@ -558,7 +559,7 @@ class PosFrontend {
 					</div>
 
 					<!-- Ringkasan & Pembayaran -->
-					<div style="background:#131c2e;border-top:1px solid #1e293b;padding:16px 20px;">
+					<div class="sb-pos-pay" style="background:#131c2e;border-top:1px solid #1e293b;padding:16px 20px;">
 						<!-- Subtotal, Diskon, Grand Total -->
 						<div style="display:flex;justify-content:space-between;font-size:13px;color:#94a3b8;margin-bottom:6px;">
 							<span>Subtotal</span>
@@ -824,12 +825,12 @@ class PosFrontend {
 							<div style="font-size:13px;font-weight:600;color:#f8fafc;">${escapeHtml(item.name)}</div>
 							<div style="font-size:11px;color:#94a3b8;">${escapeHtml(item.sku)} — Satuan: ${escapeHtml(item.unit)}</div>
 						</div>
-						<button onclick="removeFromCart(${index})" style="background:transparent;border:none;color:#ef4444;cursor:pointer;font-size:16px;">✕</button>
+						<button onclick="removeFromCart(${index})" aria-label="Hapus barang dari keranjang" style="background:transparent;border:none;color:#ef4444;cursor:pointer;font-size:18px;width:44px;height:44px;flex:0 0 44px;">✕</button>
 					</div>
 
-					<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+					<div class="sb-cart-controls" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
 						<!-- Tier Harga -->
-						<select onchange="changeTier(${index}, this.value)" style="padding:4px 8px;background:#0b1120;border:1px solid #334155;border-radius:4px;color:#cbd5e1;font-size:11px;">
+						<select onchange="changeTier(${index}, this.value)" style="flex:1 1 150px;min-width:0;min-height:44px;padding:4px 8px;background:#0b1120;border:1px solid #334155;border-radius:4px;color:#cbd5e1;font-size:13px;">
 							<option value="retail" ${item.price_tier === 'retail' ? 'selected' : ''}>Retail (Rp ${item.price_retail.toLocaleString('id-ID')})</option>
 							<option value="wholesale" ${item.price_tier === 'wholesale' ? 'selected' : ''}>Grosir (Rp ${item.price_wholesale.toLocaleString('id-ID')})</option>
 							<option value="project" ${item.price_tier === 'project' ? 'selected' : ''}>Proyek (Rp ${item.price_project.toLocaleString('id-ID')})</option>
@@ -849,9 +850,9 @@ class PosFrontend {
 
 						<!-- Qty Stepper -->
 						<div style="display:flex;align-items:center;gap:4px;">
-							<button onclick="changeQty(${index}, -1)" style="width:24px;height:24px;background:#1e293b;border:1px solid #334155;color:#fff;border-radius:4px;cursor:pointer;">-</button>
-							<input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal value="${formatDecimal(item.qty)}" oninput="formatDecimalInput(this)" onchange="setQty(${index}, parseDecimal(this.value))" style="width:70px;text-align:center;padding:2px 4px;background:#0b1120;border:1px solid #334155;border-radius:4px;color:#fff;font-size:12px;">
-							<button onclick="changeQty(${index}, 1)" style="width:24px;height:24px;background:#1e293b;border:1px solid #334155;color:#fff;border-radius:4px;cursor:pointer;">+</button>
+							<button onclick="changeQty(${index}, -1)" style="width:44px;height:44px;flex:0 0 44px;font-size:18px;background:#1e293b;border:1px solid #334155;color:#fff;border-radius:4px;cursor:pointer;">-</button>
+							<input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal value="${formatDecimal(item.qty)}" oninput="formatDecimalInput(this)" onchange="setQty(${index}, parseDecimal(this.value))" style="width:64px;min-height:44px;text-align:center;padding:2px 4px;background:#0b1120;border:1px solid #334155;border-radius:4px;color:#fff;font-size:12px;">
+							<button onclick="changeQty(${index}, 1)" style="width:44px;height:44px;flex:0 0 44px;font-size:18px;background:#1e293b;border:1px solid #334155;color:#fff;border-radius:4px;cursor:pointer;">+</button>
 						</div>
 
 						<!-- Subtotal baris -->

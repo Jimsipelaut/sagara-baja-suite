@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sagara Baja Karyawan
  * Description:       Absensi, izin/sakit, lembur/kasbon, profil, dan tugas jabatan Driver/Kenek untuk Karyawan Sagara Baja.
- * Version:           0.17.81
+ * Version:           0.17.82
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Requires Plugins:  sagara-baja-core

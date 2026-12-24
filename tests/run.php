@@ -216,6 +216,7 @@ require_once __DIR__ . '/Frontend/StockFrontendTest.php';
 require_once __DIR__ . '/Frontend/PurchasingFrontendTest.php';
 require_once __DIR__ . '/Frontend/ReportsFrontendTest.php';
 require_once __DIR__ . '/Frontend/GradeFilterKasirUiTest.php';
+require_once __DIR__ . '/Frontend/KasirUiUxTest.php';
 require_once __DIR__ . '/Frontend/HrFrontendTest.php';
 require_once __DIR__ . '/Frontend/PayrollFrontendTest.php';
 require_once __DIR__ . '/Frontend/ScanFrontendTest.php';
@@ -349,6 +350,7 @@ $tests = [
     'PurchasingFrontend'   => new \SagaraBaja\Tests\Frontend\PurchasingFrontendTest(),
     'ReportsFrontend'      => new \SagaraBaja\Tests\Frontend\ReportsFrontendTest(),
     'GradeFilterKasirUi' => new \SagaraBaja\Tests\Frontend\GradeFilterKasirUiTest(),
+    'KasirUiUx' => new \SagaraBaja\Tests\Frontend\KasirUiUxTest(),
     'HrFrontend'           => new \SagaraBaja\Tests\Frontend\HrFrontendTest(),
     'PayrollFrontend'      => new \SagaraBaja\Tests\Frontend\PayrollFrontendTest(),
     'ScanFrontend'         => new \SagaraBaja\Tests\Frontend\ScanFrontendTest(),
