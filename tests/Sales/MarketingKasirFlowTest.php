@@ -1,0 +1,313 @@
+<?php
+namespace SagaraBaja\Tests\Sales;
+
+use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Auth\Roles;
+use SagaraBaja\Core\Database\Migrations\Migration_008_Accounting;
+use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
+use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Purchasing\Frontend\PurchasingFrontend;
+use SagaraBaja\Modules\Sales\Frontend\SalesFrontend;
+use SagaraBaja\Modules\Sales\Services\DeliveryNoteService;
+use SagaraBaja\Modules\Sales\Services\SaleService;
+use SagaraBaja\Modules\Sales\Services\ShiftService;
+use SagaraBaja\Core\Settings\SettingsRepository;
+use SagaraBaja\Modules\Inventory\Frontend\StockFrontend;
+
+/**
+ * 0.17.61 — alur peran baru (keputusan user 22 Des 2026):
+ * konsumen beli ke Marketing (2 user, penjualan+PO punya sendiri),
+ * kasir terima uang + riwayat + laba, Ramdan approve PO/kasbon +
+ * semua. Diskon marketing fleksibel teraudit, tidak boleh di bawah
+ * modal, kasbon tunggu approve Ramdan, void hanya Ramdan+kasir,
+ * stok kurang ditolak, surat jalan bareng invoice supir tulis tangan.
+ */
+class MarketingKasirFlowTest {
+	private SaleService $svc;
+	private StockService $stock;
+
+	public function run(): void {
+		$this->setupData();
+		$this->test_role_caps();
+		$this->test_marketing_checkout_unpaid_sj_own_only();
+		$this->test_discount_flexible_audit_and_below_cost_rejected();
+		$this->test_stock_insufficient_rejected();
+		$this->test_kasbon_waits_ramdan_then_kasir_paid();
+		$this->test_void_only_ramdan_kasir();
+		$this->test_po_own_only_and_approve_ramdan();
+		$this->test_dashboard_tiles_per_role();
+		$this->test_kasir_must_lunas();
+		$this->test_return_exchange_no_refund();
+		$this->test_marketing_add_customer_and_stock_no_cost();
+		$this->test_cost_price_only_ramdan();
+		$GLOBALS['_mock_caps'] = [];
+		$GLOBALS['_mock_logged_in'] = false;
+	}
+
+	private function loginCaps( array $caps ): void {
+		$GLOBALS['_mock_logged_in'] = true;
+		$GLOBALS['_mock_caps'] = array_fill_keys( $caps, true );
+		$GLOBALS['_mock_current_user_id'] = 1;
+	}
+
+	private function marketingCaps(): array {
+		return array_keys( array_filter( Roles::get_role_definitions()[ Roles::ROLE_MARKETING ]['caps'] ) );
+	}
+
+	private function setupData(): void {
+		global $wpdb;
+		$wpdb->reset();
+		( new Migration_008_Accounting( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
+		$GLOBALS['_mock_options'] = [];
+		$wpdb->insert( $wpdb->prefix . 'sb_units', [ 'id' => 1, 'code' => 'BTG', 'name' => 'Batang' ] );
+		$wpdb->insert( $wpdb->prefix . 'sb_warehouses', [ 'id' => 1, 'code' => 'GD-UTAMA', 'name' => 'Gudang Utama', 'is_active' => 1 ] );
+		$wpdb->insert( $wpdb->prefix . 'sb_customers', [ 'id' => 1, 'code' => 'PLG-1', 'name' => 'Pelanggan Uji', 'phone' => '08', 'address' => 'Jl Uji', 'is_active' => 1 ] );
+		$wpdb->insert( $wpdb->prefix . 'sb_products', [
+			'id' => 1, 'sku' => 'HLO-1', 'name' => 'Hollow Uji', 'base_unit_id' => 1, 'is_active' => 1,
+			'cost_price' => 40000, 'sell_price_retail' => 50000, 'sell_price_wholesale' => 50000, 'sell_price_project' => 50000,
+		] );
+		$numbering = new NumberingService( $wpdb );
+		$this->stock = new StockService( $wpdb );
+		$this->svc = new SaleService( $wpdb, $numbering, $this->stock, new JournalService( $wpdb, $numbering ) );
+		$this->stock->add_stock( 1, 1, 20.0, 'initial_stock', 'SEED/MK', 1, 40000, 'Stok awal' );
+	}
+
+	private function checkoutMarketing( array $over = [] ): int {
+		return $this->svc->checkout( array_merge( [
+			'invoice_type' => 'non_resmi', 'sale_date' => date( 'Y-m-d' ), 'warehouse_id' => 1,
+			'customer_id' => 1, 'cashier_user_id' => 1, 'created_by' => 1,
+			'marketing_checkout' => true, 'discount_amount' => 0,
+			'items' => [ [ 'product_id' => 1, 'unit_id' => 1, 'qty' => 2, 'unit_price' => 50000, 'discount_amount' => 0 ] ],
+		], $over['data'] ?? [] ), array_merge( [
+			'method' => 'tunai', 'amount' => 999999, 'created_by' => 1,
+		], $over['payment'] ?? [] ) );
+	}
+
+	private function test_role_caps(): void {
+		$defs = Roles::get_role_definitions();
+		$m = $defs[ Roles::ROLE_MARKETING ]['caps'];
+		$k = $defs[ Roles::ROLE_CASHIER ]['caps'];
+		assert( ! empty( $m[ Capabilities::CREATE_SALES ] ) && empty( $m[ Capabilities::PROCESS_SALE ] ), 'Marketing buat penjualan tanpa terima uang.' );
+		assert( empty( $m[ Capabilities::VIEW_PROFIT ] ) && empty( $m[ Capabilities::APPROVE_PO ] ) && empty( $m[ Capabilities::APPROVE_KASBON ] ) && empty( $m[ Capabilities::VOID_TRANSACTION ] ), 'Marketing tanpa laba/approve/void.' );
+		assert( ! empty( $m[ Capabilities::CREATE_SALE_RETURN ] ) && empty( $k[ Capabilities::CREATE_SALE_RETURN ] ), 'Retur marketing, bukan kasir.' );
+		assert( empty( $m[ Capabilities::MANAGE_COST_PRICE ] ) && empty( $defs[ Roles::ROLE_ADMIN ]['caps'][ Capabilities::MANAGE_COST_PRICE ] ) && ! empty( $defs[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_COST_PRICE ] ), 'Modal hanya Ramdan.' );
+		assert( ! empty( $m[ Capabilities::VIEW_INVENTORY ] ) && empty( $m[ Capabilities::VIEW_STOCK_VALUE ] ), 'Marketing lihat jumlah stok tanpa nilai modal.' );
+		assert( ! empty( $k[ Capabilities::VIEW_PROFIT ] ) && ! empty( $k[ Capabilities::VOID_TRANSACTION ] ) && ! empty( $k[ Capabilities::PROCESS_SALE ] ), 'Kasir laba+void+terima uang.' );
+		foreach ( [ Capabilities::VIEW_PROFIT, Capabilities::APPROVE_PO, Capabilities::APPROVE_KASBON, Capabilities::VOID_TRANSACTION, Capabilities::RECEIVE_GOODS, Capabilities::PAY_SUPPLIER ] as $cap ) {
+			assert( ! empty( $defs[ Roles::ROLE_OWNER ]['caps'][ $cap ] ), "Owner wajib {$cap}." );
+		}
+		echo "  [PASS] test_role_caps_marketing_kasir_ramdan\n";
+	}
+
+	private function test_marketing_checkout_unpaid_sj_own_only(): void {
+		global $wpdb;
+		$id = $this->checkoutMarketing();
+		$sale = $this->svc->find( $id );
+		assert( $sale['status'] === 'terbit' && (int) $sale['paid_amount'] === 0, 'Penjualan marketing terbit belum bayar (uang kasir).' );
+		assert( (int) $sale['created_by'] === 1, 'Pembuat marketing tercatat.' );
+		$notes = new DeliveryNoteService( $wpdb, new NumberingService( $wpdb ) );
+		$sj = $notes->findActiveBySale( $id );
+		assert( $sj !== null && trim( (string) $sj['driver_name'] ) === '', 'Surat jalan bareng invoice, supir kosong tulis tangan.' );
+
+		// Penjualan marketing lain (created_by 2) tidak terlihat.
+		$other = $this->svc->createDraft( [
+			'invoice_type' => 'non_resmi', 'sale_date' => date( 'Y-m-d' ), 'warehouse_id' => 1,
+			'customer_id' => 1, 'cashier_user_id' => 2, 'created_by' => 2,
+			'items' => [ [ 'product_id' => 1, 'unit_id' => 1, 'qty' => 1, 'unit_price' => 50000 ] ],
+		] );
+		$this->loginCaps( $this->marketingCaps() );
+		$ids = array_map( static fn( $r ) => (int) $r['id'], SalesFrontend::list_sales() );
+		assert( in_array( $id, $ids, true ) && ! in_array( $other, $ids, true ), 'Marketing hanya lihat penjualan sendiri.' );
+		assert( ! SalesFrontend::can_view_sale( $this->svc->find( $other ) ), 'Detail penjualan marketing lain ditolak.' );
+		$queue = array_map( static fn( $r ) => (int) $r['id'], SalesFrontend::list_sales( 100, true ) );
+		assert( in_array( $id, $queue, true ), 'Antrean kasir memuat penjualan belum bayar.' );
+		echo "  [PASS] test_marketing_checkout_unpaid_sj_own_only\n";
+	}
+
+	private function test_discount_flexible_audit_and_below_cost_rejected(): void {
+		global $wpdb;
+		// Diskon dokumen 10rb: bersih 90rb >= modal 80rb — boleh.
+		$id = $this->checkoutMarketing( [ 'data' => [ 'discount_amount' => 10000 ] ] );
+		assert( (int) $this->svc->find( $id )['grand_total'] === 90000, 'Diskon marketing fleksibel diterima.' );
+		$audit = array_filter( (array) ( $wpdb->tables[ $wpdb->prefix . 'sb_audit_logs' ] ?? [] ),
+			static fn( $r ) => ( $r['action'] ?? '' ) === 'sale_discount' );
+		assert( count( $audit ) >= 1, 'Diskon marketing tercatat audit.' );
+		// Diskon 30rb: bersih 70rb < modal 80rb — ditolak, tanpa dokumen baru.
+		$before = count( (array) $wpdb->tables[ $wpdb->prefix . 'sb_sales' ] );
+		$thrown = null;
+		try { $this->checkoutMarketing( [ 'data' => [ 'discount_amount' => 30000 ] ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'di bawah modal' ), 'Jual di bawah modal ditolak server.' );
+		assert( count( (array) $wpdb->tables[ $wpdb->prefix . 'sb_sales' ] ) === $before, 'Penolakan modal tanpa dokumen yatim.' );
+		echo "  [PASS] test_discount_flexible_audit_and_below_cost_rejected\n";
+	}
+
+	private function test_stock_insufficient_rejected(): void {
+		$thrown = null;
+		try {
+			$this->checkoutMarketing( [ 'data' => [ 'items' => [ [ 'product_id' => 1, 'unit_id' => 1, 'qty' => 999, 'unit_price' => 50000 ] ] ] ] );
+		} catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'Stok tidak mencukupi' ), 'Stok kurang penjualan marketing ditolak.' );
+		echo "  [PASS] test_stock_insufficient_rejected\n";
+	}
+
+	private function test_kasbon_waits_ramdan_then_kasir_paid(): void {
+		// 0.17.62: kasbon bawaan mati — Ramdan mengaktifkan dulu.
+		SettingsRepository::update( [ 'sb_kasbon_enabled' => 1 ] );
+		global $wpdb;
+		$id = $this->checkoutMarketing( [ 'payment' => [ 'method' => 'kasbon', 'amount' => 0 ] ] );
+		$sale = $this->svc->find( $id );
+		assert( $sale['status'] === 'draft' && ( $sale['kasbon_approval_status'] ?? '' ) === 'menunggu_ramdan', 'Kasbon marketing menunggu Ramdan, belum terbit.' );
+		// Kasir belum bisa terima uang (masih draft).
+		$thrown = null;
+		try { $this->svc->addPayment( $id, [ 'method' => 'tunai', 'amount' => 100000, 'created_by' => 3 ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null, 'Uang kasir ditolak sebelum kasbon disetujui.' );
+		// Marketing tidak bisa terbitkan/approve sendiri.
+		$this->loginCaps( $this->marketingCaps() );
+		$thrown = null;
+		try { SalesFrontend::processSalePublish( [ 'sale_id' => $id ] ); } catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'menunggu persetujuan Ramdan' ), 'Marketing tidak bisa terbitkan kasbon sendiri.' );
+		$thrown = null;
+		try { SalesFrontend::processKasbonApprove( [ 'sale_id' => $id ] ); } catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null, 'Approve kasbon tanpa cap Owner ditolak.' );
+		// Ramdan approve.
+		$this->loginCaps( [ Capabilities::APPROVE_KASBON, Capabilities::VIEW_SALES, Capabilities::MANAGE_SETTINGS ] ); // Ramdan
+		SalesFrontend::processKasbonApprove( [ 'sale_id' => $id ] );
+		$sale = $this->svc->find( $id );
+		assert( $sale['status'] === 'terbit' && ( $sale['kasbon_approval_status'] ?? '' ) === 'disetujui', 'Kasbon disetujui Ramdan lalu terbit.' );
+		// 0.17.62: kasir langsung terima tunai tanpa shift.
+		$this->loginCaps( [ Capabilities::PROCESS_SALE, Capabilities::VIEW_SALES ] );
+		SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 100000, 'method' => 'tunai' ] );
+		assert( $this->svc->find( $id )['status'] === 'lunas', 'Kasir menerima pelunasan kasbon.' );
+		echo "  [PASS] test_kasbon_waits_ramdan_then_kasir_paid\n";
+	}
+
+	private function test_void_only_ramdan_kasir(): void {
+		$id = $this->checkoutMarketing();
+		$this->loginCaps( $this->marketingCaps() );
+		$thrown = null;
+		try { SalesFrontend::handleSaleVoid(); } catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'hanya Ramdan dan kasir' ), 'Marketing tidak bisa void.' );
+		$this->loginCaps( [ Capabilities::VOID_TRANSACTION, Capabilities::PROCESS_SALE ] );
+		SalesFrontend::processSaleVoid( [ 'sale_id' => $id, 'reason' => 'Salah input' ] );
+		assert( $this->svc->find( $id )['status'] === 'batal', 'Kasir bisa void penjualan marketing.' );
+		echo "  [PASS] test_void_only_ramdan_kasir\n";
+	}
+
+	private function test_po_own_only_and_approve_ramdan(): void {
+		global $wpdb;
+		foreach ( [ [ 'id' => 1, 'doc_number' => 'PO-SB/1', 'created_by' => 1 ], [ 'id' => 2, 'doc_number' => 'PO-SB/2', 'created_by' => 2 ] ] as $po ) {
+			$wpdb->insert( $wpdb->prefix . 'sb_purchase_orders', array_merge( $po, [
+				'supplier_id' => 1, 'warehouse_id' => 1, 'po_date' => date( 'Y-m-d' ),
+				'grand_total' => 100000, 'paid_amount' => 0, 'status' => 'draft',
+			] ) );
+		}
+		$this->loginCaps( $this->marketingCaps() );
+		$ids = array_map( static fn( $r ) => (int) $r['id'], PurchasingFrontend::list_pos() );
+		assert( $ids === [ 1 ], 'Marketing hanya lihat PO sendiri.' );
+		$thrown = null;
+		try { PurchasingFrontend::processPoApprove( [ 'po_id' => 1 ] ); } catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'Hanya Ramdan' ), 'Approve PO hanya Ramdan.' );
+		echo "  [PASS] test_po_own_only_and_approve_ramdan\n";
+	}
+
+	private function test_dashboard_tiles_per_role(): void {
+		$this->loginCaps( $this->marketingCaps() );
+		$labels = array_column( DashboardFrontend::tiles_for_current_user(), 'label' );
+		assert( in_array( 'Buat Penjualan', $labels, true ) && in_array( 'Penjualan Saya', $labels, true ) && in_array( 'PO Saya', $labels, true ), 'Tile marketing sederhana.' );
+		assert( ! in_array( 'Laba Kotor & Bersih', $labels, true ), 'Marketing tanpa tile laba.' );
+		$kasir_caps = array_keys( array_filter( Roles::get_role_definitions()[ Roles::ROLE_CASHIER ]['caps'] ) );
+		$this->loginCaps( $kasir_caps );
+		$labels = array_column( DashboardFrontend::tiles_for_current_user(), 'label' );
+		assert( in_array( 'Terima Uang', $labels, true ) && in_array( 'Riwayat Transaksi', $labels, true ) && in_array( 'Laba Kotor & Bersih', $labels, true ), 'Tile kasir terima uang/riwayat/laba.' );
+		echo "  [PASS] test_dashboard_tiles_per_role\n";
+	}
+	private function test_kasir_must_lunas(): void {
+		global $wpdb;
+		$id = $this->checkoutMarketing(); // total 100rb belum bayar
+		$this->loginCaps( [ Capabilities::PROCESS_SALE, Capabilities::VIEW_SALES ] );
+		$thrown = null;
+		try { SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 50000, 'method' => 'transfer' ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'harus lunas' ), 'Bayar sebagian di kasir ditolak.' );
+		$thrown = null;
+		try { SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 100000, 'method' => 'kasbon' ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'tidak mencatat kasbon' ), 'Kasbon di kasir ditolak.' );
+		assert( (int) $this->svc->find( $id )['paid_amount'] === 0, 'Penolakan tanpa pembayaran tercatat.' );
+		SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 100000, 'method' => 'transfer' ] );
+		assert( $this->svc->find( $id )['status'] === 'lunas', 'Kasir terima lunas penuh.' );
+		echo "  [PASS] test_kasir_must_lunas_no_partial\n";
+	}
+
+	private function test_return_exchange_no_refund(): void {
+		global $wpdb;
+		$id = $this->checkoutMarketing(); // 2 x 50rb
+		$this->loginCaps( [ Capabilities::PROCESS_SALE, Capabilities::VIEW_SALES ] );
+		SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 100000, 'method' => 'transfer' ] );
+		$item_id = (int) $this->svc->getItems( $id )[0]['id'];
+		$stock_before = $this->stock->get_balance( 1, 1 );
+		// Kasir tidak bisa retur.
+		$thrown = null;
+		try { SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 1 ] ], 'replacement_product_id' => 1, 'replacement_qty' => 1 ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'kasir tidak mencatat retur' ), 'Kasir tidak mencatat retur.' );
+		// Marketing: nilai pengganti tidak sama ditolak.
+		$this->loginCaps( $this->marketingCaps() );
+		$thrown = null;
+		try { SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ], 'replacement_product_id' => 1, 'replacement_qty' => 2 ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'harus sama' ), 'Pengganti nilai beda ditolak.' );
+		// Tukar sejenis 1-1: stok net tetap, uang/total tetap.
+		SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ], 'replacement_product_id' => 1, 'replacement_qty' => 1, 'reason' => 'Salah ukuran' ] );
+		$sale = $this->svc->find( $id );
+		assert( (int) $sale['grand_total'] === 100000 && (int) $sale['paid_amount'] === 100000 && $sale['status'] === 'lunas', 'Tukar barang: uang tidak kembali, total tetap.' );
+		assert( (float) $this->stock->get_balance( 1, 1 ) === (float) $stock_before, 'Stok lama kembali + pengganti keluar (net sama).' );
+		$rets = array_values( (array) $wpdb->tables[ $wpdb->prefix . 'sb_sale_returns' ] );
+		$last = end( $rets );
+		assert( ( $last['return_type'] ?? '' ) === 'tukar' && (int) $last['refund_cash_amount'] === 0, 'Retur tercatat tukar tanpa refund.' );
+		echo "  [PASS] test_return_exchange_no_refund\n";
+	}
+
+	private function test_marketing_add_customer_and_stock_no_cost(): void {
+		global $wpdb;
+		$this->loginCaps( $this->marketingCaps() );
+		SalesFrontend::processCustomerSave( [ 'code' => 'PLG-BARU', 'name' => 'Pelanggan Baru Marketing', 'phone' => '0812', 'address' => 'Jl Baru' ] );
+		$found = array_filter( (array) $wpdb->tables[ $wpdb->prefix . 'sb_customers' ], static fn( $c ) => ( $c['code'] ?? '' ) === 'PLG-BARU' );
+		assert( count( $found ) === 1, 'Marketing bisa tambah pelanggan baru.' );
+		$thrown = null;
+		try { SalesFrontend::processCustomerSave( [ 'customer_id' => 1, 'code' => 'PLG-1', 'name' => 'Diubah Marketing' ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null, 'Marketing tidak mengubah pelanggan lama.' );
+		$labels = array_column( DashboardFrontend::tiles_for_current_user(), 'label' );
+		assert( in_array( 'Lihat Stok', $labels, true ), 'Marketing tile Lihat Stok.' );
+		$balances = StockFrontend::stock_balances();
+		assert( $balances !== [] && ! array_key_exists( 'cost_price', $balances[0] ), 'Data stok marketing tanpa harga modal.' );
+		echo "  [PASS] test_marketing_add_customer_stock_no_cost\n";
+	}
+
+	private function test_cost_price_only_ramdan(): void {
+		global $wpdb;
+		// Admin (kelola barang, tanpa cap modal) tidak bisa ubah modal.
+		$this->loginCaps( [ Capabilities::MANAGE_INVENTORY, Capabilities::MANAGE_PRODUCTS ] );
+		StockFrontend::processProductSave( [
+			'product_id' => 1, 'sku' => 'HLO-1', 'name' => 'Hollow Uji', 'base_unit_id' => 1,
+			'cost_price' => 1, 'sell_price_retail' => 51000, 'sell_price_wholesale' => 51000, 'sell_price_project' => 51000,
+		] );
+		$product = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sb_products WHERE id = %d", 1 ), ARRAY_A );
+		assert( (int) $product['cost_price'] === 40000, 'Modal tidak berubah oleh Admin. Dapat: ' . $product['cost_price'] );
+		assert( (int) $product['sell_price_retail'] === 51000, 'Harga jual tetap bisa diubah Admin.' );
+		// Ramdan bisa.
+		$this->loginCaps( [ Capabilities::MANAGE_INVENTORY, Capabilities::MANAGE_COST_PRICE ] );
+		StockFrontend::processProductSave( [
+			'product_id' => 1, 'sku' => 'HLO-1', 'name' => 'Hollow Uji', 'base_unit_id' => 1,
+			'cost_price' => 41000, 'sell_price_retail' => 51000, 'sell_price_wholesale' => 51000, 'sell_price_project' => 51000,
+		] );
+		$product = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sb_products WHERE id = %d", 1 ), ARRAY_A );
+		assert( (int) $product['cost_price'] === 41000, 'Ramdan bisa ubah modal.' );
+		echo "  [PASS] test_cost_price_only_ramdan\n";
+	}
+}

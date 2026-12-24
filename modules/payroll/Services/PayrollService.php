@@ -15,6 +15,7 @@ use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Sales\Services\SalesTargetService;
 use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Core\Helpers\SbTime;
 
@@ -1384,7 +1385,20 @@ class PayrollService {
 				];
 			}
 		}
-		$gross = $base_salary + $overtime;
+		// 0.17.62: bonus target penjualan Marketing (tanpa komisi)
+		// masuk bruto bila capaian bulan ini melebihi target yang
+		// diatur Ramdan. Karyawan tertaut akun Marketing lewat
+		// sb_employees.user_id; tanpa tautan bonus tidak terhitung.
+		$bonus = 0;
+		$linked_user = (int) ( $employee['user_id'] ?? 0 );
+		if ( $linked_user > 0 ) {
+			try {
+				$bonus = ( new SalesTargetService( $this->wpdb ) )->bonusDue( $linked_user, substr( $from, 0, 7 ) );
+			} catch ( \Throwable $e ) {
+				$bonus = 0; // tabel target belum termigrasi: gaji tetap jalan
+			}
+		}
+		$gross = $base_salary + $overtime + $bonus;
 
 		$bpjs   = max( 0, (int) ( $manual['bpjs_amount'] ?? 0 ) );
 		$pph21  = max( 0, (int) ( $manual['pph21_amount'] ?? 0 ) );
@@ -1531,6 +1545,7 @@ class PayrollService {
 			'base_salary'            => $base_salary,
 			'overtime_minutes'       => $minutes,
 			'overtime_amount'        => $overtime,
+			'bonus_amount'           => $bonus,
 			'gross'                  => $gross,
 			'cash_advance_deduction' => 0,
 			'bpjs_amount'            => $bpjs,
@@ -1554,6 +1569,7 @@ class PayrollService {
 			'base_salary'            => $computed['base_salary'],
 			'overtime_minutes'       => $computed['overtime_minutes'],
 			'overtime_amount'        => $computed['overtime_amount'],
+			'bonus_amount'           => (int) ( $computed['bonus_amount'] ?? 0 ),
 			'gross'                  => $computed['gross'],
 			'cash_advance_deduction' => 0,
 			'bpjs_amount'            => $computed['bpjs_amount'],

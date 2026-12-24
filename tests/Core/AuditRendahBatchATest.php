@@ -130,15 +130,14 @@ class AuditRendahBatchATest {
 		}
 
 		$constants = ( new \ReflectionClass( Capabilities::class ) )->getConstants();
-		assert( count( $constants ) === 37, 'Jumlah capability terdaftar berubah — sapu ulang cap mati/tak terjangkau. (37 sejak sb_approve_stock_opname disambungkan lagi 0.17.52.)' );
+		assert( count( $constants ) === 47, 'Jumlah capability terdaftar berubah — sapu ulang cap mati/tak terjangkau. (47 sejak +sb_wipe_test_data 0.17.69; 46 sejak +sb_view_flow_map 0.17.64.)' );
 		foreach ( $constants as $name => $value ) {
 			$referenced = str_contains( $corpus, "'{$value}'" )
 				|| str_contains( $corpus, 'Capabilities::' . $name );
 			if ( $name === 'VIEW_OWN_DATA' ) {
-				// DICADANGKAN terdokumentasi (0.17.6 F7): belum
-				// diwujudkan, bukan filter absensi. Bila kelak
-				// disambungkan, perbarui tes + PROGRESS ini.
-				assert( ! $referenced, 'sb_view_own_data kini dirujuk — perbarui catatan cadangan di PROGRESS + tes ini.' );
+				// 0.17.73: dipakai hanya memilih tile Profil Saya
+				// di dashboard Karyawan, bukan filter absensi.
+				assert( $referenced, 'sb_view_own_data harus dirujuk resolver tampilan Karyawan.' );
 				continue;
 			}
 			assert( $referenced, "Capability {$value} ({$name}) tidak dirujuk di mana pun di kode produksi — cap mati." );

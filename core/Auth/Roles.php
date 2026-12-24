@@ -37,6 +37,16 @@ class Roles {
         $admin_role = get_role( 'administrator' );
         if ( $admin_role ) {
             foreach ( self::get_all_capabilities() as $cap ) {
+                // 0.17.61: harga modal hanya Ramdan (Owner) dan
+                // retur hanya Marketing/Owner — administrator WP
+                // bawaan tidak ikut menerima dua cap ini.
+                // 0.17.62: target/bonus Marketing + penggajian
+                // hanya Ramdan — administrator WP tidak menerima
+                // cap target dan cap penggajian.
+                if ( in_array( $cap, [ Capabilities::MANAGE_COST_PRICE, Capabilities::CREATE_SALE_RETURN, Capabilities::MANAGE_SALES_TARGET, Capabilities::VIEW_PAYROLL, Capabilities::PROCESS_PAYROLL, Capabilities::LOCK_PAYROLL ], true ) ) {
+                    $admin_role->remove_cap( $cap );
+                    continue;
+                }
                 $admin_role->add_cap( $cap );
             }
         }
@@ -133,6 +143,14 @@ class Roles {
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
                     Capabilities::VIEW_AUDIT_LOGS        => true,
+                    // 0.17.63: Uji Otomatis hanya Owner/Admin.
+                    Capabilities::RUN_SELF_TEST          => true,
+                    // 0.17.64: Peta Alur hanya Owner/Admin.
+                    Capabilities::VIEW_FLOW_MAP          => true,
+                    // 0.17.69: Kosongkan Data Uji khusus staging
+                    // hanya Owner/Admin (server tetap menolak di
+                    // luar staging walau cap ini dimiliki).
+                    Capabilities::WIPE_TEST_DATA         => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::MANAGE_INVENTORY       => true,
@@ -145,7 +163,6 @@ class Roles {
                     Capabilities::CREATE_SALES           => true,
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
-                    Capabilities::VOID_TRANSACTION       => true,
                     Capabilities::MANAGE_SPECIAL_CUSTOMERS => true,
                     Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::VIEW_PURCHASE_PRICE    => true,
@@ -177,6 +194,20 @@ class Roles {
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
                     Capabilities::VIEW_INVENTORY         => true,
+                    // 0.17.61: kasir menerima uang penjualan marketing,
+                    // riwayat transaksi, administrasi + laba.
+                    Capabilities::ACCESS_DASHBOARD       => true,
+                    Capabilities::VIEW_PROFIT            => true,
+                    // 0.17.61: batalkan penjualan hanya Ramdan + kasir.
+                    Capabilities::VOID_TRANSACTION       => true,
+                    // 0.17.62: kasir men-scan QR absensi karyawan.
+                    Capabilities::SCAN_EMPLOYEE_QR       => true,
+                    // 0.17.62: Ramdan tidak di tempat — kasir boleh
+                    // approve SEMENTARA PO + kasbon (teraudit
+                    // "approve sementara kasir"); Ramdan approve utama.
+                    Capabilities::APPROVE_PO             => true,
+                    Capabilities::APPROVE_KASBON         => true,
+                    Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
                 ] ),
@@ -217,15 +248,14 @@ class Roles {
                     // 0.17.17 (T11): Keuangan membayar hutang supplier —
                     // tanpa cap PO dan tanpa cap terima barang.
                     Capabilities::PAY_SUPPLIER           => true,
-                    Capabilities::VIEW_PAYROLL           => true,
-                    Capabilities::PROCESS_PAYROLL        => true,
-                    Capabilities::LOCK_PAYROLL           => true,
+                    // 0.17.62: penggajian hanya Ramdan (Owner) —
+                    // Keuangan tidak lagi memegang cap penggajian.
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
                 ] ),
             ],
             self::ROLE_EMPLOYEE => [
-                'label' => __( 'SB Karyawan', 'sagara-baja-suite' ),
+                'label' => __( 'Karyawan', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
@@ -250,6 +280,15 @@ class Roles {
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
                     Capabilities::VIEW_SALES             => true,
+                    // 0.17.61: konsumen beli ke Marketing — ia membuat
+                    // penjualan sampai nota/invoice terbit (tanpa
+                    // terima uang: tanpa PROCESS_SALE/shift), dicetak
+                    // + dibayar di kasir. Daftar penjualan/PO hanya
+                    // punya sendiri (filter server-side).
+                    Capabilities::CREATE_SALES           => true,
+                    Capabilities::CREATE_INVOICE_RESMI   => true,
+                    Capabilities::CREATE_NOTA_NONRESMI   => true,
+                    Capabilities::CREATE_SALE_RETURN     => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::VIEW_PURCHASE_PRICE    => true,
@@ -289,29 +328,103 @@ class Roles {
      * di pemilih peran (skenario live 2 Marketing + 1 Kasir +
      * Owner: peran ini ditempelkan ke akun yang ada seperlunya).
      */
+    public static function legacy_role_keys(): array {
+        return [
+            self::ROLE_WAREHOUSE,
+            self::ROLE_FINANCE,
+            self::ROLE_DRIVER,
+            self::ROLE_KENEK,
+        ];
+    }
+
+    /**
+     * Peran yang bisa diberikan sesudah pemecahan plugin 0.17.61.
+     * Gudang/Keuangan/Driver/Kenek tidak lagi ditawarkan. Definisi
+     * lama tetap dipertahankan satu tahap agar akun lama tidak
+     * kehilangan capability sebelum ditinjau; Driver/Kenek
+     * dimigrasikan ke Karyawan, sedangkan Gudang/Keuangan TIDAK
+     * otomatis dinaikkan ke Admin.
+     */
     public static function assignable_role_keys(): array {
         $keys = [
             self::ROLE_OWNER,
             self::ROLE_ADMIN,
             self::ROLE_CASHIER,
             self::ROLE_MARKETING,
-            self::ROLE_WAREHOUSE,
-            self::ROLE_FINANCE,
-            self::ROLE_DRIVER,
-            self::ROLE_KENEK,
+            self::ROLE_EMPLOYEE,
         ];
 
-        // T-15 (0.17.28): peran jabatan kustom master Jabatan
-        // (sb_positions.role_key) ikut bisa diberikan — keputusan
-        // 7 Des 2026: jabatan baru muncul di dropdown DAN jadi
-        // peran login. Sebelumnya peran itu dibuat tetapi tidak
-        // ada jalur UI memberikannya ke siapa pun.
         foreach ( self::position_role_keys() as $key ) {
             if ( ! in_array( $key, $keys, true ) ) {
                 $keys[] = $key;
             }
         }
         return $keys;
+    }
+
+    /**
+     * Migrasi aman role lama Driver/Kenek ke Karyawan.
+     * Capability kedua role lama sama persis dengan Karyawan.
+     * Gudang/Keuangan sengaja tidak disentuh karena Admin adalah
+     * kenaikan hak besar dan wajib ditinjau per akun.
+     *
+     * @return array{migrated_users:int,updated_positions:int,legacy_roles_pending_review:string[]}
+     */
+    public static function migrate_legacy_employee_roles(): array {
+        $migrated = 0;
+        if ( function_exists( 'get_users' ) ) {
+            foreach ( [ self::ROLE_DRIVER, self::ROLE_KENEK ] as $legacy_role ) {
+                $users = get_users( [ 'role' => $legacy_role ] );
+                if ( ! is_array( $users ) ) {
+                    continue;
+                }
+                foreach ( $users as $user ) {
+                    $user_id = is_object( $user ) ? (int) ( $user->ID ?? 0 ) : (int) $user;
+                    if ( $user_id <= 0 ) {
+                        continue;
+                    }
+                    $wp_user = $user;
+                    if ( ! is_object( $wp_user ) || ! method_exists( $wp_user, 'add_role' ) ) {
+                        $wp_user = class_exists( 'WP_User' ) ? new \WP_User( $user_id ) : null;
+                    }
+                    if ( $wp_user && method_exists( $wp_user, 'add_role' ) && method_exists( $wp_user, 'remove_role' ) ) {
+                        $wp_user->add_role( self::ROLE_EMPLOYEE );
+                        $wp_user->remove_role( $legacy_role );
+                        $migrated++;
+                    }
+                }
+            }
+        }
+
+        $updated_positions = 0;
+        if ( isset( $GLOBALS['wpdb'] ) && is_object( $GLOBALS['wpdb'] ) ) {
+            $wpdb = $GLOBALS['wpdb'];
+            $table = $wpdb->prefix . 'sb_positions';
+            try {
+                $check = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+                if ( $check ) {
+                    foreach ( self::legacy_role_keys() as $legacy_role ) {
+                        $result = $wpdb->update(
+                            $table,
+                            [ 'role_key' => self::ROLE_EMPLOYEE ],
+                            [ 'role_key' => $legacy_role ]
+                        );
+                        if ( is_int( $result ) ) {
+                            $updated_positions += $result;
+                        }
+                    }
+                }
+            } catch ( \Throwable $e ) {
+                // Tabel jabatan belum ada sebelum migrasi 023; aktivasi
+                // Core tetap lanjut dan migrasi database berjalan sesudahnya.
+            }
+        }
+
+        return [
+            'migrated_users' => $migrated,
+            'updated_positions' => $updated_positions,
+            'legacy_roles_pending_review' => [ self::ROLE_WAREHOUSE, self::ROLE_FINANCE ],
+        ];
     }
 
     /**
@@ -325,11 +438,12 @@ class Roles {
      * @return string[]
      */
     public static function linkable_role_keys(): array {
-        $keys = self::assignable_role_keys();
-        if ( ! in_array( self::ROLE_EMPLOYEE, $keys, true ) ) {
-            $keys[] = self::ROLE_EMPLOYEE;
-        }
-        return $keys;
+        // Akun legacy yang belum ditinjau tetap bisa ditautkan agar
+        // data karyawan tidak terputus selama migrasi bertahap.
+        return array_values( array_unique( array_merge(
+            self::assignable_role_keys(),
+            self::legacy_role_keys()
+        ) ) );
     }
 
     /**
@@ -361,7 +475,7 @@ class Roles {
         }
         return array_values( array_filter(
             array_map( static fn( $k ): string => trim( (string) $k ), $keys ),
-            static fn( string $k ): bool => $k !== '' && $k !== 'administrator' && $k !== self::ROLE_OWNER
+            static fn( string $k ): bool => $k !== '' && $k !== 'administrator' && ! in_array( $k, [ self::ROLE_OWNER, self::ROLE_ADMIN, self::ROLE_CASHIER, self::ROLE_MARKETING, self::ROLE_EMPLOYEE, self::ROLE_WAREHOUSE, self::ROLE_FINANCE, self::ROLE_DRIVER, self::ROLE_KENEK ], true )
         ) );
     }
 

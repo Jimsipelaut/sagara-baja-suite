@@ -15,21 +15,19 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 /**
  * ScanService
  *
- * Alur scan absensi dari HP karyawan, mengikuti aplikasi referensi
- * absensi-karyawan-gps-barcode (konsep diadaptasi, kode tidak disalin).
- * Service terpisah dari AttendanceService: validasi scan (GPS,
- * barcode, jarak, jam buka, device) hanya berlaku di alur ini —
- * checkIn admin tetap seperti semula supaya admin boleh mencatat
- * susulan di luar jam mesin.
+ * Dua alur scan absensi tanpa koordinat (0.17.75): admin/kasir
+ * men-scan QR karyawan, atau karyawan login men-scan barcode
+ * toko untuk dirinya sendiri. Service terpisah dari
+ * AttendanceService: validasi barcode, jam buka, dan device
+ * hanya berlaku di alur scan — checkIn admin tetap seperti
+ * semula supaya admin boleh mencatat susulan di luar jam mesin.
  *
  * Urutan validasi scanCheckIn:
- *   1. GPS karyawan ada; 2. barcode dikenal dan punya lat/lng;
+ *   1. barcode dikenal; 2. karyawan aktif;
  *   3. perangkat yang SUDAH terikat harus cocok (tanpa menulis);
- *   4. jarak haversine ≤ radius barcode; 5. jam buka mesin;
- *   6. satu absen masuk per hari. Pengikatan perangkat BARU
- *   (0.17.21, RENDAH audit 8 Des 2026) hanya ditulis sesudah
- *   SEMUA validasi di atas lulus — scan yang gagal (terlalu
- *   jauh, sebelum jam buka, dsb.) tidak lagi mengikat HP.
+ *   4. jam buka mesin; 5. satu absen masuk per hari.
+ * Pengikatan perangkat BARU hanya ditulis sesudah semua validasi
+ * di atas lulus — scan yang gagal tidak mengikat HP.
  * Scan KEDUA di hari yang sama = pulang (check-out) — keputusan
  * koordinator, karena referensi tidak punya alur check-out.
  * Scan pulang lintas tengah malam: check-in hari D, scan lagi
@@ -41,7 +39,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *
  * Penyimpanan baris absensi didelegasikan ke AttendanceService
  * (satu sumber kebenaran penulisan sb_attendances); service ini
- * hanya menambahkan barcode_id + koordinat lokasi masuk.
+ * hanya menambahkan barcode_id pada scan mandiri.
  */
 class ScanService {
 
@@ -74,22 +72,6 @@ class ScanService {
 	}
 
 	/**
-	 * Jarak garis lurus dua titik di permukaan bumi, dalam meter
-	 * (dibulatkan). Rumus haversine, tanpa library.
-	 */
-	public static function haversineMeters( float $lat1, float $lng1, float $lat2, float $lng2 ): int {
-		$earth_radius = 6371000;
-		$lat1_rad     = deg2rad( $lat1 );
-		$lat2_rad     = deg2rad( $lat2 );
-		$delta_lat    = deg2rad( $lat2 - $lat1 );
-		$delta_lng    = deg2rad( $lng2 - $lng1 );
-		$a            = sin( $delta_lat / 2 ) * sin( $delta_lat / 2 )
-			+ cos( $lat1_rad ) * cos( $lat2_rad ) * sin( $delta_lng / 2 ) * sin( $delta_lng / 2 );
-		$a            = min( 1, max( 0, $a ) );
-		return (int) round( 2 * $earth_radius * asin( sqrt( $a ) ) );
-	}
-
-	/**
 	 * Token perangkat acak baru (disimpan di cookie oleh handler).
 	 */
 	public static function newDeviceToken(): string {
@@ -100,37 +82,23 @@ class ScanService {
 	}
 
 	/**
-	 * Scan masuk/pulang satu karyawan.
+	 * Scan masuk/pulang satu karyawan dengan barcode toko.
+	 * Identitas karyawan berasal dari akun login yang tertaut
+	 * (ditegakkan handler); di sini barcode valid, karyawan aktif,
+	 * device binding, dan jam buka yang menentukan.
 	 *
-	 * @return array{action:string, row:array, status:string, distance_m:int, barcode_id:int}
+	 * @return array{action:string, row:array, status:string, barcode_id:int}
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
-	public function scanCheckIn( int $employeeId, string $barcodeValue, ?float $latitude, ?float $longitude, ?string $deviceToken, ?string $dateTime = null ): array {
-		if ( $latitude === null || $longitude === null ) {
-			throw new \RuntimeException( 'Lokasi GPS wajib ada. Aktifkan GPS di perangkat lalu coba lagi.' );
-		}
-		if ( $latitude < -90 || $latitude > 90 || $longitude < -180 || $longitude > 180 ) {
-			throw new \InvalidArgumentException( 'Koordinat GPS tidak valid.' );
-		}
-
+	public function scanCheckIn( int $employeeId, string $barcodeValue, ?string $deviceToken, ?string $dateTime = null ): array {
 		$barcode = ( new BarcodeService( $this->wpdb ) )->findByValue( $barcodeValue );
 		if ( ! $barcode ) {
 			throw new \RuntimeException( 'Barcode tidak dikenal.' );
 		}
-		if ( $barcode['latitude'] === null || $barcode['longitude'] === null ) {
-			throw new \RuntimeException( 'Barcode belum dilengkapi lokasi (lintang/bujur). Hubungi admin.' );
-		}
 
 		$this->requireActiveEmployee( $employeeId );
-
 		$this->assertDeviceAllowed( $employeeId, $deviceToken );
-
-		$distance = self::haversineMeters( $latitude, $longitude, (float) $barcode['latitude'], (float) $barcode['longitude'] );
-		$radius   = (int) $barcode['radius'];
-		if ( $distance > $radius ) {
-			throw new \RuntimeException( "Lokasi terlalu jauh: {$distance}m (Maks: {$radius}m)" );
-		}
 
 		$when = $this->normalizeDateTime( $dateTime );
 		$result = $this->recordScan( $employeeId, $when, function () use ( $employeeId, $deviceToken ) {
@@ -139,31 +107,24 @@ class ScanService {
 		if ( $result['action'] === 'check_in' ) {
 			$this->wpdb->update( $this->attendances, [
 				'barcode_id' => (int) $barcode['id'],
-				'latitude'   => $latitude,
-				'longitude'  => $longitude,
 			], [ 'id' => (int) $result['row']['id'] ] );
 			$result['row'] = ( new AttendanceService( $this->wpdb ) )->getDay( $employeeId, $when->format( 'Y-m-d' ) ) ?? $result['row'];
 		}
 		return $result + [
-			'distance_m' => $distance,
 			'barcode_id' => (int) $barcode['id'],
 		];
 	}
 
 	/**
-	 * Alur utama 0.17.53: ADMIN men-scan QR karyawan (kartu/HP
+	 * Alur utama: ADMIN/KASIR men-scan QR karyawan (kartu/HP
 	 * karyawan) untuk catat masuk/pulang. Identitas dari kode QR
 	 * unik karyawan (EmployeeQrService), bukan pilihan manual.
+	 * Kehadiran fisik karyawan di hadapan admin/kasir adalah
+	 * buktinya; tidak ada pemeriksaan lokasi.
 	 *
-	 * GPS/radius: opsi pengaturan sb_attendance_admin_gps_check
-	 * (bawaan MATI — admin hadir fisik di titik absen). Bila opsi
-	 * menyala DAN GPS admin tersedia DAN ada titik barcode
-	 * berkoordinat, jarak divalidasi ke radius titik terdekat;
-	 * GPS tidak tersedia tidak pernah memblokir alur admin.
-	 *
-	 * @return array{action:string, row:array, status:string, employee:array, distance_m:int|null}
+	 * @return array{action:string, row:array, status:string, employee:array}
 	 */
-	public function adminScanQr( string $qrCode, ?float $latitude = null, ?float $longitude = null, ?string $dateTime = null ): array {
+	public function adminScanQr( string $qrCode, ?string $dateTime = null ): array {
 		$employee = ( new EmployeeQrService( $this->wpdb ) )->findEmployeeByCode( $qrCode );
 		if ( ! $employee ) {
 			throw new \RuntimeException( 'QR karyawan tidak dikenal. Pastikan kartu/QR terbaru yang di-scan.' );
@@ -171,42 +132,10 @@ class ScanService {
 		$employeeId = (int) $employee['id'];
 		$this->requireActiveEmployee( $employeeId );
 
-		$distance = null;
-		$gps_check = (int) SettingsRepository::get( 'sb_attendance_admin_gps_check', 0 ) === 1;
-		if ( $gps_check && $latitude !== null && $longitude !== null ) {
-			if ( $latitude < -90 || $latitude > 90 || $longitude < -180 || $longitude > 180 ) {
-				throw new \InvalidArgumentException( 'Koordinat GPS tidak valid.' );
-			}
-			$points = ( new BarcodeService( $this->wpdb ) )->list();
-			$best = null;
-			foreach ( $points as $point ) {
-				if ( $point['latitude'] === null || $point['longitude'] === null ) {
-					continue;
-				}
-				$d = self::haversineMeters( $latitude, $longitude, (float) $point['latitude'], (float) $point['longitude'] );
-				if ( $best === null || $d < $best[0] ) {
-					$best = [ $d, (int) $point['radius'] ];
-				}
-			}
-			if ( $best !== null ) {
-				$distance = $best[0];
-				if ( $distance > $best[1] ) {
-					throw new \RuntimeException( "Lokasi terlalu jauh dari titik absen: {$distance}m (Maks: {$best[1]}m)" );
-				}
-			}
-		}
-
 		$when = $this->normalizeDateTime( $dateTime );
 		$result = $this->recordScan( $employeeId, $when, null );
-		if ( $result['action'] === 'check_in' && $latitude !== null && $longitude !== null ) {
-			$this->wpdb->update( $this->attendances, [
-				'latitude'  => $latitude,
-				'longitude' => $longitude,
-			], [ 'id' => (int) $result['row']['id'] ] );
-		}
 		return $result + [
-			'employee'   => $employee,
-			'distance_m' => $distance,
+			'employee' => $employee,
 		];
 	}
 
@@ -322,7 +251,7 @@ class ScanService {
 	/**
 	 * Periksa perangkat TANPA menulis apa pun: token wajib ada dan,
 	 * bila karyawan sudah terikat, harus cocok. Dipanggil sebelum
-	 * validasi jarak agar titip absen tetap ditolak dini.
+	 * pencatatan agar titip absen tetap ditolak dini.
 	 */
 	private function assertDeviceAllowed( int $employeeId, ?string $deviceToken ): void {
 		if ( $deviceToken === null || trim( $deviceToken ) === '' ) {

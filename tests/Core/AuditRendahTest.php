@@ -199,21 +199,21 @@ class AuditRendahTest {
 		( new Migration_011_Attendance( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
 		$employees = new EmployeeRepository( $wpdb );
 		$emp = $employees->create( [ 'name' => 'Karyawan Scan', 'position' => 'Kenek' ] );
-		( new BarcodeService( $wpdb ) )->create( 'Toko', 'BC-1', -6.2, 106.8, 100 );
+		( new BarcodeService( $wpdb ) )->create( 'Toko', 'BC-1' );
 		$scan = new ScanService( $wpdb );
 
-		// Scan terlalu jauh: gagal DAN tidak mengikat perangkat.
+		// Scan barcode salah: gagal DAN tidak mengikat perangkat.
 		try {
-			$scan->scanCheckIn( $emp, 'BC-1', -6.3, 106.8, 'dev-baru', '2026-12-11 07:30:00' );
-			assert( false, 'Scan terlalu jauh harus ditolak.' );
+			$scan->scanCheckIn( $emp, 'BC-SALAH', 'dev-baru', '2026-12-11 07:30:00' );
+			assert( false, 'Scan barcode salah harus ditolak.' );
 		} catch ( \Throwable $e ) {
 			assert( true );
 		}
 		$devices = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sb_employee_devices", ARRAY_A ) ?: [];
 		assert( $devices === [], 'Scan gagal tidak boleh mengikat perangkat.' );
 
-		// Scan sah di titik barcode: berhasil dan perangkat terikat.
-		$scan->scanCheckIn( $emp, 'BC-1', -6.2, 106.8, 'dev-baru', '2026-12-11 07:30:00' );
+		// Scan sah dengan barcode toko: berhasil dan perangkat terikat.
+		$scan->scanCheckIn( $emp, 'BC-1', 'dev-baru', '2026-12-11 07:30:00' );
 		$devices = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}sb_employee_devices", ARRAY_A ) ?: [];
 		assert( count( $devices ) === 1, 'Scan sah harus mengikat perangkat.' );
 		echo "  [PASS] test_device_binding_sesudah_validasi\n";

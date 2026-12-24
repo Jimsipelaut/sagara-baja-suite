@@ -53,7 +53,7 @@ class AttendanceAdminHandlerTest {
 		$this->linked_id = $this->employees->create( [ 'name' => 'Budi Santoso', 'position' => 'Kenek', 'user_id' => 1 ] );
 		$this->other_id  = $this->employees->create( [ 'name' => 'Sari Wulandari', 'position' => 'Petugas Gudang' ] );
 		$this->third_id  = $this->employees->create( [ 'name' => 'Agus Wijaya', 'position' => 'Driver' ] );
-		( new BarcodeService() )->create( 'Toko Utama', 'BC-TOKO-01', -6.2, 106.8, 100 );
+		( new BarcodeService() )->create( 'Toko Utama', 'BC-TOKO-01' );
 
 		update_option( 'sb_settings', [ 'sb_attendance_open_time' => '00:00' ] );
 
@@ -136,8 +136,6 @@ class AttendanceAdminHandlerTest {
 	private function post_scan( array $overrides = [] ): array {
 		$_POST = array_merge( [
 			'barcode_value' => 'BC-TOKO-01',
-			'latitude'      => '-6.2',
-			'longitude'     => '106.8',
 		], $overrides );
 		$_REQUEST['sb_scan_attendance_nonce'] = wp_create_nonce( 'sb_scan_attendance_action' );
 		return $this->callHandler( [ AttendanceAdmin::class, 'handle_scan' ] );

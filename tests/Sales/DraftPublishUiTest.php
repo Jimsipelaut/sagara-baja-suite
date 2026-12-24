@@ -56,7 +56,7 @@ class DraftPublishUiTest {
 		// (mis. Marketing) hanya melihat penjelasan.
 		$draft_pos  = strpos( $fe, "\$sale['status'] === 'draft'" );
 		$button_pos = strpos( $fe, '>Terbitkan Penjualan</button>' );
-		$cap_pos    = strpos( $fe, 'if ( $can_process )', (int) $draft_pos );
+		$cap_pos    = strpos( $fe, 'if ( $can_process || self::is_marketing_scope() )', (int) $draft_pos );
 		assert( $draft_pos !== false && $button_pos !== false && $cap_pos !== false && $cap_pos < $button_pos, '0.17.54: tombol frontend digerbangi $can_process (sb_process_sale).' );
 	}
 
@@ -80,9 +80,9 @@ class DraftPublishUiTest {
 		assert( str_contains( $fe_handler, "current_user_can( 'sb_process_sale' )" ), '0.17.54: handler frontend wajib sb_process_sale (tidak dilonggarkan).' );
 		assert( str_contains( $fe_handler, "check_admin_referer( 'sb_sale_publish' )" ), '0.17.54: handler frontend cek nonce sb_sale_publish.' );
 		assert( str_contains( $fe, 'function processSalePublish' ), '0.17.54: processSalePublish ada (jalur admin-post + AJAX).' );
-		assert( str_contains( $fe, "SyncEngine::handle_ajax( 'sb_process_sale', 'sb_sale_publish'" ), '0.17.54: AJAX publish digerbangi sb_process_sale + nonce sb_sale_publish.' );
+		assert( str_contains( $fe, "handle_ajax_any( [ 'sb_process_sale', Capabilities::CREATE_SALES ], 'sb_sale_publish'" ), '0.17.61: AJAX publish kasir atau Marketing (own-only di proses).' );
 		$process_pos = strpos( $fe, 'function processSalePublish' );
-		$process     = substr( $fe, (int) $process_pos, 900 );
+		$process     = substr( $fe, (int) $process_pos, 2600 );
 		assert( str_contains( $process, "'require_shift' => true" ), '0.17.54: publish frontend tetap wajib shift terbuka.' );
 		assert( str_contains( $process, "AuditLogger::log( 'sale_publish'" ), '0.17.54: publish frontend tercatat audit sale_publish seperti wp-admin.' );
 	}

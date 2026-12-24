@@ -13,6 +13,7 @@ use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Modules\Sales\Services\SaleService;
 use SagaraBaja\Modules\Sales\Services\DeliveryNoteService;
+use SagaraBaja\Modules\Sales\Services\SaleReturnService;
 use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
@@ -68,6 +69,10 @@ class SalesFrontend {
 		// dulu draf wp-admin tidak punya jalur terbit di UI mana pun.
 		add_action( 'admin_post_sb_fe_sale_publish',    [ self::class, 'handleSalePublish' ] );
 		add_action( 'wp_ajax_sb_fe_sale_publish',       [ self::class, 'ajaxSalePublish' ] );
+		add_action( 'admin_post_sb_fe_kasbon_approve',  [ self::class, 'handleKasbonApprove' ] );
+		add_action( 'wp_ajax_sb_fe_kasbon_approve',     [ self::class, 'ajaxKasbonApprove' ] );
+		add_action( 'admin_post_sb_fe_sale_return_exchange', [ self::class, 'handleSaleReturnExchange' ] );
+		add_action( 'wp_ajax_sb_fe_sale_return_exchange',    [ self::class, 'ajaxSaleReturnExchange' ] );
 		add_action( 'admin_post_sb_fe_customer_save',   [ self::class, 'handleCustomerSave' ] );
 		add_action( 'wp_ajax_sb_fe_customer_save',      [ self::class, 'ajaxCustomerSave' ] );
 		add_action( 'admin_post_sb_fe_customer_deactivate', [ self::class, 'handleCustomerDeactivate' ] );
@@ -120,12 +125,49 @@ class SalesFrontend {
 	 *
 	 * @return array<int, array>
 	 */
-	public static function list_sales( int $limit = 100 ): array {
+	/**
+	 * 0.17.61: lingkup Marketing = bisa membuat penjualan tetapi
+	 * tidak memproses uang (tanpa sb_process_sale). Marketing hanya
+	 * melihat penjualan PUNYA SENDIRI; kasir/Admin/Owner semua.
+	 */
+	public static function is_marketing_scope(): bool {
+		return current_user_can( Capabilities::CREATE_SALES )
+			&& ! current_user_can( Capabilities::PROCESS_SALE )
+			&& ! current_user_can( 'manage_options' );
+	}
+
+	/** Pembuat penjualan (fallback dokumen lama: kasir pembuat). */
+	public static function sale_owner_id( array $sale ): int {
+		$created = (int) ( $sale['created_by'] ?? 0 );
+		return $created > 0 ? $created : (int) ( $sale['cashier_user_id'] ?? 0 );
+	}
+
+	public static function can_view_sale( array $sale ): bool {
+		if ( ! self::is_marketing_scope() ) {
+			return true;
+		}
+		return self::sale_owner_id( $sale ) === get_current_user_id();
+	}
+
+	public static function list_sales( int $limit = 100, bool $unpaid_queue = false ): array {
 		global $wpdb;
+		// Ambil lebih banyak lalu saring own-only/antrean di PHP
+		// server-side di bawah (tidak bergantung COALESCE SQL).
+		$where_sql = '';
+		$args      = [ max( $limit, 500 ) ];
 		$sales = (array) $wpdb->get_results(
-			$wpdb->prepare( "SELECT id, doc_number, invoice_type, sale_date, customer_id, warehouse_id, shift_id, cashier_user_id, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, void_reason, notes, created_at, updated_at FROM {$wpdb->prefix}sb_sales ORDER BY created_at DESC LIMIT %d", $limit ),
+			$wpdb->prepare( "SELECT id, doc_number, invoice_type, sale_date, customer_id, warehouse_id, shift_id, cashier_user_id, created_by, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, void_reason, notes, created_at, updated_at FROM {$wpdb->prefix}sb_sales{$where_sql} ORDER BY created_at DESC LIMIT %d", ...$args ),
 			ARRAY_A
 		);
+		// Saring ulang di PHP (server-side) — own-only + antrean
+		// tidak bergantung semata pada SQL di atas.
+		$sales = array_values( array_filter( $sales, static function ( $sale ) use ( $unpaid_queue ) {
+			if ( ! self::can_view_sale( $sale ) ) {
+				return false;
+			}
+			return ! $unpaid_queue || ( $sale['status'] === 'terbit' && (int) $sale['grand_total'] > (int) $sale['paid_amount'] );
+		} ) );
+		$sales = array_slice( $sales, 0, $limit );
 		// 0.17.41: cara bayar terlihat langsung di daftar penjualan
 		// (Tunai/Transfer/QRIS/Kasbon) tanpa membuka detail.
 		foreach ( $sales as &$sale ) {
@@ -188,6 +230,7 @@ class SalesFrontend {
 			'sale_id'       => (int) ( $_GET['sale_id'] ?? 0 ),
 			'customer_edit' => (int) ( $_GET['customer_edit'] ?? 0 ),
 			's'             => sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ),
+			'antrean'       => ! empty( $_GET['antrean'] ) ? 1 : 0,
 		];
 	}
 
@@ -209,17 +252,18 @@ class SalesFrontend {
 			// tombolnya memang sudah digerbangi cap itu, tetapi URL
 			// langsung ?view=customers dulu terbuka untuk semua
 			// pemegang sb_view_sales (termasuk Marketing).
-			if ( ! current_user_can( 'sb_process_sale' ) ) {
-				return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Master pelanggan hanya untuk kasir/Admin/Owner.</p></div>';
+			// 0.17.61: Marketing boleh tambah pelanggan baru.
+			if ( ! current_user_can( 'sb_process_sale' ) && ! self::is_marketing_scope() ) {
+				return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Master pelanggan hanya untuk Marketing/kasir/Admin/Owner.</p></div>';
 			}
 			return self::render_customers_inner( (int) ( $params['customer_edit'] ?? 0 ), (string) ( $params['s'] ?? '' ) );
 		}
 		$sale_id = (int) ( $params['sale_id'] ?? 0 );
-		return $sale_id > 0 ? self::render_detail_inner( $sale_id ) : self::render_list_inner();
+		return $sale_id > 0 ? self::render_detail_inner( $sale_id ) : self::render_list_inner( ! empty( $params['antrean'] ) );
 	}
 
 	private static function wrap( string $inner ): string {
-		return '<div class="sb-app sb-container" style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
+		return '<div class="sb-app sb-container">'
 			. '<p style="margin:0 0 14px;font-size:13px;"><a href="' . esc_url( \SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend::page_url() ) . '" style="color:#2563eb;text-decoration:none;">← Dashboard</a></p>'
 			. $inner . '</div>';
 	}
@@ -228,18 +272,18 @@ class SalesFrontend {
 		return self::wrap( self::render_list_inner() );
 	}
 
-	private static function render_list_inner(): string {
-		$sales    = self::list_sales();
+	private static function render_list_inner( bool $unpaid_queue = false ): string {
+		$sales    = self::list_sales( 100, $unpaid_queue );
 		$customer = [];
 		foreach ( self::customers()->list( '', 200 ) as $c ) {
 			$customer[ (int) $c['id'] ] = $c['name'];
 		}
 
 		ob_start();
-		echo AppShell::head( 'Penjualan', self::page_url() );
+		echo AppShell::head( $unpaid_queue ? 'Terima Uang — Antrean Belum Bayar' : ( self::is_marketing_scope() ? 'Penjualan Saya' : 'Riwayat Transaksi' ), self::page_url() );
 		?>
-		<?php if ( current_user_can( 'sb_process_sale' ) ) : ?>
-			<p class="sb-actions" style="margin-bottom:14px;"><a class="sb-btn sb-btn-secondary" href="<?php echo esc_url( add_query_arg( 'view', 'customers', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => 0 ] ); ?>>Master Pelanggan</a></p>
+		<?php if ( current_user_can( 'sb_process_sale' ) || self::is_marketing_scope() ) : ?>
+			<p class="sb-actions" style="margin-bottom:14px;"><a class="sb-btn sb-btn-secondary" href="<?php echo esc_url( add_query_arg( 'view', 'customers', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => 0 ] ); ?>><?php echo self::is_marketing_scope() ? 'Tambah Pelanggan' : 'Master Pelanggan'; ?></a></p>
 		<?php endif; ?>
 		<?php if ( isset( $_GET['sj_created'] ) ) : ?><div class="sb-notice sb-notice-success">Surat jalan berhasil diterbitkan.</div><?php endif; ?>
 		<?php if ( isset( $_GET['sj_voided'] ) ) : ?><div class="sb-notice" style="background:#fff7ed;border:1px solid #fed7aa;">Surat jalan berhasil dibatalkan (void).</div><?php endif; ?>
@@ -264,7 +308,7 @@ class SalesFrontend {
 						</td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $sales ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada penjualan. Transaksi pertama dibuat lewat menu Kasir (POS).</td></tr><?php endif; ?>
+				<?php if ( ! $sales ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada penjualan di daftar ini.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -279,7 +323,7 @@ class SalesFrontend {
 	private static function render_detail_inner( int $sale_id ): string {
 		$sales = self::sales();
 		$sale  = $sales->find( $sale_id );
-		if ( ! $sale ) {
+		if ( ! $sale || ! self::can_view_sale( $sale ) ) {
 			return '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:16px;">Dokumen penjualan tidak ditemukan. <a href="' . esc_url( self::page_url() ) . '">Kembali ke daftar</a></div>';
 		}
 
@@ -308,10 +352,22 @@ class SalesFrontend {
 		// ada tombol Terbitkan di UI mana pun (wp-admin maupun
 		// frontend). Capability sama dengan handler wp-admin
 		// (sb_process_sale); gerbang shift ditegakkan service. ?>
-		<?php if ( $sale['status'] === 'draft' ) : ?>
+		<?php if ( $sale['status'] === 'draft' && ( $sale['kasbon_approval_status'] ?? '' ) === 'menunggu_ramdan' ) : ?>
+			<div class="sb-card sb-section" style="max-width:560px;">
+				<p style="margin:0 0 10px;font-size:14px;">Penjualan <strong>kasbon/tempo</strong> ini menunggu persetujuan <strong>Ramdan (Owner)</strong> — belum terbit, stok belum berkurang, kasir belum bisa menerima uang.</p>
+				<?php if ( current_user_can( Capabilities::APPROVE_KASBON ) || current_user_can( 'manage_options' ) ) : ?>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form>
+						<input type="hidden" name="action" value="sb_fe_kasbon_approve">
+						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_kasbon_approve' ) ); ?>">
+						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
+						<button type="submit" class="sb-btn sb-btn-primary">Setujui Kasbon &amp; Terbitkan</button>
+					</form>
+				<?php endif; ?>
+			</div>
+		<?php elseif ( $sale['status'] === 'draft' ) : ?>
 			<div class="sb-card sb-section" style="max-width:560px;">
 				<p style="margin:0 0 10px;font-size:14px;">Penjualan ini masih <strong>draf</strong> — stok belum berkurang dan belum berjurnal. Terbitkan untuk mengunci dokumen; pembayaran dicatat sesudahnya.</p>
-				<?php if ( $can_process ) : ?>
+				<?php if ( $can_process || self::is_marketing_scope() ) : ?>
 					<?php // 0.17.55: konfirmasi dua langkah inline (keputusan
 					// pengguna), pola sama dengan daftar wp-admin — tanpa
 					// confirm() native/modal. Progressive: tanpa JS tombol
@@ -321,16 +377,16 @@ class SalesFrontend {
 						<input type="hidden" name="action" value="sb_fe_sale_publish">
 						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_publish' ) ); ?>">
 						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
-						<button type="button" class="sb-btn sb-btn-primary" data-sb-twostep-start hidden>Terbitkan Penjualan</button>
+						<button type="button" class="sb-btn sb-btn-primary" data-sb-twostep-start hidden style="display:none">Terbitkan Penjualan</button>
 						<span data-sb-twostep-confirm hidden>Yakin terbitkan? Stok berkurang dan dokumen tidak bisa diubah lagi.
 							<button type="submit" class="sb-btn sb-btn-primary">Ya, Terbitkan</button>
 							<button type="button" class="sb-btn" data-sb-twostep-cancel>Batal</button>
 						</span>
 						<button type="submit" class="sb-btn sb-btn-primary" data-sb-twostep-direct>Terbitkan Penjualan</button>
 					</form>
-					<script>(function(){document.querySelectorAll("form[data-sb-twostep]").forEach(function(f){var start=f.querySelector("[data-sb-twostep-start]"),confirmBox=f.querySelector("[data-sb-twostep-confirm]"),direct=f.querySelector("[data-sb-twostep-direct]"),cancel=f.querySelector("[data-sb-twostep-cancel]");if(!start||!confirmBox||!direct){return;}direct.hidden=true;start.hidden=false;start.addEventListener("click",function(){start.hidden=true;confirmBox.hidden=false;});if(cancel){cancel.addEventListener("click",function(){confirmBox.hidden=true;start.hidden=false;});}});})();</script>
+					<script>(function(){document.querySelectorAll("form[data-sb-twostep]").forEach(function(f){var start=f.querySelector("[data-sb-twostep-start]"),confirmBox=f.querySelector("[data-sb-twostep-confirm]"),direct=f.querySelector("[data-sb-twostep-direct]"),cancel=f.querySelector("[data-sb-twostep-cancel]");if(!start||!confirmBox||!direct){return;}direct.hidden=true;direct.style.display="none";start.hidden=false;start.style.display="";start.addEventListener("click",function(){start.hidden=true;start.style.display="none";confirmBox.hidden=false;});if(cancel){cancel.addEventListener("click",function(){confirmBox.hidden=true;start.hidden=false;start.style.display="";});}});})();</script>
 				<?php else : ?>
-					<p style="margin:0;font-size:13px;color:#64748b;">Hanya kasir/Admin/Owner yang bisa menerbitkan draf ini.</p>
+					<p style="margin:0;font-size:13px;color:#64748b;">Hanya pembuat draf, kasir, Admin, atau Owner yang bisa menerbitkan draf ini.</p>
 				<?php endif; ?>
 			</div>
 		<?php endif; ?>
@@ -391,7 +447,7 @@ class SalesFrontend {
 
 		<?php echo MoneyFormat::script(); ?>
 		<?php if ( $can_process && $sale['status'] === 'terbit' && $outstanding > 0 ) : ?>
-			<h3 id="sb-sale-pay">Catat Pembayaran (Piutang)</h3>
+			<h3 id="sb-sale-pay">Terima Uang — Harus Lunas</h3><p style="font-size:13px;color:#475569;">Kasir menerima pembayaran lunas penuh. Tempo hanya kasbon yang sudah disetujui Ramdan (Owner).</p>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:560px;">
 				<input type="hidden" name="action" value="sb_fe_sale_payment">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_payment' ) ); ?>">
@@ -400,7 +456,7 @@ class SalesFrontend {
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Jumlah Bayar (Rp) — sisa tagihan Rp <?php echo esc_html( number_format( $outstanding, 0, ',', '.' ) ); ?><br>
 					<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" value="<?php echo esc_attr( MoneyFormat::rupiah( $outstanding ) ); ?>" required style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Dibayar pakai apa?<br>
-					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option><option value="kasbon">Kasbon / Tempo — catat janji bayar saja (bukan uang masuk, sisa tidak berkurang)</option></select></label>
+					<select name="method" style="width:100%;"><option value="tunai">Tunai</option><option value="transfer">Transfer</option><option value="qris">QRIS</option><?php if ( current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' ) ) : ?><option value="kasbon">Kasbon / Tempo — catat janji bayar saja (bukan uang masuk, sisa tidak berkurang)</option><?php endif; ?></select></label>
 				<label style="font-size:13px;display:block;margin-bottom:10px;">Referensi<br>
 					<input type="text" name="reference" style="width:100%;"></label>
 				<label style="font-size:13px;display:block;margin-bottom:12px;">Catatan<br>
@@ -412,15 +468,42 @@ class SalesFrontend {
 		<?php // B4 (uji staging 18 Des 2026): bagian Void selalu terlihat.
 		// 'terbit' bisa di-void langsung; 'lunas' tidak (aturan lama:
 		// koreksinya nota retur) — dijelaskan di sini. ?>
+		<?php if ( current_user_can( Capabilities::CREATE_SALE_RETURN ) && in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) : ?>
+			<h3>Retur Tukar Barang</h3>
+			<div class="sb-card sb-section" style="max-width:640px;">
+				<p style="margin:0 0 10px;font-size:14px;">Uang <strong>tidak kembali</strong> — barang diganti barang sejenis/nilai sama. Stok barang lama kembali, barang pengganti keluar.</p>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;">
+					<input type="hidden" name="action" value="sb_fe_sale_return_exchange">
+					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_return_exchange' ) ); ?>">
+					<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
+					<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
+					<?php foreach ( $items as $ri => $rit ) : ?>
+						<label style="font-size:13px;"><?php echo esc_html( ( $rit['product_name'] ?? ( '#' . $rit['product_id'] ) ) . ' — terjual ' . MoneyFormat::qty( (float) $rit['qty'] ) ); ?>, qty diretur<br>
+						<input type="hidden" name="items[<?php echo (int) $ri; ?>][sale_item_id]" value="<?php echo esc_attr( (int) $rit['id'] ); ?>">
+						<input type="number" name="items[<?php echo (int) $ri; ?>][qty]" value="0" min="0" step="any" style="width:120px;">
+						<select name="items[<?php echo (int) $ri; ?>][condition]"><option value="baik">Kondisi baik</option><option value="rusak">Kondisi rusak</option></select></label>
+					<?php endforeach; ?>
+					<?php global $wpdb; $repl_products = (array) $wpdb->get_results( "SELECT id, name, sell_price_retail FROM {$wpdb->prefix}sb_products WHERE is_active = 1 ORDER BY name ASC LIMIT 500", ARRAY_A ); ?>
+					<label style="font-size:13px;">Barang pengganti (nilai harus sama)<br>
+						<select name="replacement_product_id" required style="width:100%;"><option value="0">— Pilih barang pengganti —</option>
+						<?php foreach ( $repl_products as $rp ) : ?><option value="<?php echo esc_attr( (int) $rp['id'] ); ?>"><?php echo esc_html( $rp['name'] . ' — Rp ' . number_format( (int) $rp['sell_price_retail'], 0, ',', '.' ) ); ?></option><?php endforeach; ?>
+						</select></label>
+					<label style="font-size:13px;">Qty pengganti<br><input type="number" name="replacement_qty" value="1" min="0" step="any" required style="width:120px;"></label>
+					<label style="font-size:13px;">Alasan<br><input type="text" name="reason" style="width:100%;"></label>
+					<button type="submit" class="sb-btn">Catat Retur Tukar Barang</button>
+				</form>
+			</div>
+		<?php endif; ?>
+
 		<h3>Void Penjualan</h3>
 		<?php if ( $sale['status'] === 'lunas' ) : ?>
-			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah <strong>lunas</strong>, jadi tidak bisa di-void langsung. Bila barang kembali atau ada kesalahan, buat <strong>nota retur</strong> dari wp-admin → Retur Penjualan — stok dan uangnya terkoreksi lewat retur.</p></div>
+			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah <strong>lunas</strong>, jadi tidak bisa di-void langsung. Bila barang kembali, Marketing mencatat <strong>retur tukar barang</strong> di bawah — uang tidak kembali, diganti barang sejenis/nilai sama.</p></div>
 		<?php elseif ( $sale['status'] === 'batal' ) : ?>
 			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah dibatalkan (void)<?php echo ! empty( $sale['void_reason'] ) ? ' — alasan: ' . esc_html( $sale['void_reason'] ) : ''; ?>.</p></div>
 		<?php elseif ( $sale['status'] === 'diretur' ) : ?>
 			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah diretur penuh, jadi tidak bisa di-void. Bila returnya yang salah, batalkan nota returnya.</p></div>
 		<?php endif; ?>
-		<?php if ( $can_process && $sale['status'] === 'terbit' ) : ?>
+		<?php if ( current_user_can( Capabilities::VOID_TRANSACTION ) && $sale['status'] === 'terbit' ) : ?>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Batalkan (void) penjualan ini? Stok akan dikembalikan." class="sb-card sb-section" style="background:#fff7ed;border-color:#fed7aa;max-width:560px;display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
 				<input type="hidden" name="action" value="sb_fe_sale_void">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_void' ) ); ?>">
@@ -514,6 +597,8 @@ class SalesFrontend {
 
 	private static function render_customers_inner( int $edit_id, string $search = '' ): string {
 		$can_manage = current_user_can( 'sb_process_sale' );
+		$can_add = $can_manage || self::is_marketing_scope();
+		if ( self::is_marketing_scope() ) { $edit_id = 0; }
 		// K4 (0.17.13): jenis Mitra/diskon hanya Owner/Admin — kasir
 		// tidak melihat kolomnya dan tidak bisa pindah jenis.
 		$can_special = current_user_can( Capabilities::MANAGE_SPECIAL_CUSTOMERS );
@@ -584,7 +669,7 @@ class SalesFrontend {
 		echo MoneyFormat::script();
 		echo AppShell::head( 'Penjualan', self::page_url(), 'Master Pelanggan' );
 		?>
-		<?php if ( $can_manage ) : ?>
+		<?php if ( $can_add ) : ?>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section" style="max-width:640px;">
 				<input type="hidden" name="action" value="sb_fe_customer_save">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_customer_save' ) ); ?>">
@@ -655,7 +740,7 @@ class SalesFrontend {
 
 		$sales = self::sales();
 		$sale  = $sales->find( $id );
-		if ( ! $sale ) wp_die( 'Dokumen tidak ditemukan.' );
+		if ( ! $sale || ! self::can_view_sale( $sale ) ) wp_die( 'Dokumen tidak ditemukan.' );
 
 		$items    = $sales->getItems( $id );
 		$payments = $sales->getPayments( $id );
@@ -679,7 +764,7 @@ class SalesFrontend {
 
 		$sales = self::sales();
 		$sale  = $sales->find( (int) $note['sale_id'] );
-		if ( ! $sale ) wp_die( 'Dokumen penjualan asal tidak ditemukan.' );
+		if ( ! $sale || ! self::can_view_sale( $sale ) ) wp_die( 'Dokumen penjualan asal tidak ditemukan.' );
 
 		// 0.17.11 Gel.4 (S8): SJ dari penjualan batal tidak boleh
 		// tercetak sebagai dokumen sah — SJ yang masih 'issued'
@@ -751,6 +836,30 @@ class SalesFrontend {
 	 * @return array{message:string}
 	 */
 	public static function processSalePayment( array $post ): array {
+		// 0.17.61: kasir terima uang harus LUNAS — tidak ada bayar
+		// sebagian di kasir; tempo hanya kasbon yang sudah
+		// di-approve Ramdan (tercatat saat approve, bukan di kasir).
+		$is_kasir = current_user_can( Capabilities::PROCESS_SALE )
+			&& ! current_user_can( Capabilities::EDIT_POS_PRICE )
+			&& ! current_user_can( 'manage_options' );
+		if ( $is_kasir ) {
+			$method_kasir = sanitize_text_field( $post['method'] ?? 'tunai' );
+			if ( $method_kasir === 'kasbon' ) {
+				throw new \RuntimeException( 'Kasir tidak mencatat kasbon/tempo — tempo hanya kasbon Marketing yang sudah disetujui Ramdan (Owner).' );
+			}
+			$sale_kasir = self::sales()->find( (int) ( $post['sale_id'] ?? 0 ) );
+			if ( ! $sale_kasir ) {
+				throw new \RuntimeException( 'Dokumen penjualan tidak ditemukan.' );
+			}
+			$sisa = (int) $sale_kasir['grand_total'] - (int) $sale_kasir['paid_amount'];
+			$bayar = MoneyFormat::parse_post_money( $post['amount'] ?? 0 );
+			if ( $bayar !== $sisa ) {
+				throw new \RuntimeException( 'Pembayaran di kasir harus lunas: bayar tepat sisa tagihan Rp ' . number_format( $sisa, 0, ',', '.' ) . ' (tidak bisa sebagian).' );
+			}
+		}
+		// 0.17.62: kasir LANGSUNG terima uang tanpa buka/tutup
+		// shift — fitur shift tetap ada tapi tidak menghalangi
+		// terima uang kasir (keputusan user 22 Des 2026).
 		self::sales()->addPayment( (int) ( $post['sale_id'] ?? 0 ), [
 			'amount'          => MoneyFormat::parse_post_money( $post['amount'] ?? 0 ),
 			'method'          => sanitize_text_field( $post['method'] ?? 'tunai' ),
@@ -774,10 +883,33 @@ class SalesFrontend {
 	 */
 	public static function processSalePublish( array $post ): array {
 		$sale_id = (int) ( $post['sale_id'] ?? 0 );
+		if ( self::is_marketing_scope() ) {
+			$cek = self::sales()->find( $sale_id );
+			if ( $cek && ( $cek['kasbon_approval_status'] ?? '' ) === 'menunggu_ramdan' ) {
+				throw new \RuntimeException( 'Kasbon ini menunggu persetujuan Ramdan (Owner) — belum bisa diterbitkan.' );
+			}
+			// Marketing menerbitkan penjualan sendiri tanpa shift
+			// (uang diterima kasir); surat jalan ikut terbit.
+			$sale = self::sales()->find( $sale_id );
+			if ( ! $sale || ! self::can_view_sale( $sale ) ) {
+				throw new \RuntimeException( 'Dokumen penjualan tidak ditemukan.' );
+			}
+			self::sales()->assertNotBelowCost(
+				self::sales()->getItems( $sale_id ),
+				max( 0, (int) $sale['discount_amount'] - (int) ( $sale['special_discount_amount'] ?? 0 ) ),
+				(int) ( $sale['special_discount_amount'] ?? 0 )
+			);
+			self::sales()->publish( $sale_id, [
+				'auto_delivery_note' => true,
+				'actor_user_id'      => get_current_user_id(),
+			] );
+			AuditLogger::log( 'sale_publish', 'sb_sales', (string) $sale_id, null, [] );
+			return [ 'message' => 'Penjualan berhasil diterbitkan. Pembayaran diterima kasir.' ];
+		}
 		self::sales()->publish( $sale_id, [
 			'require_shift' => true,
 			'actor_user_id' => get_current_user_id(),
-			'shift_exempt'  => current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' ),
+			'shift_exempt'  => true, // 0.17.62: shift tidak menghalangi kasir
 		] );
 		AuditLogger::log( 'sale_publish', 'sb_sales', (string) $sale_id, null, [] );
 		return [ 'message' => 'Penjualan berhasil diterbitkan.' ];
@@ -787,6 +919,95 @@ class SalesFrontend {
 	 * @param array<string,mixed> $post
 	 * @return array{message:string}
 	 */
+	/**
+	 * 0.17.61: Ramdan menyetujui kasbon Marketing — penjualan
+	 * diterbitkan, surat jalan ikut terbit, janji kasbon tercatat.
+	 * Sesudah ini kasir boleh menerima uang pelunasannya.
+	 */
+	public static function processKasbonApprove( array $post ): array {
+		if ( ! current_user_can( Capabilities::APPROVE_KASBON ) && ! current_user_can( 'manage_options' ) ) {
+			throw new \RuntimeException( 'Hanya Ramdan (Owner) atau kasir (approve sementara) yang bisa menyetujui kasbon.' );
+		}
+		$sale_id = (int) ( $post['sale_id'] ?? 0 );
+		$sale = self::sales()->find( $sale_id );
+		if ( ! $sale || ( $sale['kasbon_approval_status'] ?? '' ) !== 'menunggu_ramdan' || $sale['status'] !== 'draft' ) {
+			throw new \RuntimeException( 'Penjualan kasbon yang menunggu persetujuan tidak ditemukan.' );
+		}
+		// Pembuat penjualan tidak boleh approve kasbon sendiri.
+		if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) && (int) ( $sale['created_by'] ?? 0 ) > 0 && (int) $sale['created_by'] === get_current_user_id() ) {
+			throw new \RuntimeException( 'Pembuat penjualan tidak boleh menyetujui kasbon buatannya sendiri.' );
+		}
+		// 0.17.62: approve kasir = sementara, tercatat audit.
+		$temporary = ! current_user_can( Capabilities::MANAGE_SETTINGS ) && ! current_user_can( 'manage_options' );
+		self::sales()->publish( $sale_id, [
+			'auto_delivery_note' => true,
+			'actor_user_id'      => get_current_user_id(),
+		] );
+		global $wpdb;
+		$wpdb->update( $wpdb->prefix . 'sb_sales', [
+			'kasbon_approval_status' => 'disetujui',
+			'kasbon_approved_by'     => get_current_user_id(),
+			'kasbon_approved_at'     => date( 'Y-m-d H:i:s' ),
+		], [ 'id' => $sale_id ] );
+		$total = (int) $sale['grand_total'];
+		if ( $total > 0 ) {
+			self::sales()->addPayment( $sale_id, [
+				'method' => 'kasbon', 'amount' => $total,
+				'notes' => $temporary ? 'Kasbon disetujui sementara oleh kasir (Ramdan tidak di tempat)' : 'Kasbon disetujui Ramdan (Owner)',
+				'created_by' => get_current_user_id(),
+			] );
+		}
+		AuditLogger::log( $temporary ? 'kasbon_approve_sementara_kasir' : 'kasbon_approve', 'sb_sales', (string) $sale_id, null, [ 'temporary_by_kasir' => $temporary ] );
+		return [ 'message' => $temporary ? 'Kasbon disetujui sementara oleh kasir dan penjualan diterbitkan.' : 'Kasbon disetujui dan penjualan diterbitkan.' ];
+	}
+
+	/**
+	 * 0.17.61: retur tukar barang dicatat Marketing (penjualan
+	 * sendiri) / Owner — uang tidak kembali.
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array{message:string}
+	 */
+	public static function processSaleReturnExchange( array $post ): array {
+		if ( ! current_user_can( Capabilities::CREATE_SALE_RETURN ) ) {
+			throw new \RuntimeException( 'Retur dicatat Marketing (atau Ramdan) — kasir tidak mencatat retur.' );
+		}
+		$sale_id = (int) ( $post['sale_id'] ?? 0 );
+		$sale = self::sales()->find( $sale_id );
+		if ( ! $sale || ! self::can_view_sale( $sale ) ) {
+			throw new \RuntimeException( 'Dokumen penjualan tidak ditemukan.' );
+		}
+		$items = [];
+		foreach ( (array) ( $post['items'] ?? [] ) as $row ) {
+			$qty = MoneyFormat::parse_post_decimal( $row['qty'] ?? 0 );
+			if ( $qty <= 0 ) {
+				continue;
+			}
+			$items[] = [
+				'sale_item_id' => (int) ( $row['sale_item_id'] ?? 0 ),
+				'qty' => $qty,
+				'condition' => sanitize_text_field( $row['condition'] ?? 'baik' ),
+			];
+		}
+		global $wpdb;
+		$numbering = new NumberingService( $wpdb );
+		$service = new SaleReturnService( $wpdb, $numbering, new StockService( $wpdb ), self::sales(), new JournalService( $wpdb, $numbering ) );
+		$return_id = $service->createExchange( [
+			'sale_id' => $sale_id,
+			'return_date' => sanitize_text_field( $post['return_date'] ?? date( 'Y-m-d' ) ),
+			'created_by' => get_current_user_id(),
+			'reason' => sanitize_textarea_field( $post['reason'] ?? '' ),
+			'idempotency_key' => sanitize_text_field( $post['idempotency_key'] ?? '' ),
+			'items' => $items,
+			'replacements' => [ [
+				'product_id' => (int) ( $post['replacement_product_id'] ?? 0 ),
+				'qty' => MoneyFormat::parse_post_decimal( $post['replacement_qty'] ?? 0 ),
+			] ],
+		] );
+		AuditLogger::log( 'sale_return_exchange', 'sb_sale_returns', (string) $return_id, null, [ 'sale_id' => $sale_id ] );
+		return [ 'message' => 'Retur tukar barang berhasil dicatat. Uang tidak kembali.' ];
+	}
+
 	public static function processSaleVoid( array $post ): array {
 		// K4 (0.17.13): kasir hanya void penjualannya sendiri; void
 		// milik kasir lain butuh sb_void_transaction (Owner/Admin).
@@ -805,6 +1026,11 @@ class SalesFrontend {
 	 */
 	public static function processCustomerSave( array $post ): array {
 		$customer_id = (int) ( $post['customer_id'] ?? 0 );
+		// 0.17.61: Marketing boleh TAMBAH pelanggan baru saja —
+		// ubah/nonaktifkan pelanggan lama bukan haknya.
+		if ( self::is_marketing_scope() && $customer_id > 0 ) {
+			throw new \RuntimeException( 'Marketing hanya bisa menambah pelanggan baru, tidak mengubah pelanggan lama.' );
+		}
 		$data = [
 			'code'         => sanitize_text_field( $post['code'] ?? '' ),
 			'name'         => sanitize_text_field( $post['name'] ?? '' ),
@@ -944,8 +1170,9 @@ class SalesFrontend {
 	}
 
 	public static function handleSalePublish(): void {
-		// Capability sama persis dengan handler wp-admin — tidak dilonggarkan.
-		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		// Kasir/Admin/Owner (sb_process_sale) atau Marketing
+		// menerbitkan drafnya sendiri (dicek own-only di proses).
+		if ( ! current_user_can( 'sb_process_sale' ) && ! self::is_marketing_scope() ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_sale_publish' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
@@ -957,11 +1184,36 @@ class SalesFrontend {
 		exit;
 	}
 
+	public static function handleKasbonApprove(): void {
+		if ( ! current_user_can( Capabilities::APPROVE_KASBON ) && ! current_user_can( 'manage_options' ) ) wp_die( 'Akses ditolak. Hanya Ramdan (Owner) atau kasir (approve sementara) yang bisa menyetujui kasbon.' );
+		check_admin_referer( 'sb_kasbon_approve' );
+		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
+		try {
+			self::processKasbonApprove( $_POST );
+			wp_safe_redirect( self::detail_url( $sale_id ) . '&published=1' );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( 'Gagal menyetujui kasbon: ' . $e->getMessage() ) );
+		}
+		exit;
+	}
+
+	public static function handleSaleReturnExchange(): void {
+		if ( ! current_user_can( Capabilities::CREATE_SALE_RETURN ) ) wp_die( 'Akses ditolak. Retur dicatat Marketing/Ramdan.' );
+		check_admin_referer( 'sb_sale_return_exchange' );
+		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
+		try {
+			self::processSaleReturnExchange( $_POST );
+			wp_safe_redirect( self::detail_url( $sale_id ) . '&returned=1' );
+		} catch ( \Throwable $e ) {
+			wp_die( esc_html( 'Gagal mencatat retur tukar: ' . $e->getMessage() ) );
+		}
+		exit;
+	}
+
 	public static function handleSaleVoid(): void {
-		// 0.17.6 (F7) — sb_void_transaction disambungkan, gerbang OR
-		// dengan sb_process_sale (kasir void lewat sb_process_sale;
-		// mengganti ceknya akan mencabut akses void kasir).
-		if ( ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_void_transaction' ) ) wp_die( 'Akses ditolak.' );
+		// 0.17.61: batalkan penjualan hanya Ramdan + kasir
+		// (sb_void_transaction kini hanya Owner + Kasir).
+		if ( ! current_user_can( 'sb_void_transaction' ) && ! current_user_can( 'manage_options' ) ) wp_die( 'Akses ditolak. Batalkan penjualan hanya Ramdan dan kasir.' );
 		check_admin_referer( 'sb_sale_void' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
@@ -974,7 +1226,7 @@ class SalesFrontend {
 	}
 
 	public static function handleCustomerSave(): void {
-		if ( ! current_user_can( 'sb_process_sale' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( 'sb_process_sale' ) && ! self::is_marketing_scope() ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_customer_save' );
 		try {
 			self::processCustomerSave( $_POST );
@@ -1024,17 +1276,25 @@ class SalesFrontend {
 	}
 
 	public static function ajaxSalePublish(): void {
-		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_sale_publish', static fn (): array => self::processSalePublish( $_POST ), 'sales' );
+		SyncEngine::handle_ajax_any( [ 'sb_process_sale', Capabilities::CREATE_SALES ], 'sb_sale_publish', static fn (): array => self::processSalePublish( $_POST ), 'sales' );
+	}
+
+	public static function ajaxKasbonApprove(): void {
+		SyncEngine::handle_ajax_any( [ Capabilities::APPROVE_KASBON, 'manage_options' ], 'sb_kasbon_approve', static fn (): array => self::processKasbonApprove( $_POST ), 'sales' );
+	}
+
+	public static function ajaxSaleReturnExchange(): void {
+		SyncEngine::handle_ajax( Capabilities::CREATE_SALE_RETURN, 'sb_sale_return_exchange', static fn (): array => self::processSaleReturnExchange( $_POST ), 'sales' );
 	}
 
 	public static function ajaxSaleVoid(): void {
 		// 0.17.6 (F7) — gerbang OR: sb_void_transaction ATAU
 		// sb_process_sale (alasan sama seperti handleSaleVoid).
-		SyncEngine::handle_ajax_any( [ 'sb_process_sale', 'sb_void_transaction' ], 'sb_sale_void', static fn (): array => self::processSaleVoid( $_POST ), 'sales' );
+		SyncEngine::handle_ajax_any( [ 'sb_void_transaction', 'manage_options' ], 'sb_sale_void', static fn (): array => self::processSaleVoid( $_POST ), 'sales' );
 	}
 
 	public static function ajaxCustomerSave(): void {
-		SyncEngine::handle_ajax( 'sb_process_sale', 'sb_customer_save', static fn (): array => self::processCustomerSave( $_POST ), 'sales' );
+		SyncEngine::handle_ajax_any( [ 'sb_process_sale', Capabilities::CREATE_SALES ], 'sb_customer_save', static fn (): array => self::processCustomerSave( $_POST ), 'sales' );
 	}
 
 	public static function ajaxCustomerDeactivate(): void {

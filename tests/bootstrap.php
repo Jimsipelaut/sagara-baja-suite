@@ -3,7 +3,9 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.2.0-inventory' );
+define( 'SB_VERSION', '0.17.77' );
+define( 'SB_CORE_VERSION', '0.17.77' );
+define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
 define( 'SB_TABLE_PREFIX', 'sb_' );
@@ -91,10 +93,13 @@ if ( ! function_exists( 'get_current_user_id' ) ) {
 
 if ( ! function_exists( 'wp_get_current_user' ) ) {
     function wp_get_current_user() {
+        $id = (int) ( $GLOBALS['_mock_current_user_id'] ?? 1 );
+        $mock = $GLOBALS['_mock_users'][ $id ] ?? [];
         return (object) [
-            'ID' => 1,
-            'display_name' => 'Owner Sagara',
-            'user_login' => 'owner',
+            'ID' => $id,
+            'display_name' => $mock['display_name'] ?? 'Owner Sagara',
+            'user_login' => $mock['user_login'] ?? 'owner',
+            'roles' => $GLOBALS['_mock_current_roles'] ?? ( $mock['roles'] ?? [] ),
         ];
     }
 }
@@ -433,15 +438,35 @@ if ( ! function_exists( 'add_shortcode' ) ) {
 if ( ! function_exists( 'apply_filters' ) ) {
     function apply_filters( $tag, $value = null, ...$args ) {
         if ( isset( $GLOBALS['_mock_filters'][ $tag ] ) && is_callable( $GLOBALS['_mock_filters'][ $tag ] ) ) {
-            return ( $GLOBALS['_mock_filters'][ $tag ] )( $value, ...$args );
+            $value = ( $GLOBALS['_mock_filters'][ $tag ] )( $value, ...$args );
+        }
+        // 0.17.63: callback yang didaftarkan lewat add_filter ikut
+        // diterapkan berantai seperti WordPress nyata (dipakai
+        // simulasi cap peran Uji Otomatis lewat user_has_cap).
+        foreach ( (array) ( $GLOBALS['_mock_filter_callbacks'][ $tag ] ?? [] ) as $cb ) {
+            $value = $cb( $value, ...$args );
         }
         return $value;
     }
 }
 
+if ( ! function_exists( 'remove_submenu_page' ) ) {
+    function remove_submenu_page( $parent, $slug ) {
+        $GLOBALS['_mock_removed_submenus'][] = [ (string) $parent, (string) $slug ];
+        return true;
+    }
+}
+
 if ( ! function_exists( 'current_user_can' ) ) {
     function current_user_can( $cap ) {
-        return ! empty( $GLOBALS['_mock_caps'][ $cap ] );
+        $caps = $GLOBALS['_mock_caps'];
+        // 0.17.63: cermin WordPress — filter user_has_cap menerima
+        // seluruh cap user dan boleh menggantinya (simulasi peran
+        // Uji Otomatis). Tanpa filter terdaftar perilaku lama sama.
+        foreach ( (array) ( $GLOBALS['_mock_filter_callbacks']['user_has_cap'] ?? [] ) as $cb ) {
+            $caps = $cb( $caps, [ $cap ], [], (object) [ 'ID' => get_current_user_id() ] );
+        }
+        return ! empty( $caps[ $cap ] );
     }
 }
 
@@ -944,6 +969,9 @@ class MockWPDB extends wpdb {
             'wp_sb_sale_returns' => [],
             'wp_sb_sale_return_items' => [],
             'wp_sb_positions' => [],
+            // 0.17.69: target Marketing (Migration_040) ikut tabel mock
+            // agar Kosongkan Data Uji bisa membuktikan target ikut 0.
+            'wp_sb_sales_targets' => [],
             'wp_sb_schema_versions' => [],
             'wp_sb_idempotency_keys' => [],
         ];
@@ -1028,6 +1056,28 @@ class MockWPDB extends wpdb {
                     $affected++;
                 }
             }
+        } elseif ( preg_match( "/^DELETE FROM [`]?(wp_sb_[a-z_]+)[`]?$/i", trim( $query ), $m ) ) {
+            // 0.17.69: DELETE seluruh isi tabel tanpa WHERE (Kosongkan
+            // Data Uji khusus staging) — kosongkan tabel mock dan
+            // kembalikan jumlah baris terhapus seperti wpdb asli.
+            $affected = count( $this->tables[ $m[1] ] ?? [] );
+            if ( isset( $this->tables[ $m[1] ] ) ) {
+                $this->tables[ $m[1] ] = [];
+                if ( $m[1] === 'wp_sb_document_sequences' ) {
+                    $this->sequences =& $this->tables['wp_sb_document_sequences'];
+                }
+            }
+        } elseif ( preg_match( "/^UPDATE [`]?wp_sb_document_sequences[`]? SET current_number = 0, last_period = NULL$/i", trim( $query ) ) ) {
+            // 0.17.69: reset penomoran dokumen (Kosongkan Data Uji) —
+            // affected = baris yang benar-benar berubah, semantik MySQL.
+            foreach ( $this->tables['wp_sb_document_sequences'] as $row_key => $row ) {
+                if ( (int) ( $row['current_number'] ?? 0 ) !== 0 || ( $row['last_period'] ?? null ) !== null ) {
+                    $this->tables['wp_sb_document_sequences'][ $row_key ]['current_number'] = 0;
+                    $this->tables['wp_sb_document_sequences'][ $row_key ]['last_period'] = null;
+                    $affected++;
+                }
+            }
+            $this->sequences =& $this->tables['wp_sb_document_sequences'];
         } elseif ( $q === 'ROLLBACK' ) {
             $snap = array_pop( $this->tx_stack );
             if ( $snap !== null ) {
@@ -1368,7 +1418,9 @@ class MockWPDB extends wpdb {
             foreach ( $this->tables['wp_sb_cashier_shifts'] as $row ) {
                 if ( (int) $row['cashier_user_id'] === $uid && ( $row['status'] ?? '' ) === 'open' ) {
                     $row['warehouse_name'] = $this->tables['wp_sb_warehouses'][ (int) ( $row['warehouse_id'] ?? 0 ) ]['name'] ?? null;
-                    $found = $row;
+                    if ( $found === null || (string) ( $row['opened_at'] ?? '' ) > (string) ( $found['opened_at'] ?? '' ) || ( (string) ( $row['opened_at'] ?? '' ) === (string) ( $found['opened_at'] ?? '' ) && (int) $row['id'] > (int) $found['id'] ) ) {
+                        $found = $row;
+                    }
                 }
             }
             return $found ? ( $output === 'ARRAY_A' ? $found : (object) $found ) : null;

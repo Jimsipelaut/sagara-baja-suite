@@ -3,7 +3,9 @@ namespace SagaraBaja\Modules\Inventory\Admin;
 
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Modules\Inventory\Frontend\StockFrontend;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\CsvImportService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
@@ -59,6 +61,26 @@ class InventoryAdmin {
             [ self::class, 'render_import_page' ]
         );
 
+        // Submenu jalan pintas ke permukaan frontend yang sudah ada.
+        // Capability sama dengan gerbang halamannya: kendaraan dan
+        // opname dikelola pemegang MANAGE_INVENTORY (Owner/Admin).
+        add_submenu_page(
+            'sagara-baja',
+            __( 'Kendaraan', 'sagara-baja-suite' ),
+            __( 'Kendaraan', 'sagara-baja-suite' ),
+            Capabilities::MANAGE_INVENTORY,
+            'sb-vehicles',
+            [ self::class, 'render_vehicles_redirect' ]
+        );
+        add_submenu_page(
+            'sagara-baja',
+            __( 'Stock Opname', 'sagara-baja-suite' ),
+            __( 'Stock Opname', 'sagara-baja-suite' ),
+            Capabilities::MANAGE_INVENTORY,
+            'sb-stock-opname',
+            [ self::class, 'render_opname_redirect' ]
+        );
+
         // Submenu: Kartu Stok
         add_submenu_page(
             'sagara-baja',
@@ -68,6 +90,23 @@ class InventoryAdmin {
             'sb-stock-moves',
             [ self::class, 'render_stock_moves_page' ]
         );
+    }
+
+    public static function render_vehicles_redirect(): void {
+        wp_safe_redirect( add_query_arg(
+            [ 'view' => 'master', 'master_tab' => 'vehicles' ],
+            PageManager::page_url( 'sb_stock_page_id', 'stok' )
+        ) );
+        exit;
+    }
+
+    public static function render_opname_redirect(): void {
+        wp_safe_redirect( add_query_arg(
+            'tab',
+            'opname',
+            PageManager::page_url( 'sb_stock_page_id', 'stok' )
+        ) );
+        exit;
     }
 
     /**
@@ -135,6 +174,11 @@ class InventoryAdmin {
         ];
 
         $repo = new ProductRepository();
+        // 0.17.61: harga modal hanya Ramdan (Owner) isi/ubah.
+        if ( ! current_user_can( Capabilities::MANAGE_COST_PRICE ) ) {
+            $existing = $product_id > 0 ? $repo->find_by_id( $product_id ) : null;
+            $data['cost_price'] = $existing ? (int) $existing['cost_price'] : 0;
+        }
         try {
             if ( $product_id > 0 ) {
                 $repo->update( $product_id, $data );
@@ -287,7 +331,7 @@ class InventoryAdmin {
                                         -
                                     <?php endif; ?>
                                 </td>
-                                <td>Rp <?php echo number_format( (float) $p['cost_price'], 0, ',', '.' ); ?></td>
+                                <td><?php echo current_user_can( Capabilities::MANAGE_COST_PRICE ) ? 'Rp ' . number_format( (float) $p['cost_price'], 0, ',', '.' ) : '—'; ?></td>
                                 <td><strong>Rp <?php echo number_format( (float) $p['sell_price_retail'], 0, ',', '.' ); ?></strong></td>
                                 <td>Rp <?php echo number_format( (float) $p['sell_price_wholesale'], 0, ',', '.' ); ?></td>
                                 <td>Rp <?php echo number_format( (float) $p['sell_price_project'], 0, ',', '.' ); ?></td>
@@ -412,6 +456,7 @@ class InventoryAdmin {
                                     <option value="<?php echo esc_attr( (string) (int) $u['id'] ); ?>"<?php echo ( (int) ( $v( 'base_unit_id', 0 ) ) === (int) $u['id'] ) ? ' selected' : ''; ?>><?php echo esc_html( $u['name'] . ' (' . $u['code'] . ')' ); ?></option>
                                 <?php endforeach; ?>
                             </select>
+                            <p class="description"><?php esc_html_e( 'Barang langsung bisa dijual di POS dalam satuan dasar ini tanpa konversi. Untuk menjual dalam satuan lain (mis. ikat), simpan barang dulu lalu atur pengalinya di', 'sagara-baja-suite' ); ?> <a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => 'conversions' ], StockFrontend::page_url() ) ); ?>"><?php esc_html_e( 'Konversi Satuan', 'sagara-baja-suite' ); ?></a>.</p>
                         </td>
                     </tr>
                     <tr>
@@ -423,7 +468,7 @@ class InventoryAdmin {
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-cost"><?php esc_html_e( 'Harga Pokok (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-cost" name="cost_price" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'cost_price', 0 ) ) ) ); ?>" class="regular-text"></td>
+                        <td><?php if ( current_user_can( Capabilities::MANAGE_COST_PRICE ) ) : ?><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-cost" name="cost_price" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'cost_price', 0 ) ) ) ); ?>" class="regular-text"><?php else : ?>— <span class="description">hanya Ramdan (Owner)</span><?php endif; ?></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-retail"><?php esc_html_e( 'Harga Retail (Rp)', 'sagara-baja-suite' ); ?></label></th>
@@ -661,7 +706,12 @@ class InventoryAdmin {
         delete_transient( 'sb_import_' . $token ); // token sekali pakai
 
         try {
-            $result = ( new CsvImportService() )->import_rows( $data['rows'] );
+            $rows = $data['rows'];
+            if ( ! current_user_can( Capabilities::MANAGE_COST_PRICE ) ) {
+                foreach ( $rows as &$row ) { $row['cost_price'] = 0; }
+                unset( $row );
+            }
+            $result = ( new CsvImportService() )->import_rows( $rows );
         } catch ( \Throwable $e ) {
             SafeError::logThrowable( $e, 'Impor barang CSV gagal' );
             wp_safe_redirect( add_query_arg( [ 'error' => SafeError::publicMessage( $e, 'Impor gagal. Tidak ada barang yang masuk; coba lagi, bila berulang hubungi pengelola.' ) ], $back ) );

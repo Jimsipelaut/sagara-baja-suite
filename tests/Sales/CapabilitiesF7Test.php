@@ -192,10 +192,10 @@ class CapabilitiesF7Test {
     private function test_create_sales_holders(): void {
         $roles = Roles::get_role_definitions();
 
-        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER ] as $role ) {
+        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_MARKETING ] as $role ) {
             assert( ! empty( $roles[ $role ]['caps'][ Capabilities::CREATE_SALES ] ), "Gagal: {$role} wajib memegang sb_create_sales." );
         }
-        foreach ( [ Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
+        foreach ( [ Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE ] as $role ) {
             assert( empty( $roles[ $role ]['caps'][ Capabilities::CREATE_SALES ] ), "Pelanggaran: {$role} tidak boleh memegang sb_create_sales." );
         }
         echo "  [PASS] test_create_sales_holders\n";
@@ -204,11 +204,11 @@ class CapabilitiesF7Test {
     private function test_invoice_caps_holders(): void {
         $roles = Roles::get_role_definitions();
 
-        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_FINANCE ] as $role ) {
+        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_FINANCE, Roles::ROLE_MARKETING ] as $role ) {
             assert( ! empty( $roles[ $role ]['caps'][ Capabilities::CREATE_INVOICE_RESMI ] ), "Gagal: {$role} wajib memegang sb_create_invoice_resmi." );
             assert( ! empty( $roles[ $role ]['caps'][ Capabilities::CREATE_NOTA_NONRESMI ] ), "Gagal: {$role} wajib memegang sb_create_nota_nonresmi." );
         }
-        foreach ( [ Roles::ROLE_WAREHOUSE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
+        foreach ( [ Roles::ROLE_WAREHOUSE, Roles::ROLE_EMPLOYEE ] as $role ) {
             assert( empty( $roles[ $role ]['caps'][ Capabilities::CREATE_INVOICE_RESMI ] ), "Pelanggaran: {$role} tidak boleh memegang sb_create_invoice_resmi." );
             assert( empty( $roles[ $role ]['caps'][ Capabilities::CREATE_NOTA_NONRESMI ] ), "Pelanggaran: {$role} tidak boleh memegang sb_create_nota_nonresmi." );
         }
@@ -218,13 +218,11 @@ class CapabilitiesF7Test {
     private function test_void_cap_holders_only_owner_admin(): void {
         $roles = Roles::get_role_definitions();
 
-        // Hanya Owner + SB Admin — kasir TIDAK memegang cap ini, padahal
-        // kasir void lewat sb_process_sale: alasan gerbang void memakai
-        // OR, bukan mengganti sb_process_sale.
-        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN ] as $role ) {
+        // 0.17.61: batalkan penjualan hanya Ramdan (Owner) + kasir.
+        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_CASHIER ] as $role ) {
             assert( ! empty( $roles[ $role ]['caps'][ Capabilities::VOID_TRANSACTION ] ), "Gagal: {$role} wajib memegang sb_void_transaction." );
         }
-        foreach ( [ Roles::ROLE_CASHIER, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
+        foreach ( [ Roles::ROLE_ADMIN, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_MARKETING ] as $role ) {
             assert( empty( $roles[ $role ]['caps'][ Capabilities::VOID_TRANSACTION ] ), "Pelanggaran: {$role} tidak boleh memegang sb_void_transaction." );
         }
         echo "  [PASS] test_void_cap_holders_only_owner_admin\n";
@@ -322,12 +320,11 @@ class CapabilitiesF7Test {
 
     private function test_void_reaches_nonce_with_process_sale_only(): void {
         $this->reset_request();
-        // Kasir (hanya sb_process_sale, tanpa sb_void_transaction)
-        // tetap boleh void — gerbang OR, bukan pengganti.
+        // 0.17.61: sb_process_sale saja tidak cukup void.
         $GLOBALS['_mock_caps'] = [ Capabilities::PROCESS_SALE => true ];
         $_POST = [ 'sale_id' => 1, 'void_reason' => 'Uji kasir void' ];
 
-        $this->expect_wp_die( [ $this->admin, 'handleSaleVoid' ], 'Nonce tidak valid.' );
+        $this->expect_wp_die( [ $this->admin, 'handleSaleVoid' ], 'Akses ditolak' );
         echo "  [PASS] test_void_reaches_nonce_with_process_sale_only\n";
     }
 
@@ -444,7 +441,7 @@ class CapabilitiesF7Test {
         $_POST = [ 'sale_id' => 1, 'void_reason' => 'Uji kasir void' ];
         $_REQUEST = $_POST;
 
-        $this->expect_wp_die( fn() => SalesFrontend::ajaxSaleVoid(), 'Nonce AJAX tidak valid.' );
+        $this->expect_json_error( fn() => SalesFrontend::ajaxSaleVoid(), 'tidak memiliki wewenang' );
         echo "  [PASS] test_ajax_sale_void_reaches_nonce_with_process_sale_only\n";
     }
 }

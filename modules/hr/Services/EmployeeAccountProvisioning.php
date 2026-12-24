@@ -40,10 +40,10 @@ class EmployeeAccountProvisioning {
 			'Admin'     => Roles::ROLE_ADMIN,
 			'Kasir'     => Roles::ROLE_CASHIER,
 			'Marketing' => Roles::ROLE_MARKETING,
-			'Gudang'    => Roles::ROLE_WAREHOUSE,
-			'Keuangan'  => Roles::ROLE_FINANCE,
-			'Driver'    => Roles::ROLE_DRIVER,
-			'Kenek'     => Roles::ROLE_KENEK,
+			'Gudang'    => Roles::ROLE_EMPLOYEE,
+			'Keuangan'  => Roles::ROLE_EMPLOYEE,
+			'Driver'    => Roles::ROLE_EMPLOYEE,
+			'Kenek'     => Roles::ROLE_EMPLOYEE,
 		];
 	}
 
