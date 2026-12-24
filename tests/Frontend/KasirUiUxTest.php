@@ -1,12 +1,12 @@
 <?php
 namespace SagaraBaja\Tests\Frontend;
-/** 0.17.83: UI/UX kasir total. */
+/** 0.17.84: UI/UX kasir total. */
 class KasirUiUxTest {
 	public function run(): void {
 		$root = dirname( __DIR__, 2 );
 		$read = static fn( string $f ): string => (string) file_get_contents( $root . '/' . $f );
 		$css = $read( 'assets/css/sb-frontend.css' );
-		assert( str_contains( $css, '0.17.83 UI/UX kasir total' ) && str_contains( $css, 'max-width:1280px' ), 'Kasir 1280.' );
+		assert( str_contains( $css, '0.17.84 UI/UX kasir total' ) && str_contains( $css, 'max-width:1280px' ), 'Kasir 1280.' );
 		assert( str_contains( $css, '.sb-pos-main{display:grid!important' ) && str_contains( $css, '@media (max-width:1100px)' ), 'POS grid + sempit menumpuk.' );
 		assert( str_contains( $css, '.sb-pos-pay{position:sticky' ) && str_contains( $css, '#btn-submit-sale{min-height:60px' ), 'Pembayaran sticky tombol besar.' );
 		assert( str_contains( $css, '.sb-pay-methods label' ) && str_contains( $css, '.sb-kasir-pay-btn' ), 'Cara bayar + antrean tombol besar.' );
@@ -18,6 +18,8 @@ class KasirUiUxTest {
 		assert( str_contains( $sales, 'name="method" value="tunai" checked' ) && str_contains( $sales, 'Terima Uang — Lunas Rp' ), 'Terima uang 2 klik: cara bayar + tombol lunas.' );
 		assert( str_contains( $css, '.sb-pos-categories{display:grid' ) && str_contains( $css, 'max-width:1600px' ) && str_contains( $css, '.sb-pos-options-grid' ), 'Kategori grid + katalog lebar + opsi tidak kepotong.' );
 		assert( str_contains( $pos, 'sb-pos-categories' ) && ! str_contains( $pos, 'overflow-x:auto;padding-bottom:4px' ), 'Kategori tidak scroll memanjang.' );
+		assert( str_contains( $pos, 'filterGrade' ) && str_contains( $pos, 'Semua Grade' ), 'Pemilihan grade POS.' );
+		assert( str_contains( $read('modules/sales/Services/PdfInvoiceService.php'), ' — Grade ' ), 'Nota tampil grade.' );
 		echo "  [PASS] test_kasir_ui_ux\n";
 	}
 }

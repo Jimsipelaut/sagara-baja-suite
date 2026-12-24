@@ -167,7 +167,7 @@ class DeliveryNotePrintService {
 			$thickness = $item['product_thickness_mm'] ?? $item['thickness_mm'] ?? null;
 			if ( $thickness !== null && $thickness !== '' && is_numeric( $thickness ) && (float) $thickness > 0 ) {
 				$mm    = number_format( (float) $thickness, 1, ',', '' );
-				$desc .= ' — Tebal ' . $mm . ' mm';
+				$desc .= ' — Grade ' . $mm . ' mm';
 				$color = class_exists( \SagaraBaja\Modules\Inventory\Services\ThicknessColorService::class )
 					? \SagaraBaja\Modules\Inventory\Services\ThicknessColorService::color_name( $thickness )
 					: null;

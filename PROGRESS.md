@@ -2,7 +2,7 @@
 
 Terakhir diperbarui: 2026-12-24
 
-**0.17.83: POS padat rapi (24 Des)** — kategori jadi grid membungkus rapi (bukan scroll memanjang), katalog lebih lebar memanfaatkan ruang (POS maks 1600, kolom katalog 1.65fr vs panel kanan min 400px), kartu barang padat, Jenis Dokumen + Pelanggan bertumpuk penuh tidak kepotong (kotak cari pelanggan min 180px), keranjang kosong ringkas. Tanpa migrasi/capability baru. Belum dipasang staging/live.
+**0.17.84: pemilihan grade POS (24 Des)** — POS kasir + marketing ada baris Grade (Semua Grade + tiap ketebalan dari master), grade terpilih kuning jelas menyaring kartu gabung kategori+pencarian; badge kartu Grade X mm, keranjang grade kuning per barang, nota/invoice/surat jalan mencetak Grade X mm. Tanpa migrasi/capability baru. Belum dipasang staging/live.
 
 **0.17.81: filter grade + UI kasir rapi (24 Des)** — filter Grade/Ketebalan (opsi dari master barang + tanpa ketebalan) di modul Laba (tabel Laba per Barang baru: qty/penjualan/HPP rata-rata saat ini/laba per barang), daftar PO, dan daftar penjualan/riwayat kasir. UI kasir: POS + dashboard satu font sistem, lebar penuh 1280, logo 34px, tombol/tautan min 44px, font min 13px, header membungkus, panel kanan + grid produk bisa scroll, layar kecil menumpuk dan halaman bisa scroll (body tidak terkunci). **1028 tes lulus exit 0**. Tanpa migrasi/capability baru. Belum dipasang staging/live.
 

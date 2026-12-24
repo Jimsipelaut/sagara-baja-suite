@@ -565,7 +565,7 @@ class PdfInvoiceServiceTest {
 		assert( str_contains( $html, 'CV Maju Bersama' ), "Nama pembeli harus tampil." );
 		assert( str_contains( $html, 'Jl. Industri No. 9' ), "Alamat pembeli harus tampil." );
 		assert( str_contains( $html, '0812-3456' ), "Telepon pembeli harus tampil." );
-		assert( str_contains( $html, 'Tebal 1,2 mm' ), "Ketebalan produk harus tampil di deskripsi." );
+		assert( str_contains( $html, 'Grade 1,2 mm' ), "Ketebalan produk harus tampil di deskripsi." );
 		assert( str_contains( $html, '(Biru)' ), "Warna kategori ketebalan 1,2 mm adalah Biru." );
 
 		// Produk tanpa ketebalan: deskripsi bersih tanpa embel-embel Tebal.

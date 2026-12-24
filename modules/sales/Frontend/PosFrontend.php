@@ -390,6 +390,9 @@ class PosFrontend {
 		// Kategori
 		$categories = $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}sb_categories ORDER BY name ASC", ARRAY_A );
 
+		$grades = array();
+		foreach ( (array) $products as $prod ) { if ( isset($prod['thickness_mm']) && $prod['thickness_mm'] !== null && (float)$prod['thickness_mm'] > 0 ) { $grades[(string)(float)$prod['thickness_mm']] = (float)$prod['thickness_mm']; } }
+		sort( $grades );
 		$nonce_checkout = wp_create_nonce( 'sb_pos_checkout_nonce' );
 		$nonce_shift    = wp_create_nonce( 'sb_pos_shift_nonce' );
 		$nonce_customer = wp_create_nonce( 'sb_pos_customer_nonce' );
@@ -456,6 +459,13 @@ class PosFrontend {
 						</div>
 					</div>
 
+					<div class="sb-pos-grades" role="group" aria-label="Pilih grade ketebalan">
+						<span class="sb-pos-grades-label">Grade:</span>
+						<button type="button" class="grade-pill active" data-grade="" onclick="filterGrade('')">Semua Grade</button>
+						<?php foreach ( $grades as $grade ) : $gc = ThicknessColorService::for_thickness( $grade ); ?>
+						<button type="button" class="grade-pill" data-grade="<?php echo esc_attr( (string) $grade ); ?>" onclick="filterGrade('<?php echo esc_attr( (string) $grade ); ?>')"><?php echo esc_html( number_format( $grade, 1, ',', '.' ) ); ?> mm<?php echo $gc ? ' · ' . esc_html( $gc['name'] ) : ''; ?></button>
+						<?php endforeach; ?>
+					</div>
 					<!-- Grid Produk -->
 					<div id="products-grid" style="flex:1;min-height:0;overflow-y:auto;padding:20px;display:grid;grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));gap:16px;align-content:start;">
 						<?php foreach ( $products as $prod ): ?>
@@ -470,6 +480,8 @@ class PosFrontend {
 							     data-unit="<?php echo esc_attr( $prod['unit_name'] ); ?>"
 							     data-unit-id="<?php echo esc_attr( $prod['base_unit_id'] ); ?>"
 							     data-stock="<?php echo esc_attr( (float) $prod['stock_qty'] ); ?>"
+							     data-grade="<?php echo esc_attr( isset($prod['thickness_mm']) && $prod['thickness_mm'] !== null ? (string)(float)$prod['thickness_mm'] : '' ); ?>"
+							     data-grade-label="<?php echo esc_attr( isset($prod['thickness_mm']) && $prod['thickness_mm'] !== null && (float)$prod['thickness_mm']>0 ? 'Grade ' . number_format((float)$prod['thickness_mm'],1,',','.') . ' mm' : 'Tanpa grade' ); ?>"
 							     onclick="addToCart(this)"
 							     style="background:#131c2e;border:1px solid #1e293b;border-radius:12px;padding:16px;cursor:pointer;transition:transform 0.1s, border-color 0.1s;display:flex;flex-direction:column;justify-content:space-between;">
 								<div>
@@ -484,7 +496,7 @@ class PosFrontend {
 									<?php if ( isset( $prod['thickness_mm'] ) && $prod['thickness_mm'] !== null ) : ?>
 										<div style="margin-bottom:2px;">
 											<span style="<?php echo esc_attr( ThicknessColorService::badge_style( $tcolor ) ); ?>">
-												Tebal <?php echo esc_html( number_format( (float) $prod['thickness_mm'], 1, ',', '.' ) ); ?> mm<?php echo $tcolor ? ' · ' . esc_html( $tcolor['name'] ) : ''; ?>
+												Grade <?php echo esc_html( number_format( (float) $prod['thickness_mm'], 1, ',', '.' ) ); ?> mm<?php echo $tcolor ? ' · ' . esc_html( $tcolor['name'] ) : ''; ?>
 											</span>
 										</div>
 									<?php endif; ?>
@@ -731,7 +743,9 @@ class PosFrontend {
 		}
 
 		// ── Filter Produk & Kategori ─────────────────────────────────────────
-		function filterCategory(catId) {
+		let selectedGrade=''; let selectedCat=0;
+		function filterGrade(g){ selectedGrade=g; document.querySelectorAll('.grade-pill').forEach(p=>p.classList.toggle('active',p.dataset.grade===g)); applyFilter(selectedCat, document.getElementById('pos-search').value.toLowerCase().trim()); }
+		function filterCategory(catId) { selectedCat=catId;
 			document.querySelectorAll('.cat-pill').forEach(p => {
 				p.style.background = '#1e293b';
 				p.style.color = '#cbd5e1';
@@ -746,7 +760,7 @@ class PosFrontend {
 
 		document.getElementById('pos-search').addEventListener('input', function(e) {
 			const search = e.target.value.toLowerCase().trim();
-			applyFilter(null, search);
+			applyFilter(selectedCat, search);
 		});
 
 		function applyFilter(catId, search) {
@@ -757,8 +771,9 @@ class PosFrontend {
 
 				let matchCat = (catId === null || catId === 0 || cardCat === catId);
 				let matchSearch = (!search || cardName.includes(search) || cardSku.includes(search));
+				let matchGrade = (!selectedGrade || card.dataset.grade === selectedGrade);
 
-				card.style.display = (matchCat && matchSearch) ? 'flex' : 'none';
+				card.style.display = (matchCat && matchSearch && matchGrade) ? 'flex' : 'none';
 			});
 		}
 
@@ -773,6 +788,7 @@ class PosFrontend {
 			const wholesalePrice = parseInt(el.dataset.wholesale);
 			const projectPrice = parseInt(el.dataset.project);
 			const stock = parseFloat(el.dataset.stock);
+			const gradeLabel = el.dataset.gradeLabel || 'Tanpa grade';
 
 			const existing = cart.find(i => i.id === id);
 			if (existing) {
@@ -792,7 +808,8 @@ class PosFrontend {
 					price_edited: false,
 					qty: 1,
 					discount: 0,
-					stock: stock
+					stock: stock,
+					grade: gradeLabel
 				});
 			}
 			renderCart();
@@ -823,7 +840,7 @@ class PosFrontend {
 					<div style="display:flex;justify-content:space-between;align-items:start;">
 						<div>
 							<div style="font-size:13px;font-weight:600;color:#f8fafc;">${escapeHtml(item.name)}</div>
-							<div style="font-size:11px;color:#94a3b8;">${escapeHtml(item.sku)} — Satuan: ${escapeHtml(item.unit)}</div>
+							<div style="font-size:11px;color:#94a3b8;">${escapeHtml(item.sku)} — <strong style="color:#facc15;">${escapeHtml(item.grade || 'Tanpa grade')}</strong> — Satuan: ${escapeHtml(item.unit)}</div>
 						</div>
 						<button onclick="removeFromCart(${index})" aria-label="Hapus barang dari keranjang" style="background:transparent;border:none;color:#ef4444;cursor:pointer;font-size:18px;width:44px;height:44px;flex:0 0 44px;">✕</button>
 					</div>
