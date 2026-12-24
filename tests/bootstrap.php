@@ -3,8 +3,8 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.17.89' );
-define( 'SB_CORE_VERSION', '0.17.89' );
+define( 'SB_VERSION', '0.17.91' );
+define( 'SB_CORE_VERSION', '0.17.91' );
 define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
@@ -916,7 +916,7 @@ class MockWPDB extends wpdb {
                     'last_period' => null,
                     'updated_at' => '2026-01-01 00:00:00',
                 ],
-                // Sesuai seed Migration_041 (bukti bayar resmi kasir).
+                // Sesuai seed Migration_043 (bukti bayar resmi kasir).
                 'bukti_bayar' => [
                     'id' => 13,
                     'doc_type' => 'bukti_bayar',
@@ -1089,6 +1089,26 @@ class MockWPDB extends wpdb {
                 }
             }
             $this->sequences =& $this->tables['wp_sb_document_sequences'];
+        } elseif ( str_contains( $query, 'Migration_042' ) || ( str_starts_with( $q, 'UPDATE `WP_SB_PRODUCTS` SET COST_PRICE = CASE' ) ) ) {
+            // 0.17.91 Migration_042: satu modal per barang — modal
+            // Ramdan (cost_price > 0) menang dan avg_cost disamakan;
+            // modal kosong mengambil avg/harga beli terakhir.
+            foreach ( $this->tables['wp_sb_products'] ?? [] as $key => $row ) {
+                $cost = (float) ( $row['cost_price'] ?? 0 );
+                if ( $cost > 0 ) {
+                    $new_cost = (int) $cost;
+                    $new_avg  = $cost;
+                } else {
+                    $basis = $row['avg_cost'] ?? $row['last_purchase_cost'] ?? null;
+                    $new_cost = $basis === null || $basis === '' ? 0 : (int) round( (float) $basis );
+                    $new_avg  = $new_cost > 0 ? (float) $new_cost : ( $row['avg_cost'] ?? null );
+                }
+                if ( (int) ( $row['cost_price'] ?? 0 ) !== $new_cost || ( $row['avg_cost'] ?? null ) !== $new_avg ) {
+                    $this->tables['wp_sb_products'][ $key ]['cost_price'] = $new_cost;
+                    $this->tables['wp_sb_products'][ $key ]['avg_cost']   = $new_avg;
+                    $affected++;
+                }
+            }
         } elseif ( $q === 'ROLLBACK' ) {
             $snap = array_pop( $this->tx_stack );
             if ( $snap !== null ) {
@@ -2999,6 +3019,26 @@ class MockWPDB extends wpdb {
         if ( preg_match( "/FROM [`]?wp_sb_positions[`]? ORDER BY name ASC/i", $query, $m ) ) {
             $rows = array_values( $this->tables['wp_sb_positions'] ?? [] );
             usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Reservasi antrean kasir (0.17.91, SaleService::
+        // assertStockAvailable): baris item penjualan terbit yang
+        // stoknya belum keluar (stock_pending=1) di gudang sama.
+        if ( preg_match( "/FROM [`]?wp_sb_sales[`]? antrean\\s+INNER JOIN [`]?wp_sb_sale_items[`]? baris ON baris\\.sale_id = antrean\\.id WHERE antrean\\.status = 'terbit' AND antrean\\.stock_pending = 1 AND antrean\\.id <> (\\d+) AND antrean\\.warehouse_id = (\\d+)/i", $query, $m ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_sales'] ?? [] as $sale ) {
+                if ( ( $sale['status'] ?? '' ) !== 'terbit' || empty( $sale['stock_pending'] ) ) { continue; }
+                if ( (int) $sale['id'] === (int) $m[1] || (int) ( $sale['warehouse_id'] ?? 0 ) !== (int) $m[2] ) { continue; }
+                foreach ( $this->tables['wp_sb_sale_items'] ?? [] as $item ) {
+                    if ( (int) ( $item['sale_id'] ?? 0 ) !== (int) $sale['id'] ) { continue; }
+                    $rows[] = [
+                        'product_id' => $item['product_id'],
+                        'unit_id'    => $item['unit_id'],
+                        'qty'        => $item['qty'],
+                    ];
+                }
+            }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 

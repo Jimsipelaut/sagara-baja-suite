@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sagara Baja Admin
  * Description:       Operasional, karyawan, absensi manajer, gudang, keuangan, master data, dan laporan operasional Sagara Baja.
- * Version:           0.17.89
+ * Version:           0.17.91
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Requires Plugins:  sagara-baja-core

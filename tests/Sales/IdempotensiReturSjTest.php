@@ -334,6 +334,8 @@ class IdempotensiReturSjTest {
 	private function test_t5_void_retur_penjualan_batal_ditolak(): void {
 		global $wpdb;
 		$id = $this->published_sale( 2, false );
+		// 0.17.91: hanya lunas tunai yang mengeluarkan stok.
+		$this->svc->addPayment( $id, [ 'method' => 'tunai', 'amount' => 100000, 'created_by' => 1 ] );
 		$item_id = $this->first_item_id( $id );
 		$rid = $this->returns->create( [
 			'sale_id' => $id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 1,

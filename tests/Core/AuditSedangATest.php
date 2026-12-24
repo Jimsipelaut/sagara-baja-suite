@@ -158,9 +158,13 @@ class AuditSedangATest {
 		assert( $stock->get_balance( 1, 1 ) === 10.0, 'Stok harus rollback utuh sesudah publish gagal.' );
 		assert( $sales->find( $sale_id )['status'] === 'draft', 'Dokumen harus tetap draft sesudah publish gagal.' );
 
-		// Publish ulang sesudah kegagalan memotong stok tepat sekali.
+		// Publish ulang sesudah kegagalan: nota masuk antrean
+		// kasir, stok belum keluar (0.17.89).
 		$sales->publish( $sale_id );
-		assert( $stock->get_balance( 1, 1 ) === 7.0, 'Publish ulang harus memotong stok tepat sekali (10-3=7).' );
+		assert( $stock->get_balance( 1, 1 ) === 10.0, 'Publish antrean kasir belum memotong stok.' );
+		// Kasir menerima lunas: stok terpotong tepat sekali.
+		$sales->addPayment( $sale_id, [ 'method' => 'tunai', 'amount' => 150000, 'created_by' => 1 ] );
+		assert( $stock->get_balance( 1, 1 ) === 7.0, 'Lunas harus memotong stok tepat sekali (10-3=7).' );
 		echo "  [PASS] test_publish_status_update_gagal_rollback_stok\n";
 	}
 

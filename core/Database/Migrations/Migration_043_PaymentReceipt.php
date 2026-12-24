@@ -6,9 +6,10 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 }
 
 /**
- * Migration_041_PaymentReceipt
+ * Migration_043_PaymentReceipt
  *
- * 0.17.89 (keputusan user 25 Des 2026 — meja kasir baru):
+ * 0.17.91 (dinomori ulang dari 041 — 041 dipakai migrasi
+ * stok-antrean Itachi; keputusan user 25 Des 2026 — meja kasir baru):
  * bukti terima uang adalah dokumen resmi bernomor, bukan struk.
  *
  * - sb_payments.receipt_number: nomor bukti bayar (BB-SB/<tahun>/NNNNN)
@@ -19,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *
  * Idempoten. Migrasi hanya berjalan saat plugin di-AKTIFKAN.
  */
-class Migration_041_PaymentReceipt {
+class Migration_043_PaymentReceipt {
 	private \wpdb $wpdb;
 	private string $prefix;
 

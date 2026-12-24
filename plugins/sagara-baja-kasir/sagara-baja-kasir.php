@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       Sagara Baja Kasir
- * Description:       Meja kasir, penjualan, pembayaran, persetujuan sementara, dan absensi sendiri untuk Kasir Sagara Baja. Kasir tidak lagi berjualan di POS (0.17.89).
- * Version:           0.17.89
+ * Description:       Meja kasir, penjualan, pembayaran, persetujuan sementara, dan absensi sendiri untuk Kasir Sagara Baja. Kasir tidak lagi berjualan di POS (0.17.91).
+ * Version:           0.17.91
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Requires Plugins:  sagara-baja-core
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 $sagara_baja_kasir_components = [
         'dashboard_frontend',
-        // 0.17.89: kasir memakai meja kasir (/kasir/), bukan POS.
+        // 0.17.91: kasir memakai meja kasir (/kasir/), bukan POS.
         'cashier_workspace_frontend',
         'sales_frontend',
         'stock_frontend',

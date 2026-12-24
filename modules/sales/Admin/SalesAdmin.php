@@ -193,7 +193,7 @@ class SalesAdmin {
 				echo '<input type="hidden" name="sale_id" value="' . esc_attr( (int) $s['id'] ) . '">';
 				echo wp_nonce_field( 'sb_sale_publish', '_wpnonce', true, false );
 				echo '<button type="button" class="button button-small button-primary" data-sb-twostep-start hidden style="display:none">Terbitkan</button>';
-				echo '<span data-sb-twostep-confirm hidden>Yakin terbitkan? Stok berkurang dan dokumen tidak bisa diubah lagi. ';
+				echo '<span data-sb-twostep-confirm hidden>Yakin terbitkan ke antrean kasir? Dokumen tidak bisa diubah lagi; stok keluar sesudah lunas. ';
 				echo '<button type="submit" class="button button-small button-primary">Ya, Terbitkan</button> ';
 				echo '<button type="button" class="button button-small" data-sb-twostep-cancel>Batal</button></span>';
 				echo '<button type="submit" class="button button-small button-primary" data-sb-twostep-direct>Terbitkan</button>';

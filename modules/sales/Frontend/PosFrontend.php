@@ -439,7 +439,7 @@ class PosFrontend {
 
 				<div style="display:flex;align-items:center;gap:16px;">
 					<?php if ( self::is_marketing_scope() ) : ?>
-					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">Mode Marketing — pembayaran diterima kasir</div>
+					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">Mode Marketing — buat nota/invoice, kasir terima lunas + cetak</div>
 					<?php elseif ( (int) $shift['id'] === 0 ) : ?>
 					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">Kasir — langsung terima uang (tanpa shift)</div>
 					<?php else : ?>
@@ -1380,16 +1380,33 @@ class PosFrontend {
 					// tombol Cetak Nota di dialog (gestur pengguna,
 					// tab baru berisi nota + tombol cetaknya).
 					if (window.SbNotify && window.SbNotify.show) {
-						window.SbNotify.show('Transaksi berhasil diterbitkan.', {
-							variant: 'success',
-							title: 'Transaksi Berhasil Terbit',
-							printUrl: ajaxUrl + '?action=sb_pos_print&id=' + res.data.sale_id + '&_nonce=' + checkoutNonce,
-							printLabel: '🖨 Cetak Nota',
-							lines: [
-								'No. Dokumen: ' + res.data.doc_number,
-								'Total: Rp ' + Number(res.data.grand_total).toLocaleString('id-ID')
-							]
-						});
+						if (window.SB_MARKETING_MODE) {
+							// 0.17.89: nota/invoice Marketing masuk
+							// antrean kasir — Marketing tidak mencetak
+							// dan tidak menerima uang. Stok + surat
+							// jalan keluar sesudah kasir lunas, lalu
+							// kasir yang mencetak.
+							window.SbNotify.show('Nota/invoice masuk antrean kasir. Arahkan pelanggan bayar lunas di kasir.', {
+								variant: 'success',
+								title: 'Terkirim ke Kasir',
+								lines: [
+									'No. Dokumen: ' + res.data.doc_number,
+									'Total: Rp ' + Number(res.data.grand_total).toLocaleString('id-ID'),
+									'Stok + surat jalan keluar sesudah kasir menerima lunas, lalu kasir mencetak.'
+								]
+							});
+						} else {
+							window.SbNotify.show('Transaksi berhasil diterbitkan.', {
+								variant: 'success',
+								title: 'Transaksi Berhasil Terbit',
+								printUrl: ajaxUrl + '?action=sb_pos_print&id=' + res.data.sale_id + '&_nonce=' + checkoutNonce,
+								printLabel: '🖨 Cetak Nota',
+								lines: [
+									'No. Dokumen: ' + res.data.doc_number,
+									'Total: Rp ' + Number(res.data.grand_total).toLocaleString('id-ID')
+								]
+							});
+						}
 					}
 				} else {
 					SbNotify.show('Transaksi Gagal: ' + (res?.data?.message || 'Terjadi kesalahan sistem.'), { variant: 'error', title: 'Transaksi Gagal' });

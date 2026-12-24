@@ -181,11 +181,11 @@ class FaseABugfixTest {
 	}
 
 	private function test_sale_stage_mapping_completed(): void {
-		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], false, 100 ) === 1, 'Terbit tanpa surat jalan = tahap 1.' );
-		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], true, 100 ) === 2, 'Terbit + surat jalan + sisa = tahap 2.' );
-		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], true, 0 ) === 4, 'Terbit + surat jalan + lunas = semua selesai (4).' );
-		assert( SalesFrontend::sale_stage( [ 'status' => 'lunas' ], true, 0 ) === 4, 'Status lunas = semua selesai (4), bukan 3.' );
-		$done = AppShell::stepper( [ 'Terbit', 'Surat Jalan', 'Pembayaran', 'Lunas' ], 4 );
+		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit', 'stock_pending' => 1 ], false, 100 ) === 1, 'Terbit antrean kasir = tahap 1.' );
+		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit', 'stock_pending' => 0 ], true, 100 ) === 2, 'Stok keluar kasbon + sisa = tahap 2.' );
+		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], true, 0 ) === 4, 'Terbit tanpa sisa = semua selesai (4).' );
+		assert( SalesFrontend::sale_stage( [ 'status' => 'lunas' ], true, 0 ) === 4, 'Status lunas = semua selesai (4), kasir cetak.' );
+		$done = AppShell::stepper( [ 'Nota/Invoice Terbit', 'Antrean Kasir', 'Lunas — Stok + Surat Jalan Keluar', 'Kasir Cetak' ], 4 );
 		assert( $this->count_done_stages( $done ) === 4, 'Stepper penjualan lunas harus mencentang 4/4 tahap.' );
 		echo "  [PASS] test_sale_stage_mapping_completed\n";
 	}

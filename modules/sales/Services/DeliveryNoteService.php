@@ -25,31 +25,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   buat dari penjualan terbit → cetak → void bila batal kirim
  *
  * Invariant yang dijaga:
- * 1. Surat jalan hanya terbit atas penjualan yang SUDAH diterbitkan
- *    (status 'terbit' atau 'lunas' di sb_sales). Draft dan dokumen
- *    batal ditolak — barang belum resmi keluar untuk draft, dan
- *    dokumen batal tidak pernah dikirim.
- * 2. (0.17.11 Gel.4, diperketat 0.17.16 T4 audit logika 8 Des
- *    2026) Gerbang kirim sebelum lunas: penjualan 'terbit' yang
- *    belum dibayar penuh hanya boleh dibuatkan surat jalan bila
- *    SISA tagihan (grand_total − paid_amount; paid_amount hanya
- *    uang nyata) tertutup oleh kasbon tercatat (jumlah baris
- *    pembayaran metode 'kasbon' di sb_payments) ditambah batas
- *    kredit pelanggan (sb_customers.credit_limit). Sejak
- *    0.17.23 (T-02) batas kredit itu berlaku untuk TOTAL
- *    piutang tak tertutup pelanggan (Σ max(0, sisa − kasbon)
- *    seluruh penjualan 'terbit'), bukan per penjualan — limit
- *    yang sama tidak bisa dipakai berulang. Kasbon Rp1
- *    untuk tagihan besar TIDAK lagi membuka gerbang. Pelanggan
- *    Mitra (is_special = 1) yang batas kreditnya belum diatur
- *    (0) tetap boleh kirim sebelum lunas — kepercayaan eksplisit
- *    Owner (penetapan Mitra digerbangi sb_manage_special_customers
- *    sejak 0.17.13); bila batas kredit Mitra DIATUR (> 0), batas
- *    itu berlaku seperti pelanggan lain. Penjualan 'lunas'
- *    selalu boleh. Kasbon dikenali dari baris pembayaran Gel.1:
- *    checkout POS kasbon mencatat baris kasbon sebesar
- *    grand_total (SaleService::checkout), jadi kasbon POS maupun
- *    back-office sama-sama punya jejaknya dan menutup sisa penuh.
+ * 1. Surat jalan hanya terbit atas penjualan yang SUDAH LUNAS
+ *    (status 'lunas' di sb_sales). Draft, 'terbit' yang belum
+ *    lunas, dan dokumen batal ditolak — barang tidak keluar
+ *    sebelum kasir menerima uang penuh.
+ * 2. (0.17.91, gabungan) Pengecualian kirim-sebelum-lunas
+ *    DIHAPUS: kasbon tercatat dan batas kredit pelanggan/Mitra
+ *    tidak lagi membuka pengiriman. Kasbon adalah janji bayar,
+ *    bukan uang masuk. Surat jalan otomatis dibuat
+ *    SaleService::releaseStock sesudah lunas; SJ manual kasir
+ *    juga hanya atas penjualan lunas.
  * 3. (0.17.11 Gel.4) Pengiriman sebagian: satu penjualan boleh
  *    punya BANYAK surat jalan aktif (status 'issued') — tiap SJ
  *    memuat sebagian item/qty penjualan di sb_delivery_note_items
@@ -64,9 +49,10 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    NumberingService di dalam transaksi (SOUL 4.4).
  * 5. Void mengubah status + alasan, baris TIDAK pernah dihapus
  *    (pola void SaleService). Alasan wajib diisi.
- * 6. Surat jalan tidak menggerakkan stok dan tidak membuat jurnal —
- *    stok terpotong saat penjualan diterbitkan, jurnal mengikuti
- *    penjualan/pembayarannya.
+ * 6. (0.17.89/0.17.91) Stok keluar saat kasir menerima lunas
+ *    (SaleService::releaseStock), dan surat jalan otomatis
+ *    penjualan Marketing terbit pada saat yang sama untuk
+ *    dicetak kasir.
  * 7. Pembuatan dan pembatalan tercatat di audit log.
  * 8. (0.17.15, T5 audit logika 8 Des 2026) Qty yang boleh dikirim
  *    adalah sisa BERSIH per baris: terjual − sudah terkirim SJ
@@ -156,7 +142,15 @@ class DeliveryNoteService {
 			}
 			if ( ! in_array( $sale['status'], [ 'lunas' ], true ) ) {
 				throw new \RuntimeException( "Surat jalan ditahan sampai penjualan {$sale['doc_number']} lunas. Status penjualan saat ini: {$sale['status']}." );
+			// 0.17.91 (gabungan): surat jalan hanya sesudah lunas
+			// penuh di kasir — pengecualian kirim-sebelum-lunas
+			// (kasbon/batas kredit Mitra) dihapus. Surat jalan
+			// otomatis dibuat SaleService::releaseStock sesudah
+			// lunas; SJ manual kasir juga hanya atas penjualan lunas.
 			}
+			// 0.17.91: SJ manual hanya atas penjualan lunas —
+			// stoknya sudah keluar di addPayment saat lunas, jadi
+			// tidak ada pelepasan stok kedua di sini.
 
 			$sale_items = [];
 			foreach ( $this->getSaleItems( $sale_id ) as $row ) {
@@ -245,6 +239,45 @@ class DeliveryNoteService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
+	}
+
+	/**
+	 * 0.17.61/0.17.89/0.17.91: surat jalan otomatis penjualan
+ * Marketing,
+	 * diterbitkan saat stok keluar sesudah kasir menerima lunas
+	 * kasir mencetaknya bersama nota/invoice.
+	 * Supir/kendaraan KOSONG — nama supir ditulis tangan di kertas
+	 * (keputusan user 22 Des 2026). Penerima diisi dari pelanggan.
+	 * Idempoten: SJ aktif yang sudah ada dikembalikan, tidak dobel.
+	 */
+	public function createAutoForInvoice( int $sale_id, int $created_by ): ?array {
+		$active = $this->findActiveBySale( $sale_id );
+		if ( $active !== null ) {
+			return $active;
+		}
+		$sale = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE id = %d", $sale_id ),
+			ARRAY_A
+		);
+		if ( ! $sale || ( $sale['status'] ?? '' ) !== 'lunas' ) {
+			return null;
+		}
+		$customer = null;
+		if ( ! empty( $sale['customer_id'] ) ) {
+			$customer = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->t_customers} WHERE id = %d", (int) $sale['customer_id'] ),
+				ARRAY_A
+			);
+		}
+		return $this->create( $sale_id, [
+			'auto_invoice'      => true,
+			'vehicle_no'        => '',
+			'driver_name'       => '',
+			'recipient_name'    => (string) ( $customer['name'] ?? '' ),
+			'recipient_address' => (string) ( $customer['address'] ?? '' ),
+			'recipient_phone'   => (string) ( $customer['phone'] ?? '' ),
+			'notes'             => 'Surat jalan terbit sesudah pembayaran lunas di kasir. Nama supir ditulis tangan.',
+		], $created_by );
 	}
 
 	// ── Pembatalan ────────────────────────────────────────────────────────────

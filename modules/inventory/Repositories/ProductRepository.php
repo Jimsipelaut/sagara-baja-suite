@@ -5,7 +5,11 @@ use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Database\WriteGuard;
+use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\SbTime;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -110,6 +114,16 @@ class ProductRepository {
             array_splice( $formats, $pos, 0, [ '%f' ] );
         }
 
+        // 0.17.90: SATU harga modal per barang. cost_price adalah
+        // modalnya; avg_cost (HPP) cerminnya, bukan angka kedua.
+        // Modal > 0 langsung menanam HPP yang sama; modal 0 berarti
+        // belum ada dasar biaya (avg_cost NULL, penerimaan pertama
+        // yang menetapkan modal lewat rata-rata).
+        if ( $record['cost_price'] > 0 ) {
+            $record['avg_cost'] = (float) $record['cost_price'];
+            $formats[] = '%f';
+        }
+
         $inserted = $this->wpdb->insert(
             $this->table_products,
             $record,
@@ -142,6 +156,27 @@ class ProductRepository {
      * (kolom thickness_mm tidak ditulis bila nilainya kosong).
      */
     public function update( int $id, array $data ): void {
+        // 0.17.90: ubah modal + samakan HPP + jurnal selisih nilai
+        // stok + audit adalah satu transaksi — gagal satu, batal semua.
+        Transaction::begin( $this->wpdb );
+        try {
+            $cost_change = $this->update_inner( $id, $data );
+            if ( $cost_change !== null ) {
+                $this->post_cost_change_journal( $cost_change );
+            }
+            Transaction::commit( $this->wpdb );
+        } catch ( \Throwable $e ) {
+            Transaction::rollback( $this->wpdb );
+            throw $e;
+        }
+    }
+
+    /**
+     * @return array{product_id:int,sku:string,name:string,old_cost:float,new_cost:int,qty:float,delta:int,audit_id:int}|null
+     *         Info perubahan modal bila cost_price dikirim DAN nilai
+     *         HPP/valuasi lama berbeda dari modal baru.
+     */
+    private function update_inner( int $id, array $data ): ?array {
         $existing = $this->find_by_id( $id );
         if ( ! $existing ) {
             throw new \InvalidArgumentException( sprintf( "Produk #%d tidak ditemukan.", $id ) );
@@ -225,10 +260,45 @@ class ProductRepository {
             $formats[] = '%f';
         }
 
-        foreach ( [ 'cost_price', 'sell_price_retail', 'sell_price_wholesale', 'sell_price_project' ] as $price_field ) {
+        foreach ( [ 'sell_price_retail', 'sell_price_wholesale', 'sell_price_project' ] as $price_field ) {
             if ( array_key_exists( $price_field, $data ) ) {
                 $changes[ $price_field ] = max( 0, (int) ( $data[ $price_field ] ?? 0 ) );
                 $formats[] = '%d';
+            }
+        }
+
+        // 0.17.90 SATU modal: kunci cost_price hanya dikirim handler
+        // bila Ramdan (sb_manage_cost_price) yang menyimpan — handler
+        // peran lain membuang kuncinya, bukan mengirim nilai lama.
+        // Modal baru langsung menyamakan avg_cost/HPP. Nilai valuasi
+        // lama = avg_cost (yang selama ini dipakai HPP/jurnal),
+        // cadangan harga beli terakhir, lalu cost_price; selisihnya
+        // terhadap stok yang ada dijurnal di update().
+        $cost_change = null;
+        if ( array_key_exists( 'cost_price', $data ) ) {
+            $new_cost = max( 0, (int) ( $data['cost_price'] ?? 0 ) );
+            $old_cost = self::valuationCost( $existing );
+            $changes['cost_price'] = $new_cost;
+            $formats[] = '%d';
+            $changes['avg_cost'] = (float) $new_cost;
+            $formats[] = '%f';
+            if ( abs( $new_cost - $old_cost ) > 0.0001 ) {
+                $qty = (float) $this->wpdb->get_var(
+                    $this->wpdb->prepare(
+                        "SELECT COALESCE(SUM(qty), 0) FROM `{$this->table_balances}` WHERE product_id = %d",
+                        $id
+                    )
+                );
+                $cost_change = [
+                    'product_id' => $id,
+                    'sku'        => (string) $existing['sku'],
+                    'name'       => (string) ( $changes['name'] ?? $existing['name'] ?? $existing['sku'] ),
+                    'old_cost'   => $old_cost,
+                    'new_cost'   => $new_cost,
+                    'qty'        => $qty,
+                    'delta'      => (int) round( $qty * ( $new_cost - $old_cost ) ),
+                    'audit_id'   => 0,
+                ];
             }
         }
 
@@ -238,7 +308,7 @@ class ProductRepository {
         }
 
         if ( empty( $changes ) ) {
-            return;
+            return null;
         }
 
         $changes['updated_at'] = current_time( 'mysql', true );
@@ -256,8 +326,89 @@ class ProductRepository {
             $existing,
             $changes
         );
+        if ( $cost_change !== null ) {
+            // Audit khusus perubahan modal WAJIB berhasil: id-nya jadi
+            // ref jurnal selisih (unik per perubahan; ref produk saja
+            // akan tertelan idempotensi JournalService::post).
+            $audit_id = ( new AuditLogger( $this->wpdb ) )->record(
+                'product_cost_change',
+                'product',
+                (string) $existing['sku'],
+                [ 'cost_price' => (int) ( $existing['cost_price'] ?? 0 ), 'avg_cost' => $existing['avg_cost'] ?? null, 'modal' => $cost_change['old_cost'] ],
+                [ 'cost_price' => $cost_change['new_cost'], 'avg_cost' => (float) $cost_change['new_cost'], 'modal' => $cost_change['new_cost'], 'qty_stok' => $cost_change['qty'], 'selisih_nilai_stok' => $cost_change['delta'] ]
+            );
+            if ( ! $audit_id ) {
+                throw new \RuntimeException( 'Perubahan modal dibatalkan: audit log tidak bisa ditulis.' );
+            }
+            $cost_change['audit_id'] = (int) $audit_id;
+        }
         ChangeLog::note( 'stock', 'Barang ' . (string) ( $changes['name'] ?? $existing['name'] ?? $existing['sku'] ) . ' (' . (string) $existing['sku'] . ') diubah.' );
         DataVersion::bump( 'stock' );
+        return $cost_change;
+    }
+
+    /**
+     * Modal yang berlaku dari satu baris produk (0.17.90): SATU angka.
+     * cost_price (modal Ramdan) menang; avg_cost/harga beli terakhir
+     * hanya cadangan data lama yang modalnya belum pernah diisi
+     * (cost_price 0) — sesudah migrasi/penerimaan keduanya selalu sama.
+     */
+    public static function effectiveCost( array $row ): float {
+        $cost = (float) ( $row['cost_price'] ?? 0 );
+        if ( $cost > 0 ) {
+            return $cost;
+        }
+        return self::valuationCost( $row );
+    }
+
+    /** Nilai valuasi lama untuk selisih jurnal: avg → beli terakhir → modal. */
+    private static function valuationCost( array $row ): float {
+        foreach ( [ 'avg_cost', 'last_purchase_cost' ] as $col ) {
+            $v = $row[ $col ] ?? null;
+            if ( $v !== null && $v !== '' ) {
+                return max( 0.0, (float) $v );
+            }
+        }
+        return max( 0.0, (float) ( $row['cost_price'] ?? 0 ) );
+    }
+
+    /**
+     * Jurnal selisih nilai stok akibat Ramdan mengubah modal:
+     * modal naik → Dr 1104 Persediaan / Cr 5107 Beban Selisih Stok;
+     * modal turun → kebalikannya. Tanpa stok/selisih Rp0 tidak ada
+     * jurnal (audit perubahan modal tetap tercatat).
+     *
+     * @param array{product_id:int,sku:string,name:string,old_cost:float,new_cost:int,qty:float,delta:int,audit_id:int} $change
+     */
+    private function post_cost_change_journal( array $change ): void {
+        $delta = (int) $change['delta'];
+        if ( $delta === 0 ) {
+            return;
+        }
+        $journal = new JournalService( $this->wpdb, new NumberingService( $this->wpdb ) );
+        $date = substr( (string) SbTime::now(), 0, 10 );
+        $journal->assertPeriodOpen( $date );
+        $amount = abs( $delta );
+        $lines = $delta > 0
+            ? [
+                [ 'account_code' => '1104', 'debit' => $amount, 'credit' => 0 ],
+                [ 'account_code' => '5107', 'debit' => 0, 'credit' => $amount ],
+            ]
+            : [
+                [ 'account_code' => '5107', 'debit' => $amount, 'credit' => 0 ],
+                [ 'account_code' => '1104', 'debit' => 0, 'credit' => $amount ],
+            ];
+        $journal->post(
+            'product_cost_change',
+            (int) $change['audit_id'],
+            $date,
+            $lines,
+            'Ubah modal ' . $change['name'] . ' (' . $change['sku'] . ') Rp '
+                . number_format( $change['old_cost'], 0, ',', '.' ) . ' → Rp '
+                . number_format( $change['new_cost'], 0, ',', '.' ) . ' × stok '
+                . rtrim( rtrim( number_format( $change['qty'], 4, ',', '.' ), '0' ), ',' ),
+            function_exists( 'get_current_user_id' ) ? get_current_user_id() : 0
+        );
     }
 
     /**
@@ -324,15 +475,13 @@ class ProductRepository {
     }
 
     /**
-     * Harga pokok per satuan dasar untuk jurnal HPP (0.17.11 Gel.2,
-     * S4/C-07). Urutan cadangan — yang pertama tersedia dipakai:
-     *   1. avg_cost (harga pokok rata-rata bergerak, dari penerimaan),
-     *   2. last_purchase_cost (harga beli bersih terakhir),
-     *   3. cost_price (harga pokok master yang diisi manual di form
-     *      produk; 0 bila tidak diisi),
-     *   4. 0 — tidak ada dasar biaya sama sekali, HPP baris itu 0.
-     * Nilai NULL dibedakan dari 0: barang yang pernah diterima gratis
-     * (avg_cost 0) tetap ber-HPP 0, bukan jatuh ke cadangan.
+     * Harga pokok per satuan dasar untuk jurnal HPP + batas bawah
+     * harga jual Marketing. 0.17.90: SATU modal per barang —
+     * cost_price modal Ramdan adalah angka itu, avg_cost cerminnya
+     * (disamakan saat modal diubah, barang dibuat, dan penerimaan
+     * barang merata-rata). avg_cost/harga beli terakhir hanya
+     * cadangan data lama yang modalnya belum diisi (cost_price 0).
+     * Tanpa dasar biaya sama sekali HPP baris itu 0.
      *
      * $for_update: baca dengan FOR UPDATE — WAJIB dipakai jalur yang
      * memposting jurnal HPP di dalam transaksi (penjualan, retur,
@@ -353,15 +502,7 @@ class ProductRepository {
         if ( ! $row ) {
             throw new \InvalidArgumentException( sprintf( "Produk #%d tidak ditemukan.", $product_id ) );
         }
-        $avg_cost = $row['avg_cost'] ?? null;
-        if ( $avg_cost !== null && $avg_cost !== '' ) {
-            return max( 0.0, (float) $avg_cost );
-        }
-        $last_cost = $row['last_purchase_cost'] ?? null;
-        if ( $last_cost !== null && $last_cost !== '' ) {
-            return max( 0.0, (float) $last_cost );
-        }
-        return max( 0.0, (float) ( $row['cost_price'] ?? 0 ) );
+        return self::effectiveCost( $row );
     }
 
     /**
@@ -376,13 +517,13 @@ class ProductRepository {
      *                          (dari StockService::add_stock)
      * @return array{avg_cost: float, last_purchase_cost: float}
      *
-     * Aturan rata-rata: total stok SEMUA gudang dipakai sebagai bobot
-     * (avg_cost berlaku per produk, bukan per gudang). Bila avg_cost
-     * masih NULL (belum pernah ada penerimaan — termasuk bila ada stok
-     * lama dari stok awal/opname yang tidak punya biaya tercatat),
-     * avg_cost baru = harga bersih satuan penerimaan ini; stok lama
-     * itu ikut dinilai ulang pada biaya tersebut (dicatat di PROGRESS
-     * sebagai batasan, bukan dihitung mundur).
+     * Aturan rata-rata: total stok SEMUA gudang dipakai sebagai bobot.
+     * Modal lama (satu angka: cost_price, cadangan avg_cost data lama)
+     * dirata-rata dengan harga penerimaan; hasil rata-rata menjadi
+     * modal baru SEKALIGUS HPP (cost_price = bulatnya, avg_cost =
+     * nilai persisnya) — tidak ada dua angka modal lagi. Bila belum
+     * ada dasar biaya sama sekali, modal baru = harga penerimaan ini
+     * dan stok lama ikut dinilai pada biaya tersebut.
      */
     public function applyReceiptCost( int $product_id, int $net_amount, float $base_qty ): array {
         if ( $base_qty <= 0 ) {
@@ -410,8 +551,10 @@ class ProductRepository {
             )
         );
 
-        $old_avg = ( ( $row['avg_cost'] ?? null ) === null || ( $row['avg_cost'] ?? null ) === '' ) ? null : (float) $row['avg_cost'];
-        if ( $old_avg === null ) {
+        $has_cost_basis = (float) ( $row['cost_price'] ?? 0 ) > 0
+            || ( ( $row['avg_cost'] ?? null ) !== null && ( $row['avg_cost'] ?? '' ) !== '' );
+        $old_avg = self::effectiveCost( $row );
+        if ( ! $has_cost_basis ) {
             $new_avg = $unit_cost;
         } else {
             $old_qty = $total_qty - $base_qty;
@@ -427,6 +570,7 @@ class ProductRepository {
             $this->wpdb->update(
                 $this->table_products,
                 [
+                    'cost_price'         => (int) round( $new_avg ),
                     'avg_cost'           => $new_avg,
                     'last_purchase_cost' => $unit_cost,
                     'updated_at'         => current_time( 'mysql', true ),
@@ -437,7 +581,7 @@ class ProductRepository {
             'Gagal memperbarui harga pokok rata-rata produk'
         );
 
-        return [ 'avg_cost' => $new_avg, 'last_purchase_cost' => $unit_cost ];
+        return [ 'avg_cost' => $new_avg, 'last_purchase_cost' => $unit_cost, 'cost_price' => (int) round( $new_avg ) ];
     }
 
     /**

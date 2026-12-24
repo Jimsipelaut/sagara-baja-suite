@@ -106,6 +106,8 @@ class ReturDiskonVoidTest {
 			],
 		] );
 		$this->svc->publish( $id );
+		// 0.17.91: helper hanya menerbitkan (antrean kasir) —
+		// tiap tes melunasi sendiri bila butuh barang keluar.
 		return $id;
 	}
 
@@ -216,21 +218,29 @@ class ReturDiskonVoidTest {
 		echo "  [PASS] test_k1_diskon_mitra_dan_void_retur\n";
 	}
 
-	/** K1 belum lunas: retur mengurangi piutang sebesar nilai bersih diskon. */
+	/** K1 belum lunas: retur ditolak — barang belum keluar stok. */
 	private function test_k1_belum_lunas_mengurangi_piutang(): void {
 		$id = $this->sale_diskon( 50000 );
-		$rid = $this->retur( $id, 1 );
-		$retur = $this->returns->find( $rid );
-		assert( (int) $retur['total_amount'] === 25000, 'Nilai retur harus 25000.' );
-		assert( (int) $retur['refund_receivable_amount'] === 25000 && (int) $retur['refund_cash_amount'] === 0, 'Belum lunas: seluruhnya mengurangi piutang, tanpa uang keluar.' );
+		// 0.17.91: penjualan belum lunas = barang belum keluar,
+		// jadi tidak ada yang bisa diretur. Koreksinya void.
+		$thrown = null;
+		try {
+			$this->retur( $id, 1 );
+		} catch ( \RuntimeException $e ) {
+			$thrown = $e;
+		}
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'belum keluar stok' ), 'Retur atas penjualan belum lunas harus ditolak.' );
 		$sale = $this->svc->find( $id );
-		assert( (int) $sale['grand_total'] === 25000 && $sale['status'] === 'terbit', 'Sisa grand 25000, status terbit (piutang 25000).' );
+		assert( (int) $sale['grand_total'] === 50000 && $sale['status'] === 'terbit', 'Sisa grand 50000, status terbit (piutang 50000).' );
+		$this->svc->void( $id, 'Pelanggan batal', 1 );
+		assert( $this->svc->find( $id )['status'] === 'batal', 'Void nota belum lunas harus bisa.' );
 		echo "  [PASS] test_k1_belum_lunas_mengurangi_piutang\n";
 	}
 
 	/** K2: void sesudah retur sebagian ditolak; stok & jurnal tidak berubah. */
 	private function test_k2_void_setelah_retur_sebagian_ditolak(): void {
 		$id = $this->sale_diskon( 0 );
+		$this->svc->addPayment( $id, [ 'method' => 'tunai', 'amount' => 100000, 'created_by' => 1 ] );
 		$stock_after_sale = $this->stock->get_balance( 1, 1 );
 		$rid = $this->retur( $id, 1 );
 		$stock_after_return = $this->stock->get_balance( 1, 1 );
@@ -246,16 +256,20 @@ class ReturDiskonVoidTest {
 		assert( str_contains( $thrown->getMessage(), 'nota retur' ), 'Pesan penolakan harus menyebut nota retur. Dapat: ' . $thrown->getMessage() );
 
 		$sale = $this->svc->find( $id );
-		assert( $sale['status'] === 'terbit', "Status harus tetap 'terbit' sesudah void ditolak. Dapat: {$sale['status']}." );
+		assert( $sale['status'] === 'lunas', "Status harus tetap 'lunas' sesudah void ditolak. Dapat: {$sale['status']}." );
 		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_return, 'Stok tidak boleh berubah oleh void yang ditolak.' );
 		$sale_journal = $this->journal->findByRef( 'sale', $id );
 		assert( $sale_journal !== null && $this->journal->findReversalOf( (int) $sale_journal['id'] ) === null, 'Jurnal penjualan tidak boleh punya pembalik sesudah void ditolak.' );
 
-		// Jalur koreksi yang benar: batalkan nota retur dulu, baru void.
+		// Jalur koreksi yang benar: batalkan nota retur dulu.
+		// 0.17.91: penjualan lunas tidak bisa di-void — koreksi
+		// penuhnya retur penuh, bukan void.
 		$this->returns->void( $rid, 'Retur salah catat', 1 );
-		$this->svc->void( $id, 'Salah input', 1 );
-		assert( $this->svc->find( $id )['status'] === 'batal', 'Sesudah retur dibatalkan, void penjualan harus bisa.' );
-		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale + 2.0, 'Stok kembali penuh sesudah void penjualan.' );
+		assert( $this->svc->find( $id )['status'] === 'lunas', 'Sesudah retur dibatalkan, penjualan kembali lunas.' );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale, 'Stok kembali ke sesudah penjualan.' );
+		$this->retur( $id, 2 );
+		assert( $this->svc->find( $id )['status'] === 'diretur', 'Retur penuh sesudahnya membuat penjualan diretur.' );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale + 2.0, 'Stok kembali penuh sesudah retur penuh.' );
 		echo "  [PASS] test_k2_void_setelah_retur_sebagian_ditolak\n";
 	}
 

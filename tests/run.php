@@ -37,6 +37,8 @@ require_once __DIR__ . '/Inventory/StockServiceTest.php';
 require_once __DIR__ . '/Inventory/AuditSedangTema5Test.php';
 require_once __DIR__ . '/Inventory/ProductRepositoryTest.php';
 require_once __DIR__ . '/Inventory/InventoryAdminTest.php';
+// 0.17.90 satu harga modal per barang, ubah modal HPP ikut audit+jurnal
+require_once __DIR__ . '/Inventory/SingleCostPriceTest.php';
 require_once __DIR__ . '/Inventory/ThicknessColorTest.php';
 require_once __DIR__ . '/Inventory/CsvImportThicknessTest.php';
 require_once __DIR__ . '/Inventory/CsvImportUiTest.php';
@@ -249,6 +251,7 @@ $tests = [
     'AuditSedangTema5'     => new \SagaraBaja\Tests\Inventory\AuditSedangTema5Test(),
     'ProductRepository'    => new \SagaraBaja\Tests\Inventory\ProductRepositoryTest(),
     'InventoryAdmin'       => new \SagaraBaja\Tests\Inventory\InventoryAdminTest(),
+    'SingleCostPrice'      => new \SagaraBaja\Tests\Inventory\SingleCostPriceTest(),
     'ThicknessColor'       => new \SagaraBaja\Tests\Inventory\ThicknessColorTest(),
     'CsvImportThickness'   => new \SagaraBaja\Tests\Inventory\CsvImportThicknessTest(),
     'CsvImportUi'          => new \SagaraBaja\Tests\Inventory\CsvImportUiTest(),

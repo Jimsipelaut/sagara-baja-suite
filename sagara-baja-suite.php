@@ -3,7 +3,7 @@
  * Plugin Name:       Sagara Baja Core
  * Plugin URI:        https://github.com/Jimsipelaut/sagara-baja-suite
  * Description:       Core Sagara Baja: database, role, service, repository, dan aturan bisnis bersama untuk plugin Owner/Admin/Marketing/Kasir/Karyawan.
- * Version:           0.17.89
+ * Version:           0.17.91
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Sagara Baja Team
@@ -25,8 +25,8 @@ if ( version_compare( PHP_VERSION, '8.1.0', '<' ) ) {
 }
 
 // Definisi Konstanta Plugin
-define( 'SB_VERSION', '0.17.89' );
-define( 'SB_CORE_VERSION', '0.17.89' );
+define( 'SB_VERSION', '0.17.91' );
+define( 'SB_CORE_VERSION', '0.17.91' );
 define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_FILE', __FILE__ );
 define( 'SB_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );

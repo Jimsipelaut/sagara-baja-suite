@@ -32,7 +32,9 @@ use SagaraBaja\Modules\Sales\Services\SaleService;
  *      (0.17.11 Gel.2: 20 × harga pokok rata-rata 50.000 = 1.000.000)
  *      → Dr HPP 5101 / Cr Persediaan 1.000.000.
  *   4. Terima pembayaran tunai Rp 600.000 (SaleService::addPayment)
- *      → Dr Kas / Cr Piutang 600.000.
+ *      → Dr Kas / Cr Piutang 600.000, lalu kasbon sah Rp 400.000
+ *      menutup sisa (0.17.89: stok + HPP keluar saat itu, piutang
+ *      tetap Rp 400.000 sampai uang nyata masuk).
  *   5. Biaya operasional kas Rp 250.000 ke 5103 (ExpenseService)
  *      → Dr Beban Operasional / Cr Kas 250.000.
  *
@@ -150,8 +152,10 @@ class ReportServiceTest {
 		] );
 		$this->sale_svc->publish( $sale_id );
 
-		// 4) Terima pembayaran tunai Rp 600.000.
+		// 4) Terima pembayaran tunai Rp 600.000 + kasbon sah sisa
+		// Rp 400.000 (barang keluar, HPP terjurnal, piutang tetap).
 		$this->sale_svc->addPayment( $sale_id, [ 'method' => 'tunai', 'amount' => 600000, 'created_by' => 1 ] );
+		$this->sale_svc->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => 400000, 'created_by' => 1 ] );
 
 		// 5) Biaya operasional kas Rp 250.000.
 		$this->expenses->recordExpense( [

@@ -167,6 +167,10 @@ class Gelombang2Test {
 			],
 		] );
 		$this->sale_svc->publish( $sale_id );
+		// 0.17.91 (gabungan): hanya uang nyata yang melunasi yang
+		// mengeluarkan stok + HPP — kasbon tidak lagi. Skenario
+		// HPP/laba/void memakai pelunasan tunai penuh.
+		$this->sale_svc->addPayment( $sale_id, [ 'method' => 'tunai', 'amount' => $qty * $unit_price, 'created_by' => 1 ] );
 		return $sale_id;
 	}
 
@@ -432,7 +436,7 @@ class Gelombang2Test {
 		$sale_id = $this->makeSale( 1, 4, 60000 );
 
 		$cogs = $this->journal->findByRef( 'sale_cogs', $sale_id );
-		assert( $cogs !== null, 'Publish penjualan harus membuat jurnal HPP (sale_cogs).' );
+		assert( $cogs !== null, 'Stok keluar (lunas) harus membuat jurnal HPP (sale_cogs).' );
 		$dr = $this->lineFor( $cogs, '5101' );
 		$cr = $this->lineFor( $cogs, '1104' );
 		assert( $dr !== null && (int) $dr['debit'] === 200000, 'Jurnal HPP harus Dr 5101 sebesar 4 × 50000 = 200000. Dapat: ' . var_export( $dr['debit'] ?? null, true ) . '.' );
@@ -520,18 +524,30 @@ class Gelombang2Test {
 		$this->gr_svc->receive( $po_id, [
 			[ 'po_item_id' => $item1, 'qty_received' => 10 ],
 		], 1 );
-		$sale_id = $this->makeSale( 1, 2, 60000 );
-		assert( $this->balanceOf( '5101' ) === 100000, 'Saldo HPP harus 100000 sebelum void.' );
-		assert( $this->balanceOf( '1104' ) === 400000, 'Saldo Persediaan harus 400000 sebelum void.' );
+		// 0.17.91 (gabungan): void penjualan lunas ditolak — koreksinya
+		// retur. Void hanya atas penjualan antrean kasir (stok belum
+		// keluar): tidak ada stok/HPP yang dibalik, saldo tetap.
+		$sale_id = $this->sale_svc->createDraft( [
+			'invoice_type'    => 'non_resmi',
+			'sale_date'       => $this->today,
+			'warehouse_id'    => 1,
+			'cashier_user_id' => 1,
+			'customer_id'     => 1,
+			'items'           => [
+				[ 'product_id' => 1, 'unit_id' => 1, 'qty' => 2, 'unit_price' => 60000, 'discount_amount' => 0 ],
+			],
+		] );
+		$this->sale_svc->publish( $sale_id );
+		assert( $this->balanceOf( '5101' ) === 0, 'Saldo HPP harus 0 sebelum void (stok belum keluar).' );
+		assert( $this->balanceOf( '1104' ) === 500000, 'Saldo Persediaan harus 500000 sebelum void.' );
+		assert( $this->stock->get_balance( 1, 1 ) === 10.0, 'Stok harus tetap 10 sebelum void.' );
 
 		$this->sale_svc->void( $sale_id, 'Batal uji', 1 );
 
-		$cogs = $this->journal->findByRef( 'sale_cogs', $sale_id );
-		assert( $cogs !== null, 'Jurnal HPP asal harus tetap ada (tidak dihapus).' );
-		$reversal = $this->journal->findReversalOf( (int) $cogs['id'] );
-		assert( $reversal !== null, 'Void harus membuat jurnal pembalik atas jurnal HPP.' );
-		assert( $this->balanceOf( '5101' ) === 0, 'Saldo HPP harus kembali 0 setelah void.' );
-		assert( $this->balanceOf( '1104' ) === 500000, 'Saldo Persediaan harus kembali 500000 setelah void.' );
+		assert( $this->journal->findByRef( 'sale_cogs', $sale_id ) === null, 'Void antrean kasir tidak boleh membuat jurnal HPP.' );
+		assert( $this->balanceOf( '5101' ) === 0, 'Saldo HPP harus tetap 0 setelah void.' );
+		assert( $this->balanceOf( '1104' ) === 500000, 'Saldo Persediaan harus tetap 500000 setelah void.' );
+		assert( $this->stock->get_balance( 1, 1 ) === 10.0, 'Stok harus tetap 10 setelah void antrean kasir.' );
 		echo "  [PASS] test_void_membalik_jurnal_hpp\n";
 	}
 

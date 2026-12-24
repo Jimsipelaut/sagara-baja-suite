@@ -332,11 +332,10 @@ class StockService {
      * Aturan kini:
      * - Alasan WAJIB diisi (form + service) dan tercatat di audit
      *   log + catatan kartu stok.
-     * - Nilai penyesuaian = qty satuan dasar × harga pokok per
-     *   satuan dasar yang berlaku (ProductRepository::
-     *   unitCostForCogs — avg_cost rata-rata bergerak, cadangan
-     *   last_purchase_cost, lalu cost_price master). Dasar nilai
-     *   yang sama dengan jurnal HPP penjualan/retur.
+     * - Nilai penyesuaian = qty satuan dasar × modal per satuan
+     *   dasar yang berlaku (ProductRepository::unitCostForCogs —
+     *   satu modal per barang, 0.17.90). Dasar nilai yang sama
+     *   dengan jurnal HPP penjualan/retur.
      * - Jurnal selisih seimbang terhadap 1104 dengan akun lawan
      *   5107 Beban Selisih Stok (Migration_029): keluar
      *   Dr 5107 / Cr 1104, masuk Dr 1104 / Cr 5107. Satu jurnal
@@ -543,6 +542,9 @@ class StockService {
             $this->wpdb->update(
                 $this->table_products,
                 [
+                    // 0.17.90 satu modal: stok awal menanam modal
+                    // sekaligus HPP yang sama.
+                    'cost_price' => (int) round( $unit_cost ),
                     'avg_cost'   => round( $unit_cost, 4 ),
                     'updated_at' => current_time( 'mysql', true ),
                 ],
