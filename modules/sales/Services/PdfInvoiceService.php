@@ -204,12 +204,21 @@ class PdfInvoiceService {
 		// 0.17.41: cara bayar tercetak di faktur (sebelumnya tidak ada).
 		$cara_bayar  = esc_html( PaymentMethod::summary( $payments ) );
 		$status_lbl  = esc_html( $pay_status['label'] );
-		$subtotal    = 'Rp ' . number_format( (int) $sale['subtotal'], 0, ',', '.' );
+		// 0.17.93: subtotal kotor (header bersih + diskon baris) agar
+		// selisih harga satuan vs subtotal terjelaskan di faktur.
+		$line_disc_total = 0;
+		foreach ( $items as $item ) {
+			$line_disc_total += (int) ( $item['discount_amount'] ?? 0 );
+		}
+		$subtotal    = 'Rp ' . number_format( (int) $sale['subtotal'] + $line_disc_total, 0, ',', '.' );
 		$grand_total = 'Rp ' . number_format( (int) $sale['grand_total'], 0, ',', '.' );
 		$paid        = 'Rp ' . number_format( (int) $pay_status['paid'], 0, ',', '.' );
 		$sisa        = 'Rp ' . number_format( $pay_status['outstanding'], 0, ',', '.' );
 
 		$discount_row = '';
+		if ( $line_disc_total > 0 ) {
+			$discount_row .= "<tr><td class='label'>Diskon Barang</td><td style='text-align:right'>- Rp " . number_format( $line_disc_total, 0, ',', '.' ) . '</td></tr>';
+		}
 		if ( (int) ( $sale['discount_amount'] ?? 0 ) > 0 ) {
 			$discount     = 'Rp ' . number_format( (int) $sale['discount_amount'], 0, ',', '.' );
 			$special_note = '';
@@ -408,8 +417,23 @@ class PdfInvoiceService {
 		}
 
 		// ── Angka Ringkasan ─────────────────────────────────────────────────
-		$subtotal    = 'Rp ' . number_format( (int) $sale['subtotal'],        0, ',', '.' );
+		// 0.17.93 (UAT 25 Des): subtotal header sudah BERSIH dari diskon
+		// baris, discount_amount header hanya diskon dokumen — nota
+		// lama mencetak "Diskon Dokumen - Rp0" walau ada diskon baris
+		// Rp1.000. Tampilkan subtotal kotor + diskon baris + diskon
+		// dokumen (hanya bila > 0) agar hitungannya terbaca benar.
+		$line_disc_total = 0;
+		foreach ( $items as $item ) {
+			$line_disc_total += (int) ( $item['discount_amount'] ?? 0 );
+		}
+		$subtotal    = 'Rp ' . number_format( (int) $sale['subtotal'] + $line_disc_total, 0, ',', '.' );
 		$discount    = 'Rp ' . number_format( (int) $sale['discount_amount'], 0, ',', '.' );
+		$line_disc_row = $line_disc_total > 0
+			? "<tr><td class='label'>Diskon Barang</td><td style='text-align:right'>- Rp " . number_format( $line_disc_total, 0, ',', '.' ) . '</td></tr>'
+			: '';
+		$doc_disc_row = (int) $sale['discount_amount'] > 0
+			? "<tr><td class='label'>Diskon Dokumen</td><td style='text-align:right'>- {$discount}</td></tr>"
+			: '';
 		$grand_total = 'Rp ' . number_format( (int) $sale['grand_total'],     0, ',', '.' );
 		$paid        = 'Rp ' . number_format( (int) $sale['paid_amount'],     0, ',', '.' );
 		$sisa        = 'Rp ' . number_format( max( 0, (int) $sale['grand_total'] - (int) $sale['paid_amount'] ), 0, ',', '.' );
@@ -499,7 +523,8 @@ class PdfInvoiceService {
 
 <table class='summary' style='width:300px;margin-left:auto;margin-top:8px'>
   <tr><td class='label'>Subtotal</td><td style='text-align:right'>{$subtotal}</td></tr>
-  <tr><td class='label'>Diskon Dokumen</td><td style='text-align:right'>- {$discount}</td></tr>
+  {$line_disc_row}
+  {$doc_disc_row}
   <tr><td class='label' style='font-size:14px'>Total</td><td style='text-align:right;font-size:14px'><strong>{$grand_total}</strong></td></tr>
   <tr><td class='label'>Cara Bayar</td><td style='text-align:right'>{$cara_bayar}</td></tr>
   <tr><td class='label'>Dibayar</td><td style='text-align:right'>{$paid}</td></tr>

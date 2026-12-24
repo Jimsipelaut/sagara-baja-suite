@@ -13,6 +13,7 @@ use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
@@ -248,7 +249,7 @@ class SalesAdmin {
 		echo '<select name="invoice_type"><option value="non_resmi">Nota (Non-Resmi)</option><option value="resmi">Invoice Resmi</option></select></p>';
 
 		// Tanggal & gudang
-		echo '<p><label>Tanggal:</label><br><input type="date" name="sale_date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
+		echo '<p><label>Tanggal:</label><br><input type="date" name="sale_date" value="' . esc_attr( SbTime::today() ) . '" required></p>';
 		echo '<p><label>Gudang:</label><br><select name="warehouse_id" required>';
 		foreach ( $warehouses as $w ) {
 			echo '<option value="' . esc_attr( $w['id'] ) . '">' . esc_html( $w['name'] ) . '</option>';
@@ -684,8 +685,8 @@ class SalesAdmin {
 			$sale_id = $this->sale_service->createDraft( [
 				'invoice_type'    => sanitize_text_field( $_POST['invoice_type'] ?? 'non_resmi' ),
 				'sale_date'       => $can_override
-					? sanitize_text_field( $_POST['sale_date'] ?? date( 'Y-m-d' ) )
-					: date( 'Y-m-d' ),
+					? sanitize_text_field( $_POST['sale_date'] ?? SbTime::today() )
+					: SbTime::today(),
 				'warehouse_id'    => (int) ( $_POST['warehouse_id'] ?? 0 ),
 				'cashier_user_id' => get_current_user_id(),
 				'customer_id'     => (int) ( $_POST['customer_id'] ?? 0 ),
@@ -1105,7 +1106,7 @@ class SalesAdmin {
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( $nonce ) . '">';
 		echo '<input type="hidden" name="sale_id" value="' . esc_attr( $sale_id ) . '">';
 		echo '<input type="hidden" name="idempotency_key" value="' . esc_attr( $idem_key ) . '">';
-		echo '<p><label>Tanggal Retur:</label><br><input type="date" name="return_date" value="' . esc_attr( date( 'Y-m-d' ) ) . '" required></p>';
+		echo '<p><label>Tanggal Retur:</label><br><input type="date" name="return_date" value="' . esc_attr( SbTime::today() ) . '" required></p>';
 		// B2: pilihan awal mengikuti kantong pembayaran asal —
 		// penjualan transfer/QRIS refund-nya dari Bank, bukan Kas.
 		$refund_default = SaleReturnService::suggestedRefundMethod( $this->sale_service->getPayments( $sale_id ) );
@@ -1168,7 +1169,7 @@ class SalesAdmin {
 		try {
 			$return_id = $this->return_service->create( [
 				'sale_id'         => $sale_id,
-				'return_date'     => sanitize_text_field( $_POST['return_date'] ?? date( 'Y-m-d' ) ),
+				'return_date'     => sanitize_text_field( $_POST['return_date'] ?? SbTime::today() ),
 				'created_by'      => get_current_user_id(),
 				'refund_method'   => sanitize_text_field( $_POST['refund_method'] ?? 'tunai' ),
 				'reason'          => sanitize_textarea_field( $_POST['reason'] ?? '' ),

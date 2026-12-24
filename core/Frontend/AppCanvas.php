@@ -146,7 +146,20 @@ class AppCanvas {
 			return;
 		}
 		global $post;
-		if ( ! is_object( $post ) || ! self::should_no_cache( $post, self::elementor_data_of( $post ) ) ) {
+		$is_app = is_object( $post ) && self::should_no_cache( $post, self::elementor_data_of( $post ) );
+		if ( ! $is_app ) {
+			// 0.17.93 (UAT 25 Des): cadangan deteksi dari path URL —
+			// akses langsung /dashboard/ tidak boleh lolos dari
+			// penanda no-cache hanya karena global $post belum
+			// menunjuk halaman aplikasi saat template_redirect.
+			$path = isset( $_SERVER['REQUEST_URI'] )
+				? (string) parse_url( (string) $_SERVER['REQUEST_URI'], PHP_URL_PATH )
+				: '';
+			$slug = trim( $path, '/' );
+			$slug = $slug === '' ? '' : basename( $slug );
+			$is_app = $slug !== '' && in_array( $slug, FrontendAssets::page_slugs(), true );
+		}
+		if ( ! $is_app ) {
 			return;
 		}
 		if ( ! defined( 'DONOTCACHEPAGE' ) ) {

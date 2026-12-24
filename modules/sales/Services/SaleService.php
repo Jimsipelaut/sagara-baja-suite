@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Sales\Services;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\Decimal;
@@ -455,15 +456,32 @@ class SaleService {
 				+ $this->baseQty( $pid, (int) $row['unit_id'], (float) $row['qty'] );
 		}
 		foreach ( $requested as $pid => $qty ) {
-			$available = $this->stock->get_balance( $pid, $warehouse_id ) - ( $reserved[ $pid ] ?? 0.0 );
+			$physical  = $this->stock->get_balance( $pid, $warehouse_id );
+			$res       = $reserved[ $pid ] ?? 0.0;
+			$available = $physical - $res;
 			if ( $available + 0.00005 < $qty ) {
 				$prod = $this->wpdb->get_row(
 					$this->wpdb->prepare( "SELECT sku, name FROM {$this->wpdb->prefix}sb_products WHERE id = %d", $pid ),
 					ARRAY_A
 				);
 				$label = (string) ( $prod['sku'] ?? $prod['name'] ?? ( '#' . $pid ) );
+				// 0.17.93 (UAT 25 Des): angka yang divalidasi adalah stok
+				// TERSEDIA (fisik − reservasi antrean kasir), sedangkan
+				// kartu POS menampilkan stok fisik — pesan lama menyebut
+				// tersedia sebagai "Sisa stok" sehingga terlihat beda
+				// angka (24 vs 28). Sebutkan rinciannya agar konsisten.
+				if ( $res > 0.00005 ) {
+					throw new \UnderflowException( sprintf(
+						"Stok tidak mencukupi untuk barang '%s' di gudang ini. Stok tersedia: %s (stok gudang %s, ter-reservasi antrean kasir %s), diminta: %s.",
+						$label,
+						MoneyFormat::qty( max( 0.0, (float) $available ) ),
+						MoneyFormat::qty( (float) $physical ),
+						MoneyFormat::qty( (float) $res ),
+						MoneyFormat::qty( (float) $qty )
+					) );
+				}
 				throw new \UnderflowException( sprintf(
-					"Stok tidak mencukupi untuk barang '%s' di gudang ini. Sisa stok: %s, diminta: %s.",
+					"Stok tidak mencukupi untuk barang '%s' di gudang ini. Stok tersedia: %s, diminta: %s.",
 					$label,
 					MoneyFormat::qty( max( 0.0, (float) $available ) ),
 					MoneyFormat::qty( (float) $qty )
@@ -641,19 +659,28 @@ class SaleService {
 				$unit_net   = (int) round( $net_after / $line['qty'] );
 				$unit_modal = (int) round( $modal / $line['qty'] );
 				$has_disc   = $line['disc'] > 0 || $share > 0 || $line['net'] < $line['gross'];
+				// 0.17.93 (UAT 25 Des): angka modal TIDAK boleh bocor ke
+				// Marketing lewat pesan error — modal hanya Ramdan
+				// (sb_manage_cost_price). Non-Owner cukup tahu harga
+				// bersihnya di bawah batas minimum, tanpa angkanya.
+				$show_modal = function_exists( 'current_user_can' )
+					&& current_user_can( Capabilities::MANAGE_COST_PRICE );
+				$modal_part = $show_modal
+					? 'modal (Rp ' . number_format( $unit_modal, 0, ',', '.' ) . ')'
+					: 'batas minimum';
 				if ( ! $has_disc && $line['gross'] + 0.5 < $modal ) {
 					throw new \InvalidArgumentException(
 						'Harga jual barang ' . $name
 						. ' (Rp ' . number_format( $unit_net, 0, ',', '.' )
-						. ') di bawah modal (Rp ' . number_format( $unit_modal, 0, ',', '.' )
-						. ') — harga di master barang salah. Minta Ramdan (Owner) membetulkan harga jual atau modalnya dulu; Marketing tidak boleh jual di bawah modal.'
+						. ') di bawah ' . $modal_part
+						. ' — harga di master barang salah. Minta Ramdan (Owner) membetulkan harga jual atau modalnya dulu; Marketing tidak boleh jual di bawah modal.'
 					);
 				}
 				throw new \InvalidArgumentException(
 					'Harga barang ' . $name
 					. ' sesudah diskon (Rp ' . number_format( $unit_net, 0, ',', '.' )
-					. ') di bawah modal (Rp ' . number_format( $unit_modal, 0, ',', '.' )
-					. '). Kurangi diskonnya — jual di bawah modal hanya boleh Owner.'
+					. ') di bawah ' . $modal_part
+					. '. Kurangi diskonnya — jual di bawah modal hanya boleh Owner.'
 				);
 			}
 		}

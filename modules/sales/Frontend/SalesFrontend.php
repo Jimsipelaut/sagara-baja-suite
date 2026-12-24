@@ -6,6 +6,7 @@ use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Core\Helpers\PaymentMethod;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Settings\SettingsRepository;
@@ -454,8 +455,10 @@ class SalesFrontend {
 				<?php endforeach; ?>
 				</tbody>
 				<tfoot>
-					<tr style="border-top:2px solid #e2e8f0;"><td colspan="4" style="text-align:right;">Subtotal</td><td class="sb-num">Rp <?php echo esc_html( number_format( (int) $sale['subtotal'], 0, ',', '.' ) ); ?></td></tr>
-					<tr><td colspan="4" style="text-align:right;">Diskon</td><td class="sb-num">Rp <?php echo esc_html( number_format( (int) $sale['discount_amount'], 0, ',', '.' ) ); ?></td></tr>
+					<?php $sb_line_disc = 0; foreach ( $items as $it ) { $sb_line_disc += (int) ( $it['discount_amount'] ?? 0 ); } ?>
+					<tr style="border-top:2px solid #e2e8f0;"><td colspan="4" style="text-align:right;">Subtotal</td><td class="sb-num">Rp <?php echo esc_html( number_format( (int) $sale['subtotal'] + $sb_line_disc, 0, ',', '.' ) ); ?></td></tr>
+					<?php if ( $sb_line_disc > 0 ) : ?><tr><td colspan="4" style="text-align:right;">Diskon Barang</td><td class="sb-num">- Rp <?php echo esc_html( number_format( $sb_line_disc, 0, ',', '.' ) ); ?></td></tr><?php endif; ?>
+					<?php if ( (int) $sale['discount_amount'] > 0 ) : ?><tr><td colspan="4" style="text-align:right;">Diskon Dokumen</td><td class="sb-num">- Rp <?php echo esc_html( number_format( (int) $sale['discount_amount'], 0, ',', '.' ) ); ?></td></tr><?php endif; ?>
 					<tr><td colspan="4" style="text-align:right;"><strong>Grand Total</strong></td><td class="sb-num"><strong>Rp <?php echo esc_html( number_format( (int) $sale['grand_total'], 0, ',', '.' ) ); ?></strong></td></tr>
 					<tr><td colspan="4" style="text-align:right;">Terbayar</td><td class="sb-num">Rp <?php echo esc_html( number_format( (int) $sale['paid_amount'], 0, ',', '.' ) ); ?></td></tr>
 				</tfoot>
@@ -989,7 +992,7 @@ class SalesFrontend {
 		$wpdb->update( $wpdb->prefix . 'sb_sales', [
 			'kasbon_approval_status' => 'disetujui',
 			'kasbon_approved_by'     => get_current_user_id(),
-			'kasbon_approved_at'     => date( 'Y-m-d H:i:s' ),
+			'kasbon_approved_at'     => SbTime::now(),
 		], [ 'id' => $sale_id ] );
 		$total = (int) $sale['grand_total'];
 		if ( $total > 0 ) {
@@ -1036,7 +1039,7 @@ class SalesFrontend {
 		$service = new SaleReturnService( $wpdb, $numbering, new StockService( $wpdb ), self::sales(), new JournalService( $wpdb, $numbering ) );
 		$return_id = $service->createExchange( [
 			'sale_id' => $sale_id,
-			'return_date' => sanitize_text_field( $post['return_date'] ?? date( 'Y-m-d' ) ),
+			'return_date' => sanitize_text_field( $post['return_date'] ?? SbTime::today() ),
 			'created_by' => get_current_user_id(),
 			'reason' => sanitize_textarea_field( $post['reason'] ?? '' ),
 			'idempotency_key' => sanitize_text_field( $post['idempotency_key'] ?? '' ),

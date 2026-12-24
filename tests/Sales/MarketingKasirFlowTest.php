@@ -179,7 +179,9 @@ class MarketingKasirFlowTest {
 		$msg = $thrown->getMessage();
 		assert( str_contains( $msg, 'master barang salah' ) && str_contains( $msg, 'Ramdan' ), 'Pesan menyebut master salah + Ramdan: ' . $msg );
 		assert( ! str_contains( $msg, 'Kurangi diskonnya' ), 'Pesan tanpa diskon tidak menyuruh kurangi diskon.' );
-		assert( str_contains( $msg, '15.000' ) && str_contains( $msg, '40.000' ), 'Pesan menyebut harga jual vs modal.' );
+		// 0.17.93 UAT 25 Des: angka modal tidak boleh bocor ke Marketing.
+		assert( str_contains( $msg, '15.000' ) && ! str_contains( $msg, '40.000' ), 'Pesan menyebut harga jual tanpa angka modal: ' . $msg );
+		assert( str_contains( $msg, 'batas minimum' ), 'Pesan non-Owner memakai batas minimum tanpa angka.' );
 		// POS bisa di-scroll: panel kanan overflow-y auto + min-height 0.
 		$pos = (string) file_get_contents( __DIR__ . '/../../modules/sales/Frontend/PosFrontend.php' );
 		assert( str_contains( $pos, 'id="pos-right-panel"' ) && str_contains( $pos, 'overflow-y:auto;overflow-x:hidden' ), 'Panel kanan POS bisa di-scroll.' );

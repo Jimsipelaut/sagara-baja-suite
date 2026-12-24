@@ -13,6 +13,7 @@ use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -198,7 +199,7 @@ class PosFrontend {
 
 		if ( ! $shift && ( self::is_marketing_scope() || self::is_kasir_scope() ) ) { // 0.17.62: kasir tanpa shift langsung masuk
 			$wh = $wpdb->get_row( "SELECT id, name FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC LIMIT 1", ARRAY_A );
-			$shift = [ 'id' => 0, 'warehouse_id' => (int) ( $wh['id'] ?? 1 ), 'warehouse_name' => (string) ( $wh['name'] ?? 'Gudang Utama' ), 'opened_at' => date( 'Y-m-d H:i:s' ), 'opening_cash' => 0 ];
+			$shift = [ 'id' => 0, 'warehouse_id' => (int) ( $wh['id'] ?? 1 ), 'warehouse_name' => (string) ( $wh['name'] ?? 'Gudang Utama' ), 'opened_at' => SbTime::now(), 'opening_cash' => 0 ];
 		}
 		if ( ! $shift ) {
 			return self::render_open_shift_view( $user );
@@ -388,13 +389,22 @@ class PosFrontend {
 				        p.thickness_mm,
 				        u.name as unit_name,
 				        c.name as category_name,
-				        COALESCE(b.qty, 0) as stock_qty
+				        COALESCE(b.qty, 0) as stock_qty,
+				        COALESCE(r.reserved_qty, 0) as reserved_qty
 				 FROM {$wpdb->prefix}sb_products p
 				 LEFT JOIN {$wpdb->prefix}sb_units u ON u.id = p.base_unit_id
 				 LEFT JOIN {$wpdb->prefix}sb_categories c ON c.id = p.category_id
 				 LEFT JOIN {$wpdb->prefix}sb_stock_balances b ON b.product_id = p.id AND b.warehouse_id = %d
+				 LEFT JOIN (
+					SELECT baris.product_id, SUM(baris.qty) as reserved_qty
+					FROM {$wpdb->prefix}sb_sales antrean
+					INNER JOIN {$wpdb->prefix}sb_sale_items baris ON baris.sale_id = antrean.id
+					WHERE antrean.status = 'terbit' AND antrean.stock_pending = 1 AND antrean.warehouse_id = %d
+					GROUP BY baris.product_id
+				 ) r ON r.product_id = p.id
 				 WHERE p.is_active = 1
 				 ORDER BY p.name ASC",
+				$warehouse_id,
 				$warehouse_id
 			),
 			ARRAY_A
@@ -497,7 +507,7 @@ class PosFrontend {
 							     data-project="<?php echo esc_attr( $prod['sell_price_project'] ); ?>"
 							     data-unit="<?php echo esc_attr( $prod['unit_name'] ); ?>"
 							     data-unit-id="<?php echo esc_attr( $prod['base_unit_id'] ); ?>"
-							     data-stock="<?php echo esc_attr( (float) $prod['stock_qty'] ); ?>"
+							     data-stock="<?php echo esc_attr( max( 0.0, (float) $prod['stock_qty'] - (float) ( $prod['reserved_qty'] ?? 0 ) ) ); ?>"
 							     data-grade="<?php echo esc_attr( isset($prod['thickness_mm']) && $prod['thickness_mm'] !== null ? (string)(float)$prod['thickness_mm'] : '' ); ?>"
 							     data-grade-label="<?php echo esc_attr( isset($prod['thickness_mm']) && $prod['thickness_mm'] !== null && (float)$prod['thickness_mm']>0 ? 'Grade ' . number_format((float)$prod['thickness_mm'],1,',','.') . ' mm' : 'Tanpa grade' ); ?>"
 							     onclick="addToCart(this)"
@@ -505,8 +515,10 @@ class PosFrontend {
 								<div>
 									<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
 										<span style="font-size:11px;color:#94a3b8;font-family:monospace;"><?php echo esc_html( $prod['sku'] ); ?></span>
-										<span style="font-size:11px;padding:2px 8px;border-radius:10px;background:<?php echo (float)$prod['stock_qty'] > 0 ? '#064e3b' : '#7f1d1d'; ?>;color:<?php echo (float)$prod['stock_qty'] > 0 ? '#34d399' : '#f87171'; ?>;">
-											Stok: <?php echo number_format( (float) $prod['stock_qty'], 0 ); ?> <?php echo esc_html( $prod['unit_name'] ); ?>
+										<?php // 0.17.93: tampilkan stok TERSEDIA (fisik − reservasi antrean kasir) agar sama dengan validasi server. ?>
+										<?php $sb_available = max( 0.0, (float) $prod['stock_qty'] - (float) ( $prod['reserved_qty'] ?? 0 ) ); ?>
+										<span style="font-size:11px;padding:2px 8px;border-radius:10px;background:<?php echo $sb_available > 0 ? '#064e3b' : '#7f1d1d'; ?>;color:<?php echo $sb_available > 0 ? '#34d399' : '#f87171'; ?>;">
+											Tersedia: <?php echo number_format( $sb_available, 0 ); ?> <?php echo esc_html( $prod['unit_name'] ); ?><?php if ( (float) ( $prod['reserved_qty'] ?? 0 ) > 0 ) : ?> (gudang <?php echo number_format( (float) $prod['stock_qty'], 0 ); ?>)<?php endif; ?>
 										</span>
 									</div>
 									<h4 style="font-size:14px;color:#f8fafc;font-weight:600;line-height:1.3;margin-bottom:6px;"><?php echo esc_html( $prod['name'] ); ?></h4>
@@ -1639,7 +1651,7 @@ class PosFrontend {
 
 			$sale_data = [
 				'invoice_type'    => $data['invoice_type'] ?? 'non_resmi',
-				'sale_date'       => date( 'Y-m-d' ),
+				'sale_date'       => SbTime::today(),
 				'warehouse_id'    => (int) ( $data['warehouse_id'] ?? 1 ),
 				'shift_id'        => (int) ( $data['shift_id'] ?? 0 ) > 0 ? (int) $data['shift_id'] : null,
 				'customer_id'     => ! empty( $data['customer_id'] ) ? (int) $data['customer_id'] : null,

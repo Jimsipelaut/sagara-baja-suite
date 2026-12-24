@@ -56,6 +56,7 @@ class Plugin {
         // melalui SurfaceCatalog, dengan anti-duplikasi registry.
         \SagaraBaja\Core\Frontend\FrontendAssets::register();
         \SagaraBaja\Core\Frontend\AppCanvas::register();
+        self::maybe_purge_cache_on_version_change();
         \SagaraBaja\Core\Auth\AccessControl::register();
         \SagaraBaja\Core\Frontend\SyncEngine::register();
 
@@ -122,6 +123,30 @@ class Plugin {
         SurfaceCatalog::register_components( SurfaceRegistry::declared_components() );
         SurfaceRegistry::mark_finalized();
         do_action( 'sb_suite_loaded' );
+    }
+
+    /**
+     * 0.17.93 (UAT 25 Des): purge cache halaman sekali setiap versi
+     * berubah. Update lewat ZIP replace TIDAK menjalankan hook
+     * aktivasi, jadi purge di activate() saja tidak cukup: LiteSpeed
+     * terus menyajikan redirect basi /dashboard/ -> beranda dari
+     * cache (PHP tidak pernah jalan pada cache hit, penanda
+     * no-cache AppCanvas tidak sempat dipasang). Versi terakhir
+     * yang sudah di-purge disimpan di option; beda versi = purge
+     * sekali lalu catat.
+     */
+    public static function maybe_purge_cache_on_version_change(): void {
+        if ( ! function_exists( 'get_option' ) || ! function_exists( 'update_option' )
+            || ! defined( 'SB_VERSION' ) ) {
+            return;
+        }
+        if ( (string) get_option( 'sb_cache_purged_version', '' ) === SB_VERSION ) {
+            return;
+        }
+        if ( function_exists( 'do_action' ) ) {
+            do_action( 'litespeed_purge_all' );
+        }
+        update_option( 'sb_cache_purged_version', SB_VERSION, false );
     }
 
     public static function activate(): void {
