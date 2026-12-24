@@ -438,10 +438,10 @@ class PosFrontend {
 			</header>
 
 			<!-- Konten Utama 2 Kolom -->
-			<div style="display:flex;flex:1;overflow:hidden;">
+			<div style="display:flex;flex:1;min-height:0;overflow:hidden;">
 
 				<!-- Kolom Kiri: Katalog & Pencarian Material (60%) -->
-				<section style="flex:6;display:flex;flex-direction:column;border-right:1px solid #1e293b;background:#090d16;overflow:hidden;">
+				<section style="flex:6;display:flex;flex-direction:column;min-height:0;min-width:0;border-right:1px solid #1e293b;background:#090d16;overflow:hidden;">
 					<!-- Search Bar & Kategori -->
 					<div style="padding:16px 20px;background:#0f172a;border-bottom:1px solid #1e293b;">
 						<div style="display:flex;gap:12px;margin-bottom:12px;">
@@ -456,7 +456,7 @@ class PosFrontend {
 					</div>
 
 					<!-- Grid Produk -->
-					<div id="products-grid" style="flex:1;overflow-y:auto;padding:20px;display:grid;grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));gap:16px;align-content:start;">
+					<div id="products-grid" style="flex:1;min-height:0;overflow-y:auto;padding:20px;display:grid;grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));gap:16px;align-content:start;">
 						<?php foreach ( $products as $prod ): ?>
 							<div class="product-card"
 							     data-id="<?php echo esc_attr( $prod['id'] ); ?>"
@@ -498,7 +498,7 @@ class PosFrontend {
 				</section>
 
 				<!-- Kolom Kanan: Keranjang Kasir & Pembayaran (40%) -->
-				<section style="flex:4;display:flex;flex-direction:column;background:#0f172a;overflow:hidden;">
+				<section id="pos-right-panel" style="flex:4;display:flex;flex-direction:column;min-height:0;min-width:0;background:#0f172a;overflow-y:auto;overflow-x:hidden;">
 					<!-- Opsi Transaksi (Nota vs Resmi & Pelanggan) -->
 					<div style="padding:16px 20px;border-bottom:1px solid #1e293b;background:#131c2e;">
 						<div style="display:flex;gap:12px;margin-bottom:12px;">
@@ -548,7 +548,7 @@ class PosFrontend {
 					</div>
 
 					<!-- Daftar Item Keranjang -->
-					<div id="cart-list" style="flex:1;overflow-y:auto;padding:12px 20px;">
+					<div id="cart-list" style="flex:1 0 auto;min-height:160px;overflow-y:auto;padding:12px 20px;">
 						<div id="cart-empty" style="text-align:center;padding:60px 20px;color:#64748b;">
 							<div style="font-size:48px;margin-bottom:12px;">🛒</div>
 							<p style="font-size:14px;">Keranjang transaksi masih kosong.</p>

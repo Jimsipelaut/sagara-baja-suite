@@ -33,6 +33,7 @@ class MarketingKasirFlowTest {
 		$this->test_role_caps();
 		$this->test_marketing_checkout_unpaid_sj_own_only();
 		$this->test_discount_flexible_audit_and_below_cost_rejected();
+		$this->test_master_price_below_cost_message();
 		$this->test_stock_insufficient_rejected();
 		$this->test_kasbon_waits_ramdan_then_kasir_paid();
 		$this->test_void_only_ramdan_kasir();
@@ -142,6 +143,24 @@ class MarketingKasirFlowTest {
 		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'di bawah modal' ), 'Jual di bawah modal ditolak server.' );
 		assert( count( (array) $wpdb->tables[ $wpdb->prefix . 'sb_sales' ] ) === $before, 'Penolakan modal tanpa dokumen yatim.' );
 		echo "  [PASS] test_discount_flexible_audit_and_below_cost_rejected\n";
+	}
+
+	private function test_master_price_below_cost_message(): void {
+		// 0.17.79 UAT 24 Des: harga jual master (15rb) di bawah modal
+		// (40rb) tanpa diskon — pesan menyebut harga master salah +
+		// Ramdan, TANPA menyuruh kurangi diskon yang tidak ada.
+		$thrown = null;
+		try { $this->checkoutMarketing( [ 'data' => [ 'items' => [ [ 'product_id' => 1, 'unit_id' => 1, 'qty' => 1, 'unit_price' => 15000, 'discount_amount' => 0 ] ] ] ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null, 'Harga master di bawah modal tetap ditolak.' );
+		$msg = $thrown->getMessage();
+		assert( str_contains( $msg, 'master barang salah' ) && str_contains( $msg, 'Ramdan' ), 'Pesan menyebut master salah + Ramdan: ' . $msg );
+		assert( ! str_contains( $msg, 'Kurangi diskonnya' ), 'Pesan tanpa diskon tidak menyuruh kurangi diskon.' );
+		assert( str_contains( $msg, '15.000' ) && str_contains( $msg, '40.000' ), 'Pesan menyebut harga jual vs modal.' );
+		// POS bisa di-scroll: panel kanan overflow-y auto + min-height 0.
+		$pos = (string) file_get_contents( __DIR__ . '/../../modules/sales/Frontend/PosFrontend.php' );
+		assert( str_contains( $pos, 'id="pos-right-panel"' ) && str_contains( $pos, 'overflow-y:auto;overflow-x:hidden' ), 'Panel kanan POS bisa di-scroll.' );
+		echo "  [PASS] test_master_price_below_cost_message\n";
 	}
 
 	private function test_stock_insufficient_rejected(): void {

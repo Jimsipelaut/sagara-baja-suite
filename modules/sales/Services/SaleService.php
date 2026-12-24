@@ -461,7 +461,7 @@ class SaleService {
 			$gross = (int) round( $qty * $price );
 			$disc  = max( 0, min( (int) ( $item['discount_amount'] ?? 0 ), $gross ) );
 			$net   = isset( $item['line_total'] ) ? (int) $item['line_total'] : $gross - $disc;
-			$lines[] = [ 'item' => $item, 'qty' => $qty, 'net' => $net ];
+			$lines[] = [ 'item' => $item, 'qty' => $qty, 'net' => $net, 'gross' => $gross, 'disc' => $disc ];
 			$subtotal += $net;
 		}
 		$total_disc = max( 0, $doc_discount ) + max( 0, $special_discount );
@@ -486,10 +486,28 @@ class SaleService {
 			}
 			$modal = $this->products->unitCostForCogs( $product_id ) * $factor * $line['qty'];
 			if ( $modal > 0 && $net_after + 0.5 < $modal ) {
+				// 0.17.79 (UAT 24 Des): bedakan penyebabnya. Harga jual
+				// master sendiri di bawah modal tanpa diskon bukan salah
+				// Marketing — pesan harus menyebut harga master salah dan
+				// minta Ramdan membetulkan, bukan menyuruh kurangi diskon
+				// yang tidak ada. Tetap ditolak (aman): marketing tidak
+				// boleh jual di bawah modal.
+				$name       = (string) ( $prod['name'] ?? ( '#' . $product_id ) );
+				$unit_net   = (int) round( $net_after / $line['qty'] );
+				$unit_modal = (int) round( $modal / $line['qty'] );
+				$has_disc   = $line['disc'] > 0 || $share > 0 || $line['net'] < $line['gross'];
+				if ( ! $has_disc && $line['gross'] + 0.5 < $modal ) {
+					throw new \InvalidArgumentException(
+						'Harga jual barang ' . $name
+						. ' (Rp ' . number_format( $unit_net, 0, ',', '.' )
+						. ') di bawah modal (Rp ' . number_format( $unit_modal, 0, ',', '.' )
+						. ') — harga di master barang salah. Minta Ramdan (Owner) membetulkan harga jual atau modalnya dulu; Marketing tidak boleh jual di bawah modal.'
+					);
+				}
 				throw new \InvalidArgumentException(
-					'Harga barang ' . (string) ( $prod['name'] ?? ( '#' . $product_id ) )
-					. ' sesudah diskon (Rp ' . number_format( $net_after, 0, ',', '.' )
-					. ') di bawah modal (Rp ' . number_format( (int) round( $modal ), 0, ',', '.' )
+					'Harga barang ' . $name
+					. ' sesudah diskon (Rp ' . number_format( $unit_net, 0, ',', '.' )
+					. ') di bawah modal (Rp ' . number_format( $unit_modal, 0, ',', '.' )
 					. '). Kurangi diskonnya — jual di bawah modal hanya boleh Owner.'
 				);
 			}
