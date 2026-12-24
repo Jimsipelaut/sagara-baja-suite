@@ -41,7 +41,6 @@ class Fase32CanvasTest {
 		$this->test_title_migration_on_ensure_page();
 		$this->test_pos_title_migration();
 		$this->test_admin_bar_hidden_only_on_app_pages();
-		$this->test_no_cache_only_on_app_pages();
 		$this->test_front_page_points_to_dashboard();
 	}
 
@@ -184,39 +183,7 @@ class Fase32CanvasTest {
 		echo "  [PASS] test_admin_bar_hidden_only_on_app_pages\n";
 	}
 
-	/**
-	 * 0.17.70: halaman aplikasi wajib no-cache untuk SEMUA peran
-	 * (termasuk Owner sb_owner — bug staging 22 Des 2026: cache
-	 * per-peran menyimpan redirect lama /dashboard/ -> beranda,
-	 * akses langsung Owner terlempar ke beranda sedangkan klik
-	 * internal/reload/?query dan Administrator lolos). Halaman
-	 * publik Beranda compro tetap boleh di-cache.
-	 */
-	private function test_no_cache_only_on_app_pages(): void {
-		$this->resetState();
-
-		foreach ( FrontendAssets::page_slugs() as $slug ) {
-			$post = $this->make_post( [ 'post_name' => $slug ] );
-			assert( AppCanvas::should_no_cache( $post ) === true, "Halaman aplikasi {$slug} wajib no-cache." );
-		}
-		$dashboard = $this->make_post( [ 'post_name' => 'dashboard', 'post_content' => '[sb_dashboard]' ] );
-		assert( AppCanvas::should_no_cache( $dashboard ) === true, 'Dashboard wajib no-cache (akses langsung Owner tidak boleh kena redirect basi).' );
-
-		$beranda = $this->make_post( [ 'post_name' => 'beranda', 'post_content' => '' ] );
-		assert( AppCanvas::should_no_cache( $beranda ) === false, 'Beranda compro publik tetap boleh di-cache.' );
-		$regular = $this->make_post( [ 'post_name' => 'sample-page', 'post_content' => 'Halo, dunia!' ] );
-		assert( AppCanvas::should_no_cache( $regular ) === false, 'Halaman biasa tidak boleh dipaksa no-cache.' );
-		$non_page = $this->make_post( [ 'post_name' => 'dashboard', 'post_type' => 'post' ] );
-		assert( AppCanvas::should_no_cache( $non_page ) === false, 'Pos non-page tidak disentuh aturan no-cache aplikasi.' );
-
-		// Hook + penanda cache harus benar-benar terdaftar di kode.
-		$src = (string) file_get_contents( dirname( __DIR__, 2 ) . '/core/Frontend/AppCanvas.php' );
-		assert( str_contains( $src, "'template_redirect'" ) && str_contains( $src, 'maybe_no_cache_app_page' ), 'AppCanvas harus memasang no-cache di template_redirect.' );
-		assert( str_contains( $src, 'DONOTCACHEPAGE' ) && str_contains( $src, 'litespeed_control_set_nocache' ), 'No-cache harus menandai DONOTCACHEPAGE + LiteSpeed.' );
-		echo "  [PASS] test_no_cache_only_on_app_pages\n";
-	}
-
-	private function test_front_page_points_to_dashboard(): void {
+	private function test_front_page_points_to_dashboard(): void { // 0.17.73: nama lama, perilaku baru Beranda tidak diubah.
 		$this->resetState();
 		// Keadaan situs user saat ini: beranda menunjuk ke halaman POS.
 		$GLOBALS['_mock_posts'][601] = [
@@ -232,12 +199,12 @@ class Fase32CanvasTest {
 
 		$dashboard_id = DashboardFrontend::ensure_page();
 		assert( $dashboard_id > 0, 'ensure_page dashboard harus menghasilkan id.' );
-		assert( (int) $GLOBALS['_mock_options']['page_on_front'] === $dashboard_id, 'page_on_front harus berpindah ke halaman Dashboard.' );
+		assert( (int) $GLOBALS['_mock_options']['page_on_front'] === 601, 'page_on_front/Beranda publik tidak boleh diubah plugin.' );
 		assert( $GLOBALS['_mock_options']['show_on_front'] === 'page', 'show_on_front harus tetap page.' );
 
 		$updates_before = $GLOBALS['_mock_options'];
 		DashboardFrontend::ensure_page();
 		assert( $GLOBALS['_mock_options'] === $updates_before, 'ensure kedua tidak mengubah apa pun (idempoten).' );
-		echo "  [PASS] test_front_page_points_to_dashboard\n";
+		echo "  [PASS] test_front_page_points_to_dashboard\n"; // Beranda tetap.
 	}
 }

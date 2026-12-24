@@ -1,9 +1,9 @@
 <?php
 /**
- * Plugin Name:       Sagara Baja Suite
+ * Plugin Name:       Sagara Baja Core
  * Plugin URI:        https://github.com/Jimsipelaut/sagara-baja-suite
- * Description:       Sistem terpadu Inventory, POS, Invoice Resmi/Non-Resmi, Akuntansi, dan HR/Payroll untuk Sagara Baja.
- * Version:           0.17.71
+ * Description:       Core Sagara Baja: database, role, service, repository, dan aturan bisnis bersama untuk plugin Owner/Admin/Marketing/Kasir/Karyawan.
+ * Version:           0.17.77
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Author:            Sagara Baja Team
@@ -25,7 +25,9 @@ if ( version_compare( PHP_VERSION, '8.1.0', '<' ) ) {
 }
 
 // Definisi Konstanta Plugin
-define( 'SB_VERSION', '0.17.71' );
+define( 'SB_VERSION', '0.17.77' );
+define( 'SB_CORE_VERSION', '0.17.77' );
+define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_FILE', __FILE__ );
 define( 'SB_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SB_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -39,7 +41,13 @@ require_once SB_PLUGIN_DIR . 'core/Autoloader.php';
 register_activation_hook( __FILE__, [ \SagaraBaja\Core\Plugin::class, 'activate' ] );
 register_deactivation_hook( __FILE__, [ \SagaraBaja\Core\Plugin::class, 'deactivate' ] );
 
-// Inisialisasi Plugin
+// Inisialisasi Plugin. Urutan plugins_loaded pemecahan plugin:
+// prioritas 5 Core init + file plugin role menjadwalkan boot(),
+// prioritas 10 plugin role mendeklarasikan komponen permukaannya,
+// prioritas 20 Core mendaftarkan semua permukaan terdeklarasi sekali
+// (menu, shortcode, handler). Tanpa langkah prioritas 20 ini
+// permukaan tidak pernah terdaftar dan shortcode tampil mentah.
 add_action( 'plugins_loaded', function() {
     \SagaraBaja\Core\Plugin::instance()->init();
-} );
+}, 5 );
+add_action( 'plugins_loaded', [ \SagaraBaja\Core\Plugin::class, 'register_declared_surfaces' ], 20 );

@@ -377,14 +377,14 @@ class SalesFrontend {
 						<input type="hidden" name="action" value="sb_fe_sale_publish">
 						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_publish' ) ); ?>">
 						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
-						<button type="button" class="sb-btn sb-btn-primary" data-sb-twostep-start hidden>Terbitkan Penjualan</button>
+						<button type="button" class="sb-btn sb-btn-primary" data-sb-twostep-start hidden style="display:none">Terbitkan Penjualan</button>
 						<span data-sb-twostep-confirm hidden>Yakin terbitkan? Stok berkurang dan dokumen tidak bisa diubah lagi.
 							<button type="submit" class="sb-btn sb-btn-primary">Ya, Terbitkan</button>
 							<button type="button" class="sb-btn" data-sb-twostep-cancel>Batal</button>
 						</span>
 						<button type="submit" class="sb-btn sb-btn-primary" data-sb-twostep-direct>Terbitkan Penjualan</button>
 					</form>
-					<script>(function(){document.querySelectorAll("form[data-sb-twostep]").forEach(function(f){var start=f.querySelector("[data-sb-twostep-start]"),confirmBox=f.querySelector("[data-sb-twostep-confirm]"),direct=f.querySelector("[data-sb-twostep-direct]"),cancel=f.querySelector("[data-sb-twostep-cancel]");if(!start||!confirmBox||!direct){return;}direct.hidden=true;start.hidden=false;start.addEventListener("click",function(){start.hidden=true;confirmBox.hidden=false;});if(cancel){cancel.addEventListener("click",function(){confirmBox.hidden=true;start.hidden=false;});}});})();</script>
+					<script>(function(){document.querySelectorAll("form[data-sb-twostep]").forEach(function(f){var start=f.querySelector("[data-sb-twostep-start]"),confirmBox=f.querySelector("[data-sb-twostep-confirm]"),direct=f.querySelector("[data-sb-twostep-direct]"),cancel=f.querySelector("[data-sb-twostep-cancel]");if(!start||!confirmBox||!direct){return;}direct.hidden=true;direct.style.display="none";start.hidden=false;start.style.display="";start.addEventListener("click",function(){start.hidden=true;start.style.display="none";confirmBox.hidden=false;});if(cancel){cancel.addEventListener("click",function(){confirmBox.hidden=true;start.hidden=false;start.style.display="";});}});})();</script>
 				<?php else : ?>
 					<p style="margin:0;font-size:13px;color:#64748b;">Hanya pembuat draf, kasir, Admin, atau Owner yang bisa menerbitkan draf ini.</p>
 				<?php endif; ?>

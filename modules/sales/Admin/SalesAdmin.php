@@ -192,7 +192,7 @@ class SalesAdmin {
 				echo '<input type="hidden" name="action" value="sb_sale_publish">';
 				echo '<input type="hidden" name="sale_id" value="' . esc_attr( (int) $s['id'] ) . '">';
 				echo wp_nonce_field( 'sb_sale_publish', '_wpnonce', true, false );
-				echo '<button type="button" class="button button-small button-primary" data-sb-twostep-start hidden>Terbitkan</button>';
+				echo '<button type="button" class="button button-small button-primary" data-sb-twostep-start hidden style="display:none">Terbitkan</button>';
 				echo '<span data-sb-twostep-confirm hidden>Yakin terbitkan? Stok berkurang dan dokumen tidak bisa diubah lagi. ';
 				echo '<button type="submit" class="button button-small button-primary">Ya, Terbitkan</button> ';
 				echo '<button type="button" class="button button-small" data-sb-twostep-cancel>Batal</button></span>';
@@ -215,7 +215,7 @@ class SalesAdmin {
 		}
 		echo '</tbody></table>';
 		// 0.17.55: penggerak konfirmasi dua langkah tombol Terbitkan.
-		echo '<script>(function(){document.querySelectorAll("form[data-sb-twostep]").forEach(function(f){var start=f.querySelector("[data-sb-twostep-start]"),confirmBox=f.querySelector("[data-sb-twostep-confirm]"),direct=f.querySelector("[data-sb-twostep-direct]"),cancel=f.querySelector("[data-sb-twostep-cancel]");if(!start||!confirmBox||!direct){return;}direct.hidden=true;start.hidden=false;start.addEventListener("click",function(){start.hidden=true;confirmBox.hidden=false;});if(cancel){cancel.addEventListener("click",function(){confirmBox.hidden=true;start.hidden=false;});}});})();</script>';
+		echo '<script>(function(){document.querySelectorAll("form[data-sb-twostep]").forEach(function(f){var start=f.querySelector("[data-sb-twostep-start]"),confirmBox=f.querySelector("[data-sb-twostep-confirm]"),direct=f.querySelector("[data-sb-twostep-direct]"),cancel=f.querySelector("[data-sb-twostep-cancel]");if(!start||!confirmBox||!direct){return;}direct.hidden=true;direct.style.display="none";start.hidden=false;start.style.display="";start.addEventListener("click",function(){start.hidden=true;start.style.display="none";confirmBox.hidden=false;});if(cancel){cancel.addEventListener("click",function(){confirmBox.hidden=true;start.hidden=false;start.style.display="";});}});})();</script>';
 		echo '</div>';
 	}
 
@@ -228,7 +228,7 @@ class SalesAdmin {
 			wp_die( 'Akses ditolak.' );
 		}
 		global $wpdb;
-		$products  = $wpdb->get_results( "SELECT p.*, u.name as unit_name FROM {$wpdb->prefix}sb_products p LEFT JOIN {$wpdb->prefix}sb_units u ON u.id = p.base_unit_id WHERE p.is_active = 1 ORDER BY p.name", ARRAY_A );
+		$products  = $wpdb->get_results( "SELECT p.*, u.name as unit_name FROM `{$wpdb->prefix}sb_products` p LEFT JOIN `{$wpdb->prefix}sb_units` u ON u.id = p.base_unit_id WHERE p.is_active = 1 ORDER BY p.name", ARRAY_A );
 		$customers = $this->customers->list();
 		$warehouses= $wpdb->get_results( "SELECT id, code, name, address, is_active, created_at FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1", ARRAY_A );
 		$nonce     = wp_create_nonce( 'sb_sale_draft' );
@@ -271,22 +271,35 @@ class SalesAdmin {
 		// Diskon dokumen
 		echo '<p><label>Diskon Dokumen (Rp):</label><br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="discount_amount" value="Rp 0"></p>';
 
-		// Baris barang
+		// Baris barang. B1 UAT: satuan + harga mengikuti produk
+		// terpilih (satuan dasar + harga retail master) — dulu
+		// hidden unit_id hardcoded 1 dan harga kosong tanpa JS
+		// sinkron, sehingga produk baru yang satuan dasarnya bukan
+		// unit id 1 terkirim sebagai satuan non-dasar dan ditolak
+		// "tidak punya konversi ke satuan dasarnya", padahal jual
+		// satuan dasar tidak butuh konversi. Nilai awal diisi dari
+		// produk pertama (benar tanpa JS); JS di bawah menyinkronkan
+		// ulang setiap produk diganti.
+		$first_product = $products[0] ?? null;
+		$first_unit_id = $first_product ? (int) $first_product['base_unit_id'] : 0;
+		$first_price   = $first_product ? (int) $first_product['sell_price_retail'] : 0;
 		echo '<h3>Baris Barang</h3>';
+		echo '<p style="color:#666;font-size:12px;">Satuan mengikuti satuan dasar barang dan harga retail terisi otomatis dari Master Barang — penjualan satuan dasar tidak perlu konversi satuan.</p>';
 		echo '<table class="wp-list-table widefat fixed">';
 		echo '<thead><tr><th>Produk</th><th>Qty</th><th>Harga Satuan (Rp)</th><th>Diskon Baris (Rp)</th></tr></thead>';
 		echo '<tbody id="pos-rows">';
 		echo '<tr>';
-		echo '<td><select name="items[0][product_id]" required>';
+		echo '<td><select id="sb-pos-product" name="items[0][product_id]" required>';
 		foreach ( $products as $p ) {
 			echo '<option value="' . esc_attr( $p['id'] ) . '" data-unit="' . esc_attr( $p['base_unit_id'] ) . '" data-price="' . esc_attr( $p['sell_price_retail'] ) . '">' . esc_html( $p['sku'] . ' — ' . $p['name'] ) . '</option>';
 		}
-		echo '</select><input type="hidden" name="items[0][unit_id]" value="1"></td>';
+		echo '</select><input type="hidden" id="sb-pos-unit-id" name="items[0][unit_id]" value="' . esc_attr( (string) $first_unit_id ) . '"></td>';
 		echo '<td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="items[0][qty]" value="1" required></td>';
-		echo '<td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="items[0][unit_price]" value="" placeholder="Harga" required></td>';
+		echo '<td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-pos-unit-price" name="items[0][unit_price]" value="' . esc_attr( $first_price > 0 ? MoneyFormat::rupiah( $first_price ) : '' ) . '" placeholder="Harga" required></td>';
 		echo '<td><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="items[0][discount_amount]" value="Rp 0"></td>';
 		echo '</tr>';
 		echo '</tbody></table>';
+		echo '<script>(function(){var sel=document.getElementById("sb-pos-product"),unit=document.getElementById("sb-pos-unit-id"),price=document.getElementById("sb-pos-unit-price");if(!sel||!unit||!price){return;}function syncPosProduct(){var opt=sel.options[sel.selectedIndex];if(!opt){return;}unit.value=opt.dataset.unit||"";var n=parseInt(opt.dataset.price,10)||0;if(window.setMoneyInput){window.setMoneyInput(price,n);}else{price.value=n>0?"Rp "+n.toLocaleString("id-ID"):"";}}sel.addEventListener(\'change\',syncPosProduct);syncPosProduct();})();</script>';
 
 		echo '<p><input type="hidden" name="cashier_user_id" value="' . esc_attr( get_current_user_id() ) . '">';
 		echo '<button type="submit" class="button button-primary" style="margin-top:16px">Simpan sebagai Draft</button></p>';

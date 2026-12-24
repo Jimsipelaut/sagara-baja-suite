@@ -255,7 +255,7 @@ class Roles {
                 ] ),
             ],
             self::ROLE_EMPLOYEE => [
-                'label' => __( 'SB Karyawan', 'sagara-baja-suite' ),
+                'label' => __( 'Karyawan', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::RECORD_ATTENDANCE      => true,
                     Capabilities::VIEW_OWN_DATA          => true,
@@ -328,29 +328,103 @@ class Roles {
      * di pemilih peran (skenario live 2 Marketing + 1 Kasir +
      * Owner: peran ini ditempelkan ke akun yang ada seperlunya).
      */
+    public static function legacy_role_keys(): array {
+        return [
+            self::ROLE_WAREHOUSE,
+            self::ROLE_FINANCE,
+            self::ROLE_DRIVER,
+            self::ROLE_KENEK,
+        ];
+    }
+
+    /**
+     * Peran yang bisa diberikan sesudah pemecahan plugin 0.17.61.
+     * Gudang/Keuangan/Driver/Kenek tidak lagi ditawarkan. Definisi
+     * lama tetap dipertahankan satu tahap agar akun lama tidak
+     * kehilangan capability sebelum ditinjau; Driver/Kenek
+     * dimigrasikan ke Karyawan, sedangkan Gudang/Keuangan TIDAK
+     * otomatis dinaikkan ke Admin.
+     */
     public static function assignable_role_keys(): array {
         $keys = [
             self::ROLE_OWNER,
             self::ROLE_ADMIN,
             self::ROLE_CASHIER,
             self::ROLE_MARKETING,
-            self::ROLE_WAREHOUSE,
-            self::ROLE_FINANCE,
-            self::ROLE_DRIVER,
-            self::ROLE_KENEK,
+            self::ROLE_EMPLOYEE,
         ];
 
-        // T-15 (0.17.28): peran jabatan kustom master Jabatan
-        // (sb_positions.role_key) ikut bisa diberikan — keputusan
-        // 7 Des 2026: jabatan baru muncul di dropdown DAN jadi
-        // peran login. Sebelumnya peran itu dibuat tetapi tidak
-        // ada jalur UI memberikannya ke siapa pun.
         foreach ( self::position_role_keys() as $key ) {
             if ( ! in_array( $key, $keys, true ) ) {
                 $keys[] = $key;
             }
         }
         return $keys;
+    }
+
+    /**
+     * Migrasi aman role lama Driver/Kenek ke Karyawan.
+     * Capability kedua role lama sama persis dengan Karyawan.
+     * Gudang/Keuangan sengaja tidak disentuh karena Admin adalah
+     * kenaikan hak besar dan wajib ditinjau per akun.
+     *
+     * @return array{migrated_users:int,updated_positions:int,legacy_roles_pending_review:string[]}
+     */
+    public static function migrate_legacy_employee_roles(): array {
+        $migrated = 0;
+        if ( function_exists( 'get_users' ) ) {
+            foreach ( [ self::ROLE_DRIVER, self::ROLE_KENEK ] as $legacy_role ) {
+                $users = get_users( [ 'role' => $legacy_role ] );
+                if ( ! is_array( $users ) ) {
+                    continue;
+                }
+                foreach ( $users as $user ) {
+                    $user_id = is_object( $user ) ? (int) ( $user->ID ?? 0 ) : (int) $user;
+                    if ( $user_id <= 0 ) {
+                        continue;
+                    }
+                    $wp_user = $user;
+                    if ( ! is_object( $wp_user ) || ! method_exists( $wp_user, 'add_role' ) ) {
+                        $wp_user = class_exists( 'WP_User' ) ? new \WP_User( $user_id ) : null;
+                    }
+                    if ( $wp_user && method_exists( $wp_user, 'add_role' ) && method_exists( $wp_user, 'remove_role' ) ) {
+                        $wp_user->add_role( self::ROLE_EMPLOYEE );
+                        $wp_user->remove_role( $legacy_role );
+                        $migrated++;
+                    }
+                }
+            }
+        }
+
+        $updated_positions = 0;
+        if ( isset( $GLOBALS['wpdb'] ) && is_object( $GLOBALS['wpdb'] ) ) {
+            $wpdb = $GLOBALS['wpdb'];
+            $table = $wpdb->prefix . 'sb_positions';
+            try {
+                $check = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
+                if ( $check ) {
+                    foreach ( self::legacy_role_keys() as $legacy_role ) {
+                        $result = $wpdb->update(
+                            $table,
+                            [ 'role_key' => self::ROLE_EMPLOYEE ],
+                            [ 'role_key' => $legacy_role ]
+                        );
+                        if ( is_int( $result ) ) {
+                            $updated_positions += $result;
+                        }
+                    }
+                }
+            } catch ( \Throwable $e ) {
+                // Tabel jabatan belum ada sebelum migrasi 023; aktivasi
+                // Core tetap lanjut dan migrasi database berjalan sesudahnya.
+            }
+        }
+
+        return [
+            'migrated_users' => $migrated,
+            'updated_positions' => $updated_positions,
+            'legacy_roles_pending_review' => [ self::ROLE_WAREHOUSE, self::ROLE_FINANCE ],
+        ];
     }
 
     /**
@@ -364,11 +438,12 @@ class Roles {
      * @return string[]
      */
     public static function linkable_role_keys(): array {
-        $keys = self::assignable_role_keys();
-        if ( ! in_array( self::ROLE_EMPLOYEE, $keys, true ) ) {
-            $keys[] = self::ROLE_EMPLOYEE;
-        }
-        return $keys;
+        // Akun legacy yang belum ditinjau tetap bisa ditautkan agar
+        // data karyawan tidak terputus selama migrasi bertahap.
+        return array_values( array_unique( array_merge(
+            self::assignable_role_keys(),
+            self::legacy_role_keys()
+        ) ) );
     }
 
     /**
@@ -400,7 +475,7 @@ class Roles {
         }
         return array_values( array_filter(
             array_map( static fn( $k ): string => trim( (string) $k ), $keys ),
-            static fn( string $k ): bool => $k !== '' && $k !== 'administrator' && $k !== self::ROLE_OWNER
+            static fn( string $k ): bool => $k !== '' && $k !== 'administrator' && ! in_array( $k, [ self::ROLE_OWNER, self::ROLE_ADMIN, self::ROLE_CASHIER, self::ROLE_MARKETING, self::ROLE_EMPLOYEE, self::ROLE_WAREHOUSE, self::ROLE_FINANCE, self::ROLE_DRIVER, self::ROLE_KENEK ], true )
         ) );
     }
 

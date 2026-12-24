@@ -142,7 +142,22 @@ class PosFrontend {
 			&& ! current_user_can( 'manage_options' );
 	}
 
+	/** Shift terbuka milik user login sendiri; shift user lain diabaikan. */
+	public static function open_shift_for_user( int $user_id ): ?array {
+		global $wpdb;
+		return ( new ShiftService( $wpdb ) )->getOpenShiftForUser( $user_id );
+	}
+
 	public static function render_shortcode(): string {
+		// Gerbang shift bergantung user + data terbaru: jangan sajikan
+		// halaman POS dari cache (shift baru dibuka harus langsung
+		// dikenali, bukan tertahan tampilan "buka shift" lama).
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		if ( function_exists( 'nocache_headers' ) ) {
+			nocache_headers();
+		}
 		if ( ! is_user_logged_in() ) {
 			return self::render_login_view();
 		}
@@ -158,14 +173,10 @@ class PosFrontend {
 		global $wpdb;
 		$user_id = (int) $user->ID;
 
-		// Cek Shift Aktif
-		$shift = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT s.*, w.name as warehouse_name FROM {$wpdb->prefix}sb_cashier_shifts s LEFT JOIN {$wpdb->prefix}sb_warehouses w ON w.id = s.warehouse_id WHERE s.cashier_user_id = %d AND s.status = 'open' ORDER BY s.opened_at DESC LIMIT 1",
-				$user_id
-			),
-			ARRAY_A
-		);
+		// Cek shift aktif milik user login sendiri (Administrator/
+		// Owner/Admin/Kasir sama): shift terbuka user lain tidak
+		// menggantikan dan tidak memblokir shift sendiri.
+		$shift = self::open_shift_for_user( $user_id );
 
 		if ( ! $shift && ( self::is_marketing_scope() || self::is_kasir_scope() ) ) { // 0.17.62: kasir tanpa shift langsung masuk
 			$wh = $wpdb->get_row( "SELECT id, name FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC LIMIT 1", ARRAY_A );
@@ -1428,19 +1439,13 @@ class PosFrontend {
 		// WordPress nyata langsung exit, tapi di harness tes ia melempar
 		// SB_Test_Json_Exception — bila dikirim di dalam try, catch
 		// menangkapnya dan membungkus lagi jadi respons error.
-		// 0.17.71: shift yang sudah terbuka dilanjutkan (resume),
-		// bukan error buntu — form buka shift bisa tampil basi
-		// (cache) padahal shift kasir masih terbuka; sukses di sini
-		// membuat JS reload dan /pos/ langsung masuk terminal
-		// dengan shift terbuka itu (tombol Tutup Shift tersedia).
-		$result = [ 'shift_id' => 0, 'resumed' => false ];
 		try {
-			$result = $shift_service->open_or_resume( $user_id, $warehouse_id, $opening_cash, $notes );
+			$shift_id = $shift_service->open( $user_id, $warehouse_id, $opening_cash, $notes );
 		} catch ( \Throwable $e ) {
 			wp_send_json_error( [ 'message' => $e->getMessage() ] );
 		}
 
-		wp_send_json_success( $result );
+		wp_send_json_success( [ 'shift_id' => $shift_id ] );
 	}
 
 	public static function ajaxCloseShift(): void {

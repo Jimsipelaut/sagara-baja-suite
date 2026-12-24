@@ -180,8 +180,8 @@ class TargetKasbonScanPayrollTest {
 		$ksr = $employees->create( [ 'name' => 'Kasir Scan', 'position' => 'Kasir' ] );
 		$scan = new ScanService( $wpdb );
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_CASHIER ), 4 );
-		$in_mkt = $scan->adminScanQr( (string) $employees->find( $mkt )['qr_code'], null, null, date( 'Y-m-d' ) . ' 07:30:00' );
-		$in_ksr = $scan->adminScanQr( (string) $employees->find( $ksr )['qr_code'], null, null, date( 'Y-m-d' ) . ' 07:31:00' );
+		$in_mkt = $scan->adminScanQr( (string) $employees->find( $mkt )['qr_code'], date( 'Y-m-d' ) . ' 07:30:00' );
+		$in_ksr = $scan->adminScanQr( (string) $employees->find( $ksr )['qr_code'], date( 'Y-m-d' ) . ' 07:31:00' );
 		assert( $in_mkt['action'] === 'check_in' && $in_ksr['action'] === 'check_in', 'Kasir scan Marketing + dirinya sendiri.' );
 		echo "  [PASS] test_kasir_scans_qr\n";
 	}

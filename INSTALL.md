@@ -221,3 +221,49 @@ WHERE option_name IN ('siteurl', 'home');
 - Commit format: `tipe(modul): ringkasan` → contoh: `feat(inventory): tambah konversi satuan`
 - Seluruh aturan mutu kode ada di **[SOUL.md](SOUL.md)** — wajib dibaca sebelum membuat perubahan
 - Setiap perubahan perilaku harus disertai test yang lulus dan pembaruan `PROGRESS.md`
+
+
+## Instalasi terpisah 0.17.77 (basis monolit 0.17.69)
+
+Buat paket dari monorepo:
+
+```bash
+php tools/build-plugin-packages.php
+```
+
+Urutan pasang/aktifkan di staging:
+
+1. Backup database staging dan catat versi plugin aktif.
+2. Bila WordPress meminta deaktivasi sebelum mengganti ZIP, nonaktifkan
+   plugin role lebih dulu (Karyawan, Kasir, Marketing, Admin, Owner),
+   lalu Core. Jangan hapus data/tabel/option; monolit lama tetap nonaktif.
+3. Pasang/ganti lalu aktifkan `sagara-baja-core-0.17.77.zip` terlebih dahulu.
+4. Pasang/ganti lalu aktifkan plugin role berurutan: Owner, Admin,
+   Marketing, Kasir, Karyawan.
+5. Verifikasi enam plugin aktif 0.17.77, monolit nonaktif, tidak ada
+   notice Core/menu ganda, Reading homepage tetap Beranda, dan homepage
+   publik tetap company profile; bersihkan cache bila perlu.
+6. Verifikasi absensi tanpa koordinat: admin/kasir scan QR karyawan
+   dan karyawan login scan barcode toko sendiri; tidak ada tombol
+   Ambil GPS/field lintang-bujur/radius, status kamera terlihat jelas.
+   Re-UAT B1-B5: produk baru satuan dasar langsung masuk draft POS
+   dengan harga master; tile/submenu Kendaraan, Stock Opname, Peta
+   Alur terlihat Owner/Admin/Administrator; audit log jam WIB;
+   ringkasan absensi total = karyawan aktif; pratinjau Kosongkan Data
+   Uji merinci baris per tabel. Re-UAT 0.17.77: baris draf hanya
+   satu tombol Terbitkan (konfirmasi dua langkah), dan /pos/ langsung
+   masuk bila user login punya shift terbuka walau ada shift user lain.
+7. Verifikasi login tiap role: Owner/Admin/Marketing/Karyawan masuk
+   dashboard role masing-masing, Kasir murni masuk POS; cek tile/nav
+   sederhana, PO, POS, absensi, laporan/penggajian/pengaturan sesuai hak.
+
+Plugin role menolak aktivasi bila Core belum aktif. Urutan load file
+plugin tidak menentukan: boot plugin role ditunda ke plugins_loaded
+dan Core memfinalisasi registrasi menu/shortcode/handler sesudah semua
+plugin role mendeklarasikan komponennya (perbaikan atas
+kegagalan aktivasi split 0.17.61 di staging, saat notice Core muncul padahal
+Core aktif dan shortcode tampil mentah). Deaktivasi plugin
+role tidak menghapus data Core dan tile/menu role itu disembunyikan.
+Aktivasi tidak mengubah halaman depan Beranda/company profile. Akun role lama Gudang/Keuangan wajib
+ditinjau sebelum diganti Admin; Driver/Kenek dimigrasikan ke Karyawan
+saat Core diaktifkan.

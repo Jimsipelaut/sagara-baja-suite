@@ -8,6 +8,7 @@ use SagaraBaja\Core\Database\Migrations\Migration_008_Accounting;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Frontend\SelfTestFrontend;
 use SagaraBaja\Core\SelfTest\SelfTestRunner;
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 
@@ -66,13 +67,14 @@ class SelfTestRunnerTest {
 		foreach ( [ Roles::ROLE_CASHIER, Roles::ROLE_MARKETING, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ] as $role ) {
 			assert( empty( $defs[ $role ]['caps'][ Capabilities::RUN_SELF_TEST ] ), "{$role} tidak boleh menjalankan Uji Otomatis." );
 		}
-		// Tile dashboard hanya Owner/Admin.
+		// Jalan pintas navigasi hanya Owner/Admin; dashboard Admin
+		// tetap fokus operasional harian.
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_ADMIN ), 5 );
-		$keys = array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
-		assert( in_array( 'uji-otomatis', $keys, true ), 'Tile Uji Otomatis tampil untuk Admin.' );
+		$keys = array_column( AppShell::nav_items(), 'key' );
+		assert( in_array( 'uji-otomatis', $keys, true ), 'Nav Uji Otomatis tampil untuk Admin.' );
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_CASHIER ), 4 );
 		$keys = array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
-		assert( ! in_array( 'uji-otomatis', $keys, true ), 'Tile Uji Otomatis tidak tampil untuk kasir.' );
+		assert( ! in_array( 'uji-otomatis', $keys, true ), 'Nav Uji Otomatis tidak tampil untuk kasir.' );
 		// Halaman menolak tanpa cap.
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_MARKETING ), 2 );
 		$thrown = null;

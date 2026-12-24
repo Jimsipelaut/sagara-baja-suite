@@ -23,6 +23,7 @@ class FrontendAssetsTest {
 		$this->test_needs_assets_by_elementor_data();
 		$this->test_plain_page_needs_nothing();
 		$this->test_style_url_points_to_asset();
+		$this->test_qr_scripts_only_on_scan_and_hr_pages();
 		$this->test_shortcodes_wrapped_in_sb_app();
 		$this->test_guest_dashboard_uses_sb_app_classes();
 	}
@@ -120,5 +121,15 @@ class FrontendAssetsTest {
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'sb-app sb-auth-card' ), 'Ajakan login dashboard harus terbungkus .sb-app .sb-auth-card.' );
 		echo "  [PASS] test_guest_dashboard_uses_sb_app_classes\n";
+	}
+
+	private function test_qr_scripts_only_on_scan_and_hr_pages(): void {
+		assert( FrontendAssets::post_needs_qr_scripts( $this->post( 'scan-absensi', '' ) ), 'Halaman scan harus memuat library QR lokal.' );
+		assert( FrontendAssets::post_needs_qr_scripts( $this->post( 'karyawan', '' ) ), 'Halaman karyawan (kartu QR) harus memuat library QR lokal.' );
+		assert( FrontendAssets::post_needs_qr_scripts( $this->post( 'biasa', '[sb_scan_attendance]' ) ), 'Shortcode scan harus memuat library QR lokal.' );
+		assert( ! FrontendAssets::post_needs_qr_scripts( $this->post( 'dashboard', '[sb_dashboard]' ) ), 'Dashboard tidak perlu library QR.' );
+		assert( str_ends_with( FrontendAssets::jsqr_url(), 'assets/js/vendor/jsQR.js' ), 'URL jsQR harus aset lokal plugin.' );
+		assert( str_ends_with( FrontendAssets::qrcode_url(), 'assets/js/vendor/qrcode.min.js' ), 'URL qrcodejs harus aset lokal plugin.' );
+		echo "  [PASS] test_qr_scripts_only_on_scan_and_hr_pages\n";
 	}
 }

@@ -243,7 +243,7 @@ class SelfTestAdmin {
 		if ( ! $wipe->is_staging() ) {
 			return '';
 		}
-		$counts = $wipe->counts();
+		$counts = $wipe->counts_detail();
 		$result = get_transient( self::wipe_result_transient_key() );
 		ob_start();
 		?>
@@ -258,15 +258,15 @@ class SelfTestAdmin {
 			<table style="border-collapse:collapse;width:100%;max-width:520px;background:#fff;margin:0 0 14px;">
 				<thead>
 					<tr style="text-align:left;border-bottom:2px solid #e2e8f0;">
-						<th style="padding:8px 10px;"><?php esc_html_e( 'Kelompok data', 'sagara-baja-suite' ); ?></th>
-						<th style="padding:8px 10px;width:110px;"><?php esc_html_e( 'Jumlah saat ini', 'sagara-baja-suite' ); ?></th>
+						<th style="padding:8px 10px;"><?php esc_html_e( 'Kelompok data (rincian baris terkait)', 'sagara-baja-suite' ); ?></th>
+						<th style="padding:8px 10px;width:150px;"><?php esc_html_e( 'Total baris yang akan dihapus', 'sagara-baja-suite' ); ?></th>
 					</tr>
 				</thead>
 				<tbody>
-					<?php foreach ( $counts as $label => $count ) : ?>
+					<?php foreach ( $counts as $label => $row ) : ?>
 						<tr style="border-bottom:1px solid #e2e8f0;">
-							<td style="padding:8px 10px;"><?php echo esc_html( $label ); ?></td>
-							<td style="padding:8px 10px;"><?php echo esc_html( number_format( $count, 0, ',', '.' ) ); ?></td>
+							<td style="padding:8px 10px;"><?php echo esc_html( $label ); ?><br><span style="color:#64748b;font-size:13px;"><?php echo esc_html( $row['detail'] ); ?></span></td>
+							<td style="padding:8px 10px;"><?php echo esc_html( number_format( $row['total'], 0, ',', '.' ) ); ?></td>
 						</tr>
 					<?php endforeach; ?>
 				</tbody>

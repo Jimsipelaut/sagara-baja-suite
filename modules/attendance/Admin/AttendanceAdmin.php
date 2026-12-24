@@ -26,17 +26,17 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Check-in/out MANUAL (0.17.14, T2 audit logika) hanya pemegang
  * sb_manage_employees (manajer/HR): jam bebas (checkin_at) di tangan
  * pemegang sb_record_attendance biasa adalah jalur absensi backdate
- * yang melewati barcode/GPS/device binding — karyawan biasa absen
+ * yang melewati barcode/device binding — karyawan biasa absen
  * lewat scan. Identitas pencatatan (scan, izin/cuti) selalu dari
  * akun yang login, kecuali pemegang sb_manage_employees (boleh atas
  * nama karyawan lain) dan — khusus pengajuan izin/cuti — pemegang
  * sb_approve_leave; ekspor CSV absensi memakai sb_view_employees
  * (hanya Owner/Admin).
  *
- * SEDANG Tema 1 (0.17.29): titik absen (barcode + koordinat +
- * radius) hanya Owner (sb_manage_settings) — tab Barcode tidak
- * tampil dan handler simpan/hapus menolak Admin, supaya nilai
- * barcode + koordinat tidak dibagikan ke semua staf. Absensi
+ * SEDANG Tema 1 (0.17.29): barcode toko hanya Owner
+ * (sb_manage_settings) — tab Barcode tidak tampil dan handler
+ * simpan/hapus menolak Admin, supaya nilai barcode tidak
+ * dibagikan ke semua staf. Absensi
  * manual bertanggal lampau (backdate) wajib alasan + tercatat
  * audit; manajer tidak mencatat manual/koreksi untuk dirinya
  * sendiri; koreksi jam absensi lewat handler khusus beralasan.
@@ -338,8 +338,6 @@ class AttendanceAdmin {
 		}
 
 		$barcode_value = isset( $_POST['barcode_value'] ) ? sanitize_text_field( wp_unslash( $_POST['barcode_value'] ) ) : '';
-		$latitude      = isset( $_POST['latitude'] ) && trim( (string) wp_unslash( $_POST['latitude'] ) ) !== '' ? (float) $_POST['latitude'] : null;
-		$longitude     = isset( $_POST['longitude'] ) && trim( (string) wp_unslash( $_POST['longitude'] ) ) !== '' ? (float) $_POST['longitude'] : null;
 
 		$token = isset( $_COOKIE[ ScanService::COOKIE_NAME ] ) ? sanitize_text_field( wp_unslash( $_COOKIE[ ScanService::COOKIE_NAME ] ) ) : '';
 		if ( $token === '' ) {
@@ -362,13 +360,13 @@ class AttendanceAdmin {
 
 		$service = new ScanService();
 		try {
-			$result = $service->scanCheckIn( $employee_id, $barcode_value, $latitude, $longitude, $token );
+			$result = $service->scanCheckIn( $employee_id, $barcode_value, $token );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_scan_outcome( 'error', $e->getMessage(), [ 'employee_id' => $employee_id ], 'sb-scan-absensi', $frontend_url );
 		}
 
 		$employee = ( new EmployeeRepository() )->find( $employee_id );
-		AuditLogger::log( 'attendance_scan', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'action' => $result['action'], 'status' => $result['status'], 'distance_m' => $result['distance_m'], 'barcode_id' => $result['barcode_id'] ] );
+		AuditLogger::log( 'attendance_scan', 'attendance', (string) ( $employee['employee_code'] ?? $employee_id ), null, [ 'action' => $result['action'], 'status' => $result['status'], 'barcode_id' => $result['barcode_id'] ] );
 
 		self::redirect_scan_outcome( 'notice', $result['action'] === 'check_out' ? 'scanout' : 'scanin', [ 'employee_id' => $employee_id, 'scan_status' => $result['status'] ], 'sb-scan-absensi', $frontend_url );
 	}
@@ -386,10 +384,8 @@ class AttendanceAdmin {
 		check_admin_referer( 'sb_admin_qr_scan_action', 'sb_admin_qr_scan_nonce' );
 		$frontend_url = self::validated_frontend_redirect();
 		$qr_code      = isset( $_POST['qr_code'] ) ? sanitize_text_field( wp_unslash( $_POST['qr_code'] ) ) : '';
-		$latitude     = isset( $_POST['latitude'] ) && trim( (string) wp_unslash( $_POST['latitude'] ) ) !== '' ? (float) $_POST['latitude'] : null;
-		$longitude    = isset( $_POST['longitude'] ) && trim( (string) wp_unslash( $_POST['longitude'] ) ) !== '' ? (float) $_POST['longitude'] : null;
 		try {
-			$result = ( new ScanService() )->adminScanQr( $qr_code, $latitude, $longitude );
+			$result = ( new ScanService() )->adminScanQr( $qr_code );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_scan_outcome( 'error', $e->getMessage(), [], 'sb-scan-absensi', $frontend_url );
 		}
@@ -399,7 +395,6 @@ class AttendanceAdmin {
 			'status'       => $result['status'],
 			'employee_id'  => (int) $employee['id'],
 			'admin_user_id' => get_current_user_id(),
-			'distance_m'   => $result['distance_m'],
 		] );
 		self::redirect_scan_outcome( 'notice', $result['action'] === 'check_out' ? 'adminscanout' : 'adminscanin', [
 			'scan_status'   => $result['status'],
@@ -449,7 +444,7 @@ class AttendanceAdmin {
 	}
 
 	public static function handle_barcode_save(): void {
-		// SEDANG Tema 1 (0.17.29): titik/radius absen hanya Owner.
+		// SEDANG Tema 1 (0.17.29): barcode toko hanya Owner.
 		if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
 		}
@@ -459,17 +454,14 @@ class AttendanceAdmin {
 		$id        = isset( $_POST['barcode_id'] ) ? (int) $_POST['barcode_id'] : 0;
 		$name      = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
 		$value     = isset( $_POST['value'] ) ? sanitize_text_field( wp_unslash( $_POST['value'] ) ) : '';
-		$latitude  = isset( $_POST['latitude'] ) && trim( (string) wp_unslash( $_POST['latitude'] ) ) !== '' ? (float) $_POST['latitude'] : null;
-		$longitude = isset( $_POST['longitude'] ) && trim( (string) wp_unslash( $_POST['longitude'] ) ) !== '' ? (float) $_POST['longitude'] : null;
-		$radius    = isset( $_POST['radius'] ) ? (int) $_POST['radius'] : 0;
 		$service   = new BarcodeService();
 
 		try {
 			if ( $id > 0 ) {
-				$service->update( $id, [ 'name' => $name, 'value' => $value, 'latitude' => $latitude, 'longitude' => $longitude, 'radius' => $radius ] );
+				$service->update( $id, [ 'name' => $name, 'value' => $value ] );
 				AuditLogger::log( 'barcode_update', 'barcode', (string) $id, null, [ 'name' => $name, 'value' => $value ] );
 			} else {
-				$new_id = $service->create( $name, $value, $latitude, $longitude, $radius );
+				$new_id = $service->create( $name, $value );
 				AuditLogger::log( 'barcode_create', 'barcode', (string) $new_id, null, [ 'name' => $name, 'value' => $value ] );
 			}
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
@@ -480,7 +472,7 @@ class AttendanceAdmin {
 	}
 
 	public static function handle_barcode_delete(): void {
-		// SEDANG Tema 1 (0.17.29): titik/radius absen hanya Owner.
+		// SEDANG Tema 1 (0.17.29): barcode toko hanya Owner.
 		if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
 		}
@@ -565,7 +557,7 @@ class AttendanceAdmin {
 			<?php endif; ?>
 
 			<p><?php echo esc_html( sprintf( __( 'Mesin absen buka pukul %s; masuk setelah %s dihitung terlambat. Scan kedua di hari yang sama tercatat sebagai pulang (jeda minimum 5 menit sesudah masuk).', 'sagara-baja-suite' ), $scan->openTime(), $service->startTime() ) ); ?></p>
-			<p class="description"><?php esc_html_e( 'Perangkat ini diikat ke karyawan yang dipilih pada scan pertama (anti titip absen). Bila karyawan ganti HP, admin melepas ikatan dari halaman Karyawan.', 'sagara-baja-suite' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Scan barcode toko untuk karyawan yang dipilih. Perangkat ini diikat ke karyawan tersebut pada scan pertama (anti titip absen). Bila karyawan ganti HP, admin melepas ikatan dari halaman Karyawan.', 'sagara-baja-suite' ); ?></p>
 
 			<?php if ( $employee_id > 0 ) : ?>
 				<p><strong><?php esc_html_e( 'Status hari ini:', 'sagara-baja-suite' ); ?></strong>
@@ -598,39 +590,9 @@ class AttendanceAdmin {
 						<th scope="row"><label for="sb-scan-barcode"><?php esc_html_e( 'Nilai Barcode', 'sagara-baja-suite' ); ?></label></th>
 						<td><input type="text" id="sb-scan-barcode" name="barcode_value" class="regular-text" required autocomplete="off" placeholder="<?php esc_attr_e( 'Scan atau ketik nilai barcode', 'sagara-baja-suite' ); ?>"></td>
 					</tr>
-					<tr>
-						<th scope="row"><?php esc_html_e( 'Lokasi GPS', 'sagara-baja-suite' ); ?></th>
-						<td>
-							<button type="button" class="button" id="sb-scan-gps"><?php esc_html_e( 'Ambil GPS', 'sagara-baja-suite' ); ?></button>
-							<span id="sb-scan-gps-msg" class="description"></span><br>
-							<input type="text" id="sb-scan-lat" name="latitude" readonly placeholder="Lintang" style="width: 140px; margin-top: 6px;">
-							<input type="text" id="sb-scan-lng" name="longitude" readonly placeholder="Bujur" style="width: 140px; margin-top: 6px;">
-						</td>
-					</tr>
 				</table>
 				<p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Scan', 'sagara-baja-suite' ); ?></button></p>
 			</form>
-			<script>
-			(function () {
-				var btn = document.getElementById( 'sb-scan-gps' );
-				var msg = document.getElementById( 'sb-scan-gps-msg' );
-				if ( ! btn ) { return; }
-				btn.addEventListener( 'click', function () {
-					if ( ! navigator.geolocation ) {
-						msg.textContent = 'Perangkat ini tidak mendukung GPS.';
-						return;
-					}
-					msg.textContent = 'Mengambil lokasi...';
-					navigator.geolocation.getCurrentPosition( function ( pos ) {
-						document.getElementById( 'sb-scan-lat' ).value = pos.coords.latitude;
-						document.getElementById( 'sb-scan-lng' ).value = pos.coords.longitude;
-						msg.textContent = 'Lokasi didapat.';
-					}, function () {
-						msg.textContent = 'Gagal mengambil lokasi. Izinkan akses lokasi di browser.';
-					} );
-				} );
-			})();
-			</script>
 		</div>
 		<?php
 	}
@@ -644,8 +606,7 @@ class AttendanceAdmin {
 		if ( ! in_array( $view, [ 'today', 'leaves', 'recap', 'barcode', 'report' ], true ) ) {
 			$view = 'today';
 		}
-		// SEDANG Tema 1 (0.17.29): tab Barcode (nilai + koordinat
-		// + radius titik absen) hanya Owner.
+		// SEDANG Tema 1 (0.17.29): tab Barcode toko hanya Owner.
 		$can_barcode = current_user_can( Capabilities::MANAGE_SETTINGS );
 		if ( $view === 'barcode' && ! $can_barcode ) {
 			$view = 'today';
@@ -729,6 +690,18 @@ class AttendanceAdmin {
 
 		<p><?php echo esc_html( sprintf( __( 'Mesin absen buka pukul %s; terlambat = masuk setelah %s.', 'sagara-baja-suite' ), ( new ScanService() )->openTime(), $service->startTime() ) ); ?></p>
 
+		<?php $summary = $service->dailySummary( $date ); ?>
+		<p><strong><?php esc_html_e( 'Ringkasan:', 'sagara-baja-suite' ); ?></strong>
+			<?php echo esc_html( sprintf(
+				__( 'Hadir %1$d (terlambat %2$d) · Izin/Cuti/Sakit %3$d · Belum Absen %4$d · Total Karyawan Aktif %5$d', 'sagara-baja-suite' ),
+				$summary['hadir'],
+				$summary['terlambat'],
+				$summary['izin_cuti_sakit'],
+				$summary['belum_absen'],
+				$summary['total']
+			) ); ?>
+		</p>
+
 		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
 			<thead>
 				<tr>
@@ -753,7 +726,7 @@ class AttendanceAdmin {
 							<td><?php echo $att && ! empty( $att['check_in'] ) ? esc_html( substr( (string) $att['check_in'], 11 ) ) : '-'; ?></td>
 							<td><?php echo $att && ! empty( $att['check_out'] ) ? esc_html( substr( (string) $att['check_out'], 11 ) ) : '-'; ?></td>
 							<td><?php echo $att ? esc_html( (string) $att['method'] ) : '-'; ?></td>
-							<td><?php echo $att ? esc_html( self::status_label( (string) ( $att['status'] ?? '' ) ) ) : '-'; ?></td>
+							<td><?php echo esc_html( $att ? self::status_label( (string) ( $att['status'] ?? '' ) ) : __( 'Belum absen', 'sagara-baja-suite' ) ); ?></td>
 							<td>
 								<?php if ( ! $can_manual ) : ?>
 									<span style="color:#64748b;"><?php esc_html_e( 'Absen lewat scan', 'sagara-baja-suite' ); ?></span>
@@ -995,7 +968,7 @@ class AttendanceAdmin {
 
 	private static function render_barcode_view(): void {
 		// SEDANG Tema 1 (0.17.29): hanya Owner yang melihat nilai
-		// barcode + koordinat + radius titik absen.
+		// barcode toko.
 		if ( ! current_user_can( Capabilities::MANAGE_SETTINGS ) ) {
 			wp_die( esc_html__( 'Akses ditolak.', 'sagara-baja-suite' ) );
 		}
@@ -1013,51 +986,35 @@ class AttendanceAdmin {
 			<input type="hidden" name="barcode_id" value="<?php echo esc_attr( $edit ? (int) $edit['id'] : 0 ); ?>">
 			<table class="form-table">
 				<tr>
-					<th scope="row"><label for="sb-barcode-name"><?php esc_html_e( 'Nama Titik Absen', 'sagara-baja-suite' ); ?></label></th>
+					<th scope="row"><label for="sb-barcode-name"><?php esc_html_e( 'Nama Barcode Toko', 'sagara-baja-suite' ); ?></label></th>
 					<td><input type="text" id="sb-barcode-name" name="name" value="<?php echo esc_attr( $edit ? (string) $edit['name'] : '' ); ?>" class="regular-text" required></td>
 				</tr>
 				<tr>
 					<th scope="row"><label for="sb-barcode-value"><?php esc_html_e( 'Nilai Barcode', 'sagara-baja-suite' ); ?></label></th>
 					<td><input type="text" id="sb-barcode-value" name="value" value="<?php echo esc_attr( $edit ? (string) $edit['value'] : '' ); ?>" class="regular-text" required></td>
 				</tr>
-				<tr>
-					<th scope="row"><label for="sb-barcode-lat"><?php esc_html_e( 'Lintang (Latitude)', 'sagara-baja-suite' ); ?></label></th>
-					<td><input type="number" step="any" id="sb-barcode-lat" name="latitude" value="<?php echo esc_attr( $edit && $edit['latitude'] !== null ? (string) $edit['latitude'] : '' ); ?>" placeholder="-6,2"></td>
-				</tr>
-				<tr>
-					<th scope="row"><label for="sb-barcode-lng"><?php esc_html_e( 'Bujur (Longitude)', 'sagara-baja-suite' ); ?></label></th>
-					<td><input type="number" step="any" id="sb-barcode-lng" name="longitude" value="<?php echo esc_attr( $edit && $edit['longitude'] !== null ? (string) $edit['longitude'] : '' ); ?>" placeholder="107,0"></td>
-				</tr>
-				<tr>
-					<th scope="row"><label for="sb-barcode-radius"><?php esc_html_e( 'Radius (meter)', 'sagara-baja-suite' ); ?></label></th>
-					<td><input type="number" id="sb-barcode-radius" name="radius" min="1" value="<?php echo esc_attr( $edit ? (int) $edit['radius'] : 100 ); ?>" required></td>
-				</tr>
 			</table>
 			<p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Simpan Barcode', 'sagara-baja-suite' ); ?></button></p>
 		</form>
 		<?php endif; ?>
 
-		<p class="description"><?php esc_html_e( 'Barcode yang sudah dipakai absensi tidak dapat dihapus — riwayat absensi harus tetap utuh. Gunakan nilai barcode acak yang panjang dan jangan bagikan nilai/koordinat titik absen ke staf — karyawan cukup memindai barcode fisik di lokasi.', 'sagara-baja-suite' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Barcode yang sudah dipakai absensi tidak dapat dihapus — riwayat absensi harus tetap utuh. Gunakan nilai barcode acak yang panjang dan jangan bagikan nilainya ke staf — karyawan cukup memindai barcode fisik di toko, atau menunjukkan QR karyawan ke admin/kasir.', 'sagara-baja-suite' ); ?></p>
 		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
 			<thead>
 				<tr>
 					<th><?php esc_html_e( 'Nama', 'sagara-baja-suite' ); ?></th>
 					<th style="width: 140px;"><?php esc_html_e( 'Nilai', 'sagara-baja-suite' ); ?></th>
-					<th style="width: 200px;"><?php esc_html_e( 'Lokasi', 'sagara-baja-suite' ); ?></th>
-					<th style="width: 100px;"><?php esc_html_e( 'Radius', 'sagara-baja-suite' ); ?></th>
 					<th style="width: 150px;"><?php esc_html_e( 'Aksi', 'sagara-baja-suite' ); ?></th>
 				</tr>
 			</thead>
 			<tbody>
 				<?php if ( empty( $barcodes ) ) : ?>
-					<tr><td colspan="5"><?php esc_html_e( 'Belum ada barcode.', 'sagara-baja-suite' ); ?></td></tr>
+					<tr><td colspan="3"><?php esc_html_e( 'Belum ada barcode.', 'sagara-baja-suite' ); ?></td></tr>
 				<?php else : ?>
 					<?php foreach ( $barcodes as $barcode ) : ?>
 						<tr>
 							<td><?php echo esc_html( (string) $barcode['name'] ); ?></td>
 							<td><code><?php echo esc_html( (string) $barcode['value'] ); ?></code></td>
-							<td><?php echo $barcode['latitude'] !== null && $barcode['longitude'] !== null ? esc_html( (string) $barcode['latitude'] . ', ' . (string) $barcode['longitude'] ) : esc_html__( 'Belum diisi', 'sagara-baja-suite' ); ?></td>
-							<td><?php echo esc_html( (string) $barcode['radius'] . ' m' ); ?></td>
 							<td>
 								<?php if ( $can_manage ) : ?>
 									<a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-attendance', 'view' => 'barcode', 'barcode_id' => (int) $barcode['id'] ], admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Ubah', 'sagara-baja-suite' ); ?></a>

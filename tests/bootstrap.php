@@ -3,7 +3,9 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.2.0-inventory' );
+define( 'SB_VERSION', '0.17.77' );
+define( 'SB_CORE_VERSION', '0.17.77' );
+define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
 define( 'SB_TABLE_PREFIX', 'sb_' );
@@ -91,10 +93,13 @@ if ( ! function_exists( 'get_current_user_id' ) ) {
 
 if ( ! function_exists( 'wp_get_current_user' ) ) {
     function wp_get_current_user() {
+        $id = (int) ( $GLOBALS['_mock_current_user_id'] ?? 1 );
+        $mock = $GLOBALS['_mock_users'][ $id ] ?? [];
         return (object) [
-            'ID' => 1,
-            'display_name' => 'Owner Sagara',
-            'user_login' => 'owner',
+            'ID' => $id,
+            'display_name' => $mock['display_name'] ?? 'Owner Sagara',
+            'user_login' => $mock['user_login'] ?? 'owner',
+            'roles' => $GLOBALS['_mock_current_roles'] ?? ( $mock['roles'] ?? [] ),
         ];
     }
 }
@@ -442,6 +447,13 @@ if ( ! function_exists( 'apply_filters' ) ) {
             $value = $cb( $value, ...$args );
         }
         return $value;
+    }
+}
+
+if ( ! function_exists( 'remove_submenu_page' ) ) {
+    function remove_submenu_page( $parent, $slug ) {
+        $GLOBALS['_mock_removed_submenus'][] = [ (string) $parent, (string) $slug ];
+        return true;
     }
 }
 
@@ -1406,7 +1418,9 @@ class MockWPDB extends wpdb {
             foreach ( $this->tables['wp_sb_cashier_shifts'] as $row ) {
                 if ( (int) $row['cashier_user_id'] === $uid && ( $row['status'] ?? '' ) === 'open' ) {
                     $row['warehouse_name'] = $this->tables['wp_sb_warehouses'][ (int) ( $row['warehouse_id'] ?? 0 ) ]['name'] ?? null;
-                    $found = $row;
+                    if ( $found === null || (string) ( $row['opened_at'] ?? '' ) > (string) ( $found['opened_at'] ?? '' ) || ( (string) ( $row['opened_at'] ?? '' ) === (string) ( $found['opened_at'] ?? '' ) && (int) $row['id'] > (int) $found['id'] ) ) {
+                        $found = $row;
+                    }
                 }
             }
             return $found ? ( $output === 'ARRAY_A' ? $found : (object) $found ) : null;

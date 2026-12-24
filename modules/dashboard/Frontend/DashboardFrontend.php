@@ -3,8 +3,10 @@ namespace SagaraBaja\Modules\Dashboard\Frontend;
 
 use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\RoleExperience;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
@@ -155,27 +157,17 @@ class DashboardFrontend {
 	}
 
 	public static function ensure_page(): int {
-		$page_id = PageManager::ensure_page( self::PAGE_SLUG, self::PAGE_TITLE, '[sb_dashboard]', self::PAGE_OPTION );
-		if ( $page_id > 0 ) {
-			self::ensure_front_page( $page_id );
-		}
-		return $page_id;
+		// 0.17.73: membuat halaman dashboard tidak boleh mengubah
+		// halaman depan publik. Beranda company profile adalah
+		// keputusan situs, bukan efek samping aktivasi plugin.
+		return PageManager::ensure_page( self::PAGE_SLUG, self::PAGE_TITLE, '[sb_dashboard]', self::PAGE_OPTION );
 	}
 
 	/**
-	 * Halaman depan situs = Dashboard (instruksi user, 0.15.1).
-	 *
-	 * Root situs sebelumnya tertuju ke Kasir POS (ensure_pos_page lama
-	 * memasang POS sebagai beranda). Kini beranda adalah Dashboard:
-	 * atur `show_on_front` = 'page' dan `page_on_front` = halaman
-	 * Dashboard ini — idempoten, hanya menulis bila belum menunjuk ke
-	 * halaman Dashboard ini.
+	 * Kompatibilitas lama: sengaja tidak mengubah Beranda.
+	 * Pengaturan halaman depan publik tidak disentuh plugin.
 	 */
 	public static function ensure_front_page( int $page_id ): void {
-		if ( (int) get_option( 'page_on_front', 0 ) !== $page_id ) {
-			update_option( 'show_on_front', 'page' );
-			update_option( 'page_on_front', $page_id );
-		}
 	}
 
 	/**
@@ -203,164 +195,7 @@ class DashboardFrontend {
 	 * @return array<int, array{key:string,label:string,icon:string,desc:string,url:?string}>
 	 */
 	public static function tiles_for_current_user(): array {
-		$all = [
-			[
-				'key'   => 'pos',
-				'label' => 'Kasir (POS)',
-				'icon'  => '🧾',
-				'desc'  => 'Jual barang, terima pembayaran, cetak nota',
-				'caps'  => [ 'sb_access_pos', 'sb_process_sale', 'sb_create_sales' ],
-				'url'   => home_url( '/pos/' ),
-			],
-			[
-				'key'   => 'terima-uang',
-				'label' => 'Terima Uang',
-				'icon'  => '💵',
-				'desc'  => 'Antrean penjualan belum bayar — terima uang & cetak nota/invoice',
-				'caps'  => [ 'sb_process_sale' ],
-				'url'   => add_query_arg( 'antrean', '1', PageManager::page_url( 'sb_sales_page_id', 'penjualan' ) ),
-			],
-			[
-				'key'   => 'penjualan',
-				'label' => 'Penjualan',
-				'icon'  => '🛒',
-				'desc'  => 'Daftar penjualan, cetak invoice & surat jalan',
-				'caps'  => [ 'sb_view_sales' ],
-				'url'   => PageManager::page_url( 'sb_sales_page_id', 'penjualan' ),
-			],
-			[
-				'key'   => 'stok',
-				'label' => 'Stok & Gudang',
-				'icon'  => '📦',
-				'desc'  => 'Sisa stok, hitung fisik, pindah antar gudang',
-				'caps'  => [ 'sb_view_inventory' ],
-				'url'   => PageManager::page_url( 'sb_stock_page_id', 'stok' ),
-			],
-			[
-				'key'   => 'katalog',
-				'label' => 'Katalog Produk',
-				'icon'  => '🏷️',
-				'desc'  => 'Daftar barang, SKU, ketebalan & harga bertingkat',
-				'caps'  => [ 'sb_view_inventory' ],
-				'url'   => add_query_arg( [ 'view' => 'master', 'master_tab' => 'products' ], PageManager::page_url( 'sb_stock_page_id', 'stok' ) ),
-			],
-			[
-				'key'   => 'opname',
-				'label' => 'Hitung Stok (Opname)',
-				'icon'  => '🔍',
-				'desc'  => 'Cocokkan stok di rak dengan catatan sistem',
-				'caps'  => [ 'sb_manage_inventory', 'sb_approve_stock_opname' ],
-				'url'   => add_query_arg( 'tab', 'opname', PageManager::page_url( 'sb_stock_page_id', 'stok' ) ),
-			],
-			[
-				'key'   => 'pembelian',
-				'label' => 'Pembelian',
-				'icon'  => '🚚',
-				'desc'  => 'Pesan barang ke supplier & terima barang datang',
-				'caps'  => [ 'sb_view_purchasing' ],
-				'url'   => PageManager::page_url( 'sb_purchasing_page_id', 'pembelian' ),
-			],
-			[
-				'key'   => 'laba',
-				'label' => 'Laba Kotor & Bersih',
-				'icon'  => '📈',
-				'desc'  => 'Laba bulan ini (hanya kasir & Owner)',
-				'caps'  => [ 'sb_view_profit' ],
-				'url'   => add_query_arg( 'report', 'labarugi', PageManager::page_url( 'sb_reports_page_id', 'laporan' ) ),
-			],
-			[
-				'key'   => 'pembukuan',
-				'label' => 'Pembukuan & Laporan',
-				'icon'  => '📊',
-				'desc'  => 'Jurnal, kas & bank, laporan keuangan',
-				'caps'  => [ 'sb_view_accounting', 'sb_view_financial_reports' ],
-				'url'   => PageManager::page_url( 'sb_reports_page_id', 'laporan' ),
-			],
-			[
-				'key'   => 'karyawan',
-				'label' => 'Karyawan & Absensi',
-				'icon'  => '👥',
-				'desc'  => 'Data karyawan, absensi, izin & cuti',
-				'caps'  => [ 'sb_view_employees', 'sb_record_attendance' ],
-				'url'   => PageManager::page_url( 'sb_hr_page_id', 'karyawan' ),
-			],
-			[
-				'key'   => 'scan',
-				'label' => 'Scan Absensi',
-				'icon'  => '📱',
-				'desc'  => 'Absen masuk & pulang dari HP',
-				'caps'  => [ 'sb_record_attendance' ],
-				'url'   => PageManager::page_url( 'sb_scan_page_id', 'scan-absensi' ),
-			],
-			[
-				'key'   => 'penggajian',
-				'label' => 'Penggajian',
-				'icon'  => '💰',
-				'desc'  => 'Lembur, kasbon, proses & slip gaji',
-				'caps'  => [ 'sb_view_payroll' ],
-				'url'   => PageManager::page_url( 'sb_payroll_page_id', 'penggajian' ),
-			],
-			[
-				'key'   => 'pengaturan',
-				'label' => 'Pengaturan',
-				'icon'  => '⚙️',
-				'desc'  => 'Nama, alamat, telepon & aturan toko',
-				'caps'  => [ 'sb_manage_settings' ],
-				'url'   => PageManager::page_url( 'sb_settings_page_id', 'pengaturan' ),
-			],
-			[
-				// 0.17.63: Uji Otomatis hanya Owner/Admin
-				// (sb_run_self_test) — halaman depan /uji-otomatis/
-				// (Admin terkunci dari wp-admin).
-				'key'   => 'uji-otomatis',
-				'label' => 'Uji Otomatis',
-				'icon'  => '✅',
-				'desc'  => 'Sekali klik uji alur Marketing, kasir & Ramdan — data uji dibersihkan otomatis',
-				'caps'  => [ 'sb_run_self_test' ],
-				'url'   => SelfTestFrontend::page_url(),
-			],
-			[
-				// 0.17.64: Peta Alur gaya n8n hanya Owner/Admin
-				// (sb_view_flow_map) — halaman depan /peta-alur/.
-				'key'   => 'peta-alur',
-				'label' => 'Peta Alur',
-				'icon'  => '🗺️',
-				'desc'  => 'Gambar aliran data antar akun — klik kotak untuk sorot pipanya',
-				'caps'  => [ 'sb_view_flow_map' ],
-				'url'   => FlowMapFrontend::page_url(),
-			],
-		];
-
-		// 0.17.61: label sederhana per peran.
-		$marketing = current_user_can( 'sb_create_sales' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' );
-		$kasir     = current_user_can( 'sb_process_sale' ) && ! current_user_can( 'sb_manage_settings' ) && ! current_user_can( 'manage_options' ); // kasir kini ikut approve sementara
-		foreach ( $all as &$tile ) {
-			if ( $marketing ) {
-				if ( $tile['key'] === 'pos' ) { $tile['label'] = 'Buat Penjualan'; $tile['desc'] = 'Buat nota/invoice untuk pelanggan — uang diterima kasir'; }
-				if ( $tile['key'] === 'penjualan' ) { $tile['label'] = 'Penjualan Saya'; $tile['desc'] = 'Penjualan yang saya buat saja'; }
-				if ( $tile['key'] === 'pembelian' ) { $tile['label'] = 'PO Saya'; $tile['desc'] = 'PO yang saya buat — disetujui Ramdan'; }
-				if ( $tile['key'] === 'stok' ) { $tile['label'] = 'Lihat Stok'; $tile['desc'] = 'Jumlah stok barang (tanpa harga modal)'; }
-			}
-			if ( $kasir && $tile['key'] === 'scan' ) { $tile['label'] = 'Scan QR Karyawan'; $tile['desc'] = 'Scan QR absensi karyawan (masuk/pulang)'; }
-			if ( $kasir && $tile['key'] === 'pembelian' ) { $tile['label'] = 'Approve PO (Sementara)'; $tile['desc'] = 'Setujui PO Marketing bila Ramdan tidak di tempat'; }
-			if ( $kasir && $tile['key'] === 'penjualan' ) {
-				$tile['label'] = 'Riwayat Transaksi';
-				$tile['desc']  = 'Semua transaksi, cetak nota/invoice & surat jalan';
-			}
-		}
-		unset( $tile );
-
-		$tiles = [];
-		foreach ( $all as $tile ) {
-			foreach ( $tile['caps'] as $cap ) {
-				if ( current_user_can( $cap ) ) {
-					unset( $tile['caps'] );
-					$tiles[] = $tile;
-					break;
-				}
-			}
-		}
-		return $tiles;
+		return RoleExperience::tiles_for_current_user();
 	}
 
 	// ── Ringkasan ────────────────────────────────────────────────────────────
@@ -377,7 +212,7 @@ class DashboardFrontend {
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT COUNT(*) AS cnt, COALESCE(SUM(grand_total), 0) AS total FROM {$wpdb->prefix}sb_sales WHERE sale_date = %s AND status IN ('terbit', 'lunas'){$own}",
-				date( 'Y-m-d' )
+				SbTime::today()
 			),
 			ARRAY_A
 		);
@@ -433,45 +268,82 @@ class DashboardFrontend {
 		}
 
 		SyncEngine::enqueue();
-		$user     = wp_get_current_user();
-		$settings = SettingsRepository::get_all();
-		$tiles    = self::tiles_for_current_user();
+		$user       = wp_get_current_user();
+		$settings   = SettingsRepository::get_all();
+		$experience = RoleExperience::current_experience();
+		$tiles      = $experience['tiles'];
+		$primary    = null;
+		foreach ( $tiles as $tile ) {
+			if ( ! empty( $tile['primary'] ) ) {
+				$primary = $tile;
+				break;
+			}
+		}
+		if ( $primary === null && $tiles !== [] ) {
+			$primary = $tiles[0];
+		}
+		$secondary = array_values( array_filter(
+			$tiles,
+			static fn( array $tile ): bool => $primary === null || $tile['key'] !== $primary['key']
+		) );
+		$role_style = '--sb-role-accent:' . $experience['accent']
+			. ';--sb-role-accent-dark:' . $experience['accent_dark']
+			. ';--sb-role-accent-soft:' . $experience['accent_soft'] . ';';
 
 		ob_start();
 		?>
-		<div class="sb-app sb-container">
+		<div class="sb-app sb-container sb-role-<?php echo esc_attr( $experience['primary_role'] ); ?>" style="<?php echo esc_attr( $role_style ); ?>">
 			<?php echo AppShell::bar( 'dashboard' ); ?>
-			<div class="sb-hero">
-				<p style="margin:0 0 4px;font-size:13px;letter-spacing:1px;text-transform:uppercase;opacity:.85;"><?php echo esc_html( $settings['store_name'] ); ?></p>
-				<h2 style="margin:0 0 6px;font-size:26px;">Halo, <?php echo esc_html( $user->display_name ); ?> 👋</h2>
-				<p style="margin:0;font-size:14px;opacity:.9;"><?php echo esc_html( $settings['store_tagline'] ); ?> — pilih modul untuk mulai bekerja. Operasional harian berjalan dari sini, tanpa perlu masuk wp-admin.</p>
-			</div>
+			<section class="sb-hero sb-role-hero" aria-labelledby="sb-role-title">
+				<div class="sb-role-hero-main">
+					<p class="sb-role-eyebrow"><?php echo esc_html( $settings['store_name'] ); ?></p>
+					<h2 id="sb-role-title"><?php echo esc_html( $experience['title'] ); ?></h2>
+					<p class="sb-role-greeting">Halo, <?php echo esc_html( $user->display_name ); ?>. <?php echo esc_html( $experience['subtitle'] ); ?></p>
+				</div>
+				<div class="sb-role-badge" aria-label="Peran Anda">
+					<span class="sb-role-badge-icon" aria-hidden="true"><?php echo esc_html( $experience['icon'] ); ?></span>
+					<span><?php echo esc_html( implode( ' + ', $experience['role_labels'] ) ); ?></span>
+				</div>
+			</section>
 
 			<div<?php echo SyncEngine::fragment_attrs( 'dashboard' ); ?>><?php echo self::render_summaries( (int) $user->ID ); ?></div>
 			<?php echo MoneyFormat::script(); ?>
-			<?php echo self::render_sales_target_section( isset( $_GET['target_period'] ) ? sanitize_text_field( wp_unslash( $_GET['target_period'] ) ) : null ); ?>
 
-			<div class="sb-tile-grid">
-				<?php foreach ( $tiles as $tile ) : ?>
-					<?php if ( $tile['url'] ) : ?>
-						<a class="sb-tile" href="<?php echo esc_url( $tile['url'] ); ?>">
-							<div style="font-size:30px;margin-bottom:10px;"><?php echo esc_html( $tile['icon'] ); ?></div>
-							<div style="font-size:16px;font-weight:700;margin-bottom:4px;"><?php echo esc_html( $tile['label'] ); ?></div>
-							<div style="font-size:13px;color:#64748b;"><?php echo esc_html( $tile['desc'] ); ?></div>
+			<?php if ( $primary !== null ) : ?>
+				<a class="sb-primary-action" href="<?php echo esc_url( $primary['url'] ); ?>">
+					<span class="sb-primary-action-icon" aria-hidden="true"><?php echo esc_html( $primary['icon'] ); ?></span>
+					<span class="sb-primary-action-text">
+						<span class="sb-primary-action-kicker">Mulai dari sini</span>
+						<strong><?php echo esc_html( $primary['label'] ); ?></strong>
+						<span><?php echo esc_html( $primary['desc'] ); ?></span>
+					</span>
+					<span class="sb-primary-action-arrow" aria-hidden="true">→</span>
+				</a>
+			<?php endif; ?>
+
+			<?php if ( in_array( RoleExperience::OWNER, $experience['roles'], true )
+				|| in_array( RoleExperience::MARKETING, $experience['roles'], true ) ) : ?>
+				<div id="target-marketing">
+					<?php echo self::render_sales_target_section( isset( $_GET['target_period'] ) ? sanitize_text_field( wp_unslash( $_GET['target_period'] ) ) : null ); ?>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( $secondary !== [] ) : ?>
+				<h3 class="sb-role-section-title">Pekerjaan Lainnya</h3>
+				<div class="sb-tile-grid sb-role-tile-grid">
+					<?php foreach ( $secondary as $tile ) : ?>
+						<a class="sb-tile sb-role-tile" href="<?php echo esc_url( $tile['url'] ); ?>">
+							<span class="sb-role-tile-icon" aria-hidden="true"><?php echo esc_html( $tile['icon'] ); ?></span>
+							<span class="sb-role-tile-label"><?php echo esc_html( $tile['label'] ); ?></span>
+							<span class="sb-role-tile-desc"><?php echo esc_html( $tile['desc'] ); ?></span>
 						</a>
-					<?php else : ?>
-						<div class="sb-tile-disabled">
-							<div style="font-size:30px;margin-bottom:10px;opacity:.55;"><?php echo esc_html( $tile['icon'] ); ?></div>
-							<div style="font-size:16px;font-weight:700;margin-bottom:4px;"><?php echo esc_html( $tile['label'] ); ?> <span class="sb-badge">Segera</span></div>
-							<div style="font-size:13px;"><?php echo esc_html( $tile['desc'] ); ?> — halaman front-end-nya menyusul fase berikutnya.</div>
-						</div>
-					<?php endif; ?>
-				<?php endforeach; ?>
-			</div>
+					<?php endforeach; ?>
+				</div>
+			<?php endif; ?>
 
 			<?php if ( ! $tiles ) : ?>
 				<div class="sb-notice sb-notice-error" style="margin-top:20px;">
-					Akun Anda belum memiliki akses ke modul apa pun. Hubungi Super Admin toko.
+					Belum ada pekerjaan yang bisa dibuka untuk akun ini. Plugin role Anda mungkin belum aktif, atau akun belum diberi peran. Hubungi Admin toko.
 				</div>
 			<?php endif; ?>
 		</div>
@@ -496,8 +368,13 @@ class DashboardFrontend {
 	private static function render_summaries( int $user_id ): string {
 		global $wpdb;
 		$cards = '';
+		$roles = RoleExperience::current_experience()['roles'];
+		$show_sales = array_intersect( $roles, [ RoleExperience::OWNER, RoleExperience::ADMIN, RoleExperience::MARKETING, RoleExperience::KASIR ] ) !== [];
+		$show_profit = array_intersect( $roles, [ RoleExperience::OWNER, RoleExperience::KASIR ] ) !== [];
+		$show_stock = array_intersect( $roles, [ RoleExperience::OWNER, RoleExperience::ADMIN, RoleExperience::MARKETING ] ) !== [];
+		$show_shift = in_array( RoleExperience::KASIR, $roles, true );
 
-		if ( current_user_can( 'sb_view_sales' ) || current_user_can( 'sb_access_dashboard' ) ) {
+		if ( $show_sales && ( current_user_can( 'sb_view_sales' ) || current_user_can( 'sb_access_dashboard' ) ) ) {
 			$sum = self::sales_today_summary();
 			$cards .= '<div class="sb-card">'
 				. '<div class="sb-card-label">Penjualan Hari Ini</div>'
@@ -506,7 +383,7 @@ class DashboardFrontend {
 		}
 
 		// 0.17.61: laba hanya kasir + Owner (sb_view_profit).
-		if ( current_user_can( 'sb_view_profit' ) ) {
+		if ( $show_profit && current_user_can( 'sb_view_profit' ) ) {
 			try {
 				// 0.17.63: ReportService butuh PeriodService —
 				// tanpa argumen ketiga kartu laba selalu gagal
@@ -523,7 +400,7 @@ class DashboardFrontend {
 			}
 		}
 
-		if ( current_user_can( 'sb_view_inventory' ) ) {
+		if ( $show_stock && current_user_can( 'sb_view_inventory' ) ) {
 			$low = self::low_stock_products();
 			$names = array_slice( array_map( static fn( $r ) => $r['name'], $low ), 0, 5 );
 			$cards .= '<div class="sb-card">'
@@ -532,7 +409,7 @@ class DashboardFrontend {
 				. '<div class="sb-card-sub">' . ( $names ? esc_html( implode( ', ', $names ) ) : 'Semua stok di atas batas minimum.' ) . '</div></div>';
 		}
 
-		if ( current_user_can( 'sb_manage_shifts' ) ) {
+		if ( $show_shift && current_user_can( 'sb_manage_shifts' ) ) {
 			$shift = self::open_shift_for( $user_id );
 			$cards .= '<div class="sb-card">'
 				. '<div class="sb-card-label">Shift Kasir Saya</div>'

@@ -32,12 +32,12 @@ class BarcodeScanTest {
 		$this->c = $this->employees->create( [ 'name' => 'Karyawan C', 'position' => 'Kenek' ] );
 
 		$this->test_barcode_crud();
-		$this->test_haversine();
 		$this->test_scan_rejections();
 		$this->test_scan_checkin_present();
 		$this->test_scan_late();
 		$this->test_scan_checkout();
 		$this->test_device_binding();
+		$this->test_legacy_coordinates_ignored();
 		$this->test_open_time_setting();
 		$this->test_leave_pending_flow();
 		$this->test_monthly_recap_counts();
@@ -46,7 +46,7 @@ class BarcodeScanTest {
 	}
 
 	public function test_barcode_crud(): void {
-		$this->barcode_id = $this->barcodes->create( 'Toko Utama', 'BC-TOKO-01', -6.2, 106.8, 100 );
+		$this->barcode_id = $this->barcodes->create( 'Toko Utama', 'BC-TOKO-01' );
 		assert( $this->barcode_id > 0, 'ID barcode harus > 0.' );
 
 		$found = $this->barcodes->findByValue( 'BC-TOKO-01' );
@@ -54,44 +54,24 @@ class BarcodeScanTest {
 		assert( $this->barcodes->findByValue( 'BC-TIDAK-ADA' ) === null, 'findByValue barcode yang tidak ada harus null.' );
 
 		try {
-			$this->barcodes->create( 'Titik Lain', 'BC-TOKO-01', -6.2, 106.8, 100 );
+			$this->barcodes->create( 'Titik Lain', 'BC-TOKO-01' );
 			assert( false, 'Nilai barcode duplikat harus ditolak.' );
 		} catch ( \InvalidArgumentException $e ) {
 			assert( true );
 		}
 
-		try {
-			$this->barcodes->create( 'Lintang Salah', 'BC-X1', 91.0, 106.8, 100 );
-			assert( false, 'Lintang di atas 90 harus ditolak.' );
-		} catch ( \InvalidArgumentException $e ) {
-			assert( true );
-		}
-
-		try {
-			$this->barcodes->create( 'Bujur Salah', 'BC-X2', -6.2, 181.0, 100 );
-			assert( false, 'Bujur di atas 180 harus ditolak.' );
-		} catch ( \InvalidArgumentException $e ) {
-			assert( true );
-		}
-
-		try {
-			$this->barcodes->create( 'Radius Nol', 'BC-X3', -6.2, 106.8, 0 );
-			assert( false, 'Radius 0 harus ditolak.' );
-		} catch ( \InvalidArgumentException $e ) {
-			assert( true );
-		}
-
-		$upd = $this->barcodes->create( 'Titik Ubah', 'BC-UPD', -6.2, 106.8, 50 );
+		$upd = $this->barcodes->create( 'Titik Ubah', 'BC-UPD' );
 		try {
 			$this->barcodes->update( $upd, [ 'value' => 'BC-TOKO-01' ] );
 			assert( false, 'Ubah nilai barcode menjadi duplikat harus ditolak.' );
 		} catch ( \InvalidArgumentException $e ) {
 			assert( true );
 		}
-		$this->barcodes->update( $upd, [ 'radius' => 150 ] );
-		assert( (int) $this->barcodes->find( $upd )['radius'] === 150, 'Radius barcode harus berubah menjadi 150.' );
+		$this->barcodes->update( $upd, [ 'name' => 'Barcode Toko Baru' ] );
+		assert( $this->barcodes->find( $upd )['name'] === 'Barcode Toko Baru', 'Nama barcode harus berubah.' );
+		assert( $found['latitude'] === null && $found['longitude'] === null && (int) $found['radius'] === 0, 'Barcode baru tidak boleh menyimpan koordinat/radius aktif.' );
 
-		$del = $this->barcodes->create( 'Titik Hapus', 'BC-HAPUS', -6.2, 106.8, 50 );
+		$del = $this->barcodes->create( 'Titik Hapus', 'BC-HAPUS' );
 		$this->barcodes->delete( $del );
 		assert( $this->barcodes->find( $del ) === null, 'Barcode yang dihapus harus tidak ditemukan.' );
 
@@ -104,47 +84,32 @@ class BarcodeScanTest {
 		echo "  [PASS] test_barcode_crud\n";
 	}
 
-	public function test_haversine(): void {
-		assert( ScanService::haversineMeters( -6.2, 106.8, -6.2, 106.8 ) === 0, 'Jarak titik yang sama harus 0 meter.' );
-
-		$one_km_lat = ScanService::haversineMeters( -6.2, 106.8, -6.199, 106.8 );
-		assert( $one_km_lat >= 110 && $one_km_lat <= 112, "Selisih lintang 0,001 derajat harus sekitar 111 meter. Didapat: {$one_km_lat}" );
-		echo "  [PASS] test_haversine\n";
+	public function test_legacy_coordinates_ignored(): void {
+		// Data lama boleh masih punya koordinat/radius kecil di DB,
+		// tetapi scan tidak boleh membacanya sebagai syarat absensi.
+		global $wpdb;
+		$wpdb->insert( $wpdb->prefix . 'sb_barcodes', [
+			'name' => 'Barcode Lama', 'value' => 'BC-LEGACY',
+			'latitude' => -6.9, 'longitude' => 107.6, 'radius' => 1,
+			'created_at' => '2026-12-01 07:00:00', 'updated_at' => '2026-12-01 07:00:00',
+		] );
+		$result = $this->scan->scanCheckIn( $this->c, 'BC-LEGACY', 'dev-legacy', '2026-12-06 07:30:00' );
+		assert( $result['action'] === 'check_in', 'Barcode lama harus tetap bisa dipakai tanpa koordinat.' );
+		$row = $this->service->getDay( $this->c, '2026-12-06' );
+		assert( $row !== null && $row['latitude'] === null && $row['longitude'] === null, 'Scan baru tidak boleh menulis koordinat.' );
+		echo "  [PASS] test_legacy_coordinates_ignored\n";
 	}
 
 	public function test_scan_rejections(): void {
 		try {
-			$this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', null, null, 'dev-A', '2026-12-03 07:30:00' );
-			assert( false, 'Scan tanpa GPS harus ditolak.' );
-		} catch ( \RuntimeException $e ) {
-			assert( true );
-		}
-
-		try {
-			$this->scan->scanCheckIn( $this->a, 'BC-SALAH', -6.2, 106.8, 'dev-A', '2026-12-03 07:30:00' );
+			$this->scan->scanCheckIn( $this->a, 'BC-SALAH', 'dev-A', '2026-12-03 07:30:00' );
 			assert( false, 'Scan barcode yang tidak dikenal harus ditolak.' );
 		} catch ( \RuntimeException $e ) {
 			assert( true );
 		}
 
-		$this->barcodes->create( 'Titik Tanpa Lokasi', 'BC-NOLOC', null, null, 50 );
 		try {
-			$this->scan->scanCheckIn( $this->a, 'BC-NOLOC', -6.2, 106.8, 'dev-A', '2026-12-03 07:30:00' );
-			assert( false, 'Scan barcode tanpa lat/lng harus ditolak.' );
-		} catch ( \RuntimeException $e ) {
-			assert( true );
-		}
-
-		try {
-			$this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', -6.201, 106.8, 'dev-A', '2026-12-03 07:30:00' );
-			assert( false, 'Scan dari jarak lebih dari radius harus ditolak.' );
-		} catch ( \RuntimeException $e ) {
-			assert( str_contains( $e->getMessage(), '111m' ), "Pesan penolakan jarak harus menyebut 111m. Didapat: {$e->getMessage()}" );
-			assert( str_contains( $e->getMessage(), 'Maks: 100m' ), "Pesan penolakan jarak harus menyebut Maks: 100m. Didapat: {$e->getMessage()}" );
-		}
-
-		try {
-			$this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', -6.2, 106.8, 'dev-A', '2026-12-03 06:59:00' );
+			$this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', 'dev-A', '2026-12-03 06:59:00' );
 			assert( false, 'Scan sebelum jam buka 07:00 harus ditolak.' );
 		} catch ( \RuntimeException $e ) {
 			assert( str_contains( $e->getMessage(), '07:00' ), "Pesan penolakan jam buka harus menyebut 07:00. Didapat: {$e->getMessage()}" );
@@ -154,30 +119,29 @@ class BarcodeScanTest {
 	}
 
 	public function test_scan_checkin_present(): void {
-		$result = $this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', -6.2, 106.8, 'dev-A', '2026-12-02 07:30:00' );
+		$result = $this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', 'dev-A', '2026-12-02 07:30:00' );
 		assert( $result['action'] === 'check_in', "Aksi scan pertama harus check_in. Didapat: {$result['action']}" );
 		assert( $result['status'] === 'present', "Masuk 07:30 harus berstatus present. Didapat: {$result['status']}" );
-		assert( $result['distance_m'] === 0, 'Jarak dari titik yang sama harus 0 meter.' );
+		assert( ! isset( $result['distance_m'] ), 'Hasil scan tidak boleh lagi membawa jarak.' );
 		assert( $result['barcode_id'] === $this->barcode_id, 'barcode_id hasil scan harus cocok.' );
 
 		$row = $this->service->getDay( $this->a, '2026-12-02' );
 		assert( $row !== null && $row['check_in'] === '2026-12-02 07:30:00', 'Jam masuk hasil scan harus tersimpan.' );
 		assert( (int) $row['barcode_id'] === $this->barcode_id, 'barcode_id harus tersimpan di baris absensi.' );
-		assert( (float) $row['latitude'] === -6.2, 'Lintang GPS harus tersimpan di baris absensi.' );
+		assert( $row['latitude'] === null && $row['longitude'] === null, 'Baris absensi baru tidak boleh menyimpan koordinat.' );
 		assert( $row['method'] === 'qr', "Method hasil scan harus 'qr'." );
 		echo "  [PASS] test_scan_checkin_present\n";
 	}
 
 	public function test_scan_late(): void {
-		$result = $this->scan->scanCheckIn( $this->b, 'BC-TOKO-01', -6.2005, 106.8, 'dev-B', '2026-12-02 08:05:00' );
+		$result = $this->scan->scanCheckIn( $this->b, 'BC-TOKO-01', 'dev-B', '2026-12-02 08:05:00' );
 		assert( $result['action'] === 'check_in', 'Aksi scan harus check_in.' );
 		assert( $result['status'] === 'late', "Masuk 08:05 harus berstatus late. Didapat: {$result['status']}" );
-		assert( $result['distance_m'] > 0 && $result['distance_m'] <= 100, "Jarak 0,0005 derajat lintang harus dalam radius 100m. Didapat: {$result['distance_m']}" );
 		echo "  [PASS] test_scan_late\n";
 	}
 
 	public function test_scan_checkout(): void {
-		$result = $this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', -6.2, 106.8, 'dev-A', '2026-12-02 17:00:00' );
+		$result = $this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', 'dev-A', '2026-12-02 17:00:00' );
 		assert( $result['action'] === 'check_out', "Scan kedua di hari yang sama harus check_out. Didapat: {$result['action']}" );
 
 		$row = $this->service->getDay( $this->a, '2026-12-02' );
@@ -185,7 +149,7 @@ class BarcodeScanTest {
 		assert( $row['check_in'] === '2026-12-02 07:30:00', 'Jam masuk harus tetap utuh setelah scan pulang.' );
 
 		try {
-			$this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', -6.2, 106.8, 'dev-A', '2026-12-02 17:30:00' );
+			$this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', 'dev-A', '2026-12-02 17:30:00' );
 			assert( false, 'Scan ketiga di hari yang sama harus ditolak.' );
 		} catch ( \RuntimeException $e ) {
 			assert( true );
@@ -194,18 +158,18 @@ class BarcodeScanTest {
 	}
 
 	public function test_device_binding(): void {
-		$result = $this->scan->scanCheckIn( $this->c, 'BC-TOKO-01', -6.2, 106.8, 'dev-C1', '2026-12-04 07:30:00' );
+		$result = $this->scan->scanCheckIn( $this->c, 'BC-TOKO-01', 'dev-C1', '2026-12-04 07:30:00' );
 		assert( $result['action'] === 'check_in', 'Scan pertama perangkat baru harus mengikat dan berhasil.' );
 		assert( $this->scan->hasDevice( $this->c ), 'Karyawan C harus sudah terikat ke perangkat setelah scan pertama.' );
 
 		try {
-			$this->scan->scanCheckIn( $this->c, 'BC-TOKO-01', -6.2, 106.8, 'dev-C2', '2026-12-04 17:00:00' );
+			$this->scan->scanCheckIn( $this->c, 'BC-TOKO-01', 'dev-C2', '2026-12-04 17:00:00' );
 			assert( false, 'Scan dari perangkat lain harus ditolak.' );
 		} catch ( \RuntimeException $e ) {
 			assert( str_contains( $e->getMessage(), 'Dilarang titip absen' ), "Penolakan titip absen harus menyebut larangan. Didapat: {$e->getMessage()}" );
 		}
 
-		$out = $this->scan->scanCheckIn( $this->c, 'BC-TOKO-01', -6.2, 106.8, 'dev-C1', '2026-12-04 17:00:00' );
+		$out = $this->scan->scanCheckIn( $this->c, 'BC-TOKO-01', 'dev-C1', '2026-12-04 17:00:00' );
 		assert( $out['action'] === 'check_out', 'Scan dari perangkat yang sama harus tetap boleh pulang.' );
 
 		$this->scan->resetDevice( $this->c );
@@ -218,7 +182,7 @@ class BarcodeScanTest {
 		update_option( 'sb_settings', [ 'sb_attendance_open_time' => '06:30', 'sb_attendance_start_time' => '08:00' ] );
 		assert( $this->scan->openTime() === '06:30', 'Jam buka harus mengikuti pengaturan 06:30.' );
 
-		$result = $this->scan->scanCheckIn( $this->b, 'BC-TOKO-01', -6.2, 106.8, 'dev-B', '2026-12-05 06:45:00' );
+		$result = $this->scan->scanCheckIn( $this->b, 'BC-TOKO-01', 'dev-B', '2026-12-05 06:45:00' );
 		assert( $result['action'] === 'check_in' && $result['status'] === 'present', 'Scan 06:45 harus berhasil bila jam buka diubah ke 06:30.' );
 
 		update_option( 'sb_settings', [] );
@@ -270,7 +234,7 @@ class BarcodeScanTest {
 		assert( (int) $b['terlambat'] === 1, "Karyawan B harus terlambat 1 hari. Didapat: {$b['terlambat']}" );
 
 		$c = $by_id[ $this->c ];
-		assert( (int) $c['hadir'] === 1, "Karyawan C harus hadir 1 hari. Didapat: {$c['hadir']}" );
+		assert( (int) $c['hadir'] === 2, "Karyawan C harus hadir 2 hari. Didapat: {$c['hadir']}" );
 		assert( (int) $c['sakit'] === 0, "Karyawan C harus sakit 0 hari (pengajuan ditolak). Didapat: {$c['sakit']}" );
 		echo "  [PASS] test_monthly_recap_counts\n";
 	}

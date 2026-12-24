@@ -1,17 +1,52 @@
 # PROGRESS
 
-Terakhir diperbarui: 2026-12-22
+Terakhir diperbarui: 2026-12-24
 
-0.17.71: **shift terbuka dilanjutkan (resume), /pos/ tidak buntu** (bug staging 22 Des 2026 malam: Owner membuka `/pos/`, tampil form "Buka Shift Kasir Baru" padahal shift-nya masih terbuka, menekan Buka hanya error "Kasir masih memiliki shift terbuka (ID: 6)" tanpa jalan keluar) — endpoint buka shift kini memakai `ShiftService::open_or_resume()`: shift terbuka milik kasir+gudang yang sama dipakai lagi (sukses `resumed=true`, JS reload langsung masuk terminal POS dengan shift itu dan tombol Tutup Shift tersedia), tidak membuat shift baru dan kas awal lama tidak ditimpa; `open()` murni tetap menolak duplikat. Tanpa migrasi/capability baru. Suite 998 tes lulus exit 0.
-0.17.70: **halaman aplikasi no-cache — perbaiki redirect dashboard staging untuk Owner** (temuan 22 Des 2026 malam: akses langsung `/dashboard/` dalam sesi Owner `sb_owner` terlempar ke beranda compro, sedangkan klik internal/reload/`?query` normal dan Administrator lolos; tidak ada kode redirect ke beranda di plugin/tema — akar: LiteSpeed Cache per-peran menyimpan redirect lama dan halaman aplikasi belum ditandai no-cache) — `AppCanvas` kini memasang `template_redirect` prioritas 0: semua halaman aplikasi (dashboard, POS, penjualan, stok, dst., termasuk gerbang login tamu) ditandai `DONOTCACHEPAGE` + `nocache_headers()` + `litespeed_control_set_nocache` + header `X-LiteSpeed-Cache-Control: no-cache`; Beranda compro publik tetap boleh di-cache. Aktivasi plugin memicu `litespeed_purge_all` agar cache basi lama dibersihkan. Tanpa migrasi/capability baru; sesudah pasang update di staging, purge LiteSpeed Cache sekali lalu uji akses langsung `/dashboard/` sebagai Owner. Suite 994 tes lulus exit 0.
+**Status lokal terkini:** **0.17.77** perbaikan re-UAT tombol Terbitkan ganda + gerbang shift POS di atas 0.17.76 perbaikan UAT B1-B5 dan 0.17.75 absensi tanpa koordinat di
+`~/workspace/sagara-split-0.17.69`, di atas scanner QR robust 0.17.74
++ tampilan per role 0.17.73
++ pemecahan plugin 0.17.72 basis monolit staging **0.17.69** (commit
+develop `d4d4360`), suite **1021 tes lulus VM, exit 0**; belum
+di-push, belum dipasang.
+Staging saat ini menjalankan enam plugin split 0.17.76 aktif dan
+monolit 0.17.69 nonaktif; live belum disentuh.
+Nomor 0.17.72 menghindari bentrok monolit 0.17.70/0.17.71 di develop;
+perubahan dua versi itu tidak ikut. Riwayat: split awal basis 0.17.60
+(0.17.61) gagal aktivasi staging 24 Des 2026 dan di-rollback ke monolit
+0.17.69 — notice "Admin membutuhkan Core" persisten padahal Core aktif,
+menu tanpa submenu, shortcode mentah. Akar masalah: plugin role menilai
+keberadaan Core saat file di-include (Admin dimuat sebelum Core) dan
+finalisasi registrasi permukaan tidak ter-hook. Perbaikan: hook
+aktivasi/deaktivasi didaftarkan saat file dimuat, boot ditunda ke
+plugins_loaded prioritas 5, deklarasi komponen prioritas 10, Core
+memfinalisasi registrasi menu/shortcode/handler prioritas 20; fixture
+tes mensimulasikan urutan load role-sebelum-Core dan Core-sebelum-role
+(26 komponen, 12 shortcode, 14 callback admin_menu, dua urutan OK).
+Rekonsiliasi 0.17.61–0.17.69: alur Marketing-Kasir-Ramdan +
+Migration_039/040, target/bonus, kasbon sembunyi, scan QR kasir,
+approve sementara PO/kasbon (plugin Kasir kini memicu permukaan
+Pembelian), Uji Otomatis + Peta Alur + Kosongkan Data Uji (komponen
+Owner/Admin, termasuk fragmen SyncEngine selftest/flowmap), audit
+UI/UX. Keputusan user 24 Des 2026: plugin dipecah Core + Owner + Admin
++ Marketing + Kasir + Karyawan; Gudang/Keuangan masuk Admin/Owner,
+Driver/Kenek jabatan Karyawan. Kepemilikan registrasi permukaan pindah
+ke lima plugin role + registry anti-duplikasi; service/repository/
+database/migration dan class permukaan campuran masih di Core agar
+slug/action/nonce/capability/tabel/option persis lama — pemindahan
+fisik file campuran per role tahap berikutnya. Role Driver/Kenek
+dimigrasikan ke Karyawan saat aktivasi Core; Gudang/Keuangan
+disembunyikan dari pemilih, definisi lama dipertahankan sementara,
+akunnya tidak otomatis naik Admin dan wajib ditinjau per akun sebelum
+role lama dihapus. Enam ZIP dibuat `php tools/build-plugin-packages.php`.
+Verifikasi Laragon user dan pemasangan staging menyusul; live hanya
+sesudah persetujuan user.
+
 0.17.69: **Kosongkan Data Uji khusus staging** (keputusan pengguna 22 Des 2026: staging dikosongkan seperti live agar uji mulai dari nol) — kartu merah di halaman **Uji Otomatis** (`/uji-otomatis/` + submenu wp-admin) hanya untuk **Owner/Admin** (`sb_wipe_test_data` baru) dan hanya tampil di situs staging. Konfirmasi dua langkah: **ketik persis `KOSONGKAN`** untuk mengaktifkan tombol hapus, lalu klik; pratinjau jumlah per kelompok tampil sebelum hapus dan hasil terhapus per kelompok sesudahnya. Menghapus seluruh data operasional sampai 0 dalam satu transaksi (urutan anak-sebelum-induk): produk, karyawan, penjualan/pembelian, jurnal, stok/mutasi/opname, retur, surat jalan, absensi/izin/lembur, penggajian/kasbon/target, pelanggan/supplier/kendaraan, shift, kunci idempotensi; penomoran dokumen direset 0 dan riwayat notifikasi dibersihkan. TIDAK menghapus user WP, tema, halaman, pengaturan toko, capability/role, master akun/kategori/satuan/konversi/gudang/jabatan/komponen gaji, dan audit log — pengosongan dicatat ke audit log (`wipe_test_data`, jumlah per kelompok) di transaksi yang sama (gagal catat = batal). Pengaman server berlapis: capability + situs wajib staging (judul mengandung STAGING atau domain `staging.*`) + kata konfirmasi persis — di live tombol tidak tampil DAN request langsung ditolak server. Tanpa migrasi; capability baru — nonaktifkan-aktifkan sekali sesudah update staging. Belum dipasang di situs mana pun.
 0.17.68: **label pipa Peta Alur tidak lagi tertutup kotak + POS selebar halaman lain** (verifikasi staging 22 Des: node sudah besar lebar sama, tetapi 5 label pipa tertutup kotak — pesanan, nota + surat jalan, PO disetujui, gaji + target, bayar supplier — dan POS layar-penuh tidak sama lebar halaman lain) — akar label tertutup: SVG pipa digambar sebelum node dan node z-index 1 sehingga label berada di bawah kotak; kini label dirender di **lapisan SVG terpisah paling atas (z-index 3)** dengan **latar pill putih solid**, posisi tepat di **tengah celah antar tepi node** (bukan menempel kotak, geser bergantian lama dihapus). POS kini container **1280px margin sama** seperti halaman aplikasi lain (sebelumnya membentang selebar monitor). Tanpa migrasi/capability baru. Redesign total Peta Alur (screenshot pengguna "ini kusut"): pipa **ortogonal siku rapi** horizontal-vertikal gaya n8n (kurva menyilang dihapus), node berurutan kiri→kanan mengikuti alur utama (Konsumen→Marketing→Kasir→Stok/Jurnal; Marketing→Ramdan→Supplier→Stok; Ramdan→Penggajian), Ramdan pindah baris tengah, pipa silang jarak jauh Marketing→Penggajian dibuang (bonus lewat Ramdan→Penggajian), pipa panjang lewat jalur atas/bawah kanvas, label di segmen lurus, jarak antar node lebih lega.
 0.17.67: **Audit UI/UX semua halaman aplikasi** (keluhan pengguna 22 Des: Peta Alur kekecilan dipadatkan ke tengah, "buat aja lebar kaya yg lain", audit UI/UX) — SATU lebar penuh 1280px sama untuk semua halaman (dashboard, POS, penjualan, stok, pembelian, karyawan, penggajian, laporan, pengaturan, scan, uji otomatis, peta alur; inline 1100px di 7 halaman + scan sempit 680px + peta-alur khusus 1400px dihapus), kartu/form sempit 560-760px kini memakai lebar halaman, node Peta Alur lebih besar terbaca (judul 17px, tugas 14.5px, label pipa 13px, kanvas min 640px), font minimum 13px (label 11-12px lama dinaikkan), tombol/input min 44px seragam termasuk POS, tabel gulir horizontal rapi anti-meluber, POS dua kolom menumpuk di HP, margin body tema dihapus di halaman aplikasi. Tanpa migrasi/capability baru.
 0.17.66: **Peta Alur memakai shell aplikasi penuh** — akar logo raksasa/menu tautan polos/konten sempit di staging: slug `peta-alur` + shortcode `sb_flow_map` (dan `uji-otomatis`/`sb_self_test`) belum terdaftar di FrontendAssets sehingga CSS aplikasi + template kanvas tidak termuat di halaman itu; kini terdaftar, header logo kecil + menu rapi sama seperti dashboard, container diagram lebar 1400px margin aman, label pipa disingkat (≤18 karakter) posisi bergantian sepanjang pipa dengan latar halo. Tanpa migrasi/capability baru.
-**Status terkini:** versi **0.17.71** di `develop` (suite **998 tes lulus, exit 0**). 0.17.65: **kerapihan tampilan** (keluhan pengguna 22 Des: berantakan, font tidak seragam, konten kepotong, logo kegedean) — Peta Alur node **grid 4×3 sejajar rapi** (kanvas tetap 1180px yang kepotong di container dihapus), pipa digambar JS dari posisi node nyata + label digeser bergantian anti-tumpuk, jarak konsisten, HP tumpuk vertikal; **font seragam** satu keluarga sistem di semua halaman aplikasi (judul 22/16, isi 15, tabel/tombol/label 14, kecil 13) menang atas gaya inline lama; **margin penuh** container max 1200px padding clamp 16–36px, tanpa overflow horizontal; **logo diperkecil** header 44→34px (HP 30px), kartu login maks 44px, dashboard/pengaturan maks 40px. Tanpa migrasi/capability baru.
-Staging terpasang 0.17.60, live 0.17.56; 0.17.61/0.17.62/0.17.63/0.17.64 belum dipasang —
-staging dulu (+ nonaktifkan-aktifkan sekali: Migration_039/040 + capability baru),
-live sesudah persetujuan user. 0.17.57: impor CSV produk
+**Status terkini:** versi **0.17.69** di `develop` (suite **993 tes lulus, exit 0**). 0.17.65: **kerapihan tampilan** (keluhan pengguna 22 Des: berantakan, font tidak seragam, konten kepotong, logo kegedean) — Peta Alur node **grid 4×3 sejajar rapi** (kanvas tetap 1180px yang kepotong di container dihapus), pipa digambar JS dari posisi node nyata + label digeser bergantian anti-tumpuk, jarak konsisten, HP tumpuk vertikal; **font seragam** satu keluarga sistem di semua halaman aplikasi (judul 22/16, isi 15, tabel/tombol/label 14, kecil 13) menang atas gaya inline lama; **margin penuh** container max 1200px padding clamp 16–36px, tanpa overflow horizontal; **logo diperkecil** header 44→34px (HP 30px), kartu login maks 44px, dashboard/pengaturan maks 40px. Tanpa migrasi/capability baru.
+Staging terpasang enam plugin split 0.17.76 aktif, monolit 0.17.69 nonaktif (re-UAT 24 Des 2026); paket lokal 0.17.77 dipasang staging dulu, live sesudah persetujuan user. 0.17.57: impor CSV produk
 mendukung kolom thickness_mm opsional (normalisasi '1,5 mm' → 1.5, kosong NULL,
 non-angka/negatif error per baris) untuk persiapan impor stok aktual. 0.17.56: warna ketebalan 1,5 mm =
 oranye #F97316 (keputusan pengguna 21 Des 2026: 0,8 kuning, 1 merah, 1,2 biru,
@@ -304,6 +339,133 @@ Operasional harian berjalan di halaman front-end; wp-admin hanya untuk Administr
 | Draft PO bersamaan deadlock — **DIPERBAIKI 14 Des 2026 (0.17.22)** | Dua user menyimpan draft PO pada detik yang sama (kunci idempotensi berbeda): hanya 1 yang berhasil, sisanya kena "Gagal mencatat kunci idempotensi" dan harus mengulang; data tidak rusak (tidak ada PO dobel/jurnal/stok salah). Temuan uji multi-user 13 Des 2026 (4 user, 108 request/46 detik, 104 berhasil, integritas sempurna) | Akar masalah terbukti gap/next-key lock dari `SELECT ... FOR UPDATE` pendahuluan di `IdempotencyRegistry::claim`; klaim kini upsert atomik bersentinel `result_id` (NULL klaim baru, 0 belum selesai ditolak, > 0 replay). Bukti MariaDB 4 proses: pola lama 20/20 hanya 1/4 sukses, pola baru 20/20 4/4 sukses kunci berbeda maupun sama; 6 tes regresi baru, suite VM 825 lulus exit 0. Berlaku juga untuk penerimaan barang, transfer stok, penyesuaian stok, dan biaya operasional. Sisa verifikasi: tes Laragon 825 + cek manual draft PO bersamaan oleh user. Risiko ini ditutup |
 
 ## 6. Changelog
+
+### 0.17.77-perbaikan-re-uat-terbitkan-shift-pos (2026-12-24, lokal)
+
+Re-UAT staging 0.17.76: penjualan dummy terbit+lunas tunai, stok
+berkurang, jurnal seimbang; dua bug UI diperbaiki. (1) Baris draf
+wp-admin Penjualan menampilkan tombol Terbitkan ganda — akar: atribut
+hidden tombol langkah pertama dikalahkan display .button/.sb-btn
+sehingga tombol dua langkah dan fallback submit langsung sama-sama
+terlihat; kini display:none inline awal dan JS menukar style.display
+(wp-admin + detail frontend), konfirmasi dua langkah dan fallback
+tanpa JS tetap satu tombol. (2) /pos/ tetap gerbang buka shift padahal
+user login punya shift terbuka bersamaan shift user lain — gerbang
+kini resolver ShiftService::getOpenShiftForUser (shift terbuka milik
+user login sendiri di gudang mana pun, paling baru; shift user lain
+diabaikan, shift tertutup tidak membuka) untuk
+Administrator/Owner/Admin/Kasir yang berhak POS, dan halaman POS
+no-cache (DONOTCACHEPAGE + nocache_headers) agar tampilan gerbang
+lama tidak disajikan dari cache sesudah shift dibuka. Tes regresi
+matriks shift sendiri/user lain/tidak ada/tertutup + tombol tunggal;
+suite 1021 lulus VM exit 0. Belum di-push/dipasang; re-UAT staging
+menyusul.
+
+### 0.17.76-perbaikan-uat-b1-b5 (2026-12-24, lokal)
+
+UAT menyeluruh staging 0.17.75 lulus plugin/homepage/self-test 13/13,
+absensi tanpa GPS, dan jurnal keuangan seimbang; lima temuan diperbaiki.
+B1: form POS wp-admin tidak lagi hardcode unit_id=1 dan harga kosong —
+unit/harga awal diambil dari produk terpilih dan disinkronkan saat produk
+diganti, sehingga produk baru satuan dasar langsung bisa dibuat draft
+tanpa baris konversi; form Master Barang menautkan Konversi Satuan untuk
+satuan jual lain. B2: tile Kendaraan/Stock Opname/Peta Alur tampil di
+dashboard Owner/Admin dan submenu wp-admin sb-vehicles/sb-stock-opname/
+sb-flow-map terdaftar sebagai jalan pintas frontend dengan capability
+halaman yang sama; submenu Target Marketing hanya sb_owner, payroll
+tetap hanya Owner dan tidak dibuka untuk Administrator. B3: audit log
+tetap disimpan UTC kanonis tetapi ditampilkan Asia/Jakarta (WIB),
+termasuk data lama. B4: ringkasan absensi harian berbasis karyawan
+aktif (kasus UAT: Hadir 1, Belum Absen 9, Total 10). B5: pratinjau
+Kosongkan Data Uji merinci total baris per tabel agar tidak terbaca
+sebagai jumlah karyawan/penjualan, dan Penjualan Hari Ini memakai
+tanggal Asia/Jakarta. Login role UAT tetap terblokir transfer kata sandi
+akun sementara; autentikasi tidak diubah. Tes regresi B1-B5 ditambah;
+suite 1019 lulus VM exit 0. Belum di-push/dipasang; re-UAT staging
+menyusul.
+
+### 0.17.75-absensi-tanpa-koordinat (2026-12-24, lokal)
+
+Keputusan user: basis absensi adalah scan oleh admin, jadi koordinat
+tidak dipakai lagi. Alur utama admin/kasir men-scan QR karyawan
+`SBQR-...`; scan mandiri tetap ada dengan karyawan login men-scan
+barcode toko untuk dirinya sendiri. GPS, lintang/bujur, jarak, dan
+radius dihapus dari validasi `ScanService`, handler, halaman scan
+frontend/wp-admin, form dan daftar barcode, serta pengaturan GPS
+admin (nilai lama `sb_attendance_admin_gps_check` dibuang saat
+pengaturan disimpan). Form barcode cukup nama + nilai. Jam buka
+07:00, batas terlambat 08:00, jeda pulang 5 menit, device binding
+scan mandiri, format SBQR/barcode, action, dan nonce tidak berubah.
+Kolom lokasi lama di `sb_barcodes`/`sb_attendances` dipertahankan demi
+kompatibilitas data lama: barcode lama berkoordinat tetap bisa dipakai,
+barcode baru menyimpan lat/lng null + radius legacy 0, dan scan baru
+tidak menulis koordinat. Tes diperbarui/ditambah untuk scan mandiri
+tanpa koordinat, barcode lama beradius kecil tetap lolos, scan QR
+admin tanpa koordinat, pengaturan GPS lama tidak berpengaruh, dan
+form tanpa field koordinat/radius. Suite 1010 lulus VM exit 0.
+Belum di-push/dipasang; verifikasi staging menyusul.
+
+### 0.17.74-scanner-qr-absensi-robust (2026-12-24, lokal)
+
+Screenshot staging Brave: kamera aktif menampilkan QR karyawan dari
+layar HP tetapi miring/blur/silau dan field SBQR tetap kosong. Akar
+masalah: BarcodeDetector dan jsQR dipilih eksklusif — bila detector
+native ada tetapi tidak menemukan kode, jsQR tidak pernah dicoba;
+jsQR lama hanya frame penuh resolusi kamera tanpa crop/rotasi/inversi.
+Perbaikan scanner bersama QR karyawan + barcode titik absensi mandiri:
+BarcodeDetector dicoba lalu jsQR fallback nyata; jsQR bergantian frame
+penuh downscale maks 960px, crop tengah 72%/52%, rotasi 90/270 derajat,
+`inversionAttempts:'attemptBoth'`, dua varian per siklus throttle
+110ms. Kamera ideal 1280x720 facing environment + fokus kontinu bila
+track mendukung. Status aria-live jelas: membuka/kamera aktif mencari
+QR/QR atau barcode terbaca/kamera ditolak/library gagal dimuat dengan
+instruksi manual. Format SBQR, action, nonce, dan aturan absensi tidak
+berubah. Tes kontrak ScanCameraRobustTest; suite 1010 lulus VM exit 0.
+Belum di-push/dipasang; verifikasi kamera staging menyusul.
+
+### 0.17.73-tampilan-sederhana-per-role (2026-12-24, lokal)
+
+Permintaan user: tampilan tiap role berbeda dan tidak ribet. Resolver
+tunggal `RoleExperience` memilih dashboard, tile, navigasi AppShell,
+submenu wp-admin, landing login, judul/sapaan, ikon, dan warna aksen
+berdasarkan role + capability + plugin role aktif; multi-role digabung
+tanpa duplikat (Owner → Admin → Kasir → Marketing → Karyawan).
+Owner: Persetujuan PO/Kasbon, Laporan Toko, Target Marketing,
+Penggajian, Pengaturan Toko, Audit Log. Admin: Karyawan, Absensi &
+Izin, Stok & Gudang, Hitung Stok, Pembelian & Penerimaan, Bayar
+Supplier, Kas & Jurnal, Penjualan. Marketing: Buat PO besar, PO Saya,
+Buat Penjualan, Penjualan Saya, Lihat Stok, Pelanggan, Target Saya,
+Absensi Saya. Kasir: POS besar, Terima Uang, Riwayat Transaksi, Laba,
+Shift, Persetujuan Sementara, Scan QR, Absensi Saya. Karyawan:
+Absensi Saya besar, Riwayat & Izin/Sakit, Profil Saya; Kasbon &
+Lembur/Tugas Pengiriman hanya bila capability/halaman lama memang
+memberi akses (Karyawan/Driver/Kenek biasa tidak melihatnya). Tile
+operasional lama Owner/Admin tetap di navigasi sekunder. Landing:
+Kasir murni ke POS, role lain ke dashboard role-nya, administrator WP
+tanpa sb_owner tetap tujuan bawaan; aktivasi/dashboard tidak lagi
+mengubah Beranda/company profile. Submenu wp-admin tidak relevan
+disembunyikan per role tanpa menghapus halaman/capability; plugin role
+nonaktif menyembunyikan tile/menu-nya. Tanpa perubahan aturan bisnis,
+capability inti, tabel, slug, URL, action, atau nonce. Tes matriks
+baru RoleExperienceTest 7; suite 1007 lulus VM exit 0; fixture urutan
+load dua arah OK. Belum di-push/dipasang; verifikasi Laragon + visual
+staging per role menyusul.
+
+### 0.17.72-pemecahan-plugin-basis-0.17.69 (2026-12-24, lokal)
+
+Pemecahan plugin Core + Owner + Admin + Marketing + Kasir + Karyawan
+direkonsiliasi dari basis 0.17.60 ke monolit staging 0.17.69
+(`d4d4360`): perubahan 0.17.61–0.17.69 diterapkan utuh (alur
+Marketing-Kasir-Ramdan, Migration_039/040, target/bonus, Uji Otomatis,
+Peta Alur, Kosongkan Data Uji, audit UI/UX) tanpa kehilangan perbaikan
+split load-order/registrasi permukaan. Komponen baru katalog:
+`self_test_admin`, `self_test_frontend`, `flow_map_frontend`
+(Owner/Admin); plugin Kasir menambah `purchasing_frontend` +
+`purchasing_admin` untuk approve PO sementara; fragmen SyncEngine
+selftest/flowmap dipetakan ke komponennya agar tidak bocor saat plugin
+role nonaktif. Versi paket 0.17.72 (0.17.70/0.17.71 sudah dipakai
+monolit develop dan tidak ikut). Suite 1000 lulus VM exit 0; fixture
+urutan load dua arah OK. Belum di-push/dipasang.
 
 ### 0.17.64-peta-alur (2026-12-22)
 

@@ -171,6 +171,95 @@ class StagingDataWipe {
 	}
 
 	/**
+	 * Label awam per tabel untuk rincian pratinjau.
+	 *
+	 * @return array<string,string>
+	 */
+	public static function table_labels(): array {
+		return [
+			'sale_return_items'       => 'baris retur penjualan',
+			'sale_returns'            => 'retur penjualan',
+			'delivery_note_items'     => 'baris surat jalan',
+			'delivery_notes'          => 'surat jalan',
+			'payments'                => 'pembayaran penjualan',
+			'sale_items'              => 'baris penjualan',
+			'sales'                   => 'dokumen penjualan',
+			'cashier_shifts'          => 'shift kasir',
+			'supplier_payments'       => 'pembayaran supplier',
+			'goods_receipt_items'     => 'baris penerimaan barang',
+			'goods_receipts'          => 'penerimaan barang',
+			'purchase_items'          => 'baris pembelian',
+			'purchase_orders'         => 'purchase order',
+			'payroll_item_advances'   => 'potongan kasbon di gaji',
+			'payroll_item_components' => 'komponen gaji per karyawan',
+			'payroll_items'           => 'slip gaji',
+			'payroll_periods'         => 'periode gaji',
+			'cash_advances'           => 'kasbon karyawan',
+			'sales_targets'           => 'target penjualan',
+			'attendances'             => 'baris absensi',
+			'leaves'                  => 'pengajuan izin/cuti',
+			'overtime_requests'       => 'pengajuan lembur',
+			'employee_devices'        => 'perangkat karyawan',
+			'employee_documents'      => 'dokumen karyawan',
+			'employee_history'        => 'riwayat karyawan',
+			'barcodes'                => 'barcode titik absensi',
+			'employees'               => 'karyawan',
+			'journal_lines'           => 'baris jurnal',
+			'journals'                => 'jurnal',
+			'period_closes'           => 'tutup periode',
+			'stock_opname_items'      => 'baris stock opname',
+			'stock_opnames'           => 'stock opname',
+			'stock_moves'             => 'mutasi stok',
+			'stock_balances'          => 'saldo stok',
+			'products'                => 'produk',
+			'customers'               => 'pelanggan',
+			'suppliers'               => 'supplier',
+			'vehicles'                => 'kendaraan',
+			'idempotency_keys'        => 'kunci anti-dobel kiriman',
+		];
+	}
+
+	/**
+	 * Pratinjau per kelompok BESERTA rinciannya (B5 UAT 24 Des
+	 * 2026). Angka kelompok adalah TOTAL BARIS semua tabel
+	 * terkait yang akan dihapus — bukan jumlah dokumen di daftar
+	 * tampilannya. Tanpa rincian, "Karyawan & absensi: 32"
+	 * terbaca seolah 32 karyawan padahal karyawan aktif 10
+	 * (sisanya baris absensi/riwayat/dll), dan "Penjualan: 2"
+	 * terbaca 2 penjualan padahal daftar penjualan kosong
+	 * (2 baris itu shift kasir). Rincian menyebut tiap tabel
+	 * yang tidak kosong; karyawan dirinci aktifnya dan dokumen
+	 * penjualan selalu disebut walau 0 agar cocok dengan daftar.
+	 *
+	 * @return array<string,array{total:int,detail:string}>
+	 */
+	public function counts_detail(): array {
+		$labels = self::table_labels();
+		$detail = [];
+		foreach ( self::groups() as $label => $tables ) {
+			$total = 0;
+			$parts = [];
+			foreach ( $tables as $table ) {
+				$count  = $this->count_table( $table );
+				$total += $count;
+				if ( $table === 'employees' ) {
+					$active  = $this->count_table_where( $table, 'is_active = 1' );
+					$parts[] = $count . ' karyawan (' . $active . ' aktif)';
+				} elseif ( $table === 'sales' ) {
+					$parts[] = $count . ' dokumen penjualan';
+				} elseif ( $count > 0 ) {
+					$parts[] = $count . ' ' . ( $labels[ $table ] ?? $table );
+				}
+			}
+			$detail[ $label ] = [
+				'total'  => $total,
+				'detail' => $parts ? implode( ' + ', $parts ) : 'kosong',
+			];
+		}
+		return $detail;
+	}
+
+	/**
 	 * Kosongkan seluruh data operasional. Melempar RuntimeException
 	 * bila bukan staging atau kata konfirmasi tidak persis
 	 * "KOSONGKAN" — kedua penolakan terjadi SEBELUM ada data terhapus.
@@ -281,6 +370,14 @@ class StagingDataWipe {
 			return 0;
 		}
 		return (int) $this->wpdb->get_var( "SELECT COUNT(*) FROM `{$this->table_name( $table )}`" );
+	}
+
+	/** COUNT(*) dengan syarat tetap dari kode sendiri (bukan input). */
+	private function count_table_where( string $table, string $where ): int {
+		if ( ! $this->table_exists( $table ) ) {
+			return 0;
+		}
+		return (int) $this->wpdb->get_var( "SELECT COUNT(*) FROM `{$this->table_name( $table )}` WHERE {$where}" );
 	}
 
 	private function delete_table( string $table ): int {

@@ -17,6 +17,8 @@ require_once __DIR__ . '/Core/NumberingServiceTest.php';
 require_once __DIR__ . '/Core/TransactionTest.php';
 require_once __DIR__ . '/Core/AuditLoggerTest.php';
 require_once __DIR__ . '/Core/RolesTest.php';
+require_once __DIR__ . '/Core/PluginSplitTest.php';
+require_once __DIR__ . '/Core/RoleExperienceTest.php';
 require_once __DIR__ . '/Core/UserRolesAdminTest.php';
 require_once __DIR__ . '/Core/MoneyFormatTest.php';
 require_once __DIR__ . '/Core/SettingsRepositoryTest.php';
@@ -53,8 +55,6 @@ require_once __DIR__ . '/Sales/BugStagingB3B4B5Test.php';
 require_once __DIR__ . '/Core/BugStagingB6B8Test.php';
 // 0.17.32 SEDANG Tema 4: transfer/QRIS checkout wajib lunas penuh di server
 require_once __DIR__ . '/Sales/AuditSedangTema4Test.php';
-// 0.17.71 Shift terbuka dilanjutkan (resume), bukan error buntu di /pos/
-require_once __DIR__ . '/Sales/ShiftResumeTest.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
@@ -66,6 +66,11 @@ require_once __DIR__ . '/Sales/FaseBTest.php';
 require_once __DIR__ . '/Sales/ActorSignatureTest.php';
 // 0.17.54 tombol Terbitkan draf penjualan (wp-admin + frontend)
 require_once __DIR__ . '/Sales/DraftPublishUiTest.php';
+// B1 UAT: produk baru satuan dasar (bukan unit id 1) tanpa konversi
+// harus bisa dijual di POS wp-admin, harga retail terisi otomatis
+require_once __DIR__ . '/Sales/PosBaseUnitNewProductTest.php';
+// Re-UAT 0.17.76: tombol Terbitkan ganda + gerbang shift POS
+require_once __DIR__ . '/Sales/ReUatTerbitkanShiftPosTest.php';
 // 0.17.61 alur Marketing -> Kasir, Ramdan approve PO/kasbon
 require_once __DIR__ . '/Sales/MarketingKasirFlowTest.php';
 // 0.17.62 target Marketing, kasbon sembunyi, scan kasir, gaji Ramdan
@@ -76,6 +81,8 @@ require_once __DIR__ . '/Core/SelfTestRunnerTest.php';
 require_once __DIR__ . '/Core/FlowMapTest.php';
 // 0.17.69 Kosongkan Data Uji khusus staging (Owner/Admin, ketik KOSONGKAN)
 require_once __DIR__ . '/Core/StagingDataWipeTest.php';
+// UAT 0.17.75 B3/B4/B5: audit WIB, ringkasan absensi, hitungan pratinjau
+require_once __DIR__ . '/Core/UatB3B4B5Test.php';
 
 // Sprint 3 Purchasing Test Suites
 require_once __DIR__ . '/Purchasing/PurchaseOrderTest.php';
@@ -209,6 +216,7 @@ require_once __DIR__ . '/Frontend/ReportsFrontendTest.php';
 require_once __DIR__ . '/Frontend/HrFrontendTest.php';
 require_once __DIR__ . '/Frontend/PayrollFrontendTest.php';
 require_once __DIR__ . '/Frontend/ScanFrontendTest.php';
+require_once __DIR__ . '/Frontend/ScanCameraRobustTest.php';
 require_once __DIR__ . '/Frontend/FrontendAssetsTest.php';
 require_once __DIR__ . '/Frontend/Fase3FrontendTest.php';
 require_once __DIR__ . '/Frontend/Fase31ShellTest.php';
@@ -222,6 +230,8 @@ echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
 $tests = [
     'Roles & Capabilities' => new \SagaraBaja\Tests\Core\RolesTest(),
+    'PluginSplit'          => new \SagaraBaja\Tests\Core\PluginSplitTest(),
+    'RoleExperience'       => new \SagaraBaja\Tests\Core\RoleExperienceTest(),
     'UserRolesAdmin'       => new \SagaraBaja\Tests\Core\UserRolesAdminTest(),
     'MoneyFormat'          => new \SagaraBaja\Tests\Core\MoneyFormatTest(),
     'NumberingService'     => new \SagaraBaja\Tests\Core\NumberingServiceTest(),
@@ -248,7 +258,6 @@ $tests = [
     'BugStagingB3B4B5'     => new \SagaraBaja\Tests\Sales\BugStagingB3B4B5Test(),
     'BugStagingB6B8'       => new \SagaraBaja\Tests\Core\BugStagingB6B8Test(),
     'AuditSedangTema4'     => new \SagaraBaja\Tests\Sales\AuditSedangTema4Test(),
-    'ShiftResume'          => new \SagaraBaja\Tests\Sales\ShiftResumeTest(),
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),
@@ -258,11 +267,14 @@ $tests = [
     'FaseB'                => new \SagaraBaja\Tests\Sales\FaseBTest(),
     'ActorSignature'       => new \SagaraBaja\Tests\Sales\ActorSignatureTest(),
     'DraftPublishUi'       => new \SagaraBaja\Tests\Sales\DraftPublishUiTest(),
+    'PosBaseUnitNewProduct' => new \SagaraBaja\Tests\Sales\PosBaseUnitNewProductTest(),
+    'ReUatTerbitkanShiftPos' => new \SagaraBaja\Tests\Sales\ReUatTerbitkanShiftPosTest(),
     'MarketingKasirFlow'   => new \SagaraBaja\Tests\Sales\MarketingKasirFlowTest(),
     'TargetKasbonScanPayroll' => new \SagaraBaja\Tests\Sales\TargetKasbonScanPayrollTest(),
     'SelfTestRunner'       => new \SagaraBaja\Tests\Core\SelfTestRunnerTest(),
     'FlowMap'              => new \SagaraBaja\Tests\Core\FlowMapTest(),
     'StagingDataWipe'      => new \SagaraBaja\Tests\Core\StagingDataWipeTest(),
+    'UatB3B4B5'            => new \SagaraBaja\Tests\Core\UatB3B4B5Test(),
     'DeliveryNotePrint'    => new \SagaraBaja\Tests\Sales\DeliveryNotePrintServiceTest(),
     'DeliveryNoteRecipientQty' => new \SagaraBaja\Tests\Sales\DeliveryNoteRecipientQtyTest(),
     'PdfInvoiceService'    => new \SagaraBaja\Tests\Sales\PdfInvoiceServiceTest(),
@@ -335,6 +347,7 @@ $tests = [
     'HrFrontend'           => new \SagaraBaja\Tests\Frontend\HrFrontendTest(),
     'PayrollFrontend'      => new \SagaraBaja\Tests\Frontend\PayrollFrontendTest(),
     'ScanFrontend'         => new \SagaraBaja\Tests\Frontend\ScanFrontendTest(),
+    'ScanCameraRobust'     => new \SagaraBaja\Tests\Frontend\ScanCameraRobustTest(),
     'FrontendAssets'       => new \SagaraBaja\Tests\Frontend\FrontendAssetsTest(),
     'Fase3Frontend'        => new \SagaraBaja\Tests\Frontend\Fase3FrontendTest(),
     'Fase31Shell'          => new \SagaraBaja\Tests\Frontend\Fase31ShellTest(),

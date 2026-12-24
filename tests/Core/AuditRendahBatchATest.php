@@ -135,10 +135,9 @@ class AuditRendahBatchATest {
 			$referenced = str_contains( $corpus, "'{$value}'" )
 				|| str_contains( $corpus, 'Capabilities::' . $name );
 			if ( $name === 'VIEW_OWN_DATA' ) {
-				// DICADANGKAN terdokumentasi (0.17.6 F7): belum
-				// diwujudkan, bukan filter absensi. Bila kelak
-				// disambungkan, perbarui tes + PROGRESS ini.
-				assert( ! $referenced, 'sb_view_own_data kini dirujuk — perbarui catatan cadangan di PROGRESS + tes ini.' );
+				// 0.17.73: dipakai hanya memilih tile Profil Saya
+				// di dashboard Karyawan, bukan filter absensi.
+				assert( $referenced, 'sb_view_own_data harus dirujuk resolver tampilan Karyawan.' );
 				continue;
 			}
 			assert( $referenced, "Capability {$value} ({$name}) tidak dirujuk di mana pun di kode produksi — cap mati." );

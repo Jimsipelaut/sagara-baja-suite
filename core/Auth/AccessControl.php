@@ -2,6 +2,7 @@
 namespace SagaraBaja\Core\Auth;
 
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\RoleExperience;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -166,7 +167,14 @@ class AccessControl {
 	 * @param string[] $user_roles
 	 */
 	public static function redirect_after_login( array $user_roles, string $default ): string {
-		return self::user_is_locked( $user_roles ) ? self::dashboard_url() : $default;
+		$caps = [];
+		$definitions = Roles::get_role_definitions();
+		foreach ( $user_roles as $role ) {
+			foreach ( array_keys( array_filter( $definitions[ $role ]['caps'] ?? [] ) ) as $cap ) {
+				$caps[] = $cap;
+			}
+		}
+		return RoleExperience::landing_url_for( $user_roles, array_values( array_unique( $caps ) ), null, $default );
 	}
 
 	/**
@@ -211,7 +219,7 @@ class AccessControl {
 		];
 
 		if ( self::should_block_access( self::current_user_roles(), $context ) ) {
-			wp_safe_redirect( self::dashboard_url() );
+			wp_safe_redirect( self::redirect_after_login( self::current_user_roles(), home_url( '/' ) ) );
 			exit;
 		}
 	}
@@ -225,6 +233,13 @@ class AccessControl {
 	 */
 	public static function filter_login_redirect( string $redirect_to, string $request, $user = null ): string {
 		$roles = ( is_object( $user ) && isset( $user->roles ) && is_array( $user->roles ) ) ? $user->roles : [];
-		return self::redirect_after_login( $roles, $redirect_to );
+		$caps  = [];
+		if ( is_object( $user ) && isset( $user->allcaps ) && is_array( $user->allcaps ) ) {
+			$caps = array_keys( array_filter( $user->allcaps ) );
+		}
+		if ( $caps === [] ) {
+			return self::redirect_after_login( $roles, $redirect_to );
+		}
+		return RoleExperience::landing_url_for( $roles, $caps, null, $redirect_to );
 	}
 }

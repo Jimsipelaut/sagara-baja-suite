@@ -5,6 +5,7 @@ use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Frontend\FlowMapFrontend;
 use SagaraBaja\Core\Frontend\SyncEngine;
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 
 /**
@@ -42,11 +43,11 @@ class FlowMapTest {
 			assert( empty( $defs[ $role ]['caps'][ Capabilities::VIEW_FLOW_MAP ] ), "{$role} tidak boleh membuka Peta Alur." );
 		}
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_ADMIN ), 5 );
-		$keys = array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
-		assert( in_array( 'peta-alur', $keys, true ), 'Tile Peta Alur tampil untuk Admin.' );
+		$keys = array_column( AppShell::nav_items(), 'key' );
+		assert( in_array( 'peta-alur', $keys, true ), 'Nav Peta Alur tampil untuk Admin.' );
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_MARKETING ), 2 );
 		$keys = array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
-		assert( ! in_array( 'peta-alur', $keys, true ), 'Tile Peta Alur tidak tampil untuk Marketing.' );
+		assert( ! in_array( 'peta-alur', $keys, true ), 'Nav Peta Alur tidak tampil untuk Marketing.' );
 		assert( SyncEngine::fragment_caps( 'flowmap' ) === [ 'sb_view_flow_map' ], 'Fragmen flowmap digerbang sb_view_flow_map.' );
 		echo "  [PASS] test_flow_map_gate_owner_admin_only\n";
 	}

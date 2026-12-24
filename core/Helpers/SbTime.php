@@ -42,4 +42,25 @@ class SbTime {
 	public static function format( string $format ): string {
 		return ( new \DateTimeImmutable( 'now', self::timezone() ) )->format( $format );
 	}
+
+	/**
+	 * Konversi cap waktu UTC tersimpan ('Y-m-d H:i:s', mis.
+	 * audit_logs.created_at dari current_time('mysql', true)) ke
+	 * zona toko untuk DITAMPILKAN (B3 UAT 24 Des 2026: kolom
+	 * berlabel WIB tetapi isinya jam UTC mentah, mundur 7 jam).
+	 * Penyimpanan tetap UTC dan urutan tetap per id, jadi data
+	 * lama ikut benar tanpa migrasi. Nilai kosong/tidak valid
+	 * dikembalikan apa adanya.
+	 */
+	public static function fromUtc( ?string $utc ): string {
+		$value = trim( (string) $utc );
+		if ( $value === '' ) {
+			return '';
+		}
+		$parsed = \DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', $value, new \DateTimeZone( 'UTC' ) );
+		if ( $parsed === false ) {
+			return $value;
+		}
+		return $parsed->setTimezone( self::timezone() )->format( 'Y-m-d H:i:s' );
+	}
 }

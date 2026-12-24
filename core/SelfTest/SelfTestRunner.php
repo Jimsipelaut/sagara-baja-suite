@@ -447,7 +447,7 @@ class SelfTestRunner {
 				$scan = new ScanService( $this->wpdb );
 				$open = $scan->openTime();
 				$when = date( 'Y-m-d H:i:s', strtotime( date( 'Y-m-d' ) . ' ' . $open . ' +30 minutes' ) );
-				$result = $scan->adminScanQr( $ctx->qr_code, null, null, $when );
+				$result = $scan->adminScanQr( $ctx->qr_code, $when );
 				$this->assert( ( $result['action'] ?? '' ) === 'check_in', 'Scan QR karyawan uji tidak tercatat sebagai absen masuk.' );
 				$this->assert( (int) ( $result['employee']['id'] ?? 0 ) === (int) $ctx->employee_id, 'Scan QR mengenali karyawan yang salah.' );
 				return 'QR karyawan uji dikenali, absen masuk tercatat pukul ' . substr( $when, 11, 5 ) . ' (jam buka mesin ' . $open . ').';
@@ -570,10 +570,13 @@ class SelfTestRunner {
 			return $caps;
 		};
 		add_filter( 'user_has_cap', $filter, 999, 4 );
+		$role_filter = static fn() => [ $role ];
+		add_filter( 'sb_current_experience_roles', $role_filter, 999 );
 		try {
 			return $fn();
 		} finally {
 			remove_filter( 'user_has_cap', $filter, 999 );
+			remove_filter( 'sb_current_experience_roles', $role_filter, 999 );
 		}
 	}
 

@@ -45,10 +45,6 @@ class SettingsRepository {
             'vat_rate_pct'    => 11,
             'sb_attendance_open_time'  => '07:00',
             'sb_attendance_start_time' => '08:00',
-            // 0.17.53: cek GPS/radius pada scan QR oleh admin.
-            // Bawaan mati (admin hadir fisik); menyala pun GPS
-            // yang tidak tersedia tidak memblokir scan admin.
-            'sb_attendance_admin_gps_check' => 0,
             // Konfigurasi payroll (SEDANG Tema 7, 0.17.35): dulu
             // kunci-kunci ini tidak punya default/UI dan TERHAPUS
             // setiap simpan pengaturan umum karena update()
@@ -102,6 +98,8 @@ class SettingsRepository {
         // dikenal form umum (mis. konfigurasi payroll lama atau
         // kunci modul lain) dipertahankan apa adanya — simpan
         // pengaturan umum tidak boleh menghapus konfigurasi lain.
+        // sb_attendance_admin_gps_check hanya dikenal agar nilai lama
+        // dibuang pada simpan berikutnya; absensi tidak lagi memakai GPS.
         $known = [
             'store_name', 'store_tagline', 'store_address', 'store_phone',
             'store_email', 'currency', 'currency_symbol', 'timezone',
@@ -127,7 +125,6 @@ class SettingsRepository {
             'vat_rate_pct'    => max( 0.0, min( 100.0, (float) ( $data['vat_rate_pct'] ?? $current['vat_rate_pct'] ) ) ),
             'sb_attendance_open_time'  => self::clean_time( $data['sb_attendance_open_time'] ?? $current['sb_attendance_open_time'] ?? '07:00', '07:00' ),
             'sb_attendance_start_time' => self::clean_time( $data['sb_attendance_start_time'] ?? $current['sb_attendance_start_time'] ?? '08:00', '08:00' ),
-            'sb_attendance_admin_gps_check' => array_key_exists( 'sb_attendance_admin_gps_check', $data ) ? ( ! empty( $data['sb_attendance_admin_gps_check'] ) ? 1 : 0 ) : (int) ( $current['sb_attendance_admin_gps_check'] ?? 0 ),
             'store_logo' => esc_url_raw( $data['store_logo'] ?? $current['store_logo'] ),
             // Konfigurasi payroll: hanya berubah bila form memang
             // mengirimnya; absen = nilai sekarang dipertahankan.

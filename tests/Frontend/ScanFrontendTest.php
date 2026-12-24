@@ -46,7 +46,7 @@ class ScanFrontendTest {
 		$this->linked_id = $this->employees->create( [ 'name' => 'Budi Santoso', 'position' => 'Kenek', 'user_id' => 1 ] );
 		$this->other_id  = $this->employees->create( [ 'name' => 'Sari Wulandari', 'position' => 'Petugas Gudang' ] );
 		$this->third_id  = $this->employees->create( [ 'name' => 'Agus Wijaya', 'position' => 'Driver' ] );
-		$this->barcodes->create( 'Toko Utama', 'BC-TOKO-01', -6.2, 106.8, 100 );
+		$this->barcodes->create( 'Toko Utama', 'BC-TOKO-01' );
 
 		// Jam buka 00:00 supaya scan tidak bergantung jam dinding.
 		update_option( 'sb_settings', [ 'sb_attendance_open_time' => '00:00' ] );
@@ -99,8 +99,6 @@ class ScanFrontendTest {
 	private function post_scan( array $overrides = [] ): string {
 		$_POST = array_merge( [
 			'barcode_value' => 'BC-TOKO-01',
-			'latitude'      => '-6.2',
-			'longitude'     => '106.8',
 			'redirect_to'   => ScanFrontend::page_url(),
 		], $overrides );
 		$_REQUEST['sb_scan_attendance_nonce'] = wp_create_nonce( 'sb_scan_attendance_action' );
@@ -153,7 +151,8 @@ class ScanFrontendTest {
 		$html = ScanFrontend::render_shortcode();
 		assert( str_contains( $html, 'Budi Santoso' ), 'Form harus menampilkan nama pegawai yang login.' );
 		assert( str_contains( $html, 'Nilai Barcode' ), 'Form scan harus tampil untuk pegawai tertaut.' );
-		assert( str_contains( $html, 'Ambil GPS' ), 'Tombol GPS harus tampil.' );
+		assert( ! str_contains( $html, 'Ambil GPS' ) && ! str_contains( $html, 'geolocation' ) && ! str_contains( $html, 'name="latitude"' ) && ! str_contains( $html, 'name="longitude"' ), 'Form scan mandiri tidak boleh meminta koordinat.' );
+		assert( str_contains( $html, 'scan barcode toko' ), 'Form harus menjelaskan scan barcode toko untuk diri sendiri.' );
 		assert( str_contains( $html, 'sb_scan_attendance' ), 'Form harus memakai handler sb_scan_attendance.' );
 		assert( str_contains( $html, 'redirect_to' ), 'Form harus membawa redirect_to ke halaman front-end.' );
 		assert( ! str_contains( $html, '<select' ), 'Form scan front-end TIDAK boleh punya dropdown pilih karyawan.' );

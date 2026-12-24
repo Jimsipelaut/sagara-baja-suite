@@ -9,6 +9,7 @@ use SagaraBaja\Modules\Accounting\Admin\AccountingAdmin;
 use SagaraBaja\Modules\Accounting\Services\CashBankService;
 use SagaraBaja\Modules\Accounting\Services\ExpenseService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Inventory\Frontend\StockFrontend;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
@@ -46,31 +47,42 @@ class Release01752Test {
 		return array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
 	}
 
+	/** @return string[] */
+	private function navKeysForRole( string $role ): array {
+		$this->tileKeysForRole( $role );
+		return array_column( AppShell::nav_items(), 'key' );
+	}
+
 	private function test_dashboard_shortcuts_per_role(): void {
 		global $wpdb;
 		$wpdb->reset();
 		$GLOBALS['_mock_options'] = [];
 
 		$kasir = $this->tileKeysForRole( Roles::ROLE_CASHIER );
-		assert( in_array( 'pos', $kasir, true ) && in_array( 'katalog', $kasir, true ), 'Kasir harus punya jalan pintas POS + Katalog Produk. Dapat: ' . implode( ',', $kasir ) );
+		assert( in_array( 'pos', $kasir, true ) && in_array( 'katalog', $this->navKeysForRole( Roles::ROLE_CASHIER ), true ), 'Kasir: POS di dashboard, Katalog di navigasi. Dapat: ' . implode( ',', $kasir ) );
 		assert( ! in_array( 'opname', $kasir, true ) && ! in_array( 'pengaturan', $kasir, true ), 'Kasir tidak boleh punya tile Opname/Pengaturan. (Pembelian ada sejak 0.17.62 untuk approve PO sementara.)' );
 
 		$marketing = $this->tileKeysForRole( Roles::ROLE_MARKETING );
-		assert( in_array( 'penjualan', $marketing, true ) && in_array( 'pembelian', $marketing, true ) && in_array( 'katalog', $marketing, true ), 'Marketing harus punya jalan pintas Penjualan + Pembelian + Katalog. Dapat: ' . implode( ',', $marketing ) );
+		assert( in_array( 'penjualan', $marketing, true ) && in_array( 'pembelian', $marketing, true ) && in_array( 'katalog', $this->navKeysForRole( Roles::ROLE_MARKETING ), true ), 'Marketing: Penjualan + PO di dashboard, Katalog di navigasi. Dapat: ' . implode( ',', $marketing ) );
 		assert( in_array( 'pos', $marketing, true ) && ! in_array( 'opname', $marketing, true ) && ! in_array( 'laba', $marketing, true ), 'Marketing punya Buat Penjualan, tanpa Opname/Laba.' );
 
 		$admin = $this->tileKeysForRole( Roles::ROLE_ADMIN );
-		assert( in_array( 'katalog', $admin, true ) && in_array( 'opname', $admin, true ) && in_array( 'pos', $admin, true ), 'Admin harus punya tile Katalog + Opname + POS. Dapat: ' . implode( ',', $admin ) );
+		assert( in_array( 'opname', $admin, true ) && in_array( 'katalog', $this->navKeysForRole( Roles::ROLE_ADMIN ), true ) && in_array( 'pos', $this->navKeysForRole( Roles::ROLE_ADMIN ), true ), 'Admin: Opname di dashboard, Katalog + POS di navigasi. Dapat: ' . implode( ',', $admin ) );
 		assert( ! in_array( 'pengaturan', $admin, true ) && ! in_array( 'penggajian', $admin, true ), 'Admin tetap tanpa tile Pengaturan/Penggajian.' );
 
 		$owner = $this->tileKeysForRole( Roles::ROLE_OWNER );
-		foreach ( [ 'pos', 'penjualan', 'stok', 'katalog', 'opname', 'pembelian', 'pembukuan', 'karyawan', 'scan', 'penggajian', 'pengaturan' ] as $key ) {
-			assert( in_array( $key, $owner, true ), "Owner harus punya tile {$key}. Dapat: " . implode( ',', $owner ) );
+		foreach ( [ 'persetujuan-po', 'persetujuan-kasbon', 'laporan', 'target-marketing', 'penggajian', 'pengaturan', 'audit-log' ] as $key ) {
+			assert( in_array( $key, $owner, true ), "Dashboard Owner harus punya tile {$key}. Dapat: " . implode( ',', $owner ) );
+		}
+		$owner_nav = $this->navKeysForRole( Roles::ROLE_OWNER );
+		foreach ( [ 'pos', 'penjualan', 'stok', 'katalog', 'opname', 'pembelian', 'pembukuan', 'karyawan', 'scan' ] as $key ) {
+			assert( in_array( $key, $owner_nav, true ), "Navigasi Owner tetap punya jalan pintas {$key}. Dapat: " . implode( ',', $owner_nav ) );
 		}
 
 		// URL katalog menuju master produk, opname menuju tab opname.
 		$by_key = [];
-		foreach ( DashboardFrontend::tiles_for_current_user() as $tile ) {
+		$this->tileKeysForRole( Roles::ROLE_ADMIN );
+		foreach ( AppShell::nav_items() as $tile ) {
 			$by_key[ $tile['key'] ] = $tile;
 		}
 		assert( str_contains( (string) $by_key['katalog']['url'], 'view=master' ), 'Tile Katalog harus menuju master produk.' );

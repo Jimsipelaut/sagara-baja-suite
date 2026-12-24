@@ -251,7 +251,7 @@ class Fase31ShellTest {
 		$this->loginWithCaps( [ 'sb_view_sales' ] );
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'sb-appbar' ), 'Dashboard harus dibungkus bar kerangka aplikasi.' );
-		assert( preg_match( '/class="is-active"[^>]*>Dashboard/', $html ) === 1, 'Nav Dashboard harus aktif di halaman Dashboard.' );
+		assert( preg_match( '/class="is-active"[^>]*>Beranda/', $html ) === 1, 'Nav Beranda role harus aktif di halaman Dashboard.' );
 		echo "  [PASS] test_dashboard_shortcode_has_shell_bar\n";
 	}
 

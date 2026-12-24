@@ -555,9 +555,9 @@ class AuditSedangBSyncTest {
 		assert( str_contains( $this->eventsOf( 'sales' )[1]['message'], 'Shift kasir ditutup' ), 'Peristiwa tutup shift harus spesifik.' );
 
 		$barcodes   = new BarcodeService();
-		$barcode_id = $barcodes->create( 'Toko Utama', 'BC-SYNC-01', -6.2, 106.8, 100 );
+		$barcode_id = $barcodes->create( 'Toko Utama', 'BC-SYNC-01' );
 		assert( DataVersion::get( 'hr' ) === 1, 'Buat barcode harus menaikkan hr.' );
-		$barcodes->update( $barcode_id, [ 'radius' => 150 ] );
+		$barcodes->update( $barcode_id, [ 'name' => 'Toko Utama Baru' ] );
 		assert( DataVersion::get( 'hr' ) === 2, 'Ubah barcode harus menaikkan hr.' );
 		$barcodes->delete( $barcode_id );
 		assert( DataVersion::get( 'hr' ) === 3, 'Hapus barcode harus menaikkan hr.' );
@@ -596,7 +596,7 @@ class AuditSedangBSyncTest {
 		assert( DataVersion::get( 'settings' ) === 0, 'Simpan peran yang sama tidak boleh bump settings.' );
 		$_POST = [
 			UserRolesAdmin::NONCE_FIELD => wp_create_nonce( UserRolesAdmin::NONCE_ACTION ),
-			UserRolesAdmin::FIELD       => [ 'sb_cashier', 'sb_driver' ],
+			UserRolesAdmin::FIELD       => [ 'sb_cashier', 'sb_employee' ],
 		];
 		UserRolesAdmin::handle_save_roles( 2 );
 		assert( DataVersion::get( 'settings' ) === 1, 'Perubahan peran harus menaikkan settings tepat sekali.' );

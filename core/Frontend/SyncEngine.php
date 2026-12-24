@@ -2,6 +2,7 @@
 namespace SagaraBaja\Core\Frontend;
 
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Core\SurfaceRegistry;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -58,7 +59,7 @@ class SyncEngine {
 	 * @return array<string,class-string>
 	 */
 	public static function fragment_routes(): array {
-		return [
+		$routes = [
 			'dashboard'  => \SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend::class,
 			'sales'      => \SagaraBaja\Modules\Sales\Frontend\SalesFrontend::class,
 			'stock'      => \SagaraBaja\Modules\Inventory\Frontend\StockFrontend::class,
@@ -70,6 +71,27 @@ class SyncEngine {
 			'selftest'   => \SagaraBaja\Core\Frontend\SelfTestFrontend::class,
 			'flowmap'    => \SagaraBaja\Core\Frontend\FlowMapFrontend::class,
 		];
+		if ( ! SurfaceRegistry::is_finalized() ) {
+			return $routes;
+		}
+		$component_by_module = [
+			'dashboard' => 'dashboard_frontend',
+			'sales' => 'sales_frontend',
+			'stock' => 'stock_frontend',
+			'purchasing' => 'purchasing_frontend',
+			'hr' => 'hr_frontend',
+			'payroll' => 'payroll_frontend',
+			'accounting' => 'reports_frontend',
+			'settings' => 'settings_frontend',
+			'selftest' => 'self_test_frontend',
+			'flowmap' => 'flow_map_frontend',
+		];
+		foreach ( $routes as $module => $class ) {
+			if ( ! SurfaceRegistry::is_declared( $component_by_module[ $module ] ) ) {
+				unset( $routes[ $module ] );
+			}
+		}
+		return $routes;
 	}
 
 	/**

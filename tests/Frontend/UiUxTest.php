@@ -99,7 +99,7 @@ class UiUxTest {
         $shell = (string) file_get_contents( SB_PLUGIN_DIR . 'core/Frontend/AppShell.php' );
         assert( str_contains( $shell, 'MODULE_INTRO' ) && str_contains( $shell, 'sb-pageintro' ), 'Kepala halaman harus memuat penjelasan satu kalimat per modul.' );
         assert( str_contains( $shell, '>Beranda</a>' ), 'Breadcrumb memakai kata Beranda.' );
-        $dash = (string) file_get_contents( SB_PLUGIN_DIR . 'modules/dashboard/Frontend/DashboardFrontend.php' );
+        $dash = (string) file_get_contents( SB_PLUGIN_DIR . 'core/Frontend/RoleExperience.php' );
         assert( str_contains( $dash, 'Hitung Stok (Opname)' ) && str_contains( $dash, 'Kasir (POS)' ), 'Tile dashboard memakai label awam.' );
         $scan = (string) file_get_contents( SB_PLUGIN_DIR . 'modules/attendance/Frontend/ScanFrontend.php' );
         assert( ! str_contains( $scan, 'return confirm(' ), 'ScanFrontend tidak boleh memakai confirm() native.' );

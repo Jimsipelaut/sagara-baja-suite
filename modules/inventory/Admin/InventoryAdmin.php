@@ -3,7 +3,9 @@ namespace SagaraBaja\Modules\Inventory\Admin;
 
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Helpers\SafeError;
+use SagaraBaja\Modules\Inventory\Frontend\StockFrontend;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\CsvImportService;
 use SagaraBaja\Modules\Inventory\Services\StockService;
@@ -59,6 +61,26 @@ class InventoryAdmin {
             [ self::class, 'render_import_page' ]
         );
 
+        // Submenu jalan pintas ke permukaan frontend yang sudah ada.
+        // Capability sama dengan gerbang halamannya: kendaraan dan
+        // opname dikelola pemegang MANAGE_INVENTORY (Owner/Admin).
+        add_submenu_page(
+            'sagara-baja',
+            __( 'Kendaraan', 'sagara-baja-suite' ),
+            __( 'Kendaraan', 'sagara-baja-suite' ),
+            Capabilities::MANAGE_INVENTORY,
+            'sb-vehicles',
+            [ self::class, 'render_vehicles_redirect' ]
+        );
+        add_submenu_page(
+            'sagara-baja',
+            __( 'Stock Opname', 'sagara-baja-suite' ),
+            __( 'Stock Opname', 'sagara-baja-suite' ),
+            Capabilities::MANAGE_INVENTORY,
+            'sb-stock-opname',
+            [ self::class, 'render_opname_redirect' ]
+        );
+
         // Submenu: Kartu Stok
         add_submenu_page(
             'sagara-baja',
@@ -68,6 +90,23 @@ class InventoryAdmin {
             'sb-stock-moves',
             [ self::class, 'render_stock_moves_page' ]
         );
+    }
+
+    public static function render_vehicles_redirect(): void {
+        wp_safe_redirect( add_query_arg(
+            [ 'view' => 'master', 'master_tab' => 'vehicles' ],
+            PageManager::page_url( 'sb_stock_page_id', 'stok' )
+        ) );
+        exit;
+    }
+
+    public static function render_opname_redirect(): void {
+        wp_safe_redirect( add_query_arg(
+            'tab',
+            'opname',
+            PageManager::page_url( 'sb_stock_page_id', 'stok' )
+        ) );
+        exit;
     }
 
     /**
@@ -417,6 +456,7 @@ class InventoryAdmin {
                                     <option value="<?php echo esc_attr( (string) (int) $u['id'] ); ?>"<?php echo ( (int) ( $v( 'base_unit_id', 0 ) ) === (int) $u['id'] ) ? ' selected' : ''; ?>><?php echo esc_html( $u['name'] . ' (' . $u['code'] . ')' ); ?></option>
                                 <?php endforeach; ?>
                             </select>
+                            <p class="description"><?php esc_html_e( 'Barang langsung bisa dijual di POS dalam satuan dasar ini tanpa konversi. Untuk menjual dalam satuan lain (mis. ikat), simpan barang dulu lalu atur pengalinya di', 'sagara-baja-suite' ); ?> <a href="<?php echo esc_url( add_query_arg( [ 'view' => 'master', 'master_tab' => 'conversions' ], StockFrontend::page_url() ) ); ?>"><?php esc_html_e( 'Konversi Satuan', 'sagara-baja-suite' ); ?></a>.</p>
                         </td>
                     </tr>
                     <tr>
