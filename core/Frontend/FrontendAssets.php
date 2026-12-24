@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   1. Slug halaman termasuk slug halaman front-end plugin
  *      (pos, dashboard, penjualan, stok, pembelian, laporan,
  *      karyawan, penggajian, scan-absensi, pengaturan,
- *      uji-otomatis, peta-alur), ATAU
+ *      uji-otomatis, peta-alur, kasir), ATAU
  *   2. Isi konten halaman memuat salah satu shortcode plugin, ATAU
  *   3. Data Elementor halaman (`_elementor_data`) memuat shortcode
  *      plugin — widget Shortcode Elementor menyimpan teksnya di meta
@@ -49,6 +49,7 @@ class FrontendAssets {
 			'sb_settings',
 			'sb_self_test',
 			'sb_flow_map',
+			'sb_kasir',
 		];
 	}
 
@@ -67,6 +68,7 @@ class FrontendAssets {
 			'pengaturan',
 			'uji-otomatis',
 			'peta-alur',
+			'kasir',
 		];
 	}
 

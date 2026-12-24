@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Sales\Frontend;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Helpers\PaymentMethod;
@@ -132,6 +133,13 @@ class CashierWorkspaceFrontend {
 		if ( ! self::is_cashier_scope() ) {
 			return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Meja Kasir hanya untuk kasir (dan Owner/Admin). Marketing memakai POS penjualan.</p></div>';
 		}
+		// 0.17.92: jaring pengaman CSS — sama seperti SalesFrontend /
+		// DashboardFrontend. Tanpa ini, bila deteksi halaman di
+		// wp_enqueue_scripts gagal, /kasir/ tampil tanpa CSS sama
+		// sekali (logo raksasa, menu teks polos; regresi staging
+		// 25 Des 2026) karena shortcode ini sebelumnya tidak pernah
+		// memanggil SyncEngine::enqueue().
+		SyncEngine::enqueue();
 		$params = self::current_params();
 		return AppShell::page( 'kasir', 'kasir', $params, self::render_fragment( $params ) );
 	}

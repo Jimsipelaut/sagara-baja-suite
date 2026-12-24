@@ -27,6 +27,7 @@ class FrontendAssetsTest {
 		$this->test_shortcodes_wrapped_in_sb_app();
 		$this->test_guest_dashboard_uses_sb_app_classes();
 		$this->test_request_path_fallback_and_shortcode_enqueue();
+		$this->test_kasir_needs_assets();
 	}
 
 	private function css(): string {
@@ -155,5 +156,25 @@ class FrontendAssetsTest {
 		$build = (string) file_get_contents( SB_PLUGIN_DIR . 'tools/build-plugin-packages.php' );
 		assert( ! str_contains( $build, "'assets'" ), 'Build paket Core tidak boleh mengecualikan assets.' );
 		echo "  [PASS] test_request_path_fallback_and_shortcode_enqueue\n";
+	}
+
+	private function test_kasir_needs_assets(): void {
+		// Regresi staging 25 Des 2026: /kasir/ tampil tanpa CSS sama
+		// sekali (logo SB raksasa, menu teks polos) karena 'sb_kasir'
+		// dan slug 'kasir' tidak ada di daftar FrontendAssets, dan
+		// CashierWorkspaceFrontend tidak memanggil SyncEngine::enqueue().
+		assert( in_array( 'sb_kasir', FrontendAssets::shortcodes(), true ), 'Shortcode sb_kasir wajib memicu CSS aplikasi.' );
+		assert( in_array( 'kasir', FrontendAssets::page_slugs(), true ), 'Slug kasir wajib memicu CSS aplikasi.' );
+		assert( FrontendAssets::post_needs_assets( $this->post( 'kasir', '' ) ), 'Halaman kasir wajib butuh aset aplikasi.' );
+		assert( FrontendAssets::post_needs_assets( $this->post( 'halaman-biasa', 'Konten [sb_kasir] di sini.' ) ), 'Shortcode sb_kasir di konten harus memicu CSS.' );
+		assert( FrontendAssets::request_path_needs_assets( '/kasir/' ), 'Path /kasir/ harus memicu CSS walau global post kosong.' );
+		assert( FrontendAssets::request_path_needs_assets( '/kasir/?tab=dokumen' ), 'Query string tidak boleh menggagalkan deteksi slug kasir.' );
+		// Jaring pengaman kedua: render shortcode meja kasir wajib
+		// memanggil SyncEngine::enqueue() seperti SalesFrontend /
+		// DashboardFrontend, supaya CSS tetap ter-enqueue di footer
+		// bila deteksi wp_enqueue_scripts gagal.
+		$kasir = (string) file_get_contents( SB_PLUGIN_DIR . 'modules/sales/Frontend/CashierWorkspaceFrontend.php' );
+		assert( str_contains( $kasir, 'SyncEngine::enqueue();' ), 'CashierWorkspaceFrontend::render_shortcode harus memanggil SyncEngine::enqueue().' );
+		echo "  [PASS] test_kasir_needs_assets\n";
 	}
 }

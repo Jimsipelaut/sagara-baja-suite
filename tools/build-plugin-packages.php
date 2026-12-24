@@ -1,6 +1,6 @@
 <?php
 /**
- * Buat enam ZIP plugin Sagara Baja 0.17.91 dari monorepo lokal.
+ * Buat enam ZIP plugin Sagara Baja 0.17.92 dari monorepo lokal.
  * Pemakaian: php tools/build-plugin-packages.php [folder-output]
  */
 if ( defined( 'ABSPATH' ) ) {
@@ -63,7 +63,7 @@ foreach ( [ 'owner', 'admin', 'marketing', 'kasir', 'karyawan' ] as $role ) {
 }
 
 foreach ( $packages as $slug => [ $source, $exclude ] ) {
-    $file = rtrim( $output, '/' ) . '/' . $slug . '-0.17.91.zip';
+    $file = rtrim( $output, '/' ) . '/' . $slug . '-0.17.92.zip';
     $zip = new ZipArchive();
     if ( $zip->open( $file, ZipArchive::CREATE | ZipArchive::OVERWRITE ) !== true ) {
         fwrite( STDERR, "Gagal membuat {$file}\n" );
