@@ -97,7 +97,8 @@ class AuditT09T10Test {
 			],
 		] );
 		$sales->publish( $sale_id );
-		$sales->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => 200000, 'created_by' => 1 ] );
+		// 0.17.89: gerbang SJ hanya lolos bila lunas.
+		$sales->addPayment( $sale_id, [ 'method' => 'tunai', 'amount' => 200000, 'created_by' => 1 ] );
 
 		$data = [
 			'vehicle_id' => 1, 'driver_employee_id' => 1,

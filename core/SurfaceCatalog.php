@@ -23,6 +23,7 @@ use SagaraBaja\Modules\Payroll\Frontend\PayrollFrontend;
 use SagaraBaja\Modules\Purchasing\Admin\PurchasingAdmin;
 use SagaraBaja\Modules\Purchasing\Frontend\PurchasingFrontend;
 use SagaraBaja\Modules\Sales\Admin\SalesAdmin;
+use SagaraBaja\Modules\Sales\Frontend\CashierWorkspaceFrontend;
 use SagaraBaja\Modules\Sales\Frontend\PosFrontend;
 use SagaraBaja\Modules\Sales\Frontend\SalesFrontend;
 
@@ -61,6 +62,8 @@ class SurfaceCatalog {
             'dashboard_frontend' => static fn() => DashboardFrontend::register(),
             'sales_frontend' => static fn() => SalesFrontend::register(),
             'pos_frontend' => static fn() => PosFrontend::register(),
+            // 0.17.89: meja kasir terpisah dari POS.
+            'cashier_workspace_frontend' => static fn() => CashierWorkspaceFrontend::register(),
             'stock_frontend' => static fn() => StockFrontend::register(),
             'purchasing_frontend' => static fn() => PurchasingFrontend::register(),
             'reports_frontend' => static fn() => ReportsFrontend::register(),
@@ -79,6 +82,7 @@ class SurfaceCatalog {
             'dashboard_frontend' => static fn() => DashboardFrontend::ensure_page(),
             'sales_frontend' => static fn() => SalesFrontend::ensure_page(),
             'pos_frontend' => static fn() => PosFrontend::ensure_pos_page( false ),
+            'cashier_workspace_frontend' => static fn() => CashierWorkspaceFrontend::ensure_page(),
             'stock_frontend' => static fn() => StockFrontend::ensure_page(),
             'purchasing_frontend' => static fn() => PurchasingFrontend::ensure_page(),
             'reports_frontend' => static fn() => ReportsFrontend::ensure_page(),
@@ -142,6 +146,7 @@ class SurfaceCatalog {
             'payroll_admin',
             'payroll_component_admin',
             'pos_frontend',
+            'cashier_workspace_frontend',
             'dashboard_frontend',
             'sales_frontend',
             'stock_frontend',

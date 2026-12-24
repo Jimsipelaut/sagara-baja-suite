@@ -158,44 +158,40 @@ class AuditT4T6T8T9Test {
 		$sale_id = $this->sale_terbit( 1 ); // Biasa, limit 0, sisa 500.000.
 		$this->svc->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => 1, 'created_by' => 1 ] );
 		$e = $this->assert_sj_ditolak( $sale_id, 'Kasbon Rp1' );
-		assert( str_contains( $e->getMessage(), '500.000' ), 'Pesan harus menyebut sisa Rp 500.000. Dapat: ' . $e->getMessage() );
-		assert( str_contains( $e->getMessage(), 'kasbon tercatat Rp 1' ), 'Pesan harus menyebut kasbon tercatat Rp 1. Dapat: ' . $e->getMessage() );
+		assert( str_contains( $e->getMessage(), 'ditahan sampai penjualan' ), 'Pesan harus menyebut surat jalan ditahan sampai lunas. Dapat: ' . $e->getMessage() );
 		echo "  [PASS] test_kasbon_rp1_tidak_membuka_gerbang_sj\n";
 	}
 
+	// 0.17.89: batas kredit TIDAK lagi membuka surat jalan.
 	private function test_sisa_dalam_batas_kredit_lolos(): void {
 		$sale_id = $this->sale_terbit( 2 ); // Limit 700.000 ≥ sisa 500.000, tanpa kasbon.
-		$note = $this->notes->create( $sale_id, [], 1 );
-		assert( $note['status'] === 'issued', 'SJ sisa dalam batas kredit harus terbit.' );
+		$this->assert_sj_ditolak( $sale_id, 'Sisa dalam batas kredit' );
 		echo "  [PASS] test_sisa_dalam_batas_kredit_lolos\n";
 	}
 
+	// 0.17.89: kasbon + batas kredit TIDAK lagi menutup gerbang SJ.
 	private function test_kasbon_plus_batas_kredit_menutup_sisa(): void {
-		// Limit 300.000, sisa 500.000: kasbon 100.000 belum menutup
-		// (100+300 < 500) → ditolak; tambah kasbon 150.000 lagi
-		// (250+300 ≥ 500) → lolos.
 		$sale_id = $this->sale_terbit( 5 );
 		$this->svc->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => 100000, 'created_by' => 1 ] );
 		$this->assert_sj_ditolak( $sale_id, 'Kasbon+limit belum menutup sisa' );
 		$this->svc->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => 150000, 'created_by' => 1 ] );
-		$note = $this->notes->create( $sale_id, [], 1 );
-		assert( $note['status'] === 'issued', 'SJ kasbon+batas kredit menutup sisa harus terbit.' );
+		$this->assert_sj_ditolak( $sale_id, 'Kasbon+limit menutup sisa di atas kertas' );
 		echo "  [PASS] test_kasbon_plus_batas_kredit_menutup_sisa\n";
 	}
 
+	// 0.17.89: Mitra tanpa batas kredit TIDAK lagi membuka SJ.
 	private function test_mitra_tanpa_batas_kredit_tetap_lolos(): void {
 		$sale_id = $this->sale_terbit( 3 ); // Mitra, limit belum diatur (0).
-		$note = $this->notes->create( $sale_id, [], 1 );
-		assert( $note['status'] === 'issued', 'SJ Mitra tanpa batas kredit diatur harus tetap terbit (perilaku lama).' );
+		$this->assert_sj_ditolak( $sale_id, 'Mitra tanpa batas kredit' );
 		echo "  [PASS] test_mitra_tanpa_batas_kredit_tetap_lolos\n";
 	}
 
+	// 0.17.89: Mitra + kasbon TIDAK lagi membuka SJ.
 	private function test_mitra_dengan_batas_kredit_terikat_batas(): void {
 		$sale_id = $this->sale_terbit( 4 ); // Mitra, limit 100.000 < sisa 500.000.
 		$this->assert_sj_ditolak( $sale_id, 'Mitra melebihi batas kreditnya' );
 		$this->svc->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => 400000, 'created_by' => 1 ] );
-		$note = $this->notes->create( $sale_id, [], 1 );
-		assert( $note['status'] === 'issued', 'SJ Mitra kasbon 400rb + limit 100rb menutup sisa 500rb harus terbit.' );
+		$this->assert_sj_ditolak( $sale_id, 'Mitra kasbon 400rb + limit 100rb' );
 		echo "  [PASS] test_mitra_dengan_batas_kredit_terikat_batas\n";
 	}
 

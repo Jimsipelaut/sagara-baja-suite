@@ -116,11 +116,17 @@ class DeliveryNoteService {
 	 *        items (0.17.11 Gel.4): baris yang dikirim SJ ini; kosong
 	 *        (tidak diisi) berarti seluruh isi penjualan.
 	 * @return array Baris surat jalan yang baru dibuat.
-	 * @throws \RuntimeException jika penjualan tidak ada, belum terbit,
-	 *                           belum lunas dan sisa tagihan tidak
-	 *                           tertutup kasbon tercatat + batas
-	 *                           kredit (T4, 0.17.16), atau qty
-	 *                           kumulatif melebihi sisa bersih.
+	 * @throws \RuntimeException jika penjualan tidak ada, belum
+	 *                           lunas, atau qty kumulatif melebihi
+	 *                           sisa bersih.
+	 *
+	 * 0.17.89 (keputusan user 25 Des 2026 — meja kasir baru):
+	 * surat jalan DITAHAN sampai penjualan lunas penuh. Tidak ada
+	 * lagi pengecualian kirim-sebelum-lunas (kasbon tercatat /
+	 * batas kredit Mitra): kasbon adalah janji bayar, bukan uang
+	 * masuk, dan barang baru keluar sesudah kasir menerima uang.
+	 * Surat jalan diterbitkan kasir dari meja kasir (/kasir/),
+	 * bukan otomatis bersama invoice.
 	 */
 	public function create( int $sale_id, array $data, int $created_by ): array {
 		// T-10 (0.17.26): token per tampilan form — submit dobel
@@ -148,21 +154,8 @@ class DeliveryNoteService {
 			if ( ! $sale ) {
 				throw new \RuntimeException( "Dokumen penjualan ID {$sale_id} tidak ditemukan." );
 			}
-			if ( ! in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
-				throw new \RuntimeException( "Surat jalan hanya bisa dibuat dari penjualan yang sudah terbit. Status penjualan saat ini: {$sale['status']}." );
-			}
-
-			// 0.17.11 Gel.4 (keputusan user butir 7), diperketat
-			// 0.17.16 T4: kirim sebelum lunas hanya bila sisa
-			// tagihan tertutup kasbon tercatat + batas kredit
-			// (Mitra tanpa batas kredit diatur tetap lolos).
-			// 0.17.61: surat jalan otomatis bareng invoice marketing
-			// (auto_invoice) terbit bersama dokumennya sebelum kasir
-			// menerima uang — gerbang kirim-sebelum-lunas manual
-			// tidak berlaku untuk dokumen pendamping ini; SJ manual
-			// berikutnya tetap digerbangi seperti biasa.
-			if ( $sale['status'] === 'terbit' && empty( $data['auto_invoice'] ) ) {
-				$this->assertShippableBeforePayment( $sale );
+			if ( ! in_array( $sale['status'], [ 'lunas' ], true ) ) {
+				throw new \RuntimeException( "Surat jalan ditahan sampai penjualan {$sale['doc_number']} lunas. Status penjualan saat ini: {$sale['status']}." );
 			}
 
 			$sale_items = [];
@@ -252,42 +245,6 @@ class DeliveryNoteService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
-	}
-
-	/**
-	 * 0.17.61: surat jalan otomatis saat invoice marketing terbit.
-	 * Supir/kendaraan KOSONG — nama supir ditulis tangan di kertas
-	 * (keputusan user 22 Des 2026). Penerima diisi dari pelanggan.
-	 * Idempoten: SJ aktif yang sudah ada dikembalikan, tidak dobel.
-	 */
-	public function createAutoForInvoice( int $sale_id, int $created_by ): ?array {
-		$active = $this->findActiveBySale( $sale_id );
-		if ( $active !== null ) {
-			return $active;
-		}
-		$sale = $this->wpdb->get_row(
-			$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE id = %d", $sale_id ),
-			ARRAY_A
-		);
-		if ( ! $sale || ! in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
-			return null;
-		}
-		$customer = null;
-		if ( ! empty( $sale['customer_id'] ) ) {
-			$customer = $this->wpdb->get_row(
-				$this->wpdb->prepare( "SELECT * FROM {$this->t_customers} WHERE id = %d", (int) $sale['customer_id'] ),
-				ARRAY_A
-			);
-		}
-		return $this->create( $sale_id, [
-			'auto_invoice'      => true,
-			'vehicle_no'        => '',
-			'driver_name'       => '',
-			'recipient_name'    => (string) ( $customer['name'] ?? '' ),
-			'recipient_address' => (string) ( $customer['address'] ?? '' ),
-			'recipient_phone'   => (string) ( $customer['phone'] ?? '' ),
-			'notes'             => 'Surat jalan terbit bersama invoice. Nama supir ditulis tangan.',
-		], $created_by );
 	}
 
 	// ── Pembatalan ────────────────────────────────────────────────────────────
@@ -532,149 +489,6 @@ class DeliveryNoteService {
 	}
 
 	// ── Helper Privat ─────────────────────────────────────────────────────────
-
-	/**
-	 * Gerbang kirim sebelum lunas (Gel.4 keputusan user butir 7,
-	 * diperketat T4 audit logika 8 Des 2026 / 0.17.16).
-	 *
-	 * Aturan: sisa tagihan = grand_total − paid_amount (paid_amount
-	 * hanya uang nyata; baris kasbon tidak menambahnya). SJ sebelum
-	 * lunas lolos bila sisa ≤ kasbon tercatat + batas kredit
-	 * pelanggan (credit_limit; 0 = belum diatur, tidak memberi
-	 * kelonggaran). Dulu gerbang hanya memeriksa ADA baris kasbon —
-	 * kasbon Rp1 membuka pengiriman tagihan berapa pun dan
-	 * credit_limit tidak pernah dibaca.
-	 *
-	 * Pelanggan Mitra (is_special = 1) dengan batas kredit belum
-	 * diatur (0) tetap lolos — perilaku lama dipertahankan karena
-	 * status Mitra adalah kepercayaan eksplisit Owner (sejak
-	 * 0.17.13 penetapannya digerbangi sb_manage_special_customers).
-	 * Bila batas kredit Mitra diatur (> 0), batas itu berlaku.
-	 *
-	 * @throws \RuntimeException bila sisa tidak tertutup.
-	 */
-	private function assertShippableBeforePayment( array $sale ): void {
-		$sale_id = (int) $sale['id'];
-		$sisa    = (int) $sale['grand_total'] - (int) $sale['paid_amount'];
-		if ( $sisa <= 0 ) {
-			return;
-		}
-
-		$kasbon   = $this->kasbonRecordedAmount( $sale_id );
-		$customer = $this->customerCreditInfo( (int) ( $sale['customer_id'] ?? 0 ) );
-		$limit    = $customer['credit_limit'];
-
-		// T-02 (0.17.23): batas kredit berlaku untuk TOTAL
-		// piutang tak tertutup pelanggan, bukan per penjualan.
-		// Paparan = Σ max(0, sisa − kasbon tercatat) seluruh
-		// penjualan 'terbit' pelanggan ini (penjualan ini
-		// dihitung dari barisnya sendiri agar tepat sekali).
-		// Dulu tiap penjualan dibandingkan dengan limit penuh,
-		// jadi limit yang sama bisa dipakai berulang-ulang.
-		$uncovered = max( 0, $sisa - $kasbon );
-		if ( $uncovered === 0 ) {
-			// Sisa penjualan ini tertutup kasbon penuh — kirim
-			// tidak menambah paparan, piutang lama pelanggan
-			// tidak menghalangi pengiriman yang sudah dijamin.
-			return;
-		}
-		$exposure = $uncovered
-			+ $this->otherOpenExposure( (int) ( $sale['customer_id'] ?? 0 ), $sale_id );
-
-		if ( $exposure <= $limit ) {
-			return;
-		}
-		if ( $customer['is_special'] && $limit <= 0 ) {
-			return;
-		}
-
-		throw new \RuntimeException(
-			"Penjualan {$sale['doc_number']} belum lunas (sisa Rp " . number_format( $sisa, 0, ',', '.' )
-			. '). Surat jalan sebelum lunas hanya untuk penjualan Kasbon yang menutup sisa tagihan '
-			. 'atau pelanggan Mitra dalam batas kredit — kasbon tercatat Rp ' . number_format( $kasbon, 0, ',', '.' )
-			. ', total piutang tak tertutup pelanggan Rp ' . number_format( $exposure, 0, ',', '.' )
-			. ', batas kredit pelanggan Rp ' . number_format( $limit, 0, ',', '.' )
-			. '. Catat Kasbon sebesar sisa tagihan lewat Catat Pembayaran, minta Owner/Admin menaikkan batas kredit pelanggan, atau lunasi dulu.'
-		);
-	}
-
-	/**
-	 * Piutang tak tertutup pelanggan dari penjualan 'terbit' LAIN
-	 * (T-02, 0.17.23): Σ max(0, grand_total − paid_amount −
-	 * kasbon tercatat) per penjualan. Draft/batal/lunas tidak
-	 * dihitung; kasbon penjualan lain menutup paparannya sendiri
-	 * sama seperti penjualan ini.
-	 */
-	private function otherOpenExposure( int $customer_id, int $exclude_sale_id ): int {
-		if ( $customer_id <= 0 ) {
-			return 0;
-		}
-		$rows = (array) $this->wpdb->get_results(
-			$this->wpdb->prepare(
-				"SELECT id, grand_total, paid_amount FROM {$this->t_sales} WHERE customer_id = %d AND status = 'terbit'",
-				$customer_id
-			),
-			ARRAY_A
-		);
-		$total = 0;
-		foreach ( $rows as $row ) {
-			$other_id = (int) $row['id'];
-			if ( $other_id === $exclude_sale_id ) {
-				continue;
-			}
-			$other_sisa = (int) $row['grand_total'] - (int) $row['paid_amount'];
-			if ( $other_sisa <= 0 ) {
-				continue;
-			}
-			$total += max( 0, $other_sisa - $this->kasbonRecordedAmount( $other_id ) );
-		}
-		return $total;
-	}
-
-	/**
-	 * Jumlah kasbon yang tercatat untuk penjualan ini (baris
-	 * pembayaran metode 'kasbon' di sb_payments). Kasbon adalah
-	 * janji bayar yang diakui toko — bukan uang masuk, jadi tidak
-	 * mengurangi sisa tagihan; ia hanya menutup gerbang kirim
-	 * sebesar nominalnya.
-	 */
-	private function kasbonRecordedAmount( int $sale_id ): int {
-		$rows = (array) $this->wpdb->get_results(
-			$this->wpdb->prepare( "SELECT method, amount FROM {$this->t_payments} WHERE sale_id = %d", $sale_id ),
-			ARRAY_A
-		);
-		$total = 0;
-		foreach ( $rows as $row ) {
-			if ( ( $row['method'] ?? '' ) === 'kasbon' ) {
-				$total += (int) ( $row['amount'] ?? 0 );
-			}
-		}
-		return $total;
-	}
-
-	/**
-	 * Status Mitra + batas kredit pelanggan untuk gerbang kirim.
-	 * Pelanggan tidak ditemukan / historis tanpa pelanggan →
-	 * bukan Mitra, batas 0 (paling ketat).
-	 *
-	 * @return array{is_special:bool, credit_limit:int}
-	 */
-	private function customerCreditInfo( int $customer_id ): array {
-		if ( $customer_id <= 0 ) {
-			return [ 'is_special' => false, 'credit_limit' => 0 ];
-		}
-		$row = $this->wpdb->get_row(
-			$this->wpdb->prepare( "SELECT is_special, credit_limit FROM {$this->t_customers} WHERE id = %d", $customer_id ),
-			ARRAY_A
-		);
-		if ( ! $row ) {
-			return [ 'is_special' => false, 'credit_limit' => 0 ];
-		}
-		return [
-			'is_special'   => (int) ( $row['is_special'] ?? 0 ) === 1,
-			'credit_limit' => max( 0, (int) ( $row['credit_limit'] ?? 0 ) ),
-		];
-	}
 
 	/**
 	 * Baris penjualan asal (bentuk yang sama dengan

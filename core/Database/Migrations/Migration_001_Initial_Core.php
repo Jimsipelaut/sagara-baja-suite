@@ -98,6 +98,13 @@ class Migration_001_Initial_Core {
                 'pad_length'     => 4,
                 'reset_period'   => 'yearly',
             ],
+            // 0.17.89: bukti terima uang resmi kasir (BB-SB/).
+            [
+                'doc_type'       => 'bukti_bayar',
+                'prefix'         => 'BB-SB/',
+                'pad_length'     => 5,
+                'reset_period'   => 'yearly',
+            ],
         ];
 
         foreach ( $default_sequences as $seq ) {

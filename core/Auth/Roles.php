@@ -186,13 +186,13 @@ class Roles {
             self::ROLE_CASHIER => [
                 'label' => __( 'Kasir', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
-                    Capabilities::ACCESS_POS             => true,
+                    // 0.17.89 (keputusan user 25 Des 2026 — meja kasir
+                    // baru): kasir TIDAK berjualan — tanpa CREATE_SALES,
+                    // tanpa ACCESS_POS, tanpa MANAGE_SHIFTS. Kasir
+                    // menerima uang penjualan Marketing di /kasir/,
+                    // melihat dokumen + laba harian, dan absensi.
                     Capabilities::VIEW_SALES             => true,
                     Capabilities::PROCESS_SALE           => true,
-                    Capabilities::MANAGE_SHIFTS          => true,
-                    Capabilities::CREATE_SALES           => true,
-                    Capabilities::CREATE_INVOICE_RESMI   => true,
-                    Capabilities::CREATE_NOTA_NONRESMI   => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     // 0.17.61: kasir menerima uang penjualan marketing,
                     // riwayat transaksi, administrasi + laba.

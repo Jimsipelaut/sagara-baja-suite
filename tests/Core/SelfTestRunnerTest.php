@@ -91,10 +91,11 @@ class SelfTestRunnerTest {
 		$result = ( new SelfTestRunner( $wpdb ) )->run();
 
 		$failed = array_values( array_filter( $result['checks'], static fn( $c ) => ! $c['ok'] ) );
-		assert( $result['total'] === 13, 'Uji Otomatis harus 13 pemeriksaan, dapat ' . $result['total'] . '.' );
-		assert( $result['passed'] === 13 && $failed === [], 'Semua pemeriksaan Uji Otomatis harus lulus. Gagal: ' . json_encode( $failed ) );
+		// 0.17.89: +1 pemeriksaan surat_jalan_terbit (SJ sesudah lunas).
+		assert( $result['total'] === 14, 'Uji Otomatis harus 14 pemeriksaan, dapat ' . $result['total'] . '.' );
+		assert( $result['passed'] === 14 && $failed === [], 'Semua pemeriksaan Uji Otomatis harus lulus. Gagal: ' . json_encode( $failed ) );
 		$keys = array_column( $result['checks'], 'key' );
-		foreach ( [ 'marketing_sale', 'surat_jalan', 'partial_rejected', 'kasir_lunas', 'retur_tukar', 'target_bonus', 'laba_kasir', 'below_cost', 'stock_insufficient', 'po_ramdan', 'po_kasir_sementara', 'scan_qr', 'cleanup' ] as $key ) {
+		foreach ( [ 'marketing_sale', 'surat_jalan', 'partial_rejected', 'kasir_lunas', 'surat_jalan_terbit', 'retur_tukar', 'target_bonus', 'laba_kasir', 'below_cost', 'stock_insufficient', 'po_ramdan', 'po_kasir_sementara', 'scan_qr', 'cleanup' ] as $key ) {
 			assert( in_array( $key, $keys, true ), "Pemeriksaan {$key} hilang dari Uji Otomatis." );
 		}
 		assert( Transaction::depth( $wpdb ) === 0, 'Tidak boleh ada transaksi tertinggal sesudah Uji Otomatis.' );

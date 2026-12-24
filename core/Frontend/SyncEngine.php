@@ -62,6 +62,8 @@ class SyncEngine {
 		$routes = [
 			'dashboard'  => \SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend::class,
 			'sales'      => \SagaraBaja\Modules\Sales\Frontend\SalesFrontend::class,
+			// 0.17.89: meja kasir — modul sinkron sendiri, bukan 'sales'.
+			'kasir'      => \SagaraBaja\Modules\Sales\Frontend\CashierWorkspaceFrontend::class,
 			'stock'      => \SagaraBaja\Modules\Inventory\Frontend\StockFrontend::class,
 			'purchasing' => \SagaraBaja\Modules\Purchasing\Frontend\PurchasingFrontend::class,
 			'hr'         => \SagaraBaja\Modules\Hr\Frontend\HrFrontend::class,
@@ -77,6 +79,7 @@ class SyncEngine {
 		$component_by_module = [
 			'dashboard' => 'dashboard_frontend',
 			'sales' => 'sales_frontend',
+			'kasir' => 'cashier_workspace_frontend',
 			'stock' => 'stock_frontend',
 			'purchasing' => 'purchasing_frontend',
 			'hr' => 'hr_frontend',
@@ -162,6 +165,7 @@ class SyncEngine {
 		$map = [
 			'dashboard'  => ChangeLog::sync_caps(),
 			'sales'      => [ 'sb_view_sales' ],
+			'kasir'      => [ 'sb_process_sale' ],
 			'stock'      => [ 'sb_view_inventory' ],
 			'purchasing' => [ 'sb_view_purchasing' ],
 			'hr'         => [ 'sb_view_employees', 'sb_record_attendance' ],

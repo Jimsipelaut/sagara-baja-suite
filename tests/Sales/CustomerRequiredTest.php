@@ -45,7 +45,9 @@ class CustomerRequiredTest {
 	private function seedMaster( bool $with_coa = false ): void {
 		global $wpdb;
 		$wpdb->reset();
-		$GLOBALS['_mock_caps'] = [ 'sb_access_pos' => true, 'sb_process_sale' => true ];
+		// 0.17.89: pelaku checkout POS adalah penjual (Marketing/
+		// Owner) — kasir murni tidak checkout POS.
+		$GLOBALS['_mock_caps'] = [ 'sb_access_pos' => true, 'sb_process_sale' => true, 'sb_create_sales' => true ];
 
 		if ( $with_coa ) {
 			( new Migration_008_Accounting( $wpdb, $wpdb->prefix . 'sb_' ) )->up();

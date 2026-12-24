@@ -75,6 +75,8 @@ require_once __DIR__ . '/Sales/PosBaseUnitNewProductTest.php';
 require_once __DIR__ . '/Sales/ReUatTerbitkanShiftPosTest.php';
 // 0.17.61 alur Marketing -> Kasir, Ramdan approve PO/kasbon
 require_once __DIR__ . '/Sales/MarketingKasirFlowTest.php';
+// 0.17.89 meja kasir terpisah dari POS (SJ ditahan, bukti BB-SB, rekap harian)
+require_once __DIR__ . '/Sales/CashierWorkspaceTest.php';
 // 0.17.62 target Marketing, kasbon sembunyi, scan kasir, gaji Ramdan
 require_once __DIR__ . '/Sales/TargetKasbonScanPayrollTest.php';
 // 0.17.63 tombol Uji Otomatis (Owner/Admin, data uji dibersihkan)
@@ -275,6 +277,7 @@ $tests = [
     'PosBaseUnitNewProduct' => new \SagaraBaja\Tests\Sales\PosBaseUnitNewProductTest(),
     'ReUatTerbitkanShiftPos' => new \SagaraBaja\Tests\Sales\ReUatTerbitkanShiftPosTest(),
     'MarketingKasirFlow'   => new \SagaraBaja\Tests\Sales\MarketingKasirFlowTest(),
+    'CashierWorkspace'     => new \SagaraBaja\Tests\Sales\CashierWorkspaceTest(),
     'TargetKasbonScanPayroll' => new \SagaraBaja\Tests\Sales\TargetKasbonScanPayrollTest(),
     'SelfTestRunner'       => new \SagaraBaja\Tests\Core\SelfTestRunnerTest(),
     'FlowMap'              => new \SagaraBaja\Tests\Core\FlowMapTest(),

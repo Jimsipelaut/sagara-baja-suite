@@ -101,10 +101,9 @@ class DeliveryNoteServiceTest {
 	private function makePublishedSale(): int {
 		$id = $this->sales->createDraft( $this->base_data() );
 		$this->sales->publish( $id );
-		// 0.17.11 Gel.4: SJ atas penjualan 'terbit' yang belum lunas
-		// hanya untuk Kasbon/Mitra — penjualan uji ini Kasbon penuh
-		// (4 × 50.000 = 200.000), jadi gerbang mengizinkan.
-		$this->sales->addPayment( $id, [ 'method' => 'kasbon', 'amount' => 200000, 'created_by' => 1 ] );
+		// 0.17.89: gerbang SJ hanya lolos bila lunas — penjualan uji
+		// ini dilunasi tunai penuh (4 × 50.000 = 200.000).
+		$this->sales->addPayment( $id, [ 'method' => 'tunai', 'amount' => 200000, 'created_by' => 1 ] );
 		return $id;
 	}
 

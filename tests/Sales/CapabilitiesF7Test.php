@@ -192,9 +192,11 @@ class CapabilitiesF7Test {
     private function test_create_sales_holders(): void {
         $roles = Roles::get_role_definitions();
 
-        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_MARKETING ] as $role ) {
+        // 0.17.89: kasir tidak lagi membuat penjualan.
+        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_MARKETING ] as $role ) {
             assert( ! empty( $roles[ $role ]['caps'][ Capabilities::CREATE_SALES ] ), "Gagal: {$role} wajib memegang sb_create_sales." );
         }
+        assert( empty( $roles[ Roles::ROLE_CASHIER ]['caps'][ Capabilities::CREATE_SALES ] ), "Pelanggaran: kasir tidak boleh memegang sb_create_sales." );
         foreach ( [ Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_EMPLOYEE ] as $role ) {
             assert( empty( $roles[ $role ]['caps'][ Capabilities::CREATE_SALES ] ), "Pelanggaran: {$role} tidak boleh memegang sb_create_sales." );
         }
@@ -204,7 +206,7 @@ class CapabilitiesF7Test {
     private function test_invoice_caps_holders(): void {
         $roles = Roles::get_role_definitions();
 
-        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_FINANCE, Roles::ROLE_MARKETING ] as $role ) {
+        foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_FINANCE, Roles::ROLE_MARKETING ] as $role ) {
             assert( ! empty( $roles[ $role ]['caps'][ Capabilities::CREATE_INVOICE_RESMI ] ), "Gagal: {$role} wajib memegang sb_create_invoice_resmi." );
             assert( ! empty( $roles[ $role ]['caps'][ Capabilities::CREATE_NOTA_NONRESMI ] ), "Gagal: {$role} wajib memegang sb_create_nota_nonresmi." );
         }
@@ -381,17 +383,24 @@ class CapabilitiesF7Test {
         echo "  [PASS] test_checkout_resmi_allowed_with_invoice_cap\n";
     }
 
+    // 0.17.89: sb_process_sale saja = kasir murni — kasir TIDAK
+    // berjualan di POS; checkout ditolak dan diarahkan ke /kasir/.
     private function test_checkout_allowed_with_process_sale_only(): void {
         $this->reset_request();
-        // Jalur lama tetap jalan: sb_process_sale saja (tanpa cap
-        // spesifik) boleh checkout invoice resmi.
         $GLOBALS['_mock_caps'] = [ Capabilities::PROCESS_SALE => true ];
         $_POST = $this->checkout_post( 'resmi' );
         $_REQUEST = $_POST;
         $before = $this->sales_count();
 
         $e = $this->call_pos_ajax( fn() => PosFrontend::ajaxCheckout() );
-        assert( ( $e->payload['success'] ?? false ) === true, 'Checkout resmi dengan sb_process_sale harus tetap sukses. Payload: ' . wp_json_encode( $e->payload ) );
+        assert( ( $e->payload['success'] ?? false ) === false, 'Checkout POS dengan sb_process_sale saja harus ditolak (kasir). Payload: ' . wp_json_encode( $e->payload ) );
+        assert( str_contains( (string) ( $e->payload['data']['message'] ?? '' ), '/kasir/' ), 'Penolakan kasir harus mengarahkan ke Meja Kasir.' );
+        assert( $this->sales_count() === $before, 'Checkout kasir yang ditolak tidak boleh membuat dokumen.' );
+
+        // Dengan sb_create_sales (penjual), checkout tetap sukses.
+        $GLOBALS['_mock_caps'] = [ Capabilities::PROCESS_SALE => true, Capabilities::CREATE_SALES => true ];
+        $e = $this->call_pos_ajax( fn() => PosFrontend::ajaxCheckout() );
+        assert( ( $e->payload['success'] ?? false ) === true, 'Checkout resmi dengan sb_process_sale + sb_create_sales harus sukses. Payload: ' . wp_json_encode( $e->payload ) );
         assert( $this->sales_count() === $before + 1, 'Checkout harus membuat tepat satu dokumen penjualan.' );
         echo "  [PASS] test_checkout_allowed_with_process_sale_only\n";
     }

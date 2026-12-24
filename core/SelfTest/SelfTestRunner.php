@@ -170,9 +170,10 @@ class SelfTestRunner {
 		$this->group(
 			[
 				[ 'marketing_sale', 'Marketing bisa membuat penjualan', fn() => $this->check_marketing_sale( $ctx ) ],
-				[ 'surat_jalan', 'Surat jalan ikut terbit bersama invoice', fn() => $this->check_surat_jalan( $ctx ) ],
+				[ 'surat_jalan', 'Surat jalan ditahan sampai lunas', fn() => $this->check_surat_jalan( $ctx ) ],
 				[ 'partial_rejected', 'Bayar sebagian di kasir ditolak', fn() => $this->check_partial_rejected( $ctx ) ],
 				[ 'kasir_lunas', 'Kasir menerima pembayaran lunas', fn() => $this->check_kasir_lunas( $ctx ) ],
+				[ 'surat_jalan_terbit', 'Surat jalan diterbitkan kasir sesudah lunas', fn() => $this->check_surat_jalan_terbit( $ctx ) ],
 				[ 'retur_tukar', 'Retur tukar beda barang, nilai sama, uang tidak kembali', fn() => $this->check_retur_tukar( $ctx ) ],
 				[ 'target_bonus', 'Target Marketing dan bonus kelebihan terhitung benar', fn() => $this->check_target_bonus( $ctx ) ],
 				[ 'laba_kasir', 'Laba tampil untuk kasir (Marketing tidak melihat laba)', fn() => $this->check_laba_kasir( $ctx ) ],
@@ -216,12 +217,26 @@ class SelfTestRunner {
 		return 'Penjualan uji ' . $sale['doc_number'] . ' terbit ' . MoneyFormat::rupiah( 100000 ) . ', belum bayar, stok barang uji berkurang.';
 	}
 
+	// 0.17.89: surat jalan TIDAK ikut terbit bersama invoice —
+	// ditahan sampai kasir menerima uang lunas.
 	private function check_surat_jalan( \stdClass $ctx ): string {
 		$notes = new DeliveryNoteService( $this->wpdb, new NumberingService( $this->wpdb ) );
 		$sj = $notes->findActiveBySale( (int) $ctx->sale_id );
-		$this->assert( $sj !== null, 'Surat jalan tidak ikut terbit bersama invoice penjualan Marketing.' );
+		$this->assert( $sj === null, 'Surat jalan ikut terbit bersama invoice penjualan Marketing (harus ditahan sampai lunas).' );
+		// Penolakan create() atas penjualan belum lunas TIDAK diuji di
+		// sini: create() yang gagal me-rollback seluruh transaksi
+		// kelompok uji ini (Transaction::rollback selalu ke kedalaman
+		// 0). Gerbang itu sudah diuji unit (Gelombang4/AuditT4).
+		return 'Surat jalan ditahan: belum ada SJ atas penjualan belum lunas.';
+	}
+
+	private function check_surat_jalan_terbit( \stdClass $ctx ): string {
+		$notes = new DeliveryNoteService( $this->wpdb, new NumberingService( $this->wpdb ) );
+		$sj = $notes->create( (int) $ctx->sale_id, [], $this->actor_id );
+		$this->assert( ( $sj['status'] ?? '' ) === 'issued', 'Surat jalan sesudah lunas tidak terbit.' );
 		$this->assert( trim( (string) ( $sj['driver_name'] ?? '' ) ) === '', 'Nama supir surat jalan harus kosong (ditulis tangan).' );
-		return 'Surat jalan ' . $sj['doc_number'] . ' terbit bersama invoice, kolom supir kosong untuk ditulis tangan.';
+		$ctx->sj_id = (int) $sj['id'];
+		return 'Surat jalan ' . $sj['doc_number'] . ' diterbitkan kasir sesudah lunas, kolom supir kosong untuk ditulis tangan.';
 	}
 
 	private function check_partial_rejected( \stdClass $ctx ): string {

@@ -175,6 +175,12 @@ class PosFrontend {
 		}
 
 		$user = wp_get_current_user();
+		// 0.17.89: kasir murni TIDAK lagi berjualan di POS — meja
+		// kasirnya di /kasir/ (antrean tagihan, terima uang,
+		// dokumen, laba harian). Owner/Admin tetap boleh POS.
+		if ( CashierWorkspaceFrontend::is_cashier_only_scope() ) {
+			return '<div class="sb-pos-gate sb-pos-gate--shift" style="max-width:520px;margin:100px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center;color:#f8fafc;border:1px solid #334155;"><h3>Kasir tidak berjualan di POS</h3><p style="margin-top:10px;color:#cbd5e1;">Meja kasir Anda sekarang di <strong>/kasir/</strong>: antrean tagihan, terima uang lunas, dokumen, dan laba harian. Penjualan dibuat Marketing di POS ini.</p><p style="margin-top:20px;"><a href="' . esc_url( CashierWorkspaceFrontend::page_url() ) . '" style="color:#38bdf8;">Buka Meja Kasir →</a></p></div>';
+		}
 		// 0.17.6 (F7): sb_create_sales ikut membuka POS — sama seperti
 		// gerbang checkout di ajaxCheckout().
 		$can_pos = current_user_can( 'sb_access_pos' ) || current_user_can( 'sb_process_sale' ) || current_user_can( 'sb_create_sales' ) || current_user_can( 'manage_options' );
@@ -1574,6 +1580,12 @@ class PosFrontend {
 		// Owner, SB Admin, kasir — juga memegang sb_process_sale).
 		if ( ! current_user_can( 'sb_access_pos' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( Capabilities::CREATE_SALES ) && ! current_user_can( 'manage_options' ) ) {
 			wp_send_json_error( [ 'message' => 'Akses ditolak.' ] );
+		}
+
+		// 0.17.89: kasir murni tidak bisa checkout POS — penjualan
+		// dibuat Marketing; kasir hanya terima uang di /kasir/.
+		if ( CashierWorkspaceFrontend::is_cashier_only_scope() ) {
+			wp_send_json_error( [ 'message' => 'Kasir tidak berjualan di POS. Terima uang lewat Meja Kasir (/kasir/).' ] );
 		}
 
 		// 0.17.6 (F7) — jenis dokumen yang diterbitkan dijaga

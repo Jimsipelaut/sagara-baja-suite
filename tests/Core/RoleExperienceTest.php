@@ -76,7 +76,8 @@ class RoleExperienceTest {
 
 		$kasir = $this->experience( Roles::ROLE_CASHIER );
 		assert( $kasir['title'] === 'Meja Kasir' );
-		assert( $this->tile_keys( $kasir ) === [ 'pos', 'terima-uang', 'penjualan', 'laba', 'shift', 'persetujuan-sementara', 'scan-qr', 'scan' ], 'Tile Kasir harus POS dulu. Dapat: ' . implode( ',', $this->tile_keys( $kasir ) ) );
+		// 0.17.89: kasir tidak lagi memakai POS/shift — meja kasir dulu.
+		assert( $this->tile_keys( $kasir ) === [ 'meja-kasir', 'terima-uang', 'penjualan', 'laba', 'persetujuan-sementara', 'scan-qr', 'scan' ], 'Tile Kasir harus Meja Kasir dulu. Dapat: ' . implode( ',', $this->tile_keys( $kasir ) ) );
 		assert( $kasir['tiles'][0]['primary'] === true, 'POS wajib aksi utama Kasir.' );
 
 		$karyawan = RoleExperience::experience_for(
@@ -151,7 +152,7 @@ class RoleExperienceTest {
 
 		$without_kasir = array_values( array_diff( self::ALL_PLUGINS, [ 'sagara-baja-kasir' ] ) );
 		$kasir = $this->experience( Roles::ROLE_CASHIER, $without_kasir );
-		assert( $kasir['tiles'] === [], 'Plugin Kasir nonaktif: POS dan tile Kasir tidak boleh tampil.' );
+		assert( $kasir['tiles'] === [], 'Plugin Kasir nonaktif: Meja Kasir dan tile Kasir tidak boleh tampil.' );
 		echo "  [PASS] test_inactive_role_plugin_hides_tiles_and_menus\n";
 	}
 
@@ -163,7 +164,7 @@ class RoleExperienceTest {
 			self::ALL_PLUGINS,
 			$default
 		);
-		assert( str_contains( $kasir, '/pos/' ), "Kasir murni sesudah login langsung POS. Dapat: {$kasir}" );
+		assert( str_contains( $kasir, '/kasir/' ), "Kasir murni sesudah login langsung Meja Kasir. Dapat: {$kasir}" );
 
 		foreach ( [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_MARKETING, Roles::ROLE_EMPLOYEE ] as $role ) {
 			$url = RoleExperience::landing_url_for( [ $role ], $this->caps_for( $role ), self::ALL_PLUGINS, $default );
@@ -179,7 +180,7 @@ class RoleExperienceTest {
 			self::ALL_PLUGINS,
 			$default
 		);
-		assert( str_contains( $owner_kasir, '/dashboard/' ), 'Owner + Kasir mulai dari ringkasan Owner, bukan POS.' );
+		assert( str_contains( $owner_kasir, '/dashboard/' ), 'Owner + Kasir mulai dari ringkasan Owner, bukan Meja Kasir.' );
 		echo "  [PASS] test_landing_per_role\n";
 	}
 

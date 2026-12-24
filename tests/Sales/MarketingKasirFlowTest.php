@@ -108,9 +108,18 @@ class MarketingKasirFlowTest {
 		$sale = $this->svc->find( $id );
 		assert( $sale['status'] === 'terbit' && (int) $sale['paid_amount'] === 0, 'Penjualan marketing terbit belum bayar (uang kasir).' );
 		assert( (int) $sale['created_by'] === 1, 'Pembuat marketing tercatat.' );
+		// 0.17.89: surat jalan TIDAK ikut terbit bersama invoice —
+		// ditahan sampai kasir menerima uang lunas.
 		$notes = new DeliveryNoteService( $wpdb, new NumberingService( $wpdb ) );
 		$sj = $notes->findActiveBySale( $id );
-		assert( $sj !== null && trim( (string) $sj['driver_name'] ) === '', 'Surat jalan bareng invoice, supir kosong tulis tangan.' );
+		assert( $sj === null, 'Surat jalan tidak boleh ikut terbit bersama invoice penjualan Marketing.' );
+		$thrown = false;
+		try {
+			$notes->create( $id, [], 1 );
+		} catch ( \RuntimeException $e ) {
+			$thrown = true;
+		}
+		assert( $thrown, 'Surat jalan atas penjualan belum lunas harus ditolak.' );
 
 		// Penjualan marketing lain (created_by 2) tidak terlihat.
 		$other = $this->svc->createDraft( [
@@ -124,6 +133,12 @@ class MarketingKasirFlowTest {
 		assert( ! SalesFrontend::can_view_sale( $this->svc->find( $other ) ), 'Detail penjualan marketing lain ditolak.' );
 		$queue = array_map( static fn( $r ) => (int) $r['id'], SalesFrontend::list_sales( 100, true ) );
 		assert( in_array( $id, $queue, true ), 'Antrean kasir memuat penjualan belum bayar.' );
+
+		// Sesudah kasir menerima uang lunas, surat jalan bisa diterbitkan.
+		$this->svc->addPayment( $id, [ 'method' => 'tunai', 'amount' => 100000, 'created_by' => 1 ] );
+		assert( $this->svc->find( $id )['status'] === 'lunas', 'Penjualan harus lunas sesudah bayar penuh.' );
+		$sj = $notes->create( $id, [], 1 );
+		assert( $sj !== null && trim( (string) $sj['driver_name'] ) === '', 'Surat jalan sesudah lunas, supir kosong tulis tangan.' );
 		echo "  [PASS] test_marketing_checkout_unpaid_sj_own_only\n";
 	}
 
@@ -241,7 +256,7 @@ class MarketingKasirFlowTest {
 		$kasir_caps = array_keys( array_filter( Roles::get_role_definitions()[ Roles::ROLE_CASHIER ]['caps'] ) );
 		$this->loginCaps( $kasir_caps );
 		$labels = array_column( DashboardFrontend::tiles_for_current_user(), 'label' );
-		assert( in_array( 'Terima Uang', $labels, true ) && in_array( 'Riwayat Transaksi', $labels, true ) && in_array( 'Laba Kotor & Bersih', $labels, true ), 'Tile kasir terima uang/riwayat/laba.' );
+		assert( in_array( 'Terima Uang', $labels, true ) && in_array( 'Dokumen & Riwayat', $labels, true ) && in_array( 'Laba Kotor & Bersih', $labels, true ), 'Tile kasir terima uang/dokumen/laba.' );
 		echo "  [PASS] test_dashboard_tiles_per_role\n";
 	}
 	private function test_kasir_must_lunas(): void {

@@ -103,6 +103,8 @@ class SalesFrontendTest {
 		echo "  [PASS] test_list_shows_sales_and_customer\n";
 	}
 
+	// 0.17.89: surat jalan ditahan sampai lunas — penjualan uji ini
+	// masih 'terbit', jadi panel menampilkan penahan, bukan form.
 	private function test_detail_shows_items_and_delivery_form(): void {
 		$this->loginWithCaps( [ 'sb_view_sales', 'sb_process_sale' ] );
 		$_GET['sale_id'] = $this->sale_id;
@@ -110,7 +112,16 @@ class SalesFrontendTest {
 		unset( $_GET['sale_id'] );
 		assert( str_contains( $html, 'Hollow Galvanis 40x40' ), 'Detail harus memuat nama barang.' );
 		assert( str_contains( $html, 'Surat Jalan' ), 'Detail harus memuat panel surat jalan.' );
-		assert( str_contains( $html, 'Terbitkan Surat Jalan' ), 'Kasir (sb_process_sale) harus melihat form buat surat jalan.' );
+		assert( str_contains( $html, 'ditahan sampai penjualan lunas' ), 'Penjualan belum lunas: surat jalan harus ditahan.' );
+		assert( ! str_contains( $html, 'Terbitkan Surat Jalan' ), 'Penjualan belum lunas: form surat jalan TIDAK boleh tampil.' );
+
+		// Sesudah lunas penuh, form terbit surat jalan muncul.
+		$sales = new SaleService( $GLOBALS['wpdb'], new NumberingService( $GLOBALS['wpdb'] ), new StockService( $GLOBALS['wpdb'] ) );
+		$sales->addPayment( $this->sale_id, [ 'amount' => 200000, 'method' => 'tunai' ] );
+		$_GET['sale_id'] = $this->sale_id;
+		$html = SalesFrontend::render_shortcode();
+		unset( $_GET['sale_id'] );
+		assert( str_contains( $html, 'Terbitkan Surat Jalan' ), 'Kasir (sb_process_sale) harus melihat form buat surat jalan sesudah lunas.' );
 		assert( str_contains( $html, 'sb_fe_delivery_note_create' ), 'Form surat jalan harus memakai action front-end sb_fe_.' );
 		echo "  [PASS] test_detail_shows_items_and_delivery_form\n";
 	}

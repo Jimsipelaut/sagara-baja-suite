@@ -141,9 +141,11 @@ class Gelombang4Test {
 		return [ (int) $items[0]['id'], (int) $items[1]['id'] ];
 	}
 
-	private function kasbon_penuh( int $sale_id ): void {
+	// 0.17.89: gerbang SJ hanya lolos bila lunas (uang nyata penuh) —
+	// kasbon tidak lagi membuka gerbang, jadi helper ini melunasi tunai.
+	private function lunas_penuh( int $sale_id ): void {
 		$sale = $this->svc->find( $sale_id );
-		$this->svc->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => (int) $sale['grand_total'], 'created_by' => 1 ] );
+		$this->svc->addPayment( $sale_id, [ 'method' => 'tunai', 'amount' => (int) $sale['grand_total'], 'created_by' => 1 ] );
 	}
 
 	private function note_data( ?array $items = null ): array {
@@ -188,7 +190,7 @@ class Gelombang4Test {
 	/** 2) SJ sebagian (A 4 dari 10), lalu SJ sisa (A 6 + B 5). */
 	private function test_sj_sebagian_lalu_sj_sisa(): void {
 		$sale_id = $this->sale_2baris();
-		$this->kasbon_penuh( $sale_id );
+		$this->lunas_penuh( $sale_id );
 		[ $item_a, $item_b ] = $this->item_ids( $sale_id );
 
 		$note1 = $this->notes->create( $sale_id, $this->note_data( [ [ 'sale_item_id' => $item_a, 'qty' => 4 ] ] ), 1 );
@@ -221,7 +223,7 @@ class Gelombang4Test {
 	/** 3) Qty kumulatif melebihi terjual ditolak. */
 	private function test_qty_kumulatif_melebihi_terjual_ditolak(): void {
 		$sale_id = $this->sale_2baris();
-		$this->kasbon_penuh( $sale_id );
+		$this->lunas_penuh( $sale_id );
 		[ $item_a ] = $this->item_ids( $sale_id );
 
 		$thrown = false;
@@ -248,7 +250,7 @@ class Gelombang4Test {
 	/** 4) Tanpa 'items', SJ memuat seluruh isi penjualan (perilaku lama). */
 	private function test_sj_tanpa_items_memuat_seluruh_penjualan(): void {
 		$sale_id = $this->sale_2baris();
-		$this->kasbon_penuh( $sale_id );
+		$this->lunas_penuh( $sale_id );
 		[ $item_a, $item_b ] = $this->item_ids( $sale_id );
 
 		$note = $this->notes->create( $sale_id, $this->note_data(), 1 );
@@ -279,28 +281,41 @@ class Gelombang4Test {
 			$this->notes->create( $sale_id, $this->note_data(), 1 );
 		} catch ( \RuntimeException $e ) {
 			$thrown = true;
-			assert( str_contains( $e->getMessage(), 'Kasbon' ) && str_contains( $e->getMessage(), 'Mitra' ), 'Pesan penolakan harus menyebut Kasbon dan Mitra. Dapat: ' . $e->getMessage() );
-			assert( str_contains( $e->getMessage(), '600.000' ), 'Pesan harus menyebut sisa tagihan Rp 600.000. Dapat: ' . $e->getMessage() );
+			assert( str_contains( $e->getMessage(), 'ditahan sampai penjualan' ) && str_contains( $e->getMessage(), 'lunas' ), 'Pesan penolakan harus menyebut surat jalan ditahan sampai lunas. Dapat: ' . $e->getMessage() );
 		}
 		assert( $thrown, 'SJ atas penjualan terbit belum bayar (bukan Kasbon/Mitra) harus ditolak.' );
 		assert( $this->notes->listBySale( $sale_id ) === [], 'Penolakan tidak boleh meninggalkan SJ.' );
 		echo "  [PASS] test_gerbang_sj_terbit_belum_bayar_ditolak\n";
 	}
 
-	/** 7) Gerbang: Kasbon belum bayar → lolos. */
+	/** 7) Gerbang 0.17.89: kasbon penuh TIDAK membuka surat jalan. */
 	private function test_gerbang_sj_kasbon_lolos(): void {
 		$sale_id = $this->sale_2baris();
-		$this->kasbon_penuh( $sale_id );
-		$note = $this->notes->create( $sale_id, $this->note_data(), 1 );
-		assert( $note['status'] === 'issued', 'SJ Kasbon belum bayar harus terbit.' );
+		$this->svc->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => 600000, 'created_by' => 1 ] );
+		$thrown = false;
+		try {
+			$this->notes->create( $sale_id, $this->note_data(), 1 );
+		} catch ( \RuntimeException $e ) {
+			$thrown = true;
+			assert( str_contains( $e->getMessage(), 'ditahan sampai penjualan' ), 'Pesan harus menyebut surat jalan ditahan sampai lunas. Dapat: ' . $e->getMessage() );
+		}
+		assert( $thrown, 'SJ atas penjualan kasbon penuh (belum lunas uang nyata) harus ditolak.' );
+		assert( $this->notes->listBySale( $sale_id ) === [], 'Penolakan tidak boleh meninggalkan SJ.' );
 		echo "  [PASS] test_gerbang_sj_kasbon_lolos\n";
 	}
 
-	/** 8) Gerbang: pelanggan Mitra belum bayar → lolos. */
+	/** 8) Gerbang 0.17.89: pelanggan Mitra belum bayar TIDAK membuka SJ. */
 	private function test_gerbang_sj_mitra_lolos(): void {
 		$sale_id = $this->sale_2baris( 2 ); // Pelanggan Mitra, tanpa pembayaran.
-		$note = $this->notes->create( $sale_id, $this->note_data(), 1 );
-		assert( $note['status'] === 'issued', 'SJ Mitra belum bayar harus terbit.' );
+		$thrown = false;
+		try {
+			$this->notes->create( $sale_id, $this->note_data(), 1 );
+		} catch ( \RuntimeException $e ) {
+			$thrown = true;
+			assert( str_contains( $e->getMessage(), 'ditahan sampai penjualan' ), 'Pesan harus menyebut surat jalan ditahan sampai lunas. Dapat: ' . $e->getMessage() );
+		}
+		assert( $thrown, 'SJ Mitra belum bayar harus ditolak.' );
+		assert( $this->notes->listBySale( $sale_id ) === [], 'Penolakan tidak boleh meninggalkan SJ.' );
 		echo "  [PASS] test_gerbang_sj_mitra_lolos\n";
 	}
 
@@ -334,17 +349,29 @@ class Gelombang4Test {
 		assert( (int) $sale['paid_amount'] === 0, 'Checkout kasbon tidak boleh menambah paid_amount.' );
 		$payments = $this->svc->getPayments( $sale_id );
 		assert( count( $payments ) === 1 && $payments[0]['method'] === 'kasbon' && (int) $payments[0]['amount'] === 100000, 'Checkout kasbon harus mencatat 1 baris kasbon sebesar grand_total (100.000). Dapat: ' . var_export( $payments, true ) );
-		// Dan berkat baris itu, gerbang SJ mengenalinya sebagai Kasbon.
-		$note = $this->notes->create( $sale_id, $this->note_data(), 1 );
-		assert( $note['status'] === 'issued', 'SJ atas checkout kasbon POS harus terbit.' );
+		// 0.17.89: baris kasbon saja TIDAK membuka surat jalan — barang
+		// hanya boleh jalan sesudah uang nyata lunas.
+		$thrown = false;
+		try {
+			$this->notes->create( $sale_id, $this->note_data(), 1 );
+		} catch ( \RuntimeException $e ) {
+			$thrown = true;
+		}
+		assert( $thrown, 'SJ atas checkout kasbon POS (belum lunas) harus ditolak.' );
 		echo "  [PASS] test_checkout_kasbon_pos_mencatat_baris_kasbon\n";
 	}
 
 	/** 11) Void penjualan → SJ aktif ikut batal, alasan sama. */
 	private function test_void_penjualan_sj_aktif_ikut_batal(): void {
+		global $wpdb;
 		$sale_id = $this->sale_2baris();
-		$this->kasbon_penuh( $sale_id );
+		$this->lunas_penuh( $sale_id );
 		$note = $this->notes->create( $sale_id, $this->note_data(), 1 );
+
+		// 0.17.89: SJ hanya terbit sesudah lunas, sementara void
+		// penjualan hanya boleh atas 'terbit' — simulasikan data lama
+		// (SJ terbit, status dikembalikan) untuk menguji kaskade void SJ.
+		$wpdb->update( $wpdb->prefix . 'sb_sales', [ 'status' => 'terbit' ], [ 'id' => $sale_id ] );
 
 		$this->svc->void( $sale_id, 'Pelanggan membatalkan pesanan', 1 );
 		assert( $this->svc->find( $sale_id )['status'] === 'batal', 'Penjualan harus batal.' );
@@ -361,11 +388,14 @@ class Gelombang4Test {
 
 	/** 12) Void penjualan → SEMUA SJ sebagian ikut batal. */
 	private function test_void_penjualan_dua_sj_sebagian_keduanya_batal(): void {
+		global $wpdb;
 		$sale_id = $this->sale_2baris();
-		$this->kasbon_penuh( $sale_id );
+		$this->lunas_penuh( $sale_id );
 		[ $item_a, $item_b ] = $this->item_ids( $sale_id );
 		$note1 = $this->notes->create( $sale_id, $this->note_data( [ [ 'sale_item_id' => $item_a, 'qty' => 4 ] ] ), 1 );
 		$note2 = $this->notes->create( $sale_id, $this->note_data( [ [ 'sale_item_id' => $item_b, 'qty' => 5 ] ] ), 1 );
+		// 0.17.89: simulasi data lama, lihat test void pertama.
+		$wpdb->update( $wpdb->prefix . 'sb_sales', [ 'status' => 'terbit' ], [ 'id' => $sale_id ] );
 		assert( count( $this->notes->listActiveBySale( $sale_id ) ) === 2, 'Harus ada 2 SJ aktif sebelum void.' );
 
 		$this->svc->void( $sale_id, 'Pesanan dibatalkan toko', 1 );
@@ -378,7 +408,7 @@ class Gelombang4Test {
 	/** 13) FKP penjualan batal menampilkan cap BATAL; nota juga. */
 	private function test_fkp_penjualan_batal_menampilkan_batal(): void {
 		$sale_id = $this->sale_2baris( 1, 'resmi' );
-		$this->kasbon_penuh( $sale_id );
+		// 0.17.89: void hanya atas 'terbit' — penjualan ini belum dibayar.
 		$this->svc->void( $sale_id, 'Faktur salah pelanggan', 1 );
 		$sale = $this->svc->find( $sale_id );
 		$items = $this->svc->getItems( $sale_id );
@@ -406,7 +436,7 @@ class Gelombang4Test {
 	private function test_cetak_sj_penjualan_batal_ditolak(): void {
 		global $wpdb;
 		$sale_id = $this->sale_2baris();
-		$this->kasbon_penuh( $sale_id );
+		$this->lunas_penuh( $sale_id );
 		$note = $this->notes->create( $sale_id, $this->note_data(), 1 );
 
 		// Simulasikan data lama sebelum Gel.4 (tanpa kaskade void):
@@ -435,7 +465,7 @@ class Gelombang4Test {
 	/** 15) Retur penuh TIDAK membatalkan SJ (keputusan Gel.4). */
 	private function test_retur_penuh_tidak_membatalkan_sj(): void {
 		$sale_id = $this->sale_2baris();
-		$this->kasbon_penuh( $sale_id );
+		$this->lunas_penuh( $sale_id );
 		[ $item_a, $item_b ] = $this->item_ids( $sale_id );
 		$note = $this->notes->create( $sale_id, $this->note_data(), 1 );
 

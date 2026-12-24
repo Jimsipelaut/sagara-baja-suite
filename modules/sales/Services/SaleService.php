@@ -426,12 +426,10 @@ class SaleService {
 				);
 			}
 
-			// 0.17.61: invoice marketing terbit = surat jalan ikut
-			// terbit (supir kosong, tulis tangan).
-			if ( ! empty( $options['auto_delivery_note'] ) ) {
-				( new DeliveryNoteService( $this->wpdb, $this->numbering ) )
-					->createAutoForInvoice( $sale_id, (int) ( $options['actor_user_id'] ?? $sale['created_by'] ?? $sale['cashier_user_id'] ) );
-			}
+			// 0.17.89: surat jalan TIDAK lagi ikut terbit bersama
+			// invoice — ditahan kasir sampai penjualan lunas penuh,
+			// lalu diterbitkan kasir dari meja kasir (/kasir/).
+			// Opsi 'auto_delivery_note' lama tidak lagi dipakai.
 
 			ChangeLog::note( 'sales', "Penjualan {$sale['doc_number']} diterbitkan — total " . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . ( $publish_status === 'lunas' ? ' dan langsung lunas.' : '.' ) );
 			DataVersion::bump( 'sales' );
@@ -606,7 +604,8 @@ class SaleService {
 				return $sale_id;
 			}
 			$this->publish( $sale_id, $marketing_checkout ? [
-				'auto_delivery_note' => true,
+				// 0.17.89: tanpa surat jalan otomatis — SJ ditahan
+				// kasir sampai lunas (lihat publish()).
 				'actor_user_id'      => (int) ( $data['created_by'] ?? $data['cashier_user_id'] ?? 0 ),
 			] : [] );
 			$amount = (int) ( $payment['amount'] ?? 0 );
@@ -1016,6 +1015,22 @@ class SaleService {
 				'Gagal memperbarui jumlah terbayar penjualan'
 			);
 
+			// 0.17.89: bukti terima uang resmi bernomor (BB-SB/...)
+			// diterbitkan tepat saat pembayaran ini melunasi
+			// penjualan. Kasbon bukan uang masuk dan tidak pernah
+			// mendapat nomor bukti; pembayaran sebagian juga tidak
+			// (pelunasan hanya satu nomor, di pembayaran terakhir).
+			if ( $new_status === 'lunas' && $method !== 'kasbon' ) {
+				$receipt_number = $this->numbering->generate( 'bukti_bayar' );
+				WriteGuard::mustAffect(
+					$this->wpdb->update( $this->t_payments, [
+						'receipt_number' => $receipt_number,
+					], [ 'id' => $payment_id ] ),
+					$this->wpdb,
+					'Gagal mencatat nomor bukti bayar'
+				);
+			}
+
 			// Jurnal otomatis: kas/bank masuk, piutang berkurang.
 			// Pemetaan metode → akun: 'tunai' → 1101 Kas; 'transfer' dan
 			// 'qris' → 1102 Bank (penyelesaian QRIS masuk rekening).
@@ -1233,6 +1248,27 @@ class SaleService {
 			$this->wpdb->prepare( "SELECT * FROM {$this->t_payments} WHERE sale_id = %d ORDER BY payment_date ASC", $sale_id ),
 			ARRAY_A
 		);
+	}
+
+	/** Satu baris pembayaran (dipakai cetak bukti bayar). */
+	public function findPayment( int $payment_id ): ?array {
+		return $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->t_payments} WHERE id = %d", $payment_id ),
+			ARRAY_A
+		) ?: null;
+	}
+
+	/**
+	 * 0.17.89: bukti bayar resmi satu penjualan — baris pembayaran
+	 * yang melunasi (punya receipt_number). Null bila belum lunas.
+	 */
+	public function receiptForSale( int $sale_id ): ?array {
+		foreach ( $this->getPayments( $sale_id ) as $payment ) {
+			if ( ! empty( $payment['receipt_number'] ) ) {
+				return $payment;
+			}
+		}
+		return null;
 	}
 
 	/**

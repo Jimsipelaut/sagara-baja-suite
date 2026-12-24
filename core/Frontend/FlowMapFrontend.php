@@ -75,8 +75,8 @@ class FlowMapFrontend {
 				'icon'  => '🧾',
 				'col' => 3,
 				'row' => 1,
-				'tasks' => [ 'Terima uang — harus lunas', 'Cetak nota/invoice/surat jalan', 'Scan QR absensi karyawan', 'Approve sementara PO/kasbon' ],
-				'desc'  => 'Kasir menerima uang penjualan Marketing (tunai/transfer/QRIS, harus lunas), mencetak dokumen, melihat laba, dan scan absensi. Bila Ramdan tidak di tempat, kasir boleh approve sementara.',
+				'tasks' => [ 'Terima uang — harus lunas', 'Terbitkan surat jalan sesudah lunas', 'Cetak bukti bayar resmi', 'Laba harian + scan QR absensi' ],
+				'desc'  => 'Kasir bekerja di meja kasir (/kasir/), bukan POS: menerima uang penjualan Marketing (tunai/transfer/QRIS, harus lunas), menerbitkan bukti bayar resmi bernomor, lalu menerbitkan surat jalan — tanpa shift. Laba hanya rekap harian total saja. Bila Ramdan tidak di tempat, kasir boleh approve sementara.',
 			],
 			'ramdan'     => [
 				'label' => 'Ramdan (Owner)',

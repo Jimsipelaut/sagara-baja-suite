@@ -206,26 +206,29 @@ class SalesFrontend {
 	}
 
 	/**
-	 * Indeks tahap stepper penjualan (Fase 3.1, dikoreksi 0.17.1):
-	 * Terbit(0) → Surat Jalan(1) → Pembayaran(2) → Lunas(3). Tahap
-	 * semasa adalah pekerjaan berikutnya: terbit tanpa surat jalan
-	 * menunggu surat jalan (1), dengan surat jalan + sisa tagihan
-	 * menunggu pembayaran (2). Bila penjualan LUNAS, kembalikan 4
-	 * (= jumlah tahap): semua tahap tercentang, sama seperti pola PO.
+	 * Indeks tahap stepper penjualan (0.17.89, urutan baru):
+	 * Terbit(0) → Pembayaran(1) → Lunas(2) → Surat Jalan(3). Surat
+	 * jalan diterbitkan kasir SESUDAH lunas, jadi tahap semasa
+	 * adalah pekerjaan berikutnya: terbit tanpa pembayaran menunggu
+	 * pembayaran (1), lunas tanpa surat jalan menunggu surat jalan
+	 * (3). Bila penjualan LUNAS dan surat jalan sudah terbit,
+	 * kembalikan 4 (= jumlah tahap): semua tahap tercentang.
 	 *
 	 * @param array $sale
 	 */
 	public static function sale_stage( array $sale, bool $has_active_note, int $outstanding ): int {
 		if ( ( $sale['status'] ?? '' ) === 'lunas' ) {
-			return 4;
+			return $has_active_note ? 4 : 3;
 		}
 		if ( ( $sale['status'] ?? '' ) !== 'terbit' ) {
 			return 0;
 		}
-		if ( ! $has_active_note ) {
-			return 1;
+		// Data lama (sebelum 0.17.89) bisa punya surat jalan terbit
+		// sebelum lunas: hitung tahapnya seperti dulu (2/4).
+		if ( $has_active_note ) {
+			return $outstanding > 0 ? 2 : 4;
 		}
-		return $outstanding > 0 ? 2 : 4;
+		return 1;
 	}
 
 	/**
@@ -322,7 +325,7 @@ class SalesFrontend {
 						<td><?php echo esc_html( $s['payment_methods'] ?? '—' ); ?></td>
 						<td><?php echo esc_html( $s['status'] ); ?></td>
 						<td class="sb-kasir-actions"><?php if ( $unpaid_queue ) : ?><a class="sb-btn sb-btn-primary sb-kasir-pay-btn" href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>#sb-sale-pay"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Terima Uang Rp <?php echo esc_html( number_format( max( 0, (int) $s['grand_total'] - (int) ( $s['paid_amount'] ?? 0 ) ), 0, ',', '.' ) ); ?></a> <?php endif; ?><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak</a>
-						<?php if ( in_array( $s['status'], [ 'terbit', 'lunas' ], true ) ) : ?> | <a href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Surat Jalan</a><?php endif; ?>
+						<?php if ( $s['status'] === 'lunas' ) : ?> | <a href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Surat Jalan</a><?php endif; ?>
 						</td>
 					</tr>
 				<?php endforeach; ?>
@@ -410,20 +413,19 @@ class SalesFrontend {
 		<?php endif; ?>
 
 		<?php
-		// Stepper + satu aksi utama berikutnya (Fase 3.1), pola yang sama
-		// seperti detail PO: terbit → surat jalan → pembayaran → lunas.
+		// Stepper + satu aksi utama berikutnya (0.17.89): terbit →
+		// pembayaran → lunas → surat jalan (SJ ditahan sampai lunas).
 		if ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
-			echo AppShell::stepper( [ 'Terbit', 'Surat Jalan', 'Pembayaran', 'Lunas' ], self::sale_stage( $sale, (bool) $active, $outstanding ) );
-			if ( $can_process && $sale['status'] === 'terbit' && ! $active ) {
-				echo AppShell::next_action(
-					'Terbitkan surat jalan untuk pengiriman barang',
-					'<a class="sb-btn sb-btn-primary" href="#sb-sale-sj">Terbitkan Surat Jalan</a>',
-					$outstanding > 0 ? '<a class="sb-btn sb-btn-secondary" href="#sb-sale-pay">Catat Pembayaran</a>' : ''
-				);
-			} elseif ( $can_process && $sale['status'] === 'terbit' && $outstanding > 0 ) {
+			echo AppShell::stepper( [ 'Terbit', 'Pembayaran', 'Lunas', 'Surat Jalan' ], self::sale_stage( $sale, (bool) $active, $outstanding ) );
+			if ( $can_process && $sale['status'] === 'terbit' && $outstanding > 0 ) {
 				echo AppShell::next_action(
 					'Catat pembayaran — sisa tagihan Rp ' . number_format( $outstanding, 0, ',', '.' ),
 					'<a class="sb-btn sb-btn-primary" href="#sb-sale-pay">Catat Pembayaran</a>'
+				);
+			} elseif ( $can_process && $sale['status'] === 'lunas' && ! $active ) {
+				echo AppShell::next_action(
+					'Penjualan lunas — terbitkan surat jalan untuk pengiriman barang',
+					'<a class="sb-btn sb-btn-primary" href="#sb-sale-sj">Terbitkan Surat Jalan</a>'
 				);
 			} elseif ( $sale['status'] === 'lunas' ) {
 				echo '<div class="sb-notice sb-notice-success"><strong>Penjualan lunas — pembayaran sudah selesai.</strong></div>';
@@ -554,7 +556,9 @@ class SalesFrontend {
 					</form>
 				<?php endif; ?>
 			<?php endforeach; ?>
-			<?php if ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) : ?>
+			<?php // 0.17.89: surat jalan HANYA dari penjualan lunas —
+			// ditahan kasir sampai uang diterima penuh.
+			if ( $sale['status'] === 'lunas' ) : ?>
 				<?php $sj_remaining = $notes->remainingQtyBySaleItem( $sale_id ); ?>
 				<?php if ( array_sum( $sj_remaining ) <= 0 ) : ?>
 					<p style="margin:0;color:#166534;">Semua barang penjualan ini sudah terkirim.</p>
@@ -600,7 +604,7 @@ class SalesFrontend {
 					<p style="margin:0;color:#64748b;">Belum ada surat jalan aktif untuk penjualan ini.</p>
 				<?php endif; ?>
 			<?php else : ?>
-				<p style="margin:0;color:#92400e;">Surat jalan hanya bisa dibuat dari penjualan yang sudah terbit.</p>
+				<p style="margin:0;color:#92400e;">Surat jalan ditahan sampai penjualan lunas — diterbitkan kasir sesudah terima uang.</p>
 			<?php endif; ?>
 
 			<?php if ( $history ) : ?>
@@ -797,6 +801,13 @@ class SalesFrontend {
 			wp_die( 'Penjualan asal sudah dibatalkan — surat jalan ini tidak sah dan tidak bisa dicetak.' );
 		}
 
+		// 0.17.89: surat jalan dicetak hanya bila penjualan lunas
+		// (SJ lama yang terbit sebelum lunas tidak bisa dicetak
+		// lagi sebagai dokumen sah; SJ 'void' tetap arsip).
+		if ( ( $sale['status'] ?? '' ) !== 'lunas' && ( $note['status'] ?? '' ) !== 'void' ) {
+			wp_die( 'Surat jalan ditahan sampai penjualan lunas — belum bisa dicetak.' );
+		}
+
 		// Baris SJ ini saja (Gel.4); SJ lama tanpa baris memakai
 		// seluruh baris penjualan seperti sebelumnya.
 		$items = $notes->getItems( (int) $note['id'] );
@@ -911,7 +922,8 @@ class SalesFrontend {
 				throw new \RuntimeException( 'Kasbon ini menunggu persetujuan Ramdan (Owner) — belum bisa diterbitkan.' );
 			}
 			// Marketing menerbitkan penjualan sendiri tanpa shift
-			// (uang diterima kasir); surat jalan ikut terbit.
+			// (uang diterima kasir); surat jalan TIDAK ikut terbit —
+			// ditahan kasir sampai lunas (0.17.89).
 			$sale = self::sales()->find( $sale_id );
 			if ( ! $sale || ! self::can_view_sale( $sale ) ) {
 				throw new \RuntimeException( 'Dokumen penjualan tidak ditemukan.' );
@@ -922,7 +934,6 @@ class SalesFrontend {
 				(int) ( $sale['special_discount_amount'] ?? 0 )
 			);
 			self::sales()->publish( $sale_id, [
-				'auto_delivery_note' => true,
 				'actor_user_id'      => get_current_user_id(),
 			] );
 			AuditLogger::log( 'sale_publish', 'sb_sales', (string) $sale_id, null, [] );
@@ -943,8 +954,9 @@ class SalesFrontend {
 	 */
 	/**
 	 * 0.17.61: Ramdan menyetujui kasbon Marketing — penjualan
-	 * diterbitkan, surat jalan ikut terbit, janji kasbon tercatat.
-	 * Sesudah ini kasir boleh menerima uang pelunasannya.
+	 * diterbitkan, janji kasbon tercatat. Surat jalan tetap
+	 * ditahan sampai lunas (0.17.89). Sesudah ini kasir boleh
+	 * menerima uang pelunasannya.
 	 */
 	public static function processKasbonApprove( array $post ): array {
 		if ( ! current_user_can( Capabilities::APPROVE_KASBON ) && ! current_user_can( 'manage_options' ) ) {
@@ -962,7 +974,6 @@ class SalesFrontend {
 		// 0.17.62: approve kasir = sementara, tercatat audit.
 		$temporary = ! current_user_can( Capabilities::MANAGE_SETTINGS ) && ! current_user_can( 'manage_options' );
 		self::sales()->publish( $sale_id, [
-			'auto_delivery_note' => true,
 			'actor_user_id'      => get_current_user_id(),
 		] );
 		global $wpdb;
@@ -1156,7 +1167,13 @@ class SalesFrontend {
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
 			self::processDeliveryNoteCreate( $_POST );
-			wp_safe_redirect( self::detail_url( $sale_id ) . '&sj_created=1' );
+			// 0.17.89: form meja kasir (/kasir/) kembali ke sana.
+			$return_to = isset( $_POST['return_to'] ) ? sanitize_text_field( wp_unslash( $_POST['return_to'] ) ) : '';
+			if ( $return_to !== '' ) {
+				wp_safe_redirect( $return_to . ( str_contains( $return_to, '?' ) ? '&' : '?' ) . 'sj_created=1' );
+			} else {
+				wp_safe_redirect( self::detail_url( $sale_id ) . '&sj_created=1' );
+			}
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( 'Gagal membuat surat jalan: ' . $e->getMessage() ) );
 		}
@@ -1184,7 +1201,13 @@ class SalesFrontend {
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
 			self::processSalePayment( $_POST );
-			wp_safe_redirect( self::detail_url( $sale_id ) . '&paid=1' );
+			// 0.17.89: form meja kasir (/kasir/) kembali ke sana.
+			$return_to = isset( $_POST['return_to'] ) ? sanitize_text_field( wp_unslash( $_POST['return_to'] ) ) : '';
+			if ( $return_to !== '' ) {
+				wp_safe_redirect( $return_to . ( str_contains( $return_to, '?' ) ? '&' : '?' ) . 'paid=1' );
+			} else {
+				wp_safe_redirect( self::detail_url( $sale_id ) . '&paid=1' );
+			}
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
 		}

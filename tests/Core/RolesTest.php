@@ -50,7 +50,13 @@ class RolesTest {
 
         assert( empty( $cashier_caps[ Capabilities::VIEW_PAYROLL ] ), "Pelanggaran: Kasir tidak boleh memiliki akses VIEW_PAYROLL." );
         assert( empty( $cashier_caps[ Capabilities::VIEW_ACCOUNTING ] ), "Pelanggaran: Kasir tidak boleh memiliki akses VIEW_ACCOUNTING." );
-        assert( ! empty( $cashier_caps[ Capabilities::ACCESS_POS ] ), "Gagal: Kasir wajib memiliki ACCESS_POS." );
+        // 0.17.89: kasir tidak lagi berjualan di POS — tanpa
+        // ACCESS_POS / CREATE_SALES / MANAGE_SHIFTS; ia terima uang
+        // di meja kasir (/kasir/).
+        assert( empty( $cashier_caps[ Capabilities::ACCESS_POS ] ), "Pelanggaran: Kasir tidak boleh memiliki ACCESS_POS." );
+        assert( empty( $cashier_caps[ Capabilities::CREATE_SALES ] ), "Pelanggaran: Kasir tidak boleh membuat penjualan." );
+        assert( empty( $cashier_caps[ Capabilities::MANAGE_SHIFTS ] ), "Pelanggaran: Kasir tidak boleh mengelola shift." );
+        assert( ! empty( $cashier_caps[ Capabilities::PROCESS_SALE ] ), "Gagal: Kasir wajib memiliki PROCESS_SALE." );
         echo "  [PASS] test_cashier_cannot_view_payroll\n";
     }
 

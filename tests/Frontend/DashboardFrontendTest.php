@@ -51,16 +51,15 @@ class DashboardFrontendTest {
 		echo "  [PASS] test_guest_sees_login_invitation\n";
 	}
 
+	// 0.17.89: kasir tidak lagi memakai POS/shift — tile utama Meja Kasir.
 	private function test_cashier_tiles_and_shift_summary(): void {
-		global $wpdb;
-		$this->loginWithCaps( [ 'sb_access_pos', 'sb_process_sale', 'sb_view_sales', 'sb_view_inventory', 'sb_manage_shifts' ] );
-
-		$wpdb->insert( $wpdb->prefix . 'sb_warehouses', [ 'id' => 1, 'code' => 'GDG', 'name' => 'Gudang Utama Setu', 'is_active' => 1 ] );
-		$wpdb->insert( $wpdb->prefix . 'sb_cashier_shifts', [ 'id' => 7, 'cashier_user_id' => 1, 'warehouse_id' => 1, 'status' => 'open', 'opened_at' => date( 'Y-m-d' ) . ' 07:30:00', 'opening_cash' => 500000 ] );
+		$this->loginWithCaps( [ 'sb_process_sale', 'sb_view_sales', 'sb_view_profit', 'sb_view_inventory', 'sb_scan_employee_qr' ] );
 
 		$tiles = DashboardFrontend::tiles_for_current_user();
 		$keys  = array_column( $tiles, 'key' );
-		assert( in_array( 'pos', $keys, true ), 'Kasir harus punya tile POS.' );
+		assert( in_array( 'meja-kasir', $keys, true ), 'Kasir harus punya tile Meja Kasir.' );
+		assert( ! in_array( 'pos', $keys, true ), 'Kasir TIDAK boleh punya tile POS.' );
+		assert( ! in_array( 'shift', $keys, true ), 'Kasir TIDAK boleh punya tile Shift.' );
 		assert( in_array( 'penjualan', $keys, true ), 'Kasir harus punya tile Penjualan.' );
 		assert( ! in_array( 'penggajian', $keys, true ), 'Kasir TIDAK boleh punya tile Penggajian.' );
 		assert( ! in_array( 'pengaturan', $keys, true ), 'Kasir TIDAK boleh punya tile Pengaturan.' );
@@ -68,8 +67,7 @@ class DashboardFrontendTest {
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'Halo, Owner Sagara' ), 'Sapaan harus memuat nama user.' );
 		assert( str_contains( $html, 'Sagara Baja' ), 'Sapaan harus memuat nama toko.' );
-		assert( str_contains( $html, 'Kasir (POS)' ) && str_contains( $html, 'Penjualan' ), 'Tile kasir harus tampil.' );
-		assert( str_contains( $html, 'Terbuka' ) && str_contains( $html, 'Gudang Utama Setu' ), 'Ringkasan shift aktif harus tampil dengan nama gudang.' );
+		assert( str_contains( $html, 'Meja Kasir' ) && str_contains( $html, 'Penjualan' ), 'Tile kasir harus tampil.' );
 		assert( str_contains( $html, 'Penjualan Hari Ini' ), 'Ringkasan penjualan hari ini harus tampil untuk sb_view_sales.' );
 		echo "  [PASS] test_cashier_tiles_and_shift_summary\n";
 	}

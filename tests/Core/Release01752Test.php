@@ -59,7 +59,9 @@ class Release01752Test {
 		$GLOBALS['_mock_options'] = [];
 
 		$kasir = $this->tileKeysForRole( Roles::ROLE_CASHIER );
-		assert( in_array( 'pos', $kasir, true ) && in_array( 'katalog', $this->navKeysForRole( Roles::ROLE_CASHIER ), true ), 'Kasir: POS di dashboard, Katalog di navigasi. Dapat: ' . implode( ',', $kasir ) );
+		// 0.17.89: kasir tidak lagi memakai POS/katalog — Meja Kasir di
+		// dashboard, tanpa jalan pintas katalog.
+		assert( in_array( 'meja-kasir', $kasir, true ) && ! in_array( 'pos', $kasir, true ) && ! in_array( 'katalog', $this->navKeysForRole( Roles::ROLE_CASHIER ), true ), 'Kasir: Meja Kasir di dashboard, tanpa Katalog di navigasi. Dapat: ' . implode( ',', $kasir ) );
 		assert( ! in_array( 'opname', $kasir, true ) && ! in_array( 'pengaturan', $kasir, true ), 'Kasir tidak boleh punya tile Opname/Pengaturan. (Pembelian ada sejak 0.17.62 untuk approve PO sementara.)' );
 
 		$marketing = $this->tileKeysForRole( Roles::ROLE_MARKETING );

@@ -125,7 +125,7 @@ class AccessControlTest {
 	private function test_login_redirect_targets(): void {
 		$default = 'http://example.test/wp-admin/';
 		$kasir   = AccessControl::redirect_after_login( [ Roles::ROLE_CASHIER ], $default );
-		assert( str_contains( $kasir, '/pos/' ), "Kasir murni setelah login langsung ke POS. Dapat: {$kasir}" );
+		assert( str_contains( $kasir, '/kasir/' ), "Kasir murni setelah login langsung ke Meja Kasir. Dapat: {$kasir}" );
 		assert( str_contains( AccessControl::redirect_after_login( [ Roles::ROLE_OWNER ], $default ), '/dashboard/' ), 'Owner setelah login ke Ringkasan Owner.' );
 		assert( AccessControl::redirect_after_login( [ 'administrator' ], $default ) === $default, 'Administrator WordPress tetap ke tujuan bawaan.' );
 		assert( AccessControl::redirect_after_login( [], $default ) === $default, 'Tanpa peran tetap ke tujuan bawaan.' );

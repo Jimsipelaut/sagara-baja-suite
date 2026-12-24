@@ -217,37 +217,39 @@ class AuditT01T02T03Test {
 		echo "  [PASS] test_t02_owner_ubah_limit_tercatat_audit\n";
 	}
 
+	// 0.17.89: gerbang batas-kredit/piutang dihapus — SJ hanya lolos
+	// bila penjualan lunas uang nyata, apa pun limit pelanggannya.
 	private function test_t02_limit_total_piutang_bukan_per_penjualan(): void {
-		// Pelanggan 1 limit 700.000. Penjualan pertama sisa 500.000
-		// (dalam limit) boleh kirim; penjualan kedua sisa 500.000
-		// membuat total tak tertutup 1.000.000 > 700.000 — SJ
-		// kedua harus ditolak walau per penjualan di bawah limit.
 		$sale1 = $this->sale_terbit( 1 );
-		$note  = $this->notes->create( $sale1, [], 1 );
-		assert( $note['status'] === 'issued', 'T-02: SJ pertama dalam total limit terbit' );
-
-		$sale2  = $this->sale_terbit( 1 );
 		$thrown = null;
 		try {
-			$this->notes->create( $sale2, [], 1 );
+			$this->notes->create( $sale1, [], 1 );
 		} catch ( \RuntimeException $e ) {
 			$thrown = $e;
 		}
-		assert( $thrown !== null, 'T-02: SJ kedua yang membuat total piutang melebihi limit harus ditolak' );
-		assert( str_contains( $thrown->getMessage(), 'total piutang' ), 'T-02: pesan menyebut total piutang' );
-		assert( $this->notes->listBySale( $sale2 ) === [], 'T-02: penolakan tidak meninggalkan SJ' );
+		assert( $thrown !== null, 'T-02: SJ atas penjualan belum lunas harus ditolak walau sisa dalam limit' );
+		assert( str_contains( $thrown->getMessage(), 'ditahan sampai penjualan' ), 'T-02: pesan menyebut surat jalan ditahan sampai lunas' );
+		assert( $this->notes->listBySale( $sale1 ) === [], 'T-02: penolakan tidak meninggalkan SJ' );
+
+		// Sesudah lunas penuh, SJ terbit tanpa peduli limit/piutang lama.
+		$this->svc->addPayment( $sale1, [ 'method' => 'tunai', 'amount' => 500000, 'created_by' => 1 ] );
+		$note = $this->notes->create( $sale1, [], 1 );
+		assert( $note['status'] === 'issued', 'T-02: SJ penjualan lunas harus terbit.' );
 		echo "  [PASS] test_t02_limit_total_piutang_bukan_per_penjualan\n";
 	}
 
 	private function test_t02_kasbon_penuh_tetap_boleh_kirim(): void {
-		// Pelanggan 1 sudah punya piutang tak tertutup 1.000.000
-		// dari tes sebelumnya (> limit 700.000). Penjualan baru
-		// yang sisanya tertutup kasbon PENUH tidak menambah
-		// paparan — SJ tetap boleh terbit.
+		// 0.17.89: kasbon penuh TIDAK membuka surat jalan.
 		$sale3 = $this->sale_terbit( 1 );
 		$this->svc->addPayment( $sale3, [ 'method' => 'kasbon', 'amount' => 500000, 'created_by' => 1 ] );
-		$note = $this->notes->create( $sale3, [], 1 );
-		assert( $note['status'] === 'issued', 'T-02: SJ kasbon penuh tetap terbit walau piutang lama melebihi limit' );
+		$thrown = null;
+		try {
+			$this->notes->create( $sale3, [], 1 );
+		} catch ( \RuntimeException $e ) {
+			$thrown = $e;
+		}
+		assert( $thrown !== null, 'T-02: SJ atas penjualan kasbon penuh (belum lunas) harus ditolak' );
+		assert( str_contains( $thrown->getMessage(), 'ditahan sampai penjualan' ), 'T-02: pesan menyebut surat jalan ditahan sampai lunas' );
 		echo "  [PASS] test_t02_kasbon_penuh_tetap_boleh_kirim\n";
 	}
 

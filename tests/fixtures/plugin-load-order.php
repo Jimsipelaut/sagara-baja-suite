@@ -168,7 +168,7 @@ if ( ! \SagaraBaja\Core\SurfaceRegistry::is_finalized() ) {
 $shortcodes = $GLOBALS['sb_shortcodes'];
 sort( $shortcodes );
 $expected_shortcodes = [
-    'sb_dashboard', 'sb_hr', 'sb_payroll', 'sb_pos', 'sb_purchasing',
+    'sb_dashboard', 'sb_hr', 'sb_payroll', 'sb_pos', 'sb_kasir', 'sb_purchasing',
     'sb_reports', 'sb_sales', 'sb_scan_attendance', 'sb_settings', 'sb_stock',
     'sb_self_test', 'sb_flow_map',
 ];

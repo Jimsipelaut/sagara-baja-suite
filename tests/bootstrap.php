@@ -3,8 +3,8 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.17.88' );
-define( 'SB_CORE_VERSION', '0.17.88' );
+define( 'SB_VERSION', '0.17.89' );
+define( 'SB_CORE_VERSION', '0.17.89' );
 define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
@@ -913,6 +913,17 @@ class MockWPDB extends wpdb {
                     'current_number' => 0,
                     'pad_length' => 5,
                     'reset_period' => 'never',
+                    'last_period' => null,
+                    'updated_at' => '2026-01-01 00:00:00',
+                ],
+                // Sesuai seed Migration_041 (bukti bayar resmi kasir).
+                'bukti_bayar' => [
+                    'id' => 13,
+                    'doc_type' => 'bukti_bayar',
+                    'prefix' => 'BB-SB/',
+                    'current_number' => 0,
+                    'pad_length' => 5,
+                    'reset_period' => 'yearly',
                     'last_period' => null,
                     'updated_at' => '2026-01-01 00:00:00',
                 ],

@@ -5,6 +5,7 @@ use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\SurfaceRegistry;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Sales\Frontend\CashierWorkspaceFrontend;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -120,9 +121,9 @@ class RoleExperience {
 				'accent'      => '#15803d',
 				'accent_dark' => '#166534',
 				'accent_soft' => '#dcfce7',
-				'primary'     => 'pos',
-				'landing'     => 'pos',
-				'tiles'       => [ 'pos', 'terima-uang', 'penjualan', 'laba', 'shift', 'persetujuan-sementara', 'scan-qr', 'scan' ],
+				'primary'     => 'meja-kasir',
+				'landing'     => 'kasir',
+				'tiles'       => [ 'meja-kasir', 'terima-uang', 'penjualan', 'laba', 'persetujuan-sementara', 'scan-qr', 'scan' ],
 				'admin_menus' => [ 'sagara-baja', 'sb-sales', 'sb-pos', 'sb-customers', 'sb-suppliers', 'sb-shifts', 'sb-delivery-notes', 'sb-sale-returns', 'sb-purchasing', 'sb-attendance', 'sb-scan-absensi' ],
 			],
 			self::KARYAWAN => [
@@ -159,6 +160,7 @@ class RoleExperience {
 		$payroll    = PageManager::page_url( 'sb_payroll_page_id', 'penggajian' );
 		$settings   = PageManager::page_url( 'sb_settings_page_id', 'pengaturan' );
 		$pos        = home_url( '/pos/' );
+		$kasir      = CashierWorkspaceFrontend::page_url();
 
 		return [
 			'persetujuan-po' => [
@@ -268,9 +270,18 @@ class RoleExperience {
 			'pos' => [
 				'label' => 'Kasir (POS)', 'icon' => '▣',
 				'desc' => 'Jual barang dan terima pembayaran',
-				'caps' => [ Capabilities::ACCESS_POS, Capabilities::PROCESS_SALE, Capabilities::CREATE_SALES ],
+				// 0.17.89: PROCESS_SALE saja (kasir) tidak cukup —
+				// kasir tidak lagi berjualan di POS.
+				'caps' => [ Capabilities::ACCESS_POS, Capabilities::CREATE_SALES ],
 				'component' => 'pos_frontend', 'plugin_role' => self::KASIR,
 				'url' => $pos,
+			],
+			// 0.17.89: meja kasir terpisah dari POS.
+			'meja-kasir' => [
+				'label' => 'Meja Kasir', 'icon' => '⇤',
+				'desc' => 'Antrean tagihan, terima uang lunas, dokumen, laba harian',
+				'caps' => [ Capabilities::PROCESS_SALE ], 'component' => 'cashier_workspace_frontend', 'plugin_role' => self::KASIR,
+				'url' => $kasir,
 			],
 			'pelanggan' => [
 				'label' => 'Pelanggan', 'icon' => '◎',
@@ -288,8 +299,8 @@ class RoleExperience {
 			'terima-uang' => [
 				'label' => 'Terima Uang', 'icon' => '⇤',
 				'desc' => 'Penjualan Marketing yang belum dibayar',
-				'caps' => [ Capabilities::PROCESS_SALE ], 'component' => 'sales_frontend', 'plugin_role' => self::KASIR,
-				'url' => add_query_arg( 'antrean', '1', $sales ),
+				'caps' => [ Capabilities::PROCESS_SALE ], 'component' => 'cashier_workspace_frontend', 'plugin_role' => self::KASIR,
+				'url' => $kasir,
 			],
 			'shift' => [
 				'label' => 'Shift Kasir', 'icon' => '◷',
@@ -338,8 +349,8 @@ class RoleExperience {
 			'tugas-pengiriman' => [
 				'label' => 'Tugas Pengiriman', 'icon' => '⇥',
 				'desc' => 'Surat jalan dan pengiriman yang bisa Anda lihat',
-				'caps' => [ Capabilities::VIEW_SALES ], 'component' => 'sales_frontend', 'plugin_role' => self::KASIR,
-				'url' => $sales,
+				'caps' => [ Capabilities::VIEW_SALES ], 'component' => 'cashier_workspace_frontend', 'plugin_role' => self::KASIR,
+				'url' => add_query_arg( 'tab', 'dokumen', $kasir ),
 			],
 			// Tile lama yang masih dirujuk tes/self-test dan berguna
 			// sebagai jalan pintas sekunder role tertentu.
@@ -351,9 +362,9 @@ class RoleExperience {
 			],
 			'laba' => [
 				'label' => 'Laba Kotor & Bersih', 'icon' => '↗',
-				'desc' => 'Laba bulan ini',
-				'caps' => [ Capabilities::VIEW_PROFIT ], 'component' => 'reports_frontend', 'plugin_role' => self::KASIR,
-				'url' => add_query_arg( 'report', 'labarugi', $reports ),
+				'desc' => 'Laba harian (rekap, total saja)',
+				'caps' => [ Capabilities::VIEW_PROFIT ], 'component' => 'cashier_workspace_frontend', 'plugin_role' => self::KASIR,
+				'url' => add_query_arg( 'tab', 'laba', $kasir ),
 			],
 			'pembukuan' => [
 				'label' => 'Pembukuan & Laporan', 'icon' => '▤',
@@ -409,8 +420,9 @@ class RoleExperience {
 				'katalog'   => [ 'plugin_role' => self::MARKETING ],
 			],
 			self::KASIR => [
-				'pos'       => [ 'label' => 'Kasir (POS)', 'desc' => 'Mulai transaksi, terima pembayaran, cetak nota' ],
-				'penjualan' => [ 'label' => 'Riwayat Transaksi', 'desc' => 'Transaksi, cetak ulang nota/invoice, dan surat jalan', 'plugin_role' => self::KASIR ],
+				// 0.17.89: kasir tidak lagi memakai POS; tile penjualan
+				// mengarah ke dokumen meja kasir.
+				'penjualan' => [ 'label' => 'Dokumen & Riwayat', 'desc' => 'Invoice, surat jalan, bukti bayar, dan retur', 'url' => add_query_arg( 'tab', 'dokumen', CashierWorkspaceFrontend::page_url() ), 'plugin_role' => self::KASIR ],
 				'scan'      => [ 'plugin_role' => self::KASIR ],
 				'katalog'   => [ 'plugin_role' => self::KASIR ],
 			],
@@ -519,7 +531,8 @@ class RoleExperience {
 			self::OWNER => [ 'pos', 'penjualan', 'stok', 'katalog', 'opname', 'pembelian', 'karyawan', 'scan', 'pembukuan', 'uji-otomatis', 'peta-alur' ],
 			self::ADMIN => [ 'pos', 'katalog', 'scan', 'pembukuan', 'uji-otomatis', 'peta-alur' ],
 			self::MARKETING => [ 'katalog' ],
-			self::KASIR => [ 'katalog' ],
+			// 0.17.89: kasir tidak mendapat jalan pintas katalog.
+			self::KASIR => [],
 		];
 		foreach ( $roles as $role ) {
 			foreach ( $secondary[ $role ] ?? [] as $key ) {
@@ -608,9 +621,10 @@ class RoleExperience {
 	}
 
 	/**
-	 * Halaman awal sesudah login. Kasir murni langsung ke POS;
-	 * role lain ke dashboard role-nya. Administrator WordPress
-	 * tetap ke tujuan bawaan agar pekerjaan instalasi tidak berubah.
+	 * Halaman awal sesudah login. Kasir murni langsung ke meja
+	 * kasir (/kasir/); role lain ke dashboard role-nya.
+	 * Administrator WordPress tetap ke tujuan bawaan agar pekerjaan
+	 * instalasi tidak berubah.
 	 *
 	 * @param string[] $wp_roles
 	 * @param array<int|string,bool|string> $caps
@@ -625,6 +639,11 @@ class RoleExperience {
 			return $default;
 		}
 		$active = self::active_plugin_set( $active_plugins );
+		if ( $experience['landing'] === 'kasir'
+			&& self::plugin_is_active( self::KASIR, $active )
+			&& self::component_is_declared( 'cashier_workspace_frontend', $active_plugins ) ) {
+			return CashierWorkspaceFrontend::page_url();
+		}
 		if ( $experience['landing'] === 'pos'
 			&& self::plugin_is_active( self::KASIR, $active )
 			&& self::component_is_declared( 'pos_frontend', $active_plugins ) ) {
