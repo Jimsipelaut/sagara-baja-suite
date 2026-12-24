@@ -86,10 +86,23 @@ class FrontendAssets {
 		return ( defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL : '' ) . self::QRCODE_PATH;
 	}
 
-	public static function enqueue(): void {
-		if ( ! self::current_page_needs_assets() ) {
-			return;
-		}
+	/**
+	 * Enqueue stylesheet aplikasi tanpa syarat deteksi halaman.
+	 *
+	 * Dipanggil dari dua jalur: wp_enqueue_scripts (jalur normal,
+	 * CSS masuk <head>) dan SyncEngine::enqueue() yang dipanggil
+	 * setiap render shortcode front-end. Jalur kedua adalah jaring
+	 * pengaman regresi staging 24 Des 2026: dashboard Owner tampil
+	 * tanpa CSS sama sekali (logo raksasa, menu teks polos) sesudah
+	 * pemecahan plugin, padahal markup shortcode ter-render. Bila
+	 * deteksi halaman di wp_enqueue_scripts gagal (global $post
+	 * belum/tidak menunjuk halaman aplikasi, HTML lama dari cache
+	 * halaman, dsb.), enqueue terlambat dari render shortcode
+	 * tetap membuat WordPress mencetak stylesheet di footer dan
+	 * tampilan aplikasi utuh. Enqueue ganda handle yang sama
+	 * diabaikan WordPress, jadi aman dipanggil berkali-kali.
+	 */
+	public static function enqueue_style(): void {
 		if ( function_exists( 'wp_enqueue_style' ) ) {
 			wp_enqueue_style(
 				self::STYLE_HANDLE,
@@ -98,6 +111,13 @@ class FrontendAssets {
 				defined( 'SB_VERSION' ) ? SB_VERSION : null
 			);
 		}
+	}
+
+	public static function enqueue(): void {
+		if ( ! self::current_page_needs_assets() ) {
+			return;
+		}
+		self::enqueue_style();
 		// Library QR lokal (bukan CDN): dimuat di head khusus halaman
 		// scan/karyawan agar inline scanner/kartu QR sesudahnya siap.
 		if ( self::current_page_needs_qr_scripts() && function_exists( 'wp_enqueue_script' ) ) {
@@ -144,15 +164,48 @@ class FrontendAssets {
 			return false;
 		}
 		global $post;
-		if ( ! is_object( $post ) ) {
+		if ( ! is_object( $post ) && function_exists( 'get_queried_object' ) ) {
+			$queried = get_queried_object();
+			if ( is_object( $queried ) && isset( $queried->post_name ) ) {
+				$post = $queried;
+			}
+		}
+		if ( is_object( $post ) ) {
+			$elementor = '';
+			if ( function_exists( 'get_post_meta' ) && isset( $post->ID ) ) {
+				$meta = get_post_meta( (int) $post->ID, '_elementor_data', true );
+				$elementor = is_string( $meta ) ? $meta : '';
+			}
+			if ( self::post_needs_assets( $post, $elementor ) ) {
+				return true;
+			}
+		}
+		// Jaring pengaman: slug dari path URL permintaan. Halaman
+		// aplikasi selalu di /<slug>/; bila global $post tidak
+		// menunjuk halaman itu saat wp_enqueue_scripts berjalan,
+		// CSS tetap termuat di <head>.
+		return self::request_path_needs_assets(
+			isset( $_SERVER['REQUEST_URI'] ) ? (string) $_SERVER['REQUEST_URI'] : ''
+		);
+	}
+
+	/**
+	 * Logika murni: apakah path URL menunjuk halaman aplikasi?
+	 * Segmen pertama path dicocokkan dengan slug halaman plugin,
+	 * mengabaikan query string dan subfolder instalasi di depan
+	 * slug (segmen mana pun yang sama persis slug plugin).
+	 */
+	public static function request_path_needs_assets( string $request_uri ): bool {
+		$path = (string) parse_url( $request_uri, PHP_URL_PATH );
+		if ( $path === '' ) {
 			return false;
 		}
-		$elementor = '';
-		if ( function_exists( 'get_post_meta' ) && isset( $post->ID ) ) {
-			$meta = get_post_meta( (int) $post->ID, '_elementor_data', true );
-			$elementor = is_string( $meta ) ? $meta : '';
+		foreach ( explode( '/', trim( $path, '/' ) ) as $segment ) {
+			if ( in_array( $segment, self::page_slugs(), true ) ) {
+				return true;
+			}
 		}
-		return self::post_needs_assets( $post, $elementor );
+		return false;
 	}
 
 	/**

@@ -1,5 +1,7 @@
 # PROGRESS
 
+**0.17.85: perbaikan UI dashboard tanpa CSS (24 Des)** — regresi staging sesudah pemecahan plugin: dashboard Owner tampil tanpa stylesheet aplikasi (logo raksasa, menu teks polos) padahal markup shortcode ter-render. Stylesheet kini di-enqueue dari dua jalur: deteksi halaman di `wp_enqueue_scripts` (ditambah fallback slug dari path URL + queried object bila global `$post` tidak menunjuk halaman aplikasi) dan jaring pengaman `FrontendAssets::enqueue_style()` dari `SyncEngine::enqueue()` yang dipanggil setiap render shortcode front-end, sehingga CSS pasti termuat walau deteksi halaman gagal. Tes regresi path fallback + enqueue shortcode + paket Core tidak mengecualikan `assets`. Tanpa migrasi/capability baru. Belum dipasang staging/live.
+
 Terakhir diperbarui: 2026-12-24
 
 **0.17.84: pemilihan grade POS (24 Des)** — POS kasir + marketing ada baris Grade (Semua Grade + tiap ketebalan dari master), grade terpilih kuning jelas menyaring kartu gabung kategori+pencarian; badge kartu Grade X mm, keranjang grade kuning per barang, nota/invoice/surat jalan mencetak Grade X mm. Tanpa migrasi/capability baru. Belum dipasang staging/live.

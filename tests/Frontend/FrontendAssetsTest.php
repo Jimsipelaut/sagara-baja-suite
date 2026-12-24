@@ -26,6 +26,7 @@ class FrontendAssetsTest {
 		$this->test_qr_scripts_only_on_scan_and_hr_pages();
 		$this->test_shortcodes_wrapped_in_sb_app();
 		$this->test_guest_dashboard_uses_sb_app_classes();
+		$this->test_request_path_fallback_and_shortcode_enqueue();
 	}
 
 	private function css(): string {
@@ -131,5 +132,28 @@ class FrontendAssetsTest {
 		assert( str_ends_with( FrontendAssets::jsqr_url(), 'assets/js/vendor/jsQR.js' ), 'URL jsQR harus aset lokal plugin.' );
 		assert( str_ends_with( FrontendAssets::qrcode_url(), 'assets/js/vendor/qrcode.min.js' ), 'URL qrcodejs harus aset lokal plugin.' );
 		echo "  [PASS] test_qr_scripts_only_on_scan_and_hr_pages\n";
+	}
+
+	private function test_request_path_fallback_and_shortcode_enqueue(): void {
+		// Regresi staging 24 Des 2026: dashboard Owner tampil tanpa
+		// CSS (logo raksasa, menu polos) sesudah pemecahan plugin.
+		assert( FrontendAssets::request_path_needs_assets( '/dashboard/' ), 'Path /dashboard/ harus memicu CSS walau global post kosong.' );
+		assert( FrontendAssets::request_path_needs_assets( '/dashboard/?view=ringkasan' ), 'Query string tidak boleh menggagalkan deteksi slug.' );
+		assert( FrontendAssets::request_path_needs_assets( '/toko/pos/' ), 'Slug plugin di subfolder instalasi harus terdeteksi.' );
+		assert( ! FrontendAssets::request_path_needs_assets( '/' ), 'Beranda publik tidak memuat CSS aplikasi.' );
+		assert( ! FrontendAssets::request_path_needs_assets( '/produk-kami/' ), 'Halaman katalog publik tidak memuat CSS aplikasi.' );
+		assert( ! FrontendAssets::request_path_needs_assets( '' ), 'Path kosong tidak memuat CSS.' );
+		// Jalur kedua: render shortcode (SyncEngine::enqueue) wajib
+		// ikut meng-enqueue stylesheet aplikasi sebagai jaring
+		// pengaman bila deteksi wp_enqueue_scripts gagal.
+		$sync = (string) file_get_contents( SB_PLUGIN_DIR . 'core/Frontend/SyncEngine.php' );
+		assert( str_contains( $sync, 'FrontendAssets::enqueue_style();' ), 'SyncEngine::enqueue harus meng-enqueue CSS aplikasi.' );
+		$assets = (string) file_get_contents( SB_PLUGIN_DIR . 'core/Frontend/FrontendAssets.php' );
+		assert( str_contains( $assets, 'public static function enqueue_style()' ), 'FrontendAssets::enqueue_style harus ada.' );
+		// Paket Core hasil build wajib menyertakan CSS aplikasi:
+		// build script tidak boleh mengecualikan folder assets.
+		$build = (string) file_get_contents( SB_PLUGIN_DIR . 'tools/build-plugin-packages.php' );
+		assert( ! str_contains( $build, "'assets'" ), 'Build paket Core tidak boleh mengecualikan assets.' );
+		echo "  [PASS] test_request_path_fallback_and_shortcode_enqueue\n";
 	}
 }

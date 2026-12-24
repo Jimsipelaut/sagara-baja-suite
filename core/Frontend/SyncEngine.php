@@ -407,6 +407,13 @@ class SyncEngine {
 			return;
 		}
 		$done = true;
+		// Jaring pengaman CSS aplikasi (regresi staging 24 Des 2026:
+		// dashboard tampil tanpa CSS sesudah pemecahan plugin).
+		// SyncEngine::enqueue() dipanggil setiap render shortcode
+		// front-end, jadi stylesheet aplikasi pasti ter-enqueue
+		// walau deteksi halaman di wp_enqueue_scripts gagal;
+		// WordPress mencetaknya di footer bila head sudah lewat.
+		FrontendAssets::enqueue_style();
 		wp_enqueue_script( 'sb-sync', SB_PLUGIN_URL . 'assets/js/sb-sync.js', [], SB_VERSION, true );
 		// 0.17.2: modal konfirmasi terpusat (SbConfirm) — dimuat bersama
 		// sb-sync.js agar selalu tersedia saat form data-sb-confirm dikirim.
