@@ -146,6 +146,7 @@ class ReportsFrontend {
 			'from'   => sanitize_text_field( wp_unslash( $_GET['from'] ?? '' ) ),
 			'to'     => sanitize_text_field( wp_unslash( $_GET['to'] ?? '' ) ),
 			'as_of'  => sanitize_text_field( wp_unslash( $_GET['as_of'] ?? '' ) ),
+			'grade'  => sanitize_text_field( wp_unslash( $_GET['grade'] ?? '' ) ),
 		];
 	}
 
@@ -226,7 +227,7 @@ class ReportsFrontend {
 			case 'piutang':   echo self::render_aging(); break;
 			case 'jurnal':    echo self::render_journals(); break;
 			case 'kas':       echo self::render_cash_bank(); break;
-			default:          echo self::render_income_statement( $from, $to ); break;
+			default:          echo self::render_income_statement( $from, $to, (string) ( $params['grade'] ?? '' ) ); break;
 		}
 		echo self::render_expense_section();
 		echo self::render_payable_section();
@@ -352,10 +353,18 @@ class ReportsFrontend {
 		return '<div class="sb-table-wrap sb-section"><table>';
 	}
 
-	private static function render_income_statement( string $from, string $to ): string {
+	private static function render_income_statement( string $from, string $to, string $grade = '' ): string {
 		$data = self::reports()->incomeStatement( $from, $to );
+		$grade_options = self::reports()->gradeOptions();
+		if ( $grade !== '' && $grade !== 'none' && ! in_array( round( (float) $grade, 1 ), $grade_options, true ) ) { $grade = ''; }
+		$extra = '<label>Grade / Ketebalan<br><select name="grade"><option value="">— Semua grade —</option>';
+		foreach ( $grade_options as $g ) {
+			$val = number_format( $g, 1, '.', '' );
+			$extra .= '<option value="' . esc_attr( $val ) . '"' . ( $grade === $val ? ' selected' : '' ) . '>' . esc_html( str_replace( '.', ',', $val ) . ' mm' ) . '</option>';
+		}
+		$extra .= '<option value="none"' . ( $grade === 'none' ? ' selected' : '' ) . '>Tanpa ketebalan</option></select></label>';
 		ob_start();
-		echo self::filter_form( 'labarugi', $from, $to, $to );
+		echo self::filter_form( 'labarugi', $from, $to, $to, $extra );
 		?>
 		<h3>Laba Rugi — <?php echo esc_html( $from ); ?> s.d. <?php echo esc_html( $to ); ?></h3>
 		<?php echo self::table_open(); ?>
@@ -372,6 +381,16 @@ class ReportsFrontend {
 				<?php foreach ( $data['operating_expenses'] as $e ) : ?><tr><td><?php echo esc_html( $e['account']['code'] . ' — ' . $e['account']['name'] ); ?></td><td><?php echo esc_html( self::rp( (int) $e['amount'] ) ); ?></td></tr><?php endforeach; ?>
 				<tr style="border-top:2px solid #d3e0f5;"><th>Total Beban Operasional</th><th><?php echo esc_html( self::rp( (int) $data['total_operating_expense'] ) ); ?></th></tr>
 				<tr style="border-top:2px solid #0f172a;"><th>Laba/Rugi Bersih</th><th><?php echo esc_html( self::rp( (int) $data['net_profit'] ) ); ?></th></tr>
+			</tbody>
+		</table></div>
+		<h3>Laba per Barang<?php echo $grade !== '' ? ' — grade ' . esc_html( $grade === 'none' ? 'tanpa ketebalan' : str_replace( '.', ',', $grade ) . ' mm' ) : ''; ?></h3>
+		<p style="font-size:13px;color:#64748b;">HPP memakai harga pokok rata-rata barang saat ini.</p>
+		<?php $rows = self::reports()->productProfit( $from, $to, $grade === '' ? null : $grade ); ?>
+		<?php echo self::table_open(); ?>
+			<thead><tr><th>Barang</th><th>Grade</th><th>Qty Terjual</th><th>Penjualan</th><th>HPP</th><th>Laba</th></tr></thead>
+			<tbody>
+			<?php if ( ! $rows ) : ?><tr><td colspan="6" style="color:#64748b;">Belum ada penjualan barang pada periode/grade ini.</td></tr><?php endif; ?>
+			<?php foreach ( $rows as $r ) : ?><tr><td><?php echo esc_html( $r['name'] ); ?></td><td><?php echo esc_html( $r['thickness_mm'] === null ? '—' : str_replace( '.', ',', number_format( $r['thickness_mm'], 1, '.', '' ) ) . ' mm' ); ?></td><td><?php echo esc_html( rtrim( rtrim( number_format( $r['qty'], 2, ',', '.' ), '0' ), ',' ) ); ?></td><td><?php echo esc_html( self::rp( $r['revenue'] ) ); ?></td><td><?php echo esc_html( self::rp( $r['cogs'] ) ); ?></td><td><strong><?php echo esc_html( self::rp( $r['profit'] ) ); ?></strong></td></tr><?php endforeach; ?>
 			</tbody>
 		</table></div>
 		<?php

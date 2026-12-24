@@ -18,6 +18,7 @@ use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
@@ -149,7 +150,7 @@ class SalesFrontend {
 		return self::sale_owner_id( $sale ) === get_current_user_id();
 	}
 
-	public static function list_sales( int $limit = 100, bool $unpaid_queue = false ): array {
+	public static function list_sales( int $limit = 100, bool $unpaid_queue = false, string $grade = '' ): array {
 		global $wpdb;
 		// Ambil lebih banyak lalu saring own-only/antrean di PHP
 		// server-side di bawah (tidak bergantung COALESCE SQL).
@@ -167,6 +168,14 @@ class SalesFrontend {
 			}
 			return ! $unpaid_queue || ( $sale['status'] === 'terbit' && (int) $sale['grand_total'] > (int) $sale['paid_amount'] );
 		} ) );
+		// 0.17.81: filter grade — penjualan yang memuat barang ketebalan tsb.
+		$grade = ThicknessColorService::valid_grade( $wpdb, $grade );
+		if ( $grade !== '' ) {
+			$cond = $grade === 'none' ? 'p.thickness_mm IS NULL' : $wpdb->prepare( 'p.thickness_mm = %f', (float) $grade );
+			$ids = array_map( 'intval', array_column( (array) $wpdb->get_results(
+				"SELECT DISTINCT i.sale_id FROM {$wpdb->prefix}sb_sale_items i INNER JOIN {$wpdb->prefix}sb_products p ON p.id = i.product_id WHERE {$cond}", ARRAY_A ), 'sale_id' ) );
+			$sales = array_values( array_filter( $sales, static fn( $sale ) => in_array( (int) $sale['id'], $ids, true ) ) );
+		}
 		$sales = array_slice( $sales, 0, $limit );
 		// 0.17.41: cara bayar terlihat langsung di daftar penjualan
 		// (Tunai/Transfer/QRIS/Kasbon) tanpa membuka detail.
@@ -231,6 +240,7 @@ class SalesFrontend {
 			'customer_edit' => (int) ( $_GET['customer_edit'] ?? 0 ),
 			's'             => sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ),
 			'antrean'       => ! empty( $_GET['antrean'] ) ? 1 : 0,
+			'grade'         => sanitize_text_field( wp_unslash( $_GET['grade'] ?? '' ) ),
 		];
 	}
 
@@ -259,7 +269,7 @@ class SalesFrontend {
 			return self::render_customers_inner( (int) ( $params['customer_edit'] ?? 0 ), (string) ( $params['s'] ?? '' ) );
 		}
 		$sale_id = (int) ( $params['sale_id'] ?? 0 );
-		return $sale_id > 0 ? self::render_detail_inner( $sale_id ) : self::render_list_inner( ! empty( $params['antrean'] ) );
+		return $sale_id > 0 ? self::render_detail_inner( $sale_id ) : self::render_list_inner( ! empty( $params['antrean'] ), (string) ( $params['grade'] ?? '' ) );
 	}
 
 	private static function wrap( string $inner ): string {
@@ -272,8 +282,9 @@ class SalesFrontend {
 		return self::wrap( self::render_list_inner() );
 	}
 
-	private static function render_list_inner( bool $unpaid_queue = false ): string {
-		$sales    = self::list_sales( 100, $unpaid_queue );
+	private static function render_list_inner( bool $unpaid_queue = false, string $grade = '' ): string {
+		global $wpdb; $grade = ThicknessColorService::valid_grade( $wpdb, $grade );
+		$sales    = self::list_sales( 100, $unpaid_queue, $grade );
 		$customer = [];
 		foreach ( self::customers()->list( '', 200 ) as $c ) {
 			$customer[ (int) $c['id'] ] = $c['name'];
@@ -287,6 +298,10 @@ class SalesFrontend {
 		<?php endif; ?>
 		<?php if ( isset( $_GET['sj_created'] ) ) : ?><div class="sb-notice sb-notice-success">Surat jalan berhasil diterbitkan.</div><?php endif; ?>
 		<?php if ( isset( $_GET['sj_voided'] ) ) : ?><div class="sb-notice" style="background:#fff7ed;border:1px solid #fed7aa;">Surat jalan berhasil dibatalkan (void).</div><?php endif; ?>
+		<form method="get" class="sb-filterbar" data-sb-nav-form>
+			<?php if ( $unpaid_queue ) : ?><input type="hidden" name="antrean" value="1"><?php endif; ?>
+			<?php global $wpdb; echo ThicknessColorService::grade_select_html( $wpdb, $grade ); ?>
+		</form>
 		<div class="sb-table-wrap">
 			<table>
 				<thead><tr>

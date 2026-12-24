@@ -12,6 +12,7 @@ use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Modules\Purchasing\Services\GoodsReceiptService;
 use SagaraBaja\Modules\Purchasing\Services\PoPrintService;
 use SagaraBaja\Modules\Purchasing\Services\PurchaseOrderService;
@@ -144,7 +145,7 @@ class PurchasingFrontend {
 		return (int) ( $po['created_by'] ?? 0 ) === get_current_user_id();
 	}
 
-	public static function list_pos( string $status_filter = '' ): array {
+	public static function list_pos( string $status_filter = '', string $grade = '' ): array {
 		global $wpdb;
 		$where = ''; // own-only marketing disaring server-side di PHP di bawah.
 		$rows = (array) $wpdb->get_results(
@@ -156,6 +157,14 @@ class PurchasingFrontend {
 		}
 		if ( $status_filter !== '' ) {
 			$rows = array_values( array_filter( $rows, static fn( $po ) => (string) $po['status'] === $status_filter ) );
+		}
+		// 0.17.81: filter grade — PO yang memuat barang ketebalan tsb.
+		$grade = ThicknessColorService::valid_grade( $wpdb, $grade );
+		if ( $grade !== '' ) {
+			$cond = $grade === 'none' ? 'p.thickness_mm IS NULL' : $wpdb->prepare( 'p.thickness_mm = %f', (float) $grade );
+			$ids = array_map( 'intval', array_column( (array) $wpdb->get_results(
+				"SELECT DISTINCT i.po_id FROM {$wpdb->prefix}sb_purchase_items i INNER JOIN {$wpdb->prefix}sb_products p ON p.id = i.product_id WHERE {$cond}", ARRAY_A ), 'po_id' ) );
+			$rows = array_values( array_filter( $rows, static fn( $po ) => in_array( (int) $po['id'], $ids, true ) ) );
 		}
 		return array_slice( $rows, 0, 100 );
 	}
@@ -263,6 +272,7 @@ class PurchasingFrontend {
 			'view'          => in_array( $view, [ 'new', 'edit', 'suppliers' ], true ) ? $view : '',
 			'po_id'         => (int) ( $_GET['po_id'] ?? 0 ),
 			'status'        => sanitize_text_field( wp_unslash( $_GET['status'] ?? '' ) ),
+			'grade'         => sanitize_text_field( wp_unslash( $_GET['grade'] ?? '' ) ),
 			'supplier_edit' => (int) ( $_GET['supplier_edit'] ?? 0 ),
 		];
 	}
@@ -296,19 +306,19 @@ class PurchasingFrontend {
 		if ( $po_id > 0 ) {
 			return self::render_detail_inner( $po_id );
 		}
-		return self::render_list_inner( (string) ( $params['status'] ?? '' ) );
+		return self::render_list_inner( (string) ( $params['status'] ?? '' ), (string) ( $params['grade'] ?? '' ) );
 	}
 
 	private static function render_list(): string {
-		return self::wrap( self::render_list_inner( (string) ( self::current_params()['status'] ?? '' ) ) );
+		$cp = self::current_params(); return self::wrap( self::render_list_inner( (string) ( $cp['status'] ?? '' ), (string) ( $cp['grade'] ?? '' ) ) );
 	}
 
-	private static function render_list_inner( string $status_filter ): string {
+	private static function render_list_inner( string $status_filter, string $grade = '' ): string {
 		$allowed_status = [ '', 'draft', 'disetujui', 'diterima_sebagian', 'diterima', 'batal' ];
 		if ( ! in_array( $status_filter, $allowed_status, true ) ) {
 			$status_filter = '';
 		}
-		$pos        = self::list_pos( $status_filter );
+		global $wpdb; $grade = ThicknessColorService::valid_grade( $wpdb, $grade ); $pos = self::list_pos( $status_filter, $grade );
 		$suppliers  = self::suppliers();
 		// T11 (0.17.17): tombol Buat PO hanya pemegang cap PO.
 		$can_manage = current_user_can( 'sb_manage_purchasing' );
@@ -334,6 +344,7 @@ class PurchasingFrontend {
 					<?php endforeach; ?>
 				</select>
 			</label>
+			<?php global $wpdb; echo ThicknessColorService::grade_select_html( $wpdb, $grade ); ?>
 		</form>
 		<div class="sb-table-wrap">
 			<table>

@@ -126,6 +126,26 @@ class ThicknessColorService {
      * abu-abu supaya tetap terlihat di latar terang; warna lain tanpa border
      * (border transparan menjaga ukuran lencana konsisten).
      */
+    /** Opsi grade dari master barang. @return float[] */
+    public static function grade_options( $wpdb ): array {
+        $rows = (array) $wpdb->get_results( "SELECT DISTINCT thickness_mm FROM {$wpdb->prefix}sb_products WHERE thickness_mm IS NOT NULL ORDER BY thickness_mm ASC", ARRAY_A );
+        return array_map( static fn( array $r ): float => (float) $r['thickness_mm'], $rows );
+    }
+    /** HTML select filter grade (name=grade). */
+    public static function grade_select_html( $wpdb, string $current ): string {
+        $html = '<label>Grade / Ketebalan: <select name="grade" onchange="this.form.submit()"><option value="">— Semua grade —</option>';
+        foreach ( self::grade_options( $wpdb ) as $g ) {
+            $val = number_format( $g, 1, '.', '' );
+            $html .= '<option value="' . $val . '"' . ( $current === $val ? ' selected' : '' ) . '>' . str_replace( '.', ',', $val ) . ' mm</option>';
+        }
+        $html .= '<option value="none"' . ( $current === 'none' ? ' selected' : '' ) . '>Tanpa ketebalan</option></select></label>';
+        return $html;
+    }
+    /** Validasi nilai grade dari query. */
+    public static function valid_grade( $wpdb, string $grade ): string {
+        if ( $grade === '' || $grade === 'none' ) return $grade;
+        return in_array( round( (float) $grade, 1 ), self::grade_options( $wpdb ), true ) ? number_format( (float) $grade, 1, '.', '' ) : '';
+    }
     public static function badge_style( ?array $color ): string {
         if ( $color === null ) {
             return '';

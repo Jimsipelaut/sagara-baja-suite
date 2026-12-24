@@ -125,6 +125,47 @@ class ReportService {
 		];
 	}
 
+	/**
+	 * 0.17.81: laba per barang (qty, penjualan, HPP, laba) dari baris
+	 * penjualan terbit/lunas pada rentang tanggal, opsional disaring
+	 * grade/ketebalan (thickness_mm produk; 'none' = tanpa ketebalan).
+	 * HPP memakai harga pokok rata-rata produk saat ini
+	 * (avg_cost → last_purchase_cost → cost_price, sama seperti
+	 * unitCostForCogs) karena HPP historis per baris tidak tersimpan.
+	 *
+	 * @param float|string|null $grade null/'' semua, 'none', atau mm.
+	 * @return array<int, array{product_id:int,name:string,sku:string,thickness_mm:?float,qty:float,revenue:int,cogs:int,profit:int}>
+	 */
+	public function productProfit( string $from, string $to, $grade = null ): array {
+		$from = substr( $from, 0, 10 ); $to = substr( $to, 0, 10 );
+		$where = ''; $args = [ $from, $to ];
+		if ( $grade === 'none' ) { $where = ' AND p.thickness_mm IS NULL'; }
+		elseif ( $grade !== null && $grade !== '' ) { $where = ' AND p.thickness_mm = %f'; $args[] = round( (float) $grade, 1 ); }
+		$rows = (array) $this->wpdb->get_results( $this->wpdb->prepare(
+			"SELECT p.id AS product_id, p.name AS name, p.sku AS sku, p.thickness_mm AS thickness_mm, "
+			. "COALESCE(SUM(i.qty),0) AS qty, COALESCE(SUM(i.line_total),0) AS revenue, "
+			. "COALESCE(SUM(i.qty * COALESCE(p.avg_cost, p.last_purchase_cost, p.cost_price, 0)),0) AS cogs "
+			. "FROM {$this->wpdb->prefix}sb_sale_items i "
+			. "INNER JOIN {$this->wpdb->prefix}sb_sales s ON s.id = i.sale_id "
+			. "INNER JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id "
+			. "WHERE s.status IN ('terbit','lunas') AND s.sale_date >= %s AND s.sale_date <= %s{$where} "
+			. "GROUP BY p.id, p.name, p.sku, p.thickness_mm ORDER BY revenue DESC",
+			...$args ), ARRAY_A );
+		return array_map( static function ( array $r ): array {
+			$revenue = (int) round( (float) $r['revenue'] ); $cogs = (int) round( (float) $r['cogs'] );
+			return [ 'product_id'=>(int)$r['product_id'],'name'=>(string)$r['name'],'sku'=>(string)($r['sku']??''),
+				'thickness_mm'=> $r['thickness_mm']===null||$r['thickness_mm']==='' ? null : (float)$r['thickness_mm'],
+				'qty'=>(float)$r['qty'],'revenue'=>$revenue,'cogs'=>$cogs,'profit'=>$revenue-$cogs ];
+		}, $rows );
+	}
+
+	/** Opsi grade/ketebalan yang ada di master barang. @return float[] */
+	public function gradeOptions(): array {
+		$rows = (array) $this->wpdb->get_results(
+			"SELECT DISTINCT thickness_mm FROM {$this->wpdb->prefix}sb_products WHERE thickness_mm IS NOT NULL ORDER BY thickness_mm ASC", ARRAY_A );
+		return array_map( static fn( array $r ): float => (float) $r['thickness_mm'], $rows );
+	}
+
 	// ── Neraca ───────────────────────────────────────────────────────────────
 
 	/**

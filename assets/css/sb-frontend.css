@@ -1380,3 +1380,27 @@ body.sb-app-page { margin: 0; background: #eef4fd; }
 		white-space: normal;
 	}
 }
+
+/* ── 0.17.81 UI kasir rapi ──
+   POS + dashboard kasir: satu font sistem, lebar penuh 1280 sama
+   halaman lain, logo kecil 34px, semua tombol/tautan aksi min 44px,
+   font minimum 13px, tidak ada yang kepotong, panel bisa scroll. */
+#sb-pos-app { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 14px; line-height: 1.5; height: 100dvh; }
+#sb-pos-app *, .sb-app * { box-sizing: border-box; }
+#sb-pos-app img { width: 34px !important; height: 34px !important; object-fit: contain; }
+#sb-pos-app button, #sb-pos-app a, #sb-pos-app input, #sb-pos-app select { min-height: 44px; font-size: 14px; }
+#sb-pos-app a { display: inline-flex; align-items: center; }
+#sb-pos-app [style*="font-size:11px"], #sb-pos-app [style*="font-size:12px"] { font-size: 13px !important; }
+#sb-pos-app > div:first-of-type { flex-wrap: wrap; row-gap: 8px; }
+#pos-right-panel { overflow-y: auto !important; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+#products-grid { overflow-y: auto !important; -webkit-overflow-scrolling: touch; }
+.sb-app .sb-tile { min-height: 44px; height: 100%; }
+.sb-app .sb-tile-grid { align-items: stretch; }
+.sb-app .sb-filterbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 14px; }
+.sb-app .sb-filterbar select, .sb-app .sb-filterbar input { min-height: 44px; font-size: 14px; }
+@media (max-width: 900px) {
+	#sb-pos-app { height: auto; min-height: 100dvh; }
+	#sb-pos-app > div:nth-of-type(2) { overflow-y: visible !important; }
+	#products-grid, #pos-right-panel { overflow-y: visible !important; }
+	body:has(#sb-pos-app) { overflow-y: auto !important; height: auto !important; }
+}
