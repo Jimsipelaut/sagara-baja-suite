@@ -22,7 +22,9 @@ use SagaraBaja\Modules\Inventory\Frontend\StockFrontend;
  * kasir terima uang + riwayat + laba, Ramdan approve PO/kasbon +
  * semua. Diskon marketing fleksibel teraudit, tidak boleh di bawah
  * modal, kasbon tunggu approve Ramdan, void hanya Ramdan+kasir,
- * stok kurang ditolak, surat jalan bareng invoice supir tulis tangan.
+ * stok kurang ditolak, surat jalan supir tulis tangan.
+ * 0.17.89: nota/invoice Marketing masuk antrean kasir, stok +
+ * surat jalan keluar sesudah kasir menerima lunas, kasir cetak.
  */
 class MarketingKasirFlowTest {
 	private SaleService $svc;
@@ -42,6 +44,7 @@ class MarketingKasirFlowTest {
 		$this->test_kasir_must_lunas();
 		$this->test_return_exchange_no_refund();
 		$this->test_marketing_add_customer_and_stock_no_cost();
+		$this->test_antrean_reservasi_dan_void_pending();
 		$this->test_cost_price_only_ramdan();
 		$GLOBALS['_mock_caps'] = [];
 		$GLOBALS['_mock_logged_in'] = false;
@@ -108,9 +111,12 @@ class MarketingKasirFlowTest {
 		$sale = $this->svc->find( $id );
 		assert( $sale['status'] === 'terbit' && (int) $sale['paid_amount'] === 0, 'Penjualan marketing terbit belum bayar (uang kasir).' );
 		assert( (int) $sale['created_by'] === 1, 'Pembuat marketing tercatat.' );
+		// 0.17.89: sebelum kasir lunas stok belum keluar dan
+		// surat jalan belum terbit — dokumen di antrean kasir.
+		assert( ! empty( $sale['stock_pending'] ), 'Penjualan marketing antrean kasir: stok belum keluar.' );
+		assert( $this->stock->get_balance( 1, 1 ) === 20.0, 'Stok belum berkurang sebelum kasir menerima lunas.' );
 		$notes = new DeliveryNoteService( $wpdb, new NumberingService( $wpdb ) );
-		$sj = $notes->findActiveBySale( $id );
-		assert( $sj !== null && trim( (string) $sj['driver_name'] ) === '', 'Surat jalan bareng invoice, supir kosong tulis tangan.' );
+		assert( $notes->findActiveBySale( $id ) === null, 'Surat jalan belum terbit sebelum lunas.' );
 
 		// Penjualan marketing lain (created_by 2) tidak terlihat.
 		$other = $this->svc->createDraft( [
@@ -257,8 +263,14 @@ class MarketingKasirFlowTest {
 		catch ( \Throwable $e ) { $thrown = $e; }
 		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'tidak mencatat kasbon' ), 'Kasbon di kasir ditolak.' );
 		assert( (int) $this->svc->find( $id )['paid_amount'] === 0, 'Penolakan tanpa pembayaran tercatat.' );
+		$stock_before = $this->stock->get_balance( 1, 1 );
 		SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 100000, 'method' => 'transfer' ] );
-		assert( $this->svc->find( $id )['status'] === 'lunas', 'Kasir terima lunas penuh.' );
+		$sale = $this->svc->find( $id );
+		assert( $sale['status'] === 'lunas' && empty( $sale['stock_pending'] ), 'Kasir terima lunas penuh, stok keluar.' );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_before - 2.0, 'Stok berkurang tepat sesudah lunas.' );
+		global $wpdb;
+		$sj = ( new DeliveryNoteService( $wpdb, new NumberingService( $wpdb ) ) )->findActiveBySale( $id );
+		assert( $sj !== null && trim( (string) $sj['driver_name'] ) === '', 'Surat jalan terbit sesudah lunas, supir kosong tulis tangan, kasir cetak.' );
 		echo "  [PASS] test_kasir_must_lunas_no_partial\n";
 	}
 
@@ -306,6 +318,35 @@ class MarketingKasirFlowTest {
 		$balances = StockFrontend::stock_balances();
 		assert( $balances !== [] && ! array_key_exists( 'cost_price', $balances[0] ), 'Data stok marketing tanpa harga modal.' );
 		echo "  [PASS] test_marketing_add_customer_stock_no_cost\n";
+	}
+
+	private function test_antrean_reservasi_dan_void_pending(): void {
+		// 0.17.89: qty antrean kasir ter-reservasi — nota kedua
+		// yang melebihi sisa bersih ditolak saat dibuat, bukan
+		// baru gagal di kasir sesudah uang diterima. Produk uji
+		// khusus agar reservasi antrean tes sebelumnya tidak ikut.
+		global $wpdb;
+		$wpdb->insert( $wpdb->prefix . 'sb_products', [
+			'id' => 2, 'sku' => 'HLO-2', 'name' => 'Hollow Reservasi', 'base_unit_id' => 1, 'is_active' => 1,
+			'cost_price' => 40000, 'sell_price_retail' => 50000, 'sell_price_wholesale' => 50000, 'sell_price_project' => 50000,
+		] );
+		$this->stock->add_stock( 2, 1, 5.0, 'initial_stock', 'SEED/MK2', 1, 40000, 'Stok awal reservasi' );
+		$item = static fn( float $qty ) => [ 'data' => [ 'items' => [ [ 'product_id' => 2, 'unit_id' => 1, 'qty' => $qty, 'unit_price' => 50000, 'discount_amount' => 0 ] ] ] ];
+		$id = $this->checkoutMarketing( $item( 5.0 ) );
+		assert( $this->stock->get_balance( 2, 1 ) === 5.0, 'Reservasi antrean tidak memotong saldo stok.' );
+		$thrown = null;
+		try { $this->checkoutMarketing( $item( 1.0 ) ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'Stok tidak mencukupi' ), 'Nota melebihi sisa bersih sesudah reservasi ditolak.' );
+		// Void antrean: stok tidak kembali (belum pernah keluar),
+		// reservasi hilang sehingga nota baru bisa dibuat.
+		$this->loginCaps( [ Capabilities::VOID_TRANSACTION, Capabilities::PROCESS_SALE ] );
+		SalesFrontend::processSaleVoid( [ 'sale_id' => $id, 'reason' => 'Pelanggan batal sebelum bayar' ] );
+		assert( $this->svc->find( $id )['status'] === 'batal', 'Void antrean kasir berhasil.' );
+		assert( $this->stock->get_balance( 2, 1 ) === 5.0, 'Void antrean tidak mengembalikan stok yang belum keluar.' );
+		$id2 = $this->checkoutMarketing( $item( 1.0 ) );
+		assert( $this->svc->find( $id2 )['status'] === 'terbit', 'Sesudah void, reservasi bebas untuk nota baru.' );
+		echo "  [PASS] test_antrean_reservasi_dan_void_pending\n";
 	}
 
 	private function test_cost_price_only_ramdan(): void {

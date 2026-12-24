@@ -318,7 +318,8 @@ class AuditSedangBMasterTest {
 			return $n;
 		};
 
-		// Penjualan terbit: HPP dibaca terkunci di dalam transaksi.
+		// Nota terbit antrean kasir (0.17.89): HPP belum dibaca;
+		// kasir lunas → stok keluar, HPP dibaca terkunci.
 		$wpdb->queries = [];
 		$sale_id = $sales->createDraft( [
 			'invoice_type' => 'non_resmi', 'sale_date' => date( 'Y-m-d' ),
@@ -326,9 +327,11 @@ class AuditSedangBMasterTest {
 			'items' => [ [ 'product_id' => 1, 'unit_id' => 1, 'qty' => 2, 'unit_price' => 50000, 'discount_amount' => 0 ] ],
 		] );
 		$sales->publish( $sale_id );
-		assert( $cogs_locked_queries() >= 1, 'Publish penjualan harus membaca harga pokok FOR UPDATE.' );
+		assert( $cogs_locked_queries() === 0, 'Publish antrean kasir belum membaca harga pokok.' );
+		$sales->addPayment( $sale_id, [ 'method' => 'tunai', 'amount' => 100000, 'created_by' => 1 ] );
+		assert( $cogs_locked_queries() >= 1, 'Lunas harus membaca harga pokok FOR UPDATE.' );
 		$cogs_journal = $journal->findByRef( 'sale_cogs', $sale_id );
-		assert( $cogs_journal !== null, 'Jurnal HPP penjualan harus terposting.' );
+		assert( $cogs_journal !== null, 'Jurnal HPP penjualan harus terposting sesudah lunas.' );
 
 		// Retur: tetap rata-rata saat retur (avg 40.000), dibaca terkunci.
 		$wpdb->queries = [];

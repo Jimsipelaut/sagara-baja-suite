@@ -118,6 +118,10 @@ class Gelombang3Test {
 			],
 		] );
 		$this->svc->publish( $id );
+		// 0.17.89: barang keluar sesudah lunas/kasbon sah —
+		// kasbon penuh menutup sisa, piutang tetap tercatat
+		// (retur atas piutang tetap teruji seperti semula).
+		$this->svc->addPayment( $id, [ 'method' => 'kasbon', 'amount' => 100000, 'created_by' => 1 ] );
 		return $id;
 	}
 
@@ -485,6 +489,7 @@ class Gelombang3Test {
 			],
 		] );
 		$this->svc->publish( $id );
+		$this->svc->addPayment( $id, [ 'method' => 'kasbon', 'amount' => 150000, 'created_by' => 1 ] );
 		$sale = $this->svc->find( $id );
 		assert( (int) $sale['grand_total'] === 150000, 'Grand total harus 150000 (80000 + 70000).' );
 		$items = $this->svc->getItems( $id );

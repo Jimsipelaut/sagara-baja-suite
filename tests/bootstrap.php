@@ -3,8 +3,8 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.17.88' );
-define( 'SB_CORE_VERSION', '0.17.88' );
+define( 'SB_VERSION', '0.17.89' );
+define( 'SB_CORE_VERSION', '0.17.89' );
 define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
@@ -2988,6 +2988,26 @@ class MockWPDB extends wpdb {
         if ( preg_match( "/FROM [`]?wp_sb_positions[`]? ORDER BY name ASC/i", $query, $m ) ) {
             $rows = array_values( $this->tables['wp_sb_positions'] ?? [] );
             usort( $rows, fn( $a, $b ) => strcmp( (string) ( $a['name'] ?? '' ), (string) ( $b['name'] ?? '' ) ) );
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Reservasi antrean kasir (0.17.89, SaleService::
+        // assertStockAvailable): baris item penjualan terbit yang
+        // stoknya belum keluar (stock_pending=1) di gudang sama.
+        if ( preg_match( "/FROM [`]?wp_sb_sales[`]? antrean\\s+INNER JOIN [`]?wp_sb_sale_items[`]? baris ON baris\\.sale_id = antrean\\.id WHERE antrean\\.status = 'terbit' AND antrean\\.stock_pending = 1 AND antrean\\.id <> (\\d+) AND antrean\\.warehouse_id = (\\d+)/i", $query, $m ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_sales'] ?? [] as $sale ) {
+                if ( ( $sale['status'] ?? '' ) !== 'terbit' || empty( $sale['stock_pending'] ) ) { continue; }
+                if ( (int) $sale['id'] === (int) $m[1] || (int) ( $sale['warehouse_id'] ?? 0 ) !== (int) $m[2] ) { continue; }
+                foreach ( $this->tables['wp_sb_sale_items'] ?? [] as $item ) {
+                    if ( (int) ( $item['sale_id'] ?? 0 ) !== (int) $sale['id'] ) { continue; }
+                    $rows[] = [
+                        'product_id' => $item['product_id'],
+                        'unit_id'    => $item['unit_id'],
+                        'qty'        => $item['qty'],
+                    ];
+                }
+            }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 

@@ -167,6 +167,9 @@ class Gelombang2Test {
 			],
 		] );
 		$this->sale_svc->publish( $sale_id );
+		// 0.17.89: kasbon penuh menutup sisa → stok + HPP keluar,
+		// piutang tetap tercatat (skenario HPP/laba/void lama).
+		$this->sale_svc->addPayment( $sale_id, [ 'method' => 'kasbon', 'amount' => $qty * $unit_price, 'created_by' => 1 ] );
 		return $sale_id;
 	}
 
@@ -432,7 +435,7 @@ class Gelombang2Test {
 		$sale_id = $this->makeSale( 1, 4, 60000 );
 
 		$cogs = $this->journal->findByRef( 'sale_cogs', $sale_id );
-		assert( $cogs !== null, 'Publish penjualan harus membuat jurnal HPP (sale_cogs).' );
+		assert( $cogs !== null, 'Stok keluar (kasbon sah) harus membuat jurnal HPP (sale_cogs).' );
 		$dr = $this->lineFor( $cogs, '5101' );
 		$cr = $this->lineFor( $cogs, '1104' );
 		assert( $dr !== null && (int) $dr['debit'] === 200000, 'Jurnal HPP harus Dr 5101 sebesar 4 × 50000 = 200000. Dapat: ' . var_export( $dr['debit'] ?? null, true ) . '.' );

@@ -234,16 +234,16 @@ class Fase31ShellTest {
 	}
 
 	private function test_sale_stage_mapping_and_detail_stepper(): void {
-		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], false, 100 ) === 1, 'Terbit tanpa surat jalan = tahap Surat Jalan (1).' );
-		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], true, 100 ) === 2, 'Terbit + surat jalan + sisa tagihan = tahap Pembayaran (2).' );
+		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit', 'stock_pending' => 1 ], false, 100 ) === 1, 'Terbit antrean kasir = tahap Antrean Kasir (1).' );
+		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit', 'stock_pending' => 0 ], true, 100 ) === 2, 'Stok keluar + sisa tagihan = tahap Lunas (2).' );
 		assert( SalesFrontend::sale_stage( [ 'status' => 'terbit' ], true, 0 ) === 4, 'Terbit + surat jalan + lunas = semua tahap selesai (4).' );
 		assert( SalesFrontend::sale_stage( [ 'status' => 'lunas' ], true, 0 ) === 4, 'Status lunas = semua tahap selesai (4).' );
 
 		$this->loginWithCaps( [ 'sb_view_sales', 'sb_process_sale' ] );
 		$detail = SalesFrontend::render_fragment( [ 'view' => '', 'sale_id' => $this->sale_id, 'customer_edit' => 0 ] );
 		assert( str_contains( $detail, 'sb-stepper' ), 'Detail penjualan harus memuat stepper.' );
-		assert( $this->current_stage_label( $detail ) === 'Surat Jalan', 'Penjualan terbit tanpa surat jalan: tahap semasa harus Surat Jalan. Dapat: ' . $this->current_stage_label( $detail ) );
-		assert( str_contains( $detail, 'href="#sb-sale-sj"' ), 'Aksi utama penjualan terbit harus Terbitkan Surat Jalan.' );
+		assert( $this->current_stage_label( $detail ) === 'Antrean Kasir', 'Penjualan terbit belum lunas: tahap semasa harus Antrean Kasir. Dapat: ' . $this->current_stage_label( $detail ) );
+		assert( str_contains( $detail, 'href="#sb-sale-pay"' ), 'Aksi utama antrean kasir harus Terima Uang lunas.' );
 		echo "  [PASS] test_sale_stage_mapping_and_detail_stepper\n";
 	}
 

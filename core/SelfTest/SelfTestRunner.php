@@ -161,8 +161,10 @@ class SelfTestRunner {
 	// ── Kelompok uji ────────────────────────────────────────────────
 
 	/**
-	 * Alur utama: Marketing buat penjualan → surat jalan → kasir
-	 * (sebagian ditolak, lunas diterima) → retur tukar beda barang →
+	 * Alur utama: Marketing buat nota/invoice → antrean kasir
+	 * (stok + surat jalan belum keluar) → kasir sebagian ditolak,
+	 * lunas diterima → stok keluar + surat jalan terbit → retur
+	 * tukar beda barang →
 	 * target+bonus → laba kasir. Satu transaksi, rollback di akhir.
 	 */
 	private function group_sales_flow(): void {
@@ -170,9 +172,9 @@ class SelfTestRunner {
 		$this->group(
 			[
 				[ 'marketing_sale', 'Marketing bisa membuat penjualan', fn() => $this->check_marketing_sale( $ctx ) ],
-				[ 'surat_jalan', 'Surat jalan ikut terbit bersama invoice', fn() => $this->check_surat_jalan( $ctx ) ],
 				[ 'partial_rejected', 'Bayar sebagian di kasir ditolak', fn() => $this->check_partial_rejected( $ctx ) ],
 				[ 'kasir_lunas', 'Kasir menerima pembayaran lunas', fn() => $this->check_kasir_lunas( $ctx ) ],
+				[ 'surat_jalan', 'Stok keluar + surat jalan terbit sesudah kasir lunas', fn() => $this->check_surat_jalan( $ctx ) ],
 				[ 'retur_tukar', 'Retur tukar beda barang, nilai sama, uang tidak kembali', fn() => $this->check_retur_tukar( $ctx ) ],
 				[ 'target_bonus', 'Target Marketing dan bonus kelebihan terhitung benar', fn() => $this->check_target_bonus( $ctx ) ],
 				[ 'laba_kasir', 'Laba tampil untuk kasir (Marketing tidak melihat laba)', fn() => $this->check_laba_kasir( $ctx ) ],
@@ -212,16 +214,20 @@ class SelfTestRunner {
 		$this->assert( (int) $sale['grand_total'] === 100000, 'Total penjualan uji harus ' . MoneyFormat::rupiah( 100000 ) . ', dapat ' . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . '.' );
 		$this->assert( (int) $sale['paid_amount'] === 0, 'Penjualan Marketing harus belum bayar (uang diterima kasir).' );
 		$this->assert( (int) $sale['created_by'] === self::MARKETING_ACTOR_ID, 'Pembuat penjualan (Marketing) tidak tercatat.' );
-		$this->assert( (float) $ctx->stock->get_balance( $ctx->product_a, $ctx->warehouse_id ) === 18.0, 'Stok barang uji harus berkurang 20 → 18.' );
-		return 'Penjualan uji ' . $sale['doc_number'] . ' terbit ' . MoneyFormat::rupiah( 100000 ) . ', belum bayar, stok barang uji berkurang.';
+		$this->assert( ! empty( $sale['stock_pending'] ), 'Penjualan Marketing harus antrean kasir (stok belum keluar).' );
+		$this->assert( (float) $ctx->stock->get_balance( $ctx->product_a, $ctx->warehouse_id ) === 20.0, 'Stok barang uji belum boleh berkurang sebelum kasir lunas.' );
+		$sj = ( new DeliveryNoteService( $this->wpdb, new NumberingService( $this->wpdb ) ) )->findActiveBySale( (int) $ctx->sale_id );
+		$this->assert( $sj === null, 'Surat jalan belum boleh terbit sebelum kasir lunas.' );
+		return 'Penjualan uji ' . $sale['doc_number'] . ' terbit ' . MoneyFormat::rupiah( 100000 ) . ', masuk antrean kasir, stok + surat jalan menunggu lunas.';
 	}
 
 	private function check_surat_jalan( \stdClass $ctx ): string {
 		$notes = new DeliveryNoteService( $this->wpdb, new NumberingService( $this->wpdb ) );
 		$sj = $notes->findActiveBySale( (int) $ctx->sale_id );
-		$this->assert( $sj !== null, 'Surat jalan tidak ikut terbit bersama invoice penjualan Marketing.' );
+		$this->assert( $sj !== null, 'Surat jalan tidak terbit sesudah kasir menerima lunas.' );
 		$this->assert( trim( (string) ( $sj['driver_name'] ?? '' ) ) === '', 'Nama supir surat jalan harus kosong (ditulis tangan).' );
-		return 'Surat jalan ' . $sj['doc_number'] . ' terbit bersama invoice, kolom supir kosong untuk ditulis tangan.';
+		$this->assert( (float) $ctx->stock->get_balance( $ctx->product_a, $ctx->warehouse_id ) === 18.0, 'Stok barang uji harus berkurang 20 → 18 sesudah lunas.' );
+		return 'Stok keluar dan surat jalan ' . $sj['doc_number'] . ' terbit sesudah lunas, kolom supir kosong untuk ditulis tangan, kasir mencetak.';
 	}
 
 	private function check_partial_rejected( \stdClass $ctx ): string {
@@ -244,7 +250,7 @@ class SelfTestRunner {
 		} );
 		$sale = $ctx->sales->find( (int) $ctx->sale_id );
 		$this->assert( $sale['status'] === 'lunas' && (int) $sale['paid_amount'] === 100000, 'Pembayaran lunas kasir tidak tercatat sebagai lunas.' );
-		return 'Kasir menerima ' . MoneyFormat::rupiah( 100000 ) . ' tepat sisa tagihan, penjualan menjadi lunas.';
+		return 'Kasir menerima ' . MoneyFormat::rupiah( 100000 ) . ' tepat sisa tagihan, penjualan menjadi lunas dan stok keluar.';
 	}
 
 	private function check_retur_tukar( \stdClass $ctx ): string {

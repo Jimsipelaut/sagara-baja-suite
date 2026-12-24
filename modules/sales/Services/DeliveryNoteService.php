@@ -10,7 +10,9 @@ use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
+use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Core\Helpers\SbTime;
 
@@ -64,9 +66,13 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    NumberingService di dalam transaksi (SOUL 4.4).
  * 5. Void mengubah status + alasan, baris TIDAK pernah dihapus
  *    (pola void SaleService). Alasan wajib diisi.
- * 6. Surat jalan tidak menggerakkan stok dan tidak membuat jurnal —
- *    stok terpotong saat penjualan diterbitkan, jurnal mengikuti
- *    penjualan/pembayarannya.
+ * 6. (0.17.89) Stok keluar saat kasir menerima lunas / kasbon
+ *    sah menutup sisa (SaleService::releaseStock), dan surat
+ *    jalan otomatis penjualan Marketing terbit pada saat yang
+ *    sama untuk dicetak kasir. Surat jalan MANUAL yang lolos
+ *    gerbang kirim-sebelum-lunas (kasbon/Mitra) berarti barang
+ *    benar-benar dikirim, jadi pembuatannya ikut mengeluarkan
+ *    stok penjualan itu sekali saja.
  * 7. Pembuatan dan pembatalan tercatat di audit log.
  * 8. (0.17.15, T5 audit logika 8 Des 2026) Qty yang boleh dikirim
  *    adalah sisa BERSIH per baris: terjual − sudah terkirim SJ
@@ -156,13 +162,28 @@ class DeliveryNoteService {
 			// 0.17.16 T4: kirim sebelum lunas hanya bila sisa
 			// tagihan tertutup kasbon tercatat + batas kredit
 			// (Mitra tanpa batas kredit diatur tetap lolos).
-			// 0.17.61: surat jalan otomatis bareng invoice marketing
-			// (auto_invoice) terbit bersama dokumennya sebelum kasir
-			// menerima uang — gerbang kirim-sebelum-lunas manual
-			// tidak berlaku untuk dokumen pendamping ini; SJ manual
-			// berikutnya tetap digerbangi seperti biasa.
+			// 0.17.89: surat jalan otomatis penjualan Marketing
+			// (auto_invoice) hanya dibuat SaleService::releaseStock
+			// sesudah lunas/kasbon sah — gerbang kirim-sebelum-lunas
+			// manual tidak berlaku untuk dokumen pendamping ini;
+			// SJ manual tetap digerbangi seperti biasa.
 			if ( $sale['status'] === 'terbit' && empty( $data['auto_invoice'] ) ) {
 				$this->assertShippableBeforePayment( $sale );
+			}
+			// SJ manual yang lolos gerbang = barang dikirim:
+			// keluarkan stok penjualan ini sekali saja (tanpa SJ
+			// otomatis kedua — SJ manual inilah dokumennya).
+			if ( empty( $data['auto_invoice'] ) && ! empty( $sale['stock_pending'] ) ) {
+				// Jurnal HPP hanya bila akunnya sudah diseed
+				// (Migration_008) — instalasi/tes tanpa akuntansi
+				// tetap mengeluarkan stok tanpa jurnal, sama
+				// seperti SaleService tanpa JournalService.
+				$journal = new JournalService( $this->wpdb, $this->numbering );
+				if ( $journal->getAccountByCode( '5101' ) === null || $journal->getAccountByCode( '1104' ) === null ) {
+					$journal = null;
+				}
+				( new SaleService( $this->wpdb, $this->numbering, new StockService( $this->wpdb ), $journal ) )
+					->releaseStock( $sale_id, $created_by, false );
 			}
 
 			$sale_items = [];
@@ -255,7 +276,9 @@ class DeliveryNoteService {
 	}
 
 	/**
-	 * 0.17.61: surat jalan otomatis saat invoice marketing terbit.
+	 * 0.17.61/0.17.89: surat jalan otomatis penjualan Marketing,
+	 * diterbitkan saat stok keluar sesudah kasir menerima lunas
+	 * (atau kasbon sah) — kasir mencetaknya bersama nota/invoice.
 	 * Supir/kendaraan KOSONG — nama supir ditulis tangan di kertas
 	 * (keputusan user 22 Des 2026). Penerima diisi dari pelanggan.
 	 * Idempoten: SJ aktif yang sudah ada dikembalikan, tidak dobel.
@@ -286,7 +309,7 @@ class DeliveryNoteService {
 			'recipient_name'    => (string) ( $customer['name'] ?? '' ),
 			'recipient_address' => (string) ( $customer['address'] ?? '' ),
 			'recipient_phone'   => (string) ( $customer['phone'] ?? '' ),
-			'notes'             => 'Surat jalan terbit bersama invoice. Nama supir ditulis tangan.',
+			'notes'             => 'Surat jalan terbit sesudah pembayaran lunas di kasir. Nama supir ditulis tangan.',
 		], $created_by );
 	}
 

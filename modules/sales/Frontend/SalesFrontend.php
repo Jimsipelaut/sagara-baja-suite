@@ -206,12 +206,12 @@ class SalesFrontend {
 	}
 
 	/**
-	 * Indeks tahap stepper penjualan (Fase 3.1, dikoreksi 0.17.1):
-	 * Terbit(0) → Surat Jalan(1) → Pembayaran(2) → Lunas(3). Tahap
-	 * semasa adalah pekerjaan berikutnya: terbit tanpa surat jalan
-	 * menunggu surat jalan (1), dengan surat jalan + sisa tagihan
-	 * menunggu pembayaran (2). Bila penjualan LUNAS, kembalikan 4
-	 * (= jumlah tahap): semua tahap tercentang, sama seperti pola PO.
+	 * Indeks tahap stepper penjualan (0.17.89):
+	 * Nota/Invoice Terbit(0) → Antrean Kasir(1) → Lunas, Stok +
+	 * Surat Jalan Keluar(2) → Kasir Cetak(3). Tahap semasa adalah
+	 * pekerjaan berikutnya: terbit belum lunas menunggu kasir (1);
+	 * stok sudah keluar (kasbon sah) tapi belum lunas menunggu
+	 * pembayaran (2). LUNAS = 4, semua tercentang, kasir mencetak.
 	 *
 	 * @param array $sale
 	 */
@@ -222,7 +222,7 @@ class SalesFrontend {
 		if ( ( $sale['status'] ?? '' ) !== 'terbit' ) {
 			return 0;
 		}
-		if ( ! $has_active_note ) {
+		if ( $outstanding > 0 && ! empty( $sale['stock_pending'] ) ) {
 			return 1;
 		}
 		return $outstanding > 0 ? 2 : 4;
@@ -299,7 +299,7 @@ class SalesFrontend {
 		<?php if ( isset( $_GET['sj_created'] ) ) : ?><div class="sb-notice sb-notice-success">Surat jalan berhasil diterbitkan.</div><?php endif; ?>
 		<?php if ( isset( $_GET['sj_voided'] ) ) : ?><div class="sb-notice" style="background:#fff7ed;border:1px solid #fed7aa;">Surat jalan berhasil dibatalkan (void).</div><?php endif; ?>
 		<?php if ( $unpaid_queue ) : $antrean_total = array_sum( array_map( static fn( $x ) => max( 0, (int) $x['grand_total'] - (int) ( $x['paid_amount'] ?? 0 ) ), $sales ) ); ?>
-			<div class="sb-kasir-queue-head"><strong><?php echo count( $sales ); ?> pelanggan belum bayar</strong><span>Total yang harus diterima: <b>Rp <?php echo esc_html( number_format( (int) $antrean_total, 0, ',', '.' ) ); ?></b> — klik <b>Terima Uang</b>, pilih cara bayar, selesai. Harus lunas penuh.</span></div>
+			<div class="sb-kasir-queue-head"><strong><?php echo count( $sales ); ?> pelanggan belum bayar</strong><span>Total yang harus diterima: <b>Rp <?php echo esc_html( number_format( (int) $antrean_total, 0, ',', '.' ) ); ?></b> — nota/invoice dari Marketing. Klik <b>Terima Uang</b>, terima lunas penuh, stok + surat jalan keluar, lalu cetak.</span></div>
 		<?php endif; ?>
 		<form method="get" class="sb-filterbar" data-sb-nav-form>
 			<?php if ( $unpaid_queue ) : ?><input type="hidden" name="antrean" value="1"><?php endif; ?>
@@ -320,8 +320,8 @@ class SalesFrontend {
 						<td><?php echo esc_html( $s['customer_id'] ? ( $customer[ (int) $s['customer_id'] ] ?? ( 'ID#' . $s['customer_id'] ) ) : 'Umum' ); ?></td>
 						<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $s['grand_total'], 0, ',', '.' ) ); ?></td>
 						<td><?php echo esc_html( $s['payment_methods'] ?? '—' ); ?></td>
-						<td><?php echo esc_html( $s['status'] ); ?></td>
-						<td class="sb-kasir-actions"><?php if ( $unpaid_queue ) : ?><a class="sb-btn sb-btn-primary sb-kasir-pay-btn" href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>#sb-sale-pay"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Terima Uang Rp <?php echo esc_html( number_format( max( 0, (int) $s['grand_total'] - (int) ( $s['paid_amount'] ?? 0 ) ), 0, ',', '.' ) ); ?></a> <?php endif; ?><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak</a>
+						<td><?php echo esc_html( $s['status'] . ( ! empty( $s['stock_pending'] ) ? ' — antrean kasir' : '' ) ); ?></td>
+						<td class="sb-kasir-actions"><?php if ( $unpaid_queue ) : ?><a class="sb-btn sb-btn-primary sb-kasir-pay-btn" href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>#sb-sale-pay"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Terima Uang Rp <?php echo esc_html( number_format( max( 0, (int) $s['grand_total'] - (int) ( $s['paid_amount'] ?? 0 ) ), 0, ',', '.' ) ); ?></a> <?php else : ?><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak</a><?php endif; ?>
 						<?php if ( in_array( $s['status'], [ 'terbit', 'lunas' ], true ) ) : ?> | <a href="<?php echo esc_url( self::detail_url( (int) $s['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'sale_id' => (int) $s['id'], 'customer_edit' => 0 ] ); ?>>Surat Jalan</a><?php endif; ?>
 						</td>
 					</tr>
@@ -364,7 +364,7 @@ class SalesFrontend {
 			Pelanggan: <strong><?php echo esc_html( $customer['name'] ?? 'Umum' ); ?></strong> · Status: <strong><?php echo esc_html( $sale['status'] ); ?></strong> ·
 			<a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak Invoice</a>
 		</p>
-		<?php if ( isset( $_GET['published'] ) ) : ?><div class="sb-notice sb-notice-success">Penjualan berhasil diterbitkan. Pembayaran dicatat lewat bagian Catat Pembayaran di bawah.</div><?php endif; ?>
+		<?php if ( isset( $_GET['published'] ) ) : ?><div class="sb-notice sb-notice-success">Nota/invoice berhasil diterbitkan dan masuk antrean kasir. Stok + surat jalan keluar sesudah kasir menerima lunas, lalu kasir mencetak.</div><?php endif; ?>
 
 		<?php // 0.17.54: draf bisa diterbitkan dari sini — dulu tidak
 		// ada tombol Terbitkan di UI mana pun (wp-admin maupun
@@ -384,7 +384,7 @@ class SalesFrontend {
 			</div>
 		<?php elseif ( $sale['status'] === 'draft' ) : ?>
 			<div class="sb-card sb-section" style="max-width:560px;">
-				<p style="margin:0 0 10px;font-size:14px;">Penjualan ini masih <strong>draf</strong> — stok belum berkurang dan belum berjurnal. Terbitkan untuk mengunci dokumen; pembayaran dicatat sesudahnya.</p>
+				<p style="margin:0 0 10px;font-size:14px;">Penjualan ini masih <strong>draf</strong> — stok belum keluar. Terbitkan untuk mengirim nota/invoice ke antrean kasir; stok + surat jalan keluar sesudah kasir menerima lunas.</p>
 				<?php if ( $can_process || self::is_marketing_scope() ) : ?>
 					<?php // 0.17.55: konfirmasi dua langkah inline (keputusan
 					// pengguna), pola sama dengan daftar wp-admin — tanpa
@@ -396,7 +396,7 @@ class SalesFrontend {
 						<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_publish' ) ); ?>">
 						<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
 						<button type="button" class="sb-btn sb-btn-primary" data-sb-twostep-start hidden style="display:none">Terbitkan Penjualan</button>
-						<span data-sb-twostep-confirm hidden>Yakin terbitkan? Stok berkurang dan dokumen tidak bisa diubah lagi.
+						<span data-sb-twostep-confirm hidden>Yakin terbitkan ke antrean kasir? Dokumen tidak bisa diubah lagi; stok keluar sesudah lunas.
 							<button type="submit" class="sb-btn sb-btn-primary">Ya, Terbitkan</button>
 							<button type="button" class="sb-btn" data-sb-twostep-cancel>Batal</button>
 						</span>
@@ -410,23 +410,22 @@ class SalesFrontend {
 		<?php endif; ?>
 
 		<?php
-		// Stepper + satu aksi utama berikutnya (Fase 3.1), pola yang sama
-		// seperti detail PO: terbit → surat jalan → pembayaran → lunas.
+		// Stepper + satu aksi utama berikutnya (0.17.89): nota/
+		// invoice terbit → antrean kasir → lunas, stok + surat
+		// jalan keluar → kasir cetak.
 		if ( in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
-			echo AppShell::stepper( [ 'Terbit', 'Surat Jalan', 'Pembayaran', 'Lunas' ], self::sale_stage( $sale, (bool) $active, $outstanding ) );
-			if ( $can_process && $sale['status'] === 'terbit' && ! $active ) {
+			echo AppShell::stepper( [ 'Nota/Invoice Terbit', 'Antrean Kasir', 'Lunas — Stok + Surat Jalan Keluar', 'Kasir Cetak' ], self::sale_stage( $sale, (bool) $active, $outstanding ) );
+			if ( $can_process && $sale['status'] === 'terbit' && $outstanding > 0 ) {
 				echo AppShell::next_action(
-					'Terbitkan surat jalan untuk pengiriman barang',
-					'<a class="sb-btn sb-btn-primary" href="#sb-sale-sj">Terbitkan Surat Jalan</a>',
-					$outstanding > 0 ? '<a class="sb-btn sb-btn-secondary" href="#sb-sale-pay">Catat Pembayaran</a>' : ''
-				);
-			} elseif ( $can_process && $sale['status'] === 'terbit' && $outstanding > 0 ) {
-				echo AppShell::next_action(
-					'Catat pembayaran — sisa tagihan Rp ' . number_format( $outstanding, 0, ',', '.' ),
-					'<a class="sb-btn sb-btn-primary" href="#sb-sale-pay">Catat Pembayaran</a>'
+					'Terima uang lunas di kasir — sisa tagihan Rp ' . number_format( $outstanding, 0, ',', '.' ) . '. Stok + surat jalan keluar sesudah lunas.',
+					'<a class="sb-btn sb-btn-primary" href="#sb-sale-pay">Terima Uang — Lunas</a>'
 				);
 			} elseif ( $sale['status'] === 'lunas' ) {
-				echo '<div class="sb-notice sb-notice-success"><strong>Penjualan lunas — pembayaran sudah selesai.</strong></div>';
+				$sj_print_url = $active ? admin_url( 'admin-post.php?action=sb_fe_print_delivery_note&id=' . $active['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_sj_' . $active['id'] ) ) : '';
+				echo '<div class="sb-notice sb-notice-success"><strong>Penjualan lunas — stok sudah keluar. Kasir cetak nota/invoice' . ( $active ? ' + surat jalan' : '' ) . '.</strong> '
+					. '<a class="sb-btn sb-btn-primary" href="' . esc_url( $print_url ) . '" target="_blank">Cetak Nota/Invoice</a>'
+					. ( $active ? ' <a class="sb-btn sb-btn-secondary" href="' . esc_url( $sj_print_url ) . '" target="_blank">Cetak Surat Jalan</a>' : '' )
+					. '</div>';
 			}
 		}
 		?>
@@ -465,7 +464,7 @@ class SalesFrontend {
 
 		<?php echo MoneyFormat::script(); ?>
 		<?php if ( $can_process && $sale['status'] === 'terbit' && $outstanding > 0 ) : ?>
-			<h3 id="sb-sale-pay">Terima Uang — Harus Lunas</h3><p style="font-size:13px;color:#475569;">Kasir menerima pembayaran lunas penuh. Tempo hanya kasbon yang sudah disetujui Ramdan (Owner).</p>
+			<h3 id="sb-sale-pay">Terima Uang — Harus Lunas</h3><p style="font-size:13px;color:#475569;">Kasir menerima pembayaran lunas penuh. Sesudah lunas stok keluar, surat jalan terbit, lalu kasir mencetak nota/invoice + surat jalan. Tempo hanya kasbon yang sudah disetujui Ramdan (Owner).</p>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form class="sb-card sb-section sb-kasir-pay-card">
 				<input type="hidden" name="action" value="sb_fe_sale_payment">
 				<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_payment' ) ); ?>">
@@ -890,7 +889,10 @@ class SalesFrontend {
 			'idempotency_key' => sanitize_text_field( $post['idempotency_key'] ?? '' ),
 			'created_by'      => get_current_user_id(),
 		] );
-		return [ 'message' => 'Pembayaran penjualan berhasil dicatat.' ];
+		$sale_after = self::sales()->find( (int) ( $post['sale_id'] ?? 0 ) );
+		return [ 'message' => ( $sale_after['status'] ?? '' ) === 'lunas'
+			? 'Pembayaran lunas diterima — stok keluar, surat jalan terbit. Cetak nota/invoice + surat jalan.'
+			: 'Pembayaran penjualan berhasil dicatat.' ];
 	}
 
 	/**
@@ -926,7 +928,7 @@ class SalesFrontend {
 				'actor_user_id'      => get_current_user_id(),
 			] );
 			AuditLogger::log( 'sale_publish', 'sb_sales', (string) $sale_id, null, [] );
-			return [ 'message' => 'Penjualan berhasil diterbitkan. Pembayaran diterima kasir.' ];
+			return [ 'message' => 'Nota/invoice masuk antrean kasir. Stok + surat jalan keluar sesudah kasir menerima lunas, lalu kasir mencetak.' ];
 		}
 		self::sales()->publish( $sale_id, [
 			'require_shift' => true,
@@ -934,7 +936,7 @@ class SalesFrontend {
 			'shift_exempt'  => true, // 0.17.62: shift tidak menghalangi kasir
 		] );
 		AuditLogger::log( 'sale_publish', 'sb_sales', (string) $sale_id, null, [] );
-		return [ 'message' => 'Penjualan berhasil diterbitkan.' ];
+		return [ 'message' => 'Nota/invoice masuk antrean kasir. Stok + surat jalan keluar sesudah lunas di kasir.' ];
 	}
 
 	/**
@@ -942,9 +944,10 @@ class SalesFrontend {
 	 * @return array{message:string}
 	 */
 	/**
-	 * 0.17.61: Ramdan menyetujui kasbon Marketing — penjualan
-	 * diterbitkan, surat jalan ikut terbit, janji kasbon tercatat.
-	 * Sesudah ini kasir boleh menerima uang pelunasannya.
+	 * 0.17.61/0.17.89: Ramdan menyetujui kasbon Marketing —
+	 * penjualan diterbitkan, janji kasbon tercatat menutup sisa
+	 * sehingga stok + surat jalan keluar (tempo sah). Sesudah ini
+	 * kasir boleh menerima uang pelunasannya.
 	 */
 	public static function processKasbonApprove( array $post ): array {
 		if ( ! current_user_can( Capabilities::APPROVE_KASBON ) && ! current_user_can( 'manage_options' ) ) {

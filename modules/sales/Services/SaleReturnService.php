@@ -199,6 +199,12 @@ class SaleReturnService {
 			if ( $this->journal !== null ) {
 				$this->journal->assertPeriodOpen( $return_date );
 			}
+			// 0.17.89: barang antrean kasir belum keluar stok —
+			// belum ada yang bisa diretur. Batalkan (void) nota/
+			// invoice-nya, atau tunggu kasir menerima lunas.
+			if ( ! empty( $sale['stock_pending'] ) ) {
+				throw new \RuntimeException( 'Barang penjualan ini belum keluar stok (masih antrean kasir, belum lunas) — retur belum bisa dicatat. Void nota/invoice-nya bila batal, atau tunggu pembayaran lunas di kasir.' );
+			}
 			if ( ! in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
 				if ( $sale['status'] === 'batal' ) {
 					throw new \RuntimeException( 'Penjualan yang sudah dibatalkan tidak bisa diretur.' );
@@ -515,6 +521,9 @@ class SaleReturnService {
 			}
 			if ( $this->journal !== null ) {
 				$this->journal->assertPeriodOpen( $return_date );
+			}
+			if ( ! empty( $sale['stock_pending'] ) ) {
+				throw new \RuntimeException( 'Barang penjualan ini belum keluar stok (masih antrean kasir, belum lunas) — retur tukar belum bisa dicatat. Void nota/invoice-nya bila batal, atau tunggu pembayaran lunas di kasir.' );
 			}
 			if ( ! in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
 				throw new \RuntimeException( "Retur tukar hanya dari penjualan terbit/lunas. Status saat ini: {$sale['status']}." );

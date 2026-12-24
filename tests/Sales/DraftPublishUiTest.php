@@ -102,7 +102,7 @@ class DraftPublishUiTest {
 		// wp-admin: tidak ada confirm() native tersisa di file ini,
 		// form Terbitkan memakai pola dua langkah.
 		assert( ! str_contains( $admin, 'return confirm(' ), '0.17.55: tidak ada confirm() native di SalesAdmin.' );
-		foreach ( [ 'data-sb-twostep', 'data-sb-twostep-start', 'data-sb-twostep-confirm', 'data-sb-twostep-cancel', 'data-sb-twostep-direct', '>Ya, Terbitkan</button>', 'Yakin terbitkan? Stok berkurang' ] as $needle ) {
+		foreach ( [ 'data-sb-twostep', 'data-sb-twostep-start', 'data-sb-twostep-confirm', 'data-sb-twostep-cancel', 'data-sb-twostep-direct', '>Ya, Terbitkan</button>', 'Yakin terbitkan ke antrean kasir?' ] as $needle ) {
 			assert( str_contains( $admin, $needle ), "0.17.55: markup dua langkah wp-admin memuat {$needle}." );
 		}
 		// Submit langsung (tanpa JS) tetap ada dan tidak hidden.
@@ -116,7 +116,7 @@ class DraftPublishUiTest {
 		$publish_block = substr( $fe, (int) $draft_pos, (int) $publish_form_pos - (int) $draft_pos + 1200 );
 		assert( ! str_contains( $publish_block, 'data-sb-confirm' ), '0.17.55: form Terbitkan frontend tidak memakai data-sb-confirm.' );
 		assert( ! str_contains( $publish_block, 'return confirm(' ) && ! str_contains( $publish_block, 'onsubmit' ), '0.17.55: tidak ada confirm() native di blok Terbitkan frontend.' );
-		foreach ( [ 'data-sb-twostep', 'data-sb-twostep-start', 'data-sb-twostep-confirm', 'data-sb-twostep-cancel', 'data-sb-twostep-direct', '>Ya, Terbitkan</button>', 'Yakin terbitkan? Stok berkurang' ] as $needle ) {
+		foreach ( [ 'data-sb-twostep', 'data-sb-twostep-start', 'data-sb-twostep-confirm', 'data-sb-twostep-cancel', 'data-sb-twostep-direct', '>Ya, Terbitkan</button>', 'Yakin terbitkan ke antrean kasir?' ] as $needle ) {
 			assert( str_contains( $publish_block, $needle ), "0.17.55: markup dua langkah frontend memuat {$needle}." );
 		}
 		assert( str_contains( $publish_block, 'data-sb-twostep-direct>Terbitkan Penjualan</button>' ), '0.17.55: fallback tanpa JS frontend = submit langsung tampil.' );

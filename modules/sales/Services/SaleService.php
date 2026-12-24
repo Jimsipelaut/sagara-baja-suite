@@ -35,8 +35,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    Diskon (dokumen maupun per baris) EFEKTIF tertahan: tidak pernah
  *    melebihi nilai yang didiskon, jadi grand_total tidak pernah negatif
  *    — mentok di 0 (C-14). Yang disimpan adalah diskon efektif.
- * 2. Stok dikurangi tepat saat dokumen berstatus 'terbit', bukan draft.
- * 3. Pembatalan (void) membalik mutasi stok lewat StockService.
+ * 2. (0.17.89) Nota/invoice terbit = masuk antrean kasir, stok
+ *    BELUM keluar (stock_pending=1, qty ter-reservasi agar tidak
+ *    dijual dobel). Stok keluar + jurnal HPP + surat jalan otomatis
+ *    (bila auto_delivery_note) tepat saat kasir menerima LUNAS —
+ *    atau saat kasbon/tempo sah menutup sisa tagihan (barang tempo
+ *    memang keluar sebelum uang masuk). Dokumen Rp0 langsung lunas
+ *    saat terbit, stoknya keluar saat itu juga.
+ * 3. Pembatalan (void) membalik mutasi stok lewat StockService —
+ *    hanya bila stok sudah keluar; void antrean kasir tidak
+ *    mengembalikan stok yang belum pernah keluar.
  * 4. Nomor dokumen resmi dan non-resmi tidak boleh berbagi sequence.
  * 5. Semua operasi multi-langkah dibungkus database transaction.
  * 6. Harga & diskon dihitung ulang di server dari data produk — tidak percaya angka dari klien.
@@ -189,6 +197,11 @@ class SaleService {
 			if ( ! empty( $data['created_by'] ) ) {
 				$sale_row['created_by'] = (int) $data['created_by'];
 			}
+			// 0.17.89: surat jalan otomatis sesudah stok keluar
+			// (penjualan Marketing) — kolom Migration_041.
+			if ( ! empty( $data['auto_delivery_note'] ) ) {
+				$sale_row['auto_delivery_note'] = 1;
+			}
 			$ok = $this->wpdb->insert( $this->t_sales, $sale_row );
 
 			if ( $ok === false ) {
@@ -226,7 +239,10 @@ class SaleService {
 	}
 
 	/**
-	 * Terbitkan draft: status → 'terbit', stok dikurangi.
+	 * Terbitkan draft: status → 'terbit' = nota/invoice masuk
+	 * antrean kasir. Stok BELUM keluar (stock_pending=1, qty
+	 * ter-reservasi); stok + surat jalan keluar sesudah kasir
+	 * menerima lunas (releaseStock). Rp0 langsung lunas + keluar.
 	 *
 	 * Opsi (0.17.13, T3 audit logika 8 Des 2026) — jalur wp-admin
 	 * disamakan dengan POS:
@@ -292,47 +308,33 @@ class SaleService {
 			}
 
 			$items = $this->getItems( $sale_id );
-			// T-13 (0.17.25): kunci saldo semua item urutan kanonis
-			// sebelum mutasi pertama — dua penjualan bersamaan
-			// dengan urutan item terbalik tidak deadlock.
-			$this->stock->lockBalancesCanonical( array_map(
-				static fn( $item ) => [ (int) $item['product_id'], (int) $sale['warehouse_id'] ],
-				$items
-			) );
-			$cogs_lines = [];
-			foreach ( $items as $item ) {
-				$deducted = $this->stock->deduct_stock(
-					(int) $item['product_id'],
-					(int) $sale['warehouse_id'],
-					(float) $item['qty'],
-					'pos_sale',
-					$sale['doc_number'],
-					(int) $item['unit_id'],
-					0,
-					'Penjualan ' . $sale['invoice_type'],
-					(int) $sale['cashier_user_id']
-				);
-				// Kuantitas satuan dasar untuk HPP (qty baris bisa
-				// bersatuan lain — konversi sudah dilakukan StockService).
-				$base_qty = (float) ( $deducted['qty_deducted'] ?? $item['qty'] );
-				if ( $base_qty > 0 ) {
-					$cogs_lines[] = [
-						'product_id' => (int) $item['product_id'],
-						'base_qty'   => $base_qty,
-					];
-				}
-			}
-
+			// 0.17.89: stok belum keluar saat nota/invoice terbit —
+			// yang dicek ketersediaan bersih sesudah reservasi
+			// antrean kasir lain, agar barang yang sama tidak
+			// dijanjikan ke dua pelanggan. Stok kurang tetap
+			// ditolak di sini (Marketing tahu langsung), bukan
+			// baru gagal di kasir sesudah uang diterima.
+			$this->assertStockAvailable( $sale, $items );
 			// C-14: penjualan yang tertahan sampai Rp0 tidak punya sisa
 			// tagihan — langsung 'lunas' saat terbit (paid 0 >= total 0),
 			// tidak menggantung sebagai piutang. Dokumen Rp0 tetap tidak
 			// bisa di-void langsung, sama seperti dokumen lunas lain.
 			$publish_status = (int) $sale['grand_total'] === 0 ? 'lunas' : 'terbit';
 			// 0.17.18: update status yang gagal tidak boleh ditelan —
-			// dokumen yang tetap 'draft' akan memotong stok lagi pada
-			// publish ulang.
+			// dokumen yang tetap 'draft' akan menerbitkan ulang.
+			// 0.17.89: stock_pending=1 selama antrean kasir belum
+			// lunas; auto_delivery_note menandai surat jalan
+			// otomatis saat stok keluar (penjualan Marketing).
+			$publish_row = [
+				'status'        => $publish_status,
+				'stock_pending' => 1,
+			];
+			if ( ! empty( $options['auto_delivery_note'] ) ) {
+				$publish_row['auto_delivery_note'] = 1;
+				$sale['auto_delivery_note'] = 1;
+			}
 			WriteGuard::mustAffect(
-				$this->wpdb->update( $this->t_sales, [ 'status' => $publish_status ], [ 'id' => $sale_id, 'status' => 'draft' ] ),
+				$this->wpdb->update( $this->t_sales, $publish_row, [ 'id' => $sale_id, 'status' => 'draft' ] ),
 				$this->wpdb,
 				'Gagal menerbitkan penjualan — status dokumen tidak berubah'
 			);
@@ -354,41 +356,9 @@ class SaleService {
 				);
 			}
 
-			// Jurnal HPP (0.17.11 Gel.2, S4/C-07): harga pokok rata-rata
-			// bergerak — Dr 5101 Harga Pokok Penjualan / Cr 1104
-			// Persediaan sebesar Σ qty (satuan dasar) × harga pokok
-			// rata-rata produk (lihat ProductRepository::
-			// unitCostForCogs). Diposting walau grand_total 0
-			// (penjualan gratis tetap menghabiskan persediaan) dan
-			// dilewati bila total HPP 0 (produk tanpa dasar biaya).
-			// Tanpa JournalService, perilaku lama berlaku (tanpa jurnal).
-			if ( $this->journal !== null ) {
-				$cogs_total = 0;
-				// Harga pokok dibaca FOR UPDATE di dalam transaksi ini
-				// (sesudah kunci saldo stok, urutan yang sama dengan
-				// penerimaan barang) agar avg_cost tidak berubah di
-				// tengah penerbitan oleh GR bersamaan. Urut product_id
-				// agar urutan ambil kunci deterministik antarpenjualan.
-				usort( $cogs_lines, static fn( $a, $b ) => $a['product_id'] <=> $b['product_id'] );
-				foreach ( $cogs_lines as $cogs_line ) {
-					$unit_cost   = $this->products->unitCostForCogs( $cogs_line['product_id'], true );
-					$cogs_total += (int) round( $cogs_line['base_qty'] * $unit_cost );
-				}
-				if ( $cogs_total > 0 ) {
-					$this->journal->post(
-						'sale_cogs',
-						$sale_id,
-						substr( (string) $sale['sale_date'], 0, 10 ),
-						[
-							[ 'account_code' => '5101', 'debit' => $cogs_total, 'credit' => 0 ],
-							[ 'account_code' => '1104', 'debit' => 0, 'credit' => $cogs_total ],
-						],
-						'Harga pokok penjualan ' . $sale['doc_number'],
-						(int) $sale['cashier_user_id']
-					);
-				}
-			}
-
+			// Jurnal HPP diposting di releaseStock() saat barang
+			// benar-benar keluar (lunas/kasbon sah), bukan saat
+			// nota/invoice masuk antrean kasir.
 			// K4 (0.17.13, keputusan user 8 Des 2026): diskon kasir
 			// TANPA batas dan tanpa cap khusus, TAPI setiap penjualan
 			// terbit berdiskon kasir > 0 wajib tercatat di audit log —
@@ -426,17 +396,193 @@ class SaleService {
 				);
 			}
 
-			// 0.17.61: invoice marketing terbit = surat jalan ikut
-			// terbit (supir kosong, tulis tangan).
-			if ( ! empty( $options['auto_delivery_note'] ) ) {
-				( new DeliveryNoteService( $this->wpdb, $this->numbering ) )
-					->createAutoForInvoice( $sale_id, (int) ( $options['actor_user_id'] ?? $sale['created_by'] ?? $sale['cashier_user_id'] ) );
+			// Rp0 langsung lunas: stok + surat jalan otomatis
+			// keluar sekarang juga (tidak ada uang yang ditunggu).
+			if ( $publish_status === 'lunas' ) {
+				$this->releaseStock( $sale_id, (int) ( $options['actor_user_id'] ?? $sale['created_by'] ?? $sale['cashier_user_id'] ) );
 			}
 
-			ChangeLog::note( 'sales', "Penjualan {$sale['doc_number']} diterbitkan — total " . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . ( $publish_status === 'lunas' ? ' dan langsung lunas.' : '.' ) );
+			ChangeLog::note( 'sales', "Penjualan {$sale['doc_number']} diterbitkan — total " . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . ( $publish_status === 'lunas' ? ' dan langsung lunas, stok keluar.' : ', masuk antrean kasir. Stok dan surat jalan keluar sesudah kasir menerima lunas.' ) );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 
+		} catch ( \Throwable $e ) {
+			Transaction::rollback( $this->wpdb );
+			throw $e;
+		}
+	}
+
+	/**
+	 * 0.17.89: ketersediaan stok untuk nota/invoice yang masuk
+	 * antrean kasir = saldo gudang − qty ter-reservasi antrean
+	 * lain (terbit, stock_pending=1, gudang sama). Tanpa reservasi
+	 * dua Marketing bisa menjanjikan barang yang sama dan kasir
+	 * baru gagal sesudah menerima uang pelanggan kedua.
+	 * Pemanggil wajib di dalam transaksi; saldo dikunci kanonis.
+	 *
+	 * @param array<string,mixed> $sale
+	 * @param array<int,array<string,mixed>> $items
+	 */
+	private function assertStockAvailable( array $sale, array $items ): void {
+		$warehouse_id = (int) $sale['warehouse_id'];
+		$this->stock->lockBalancesCanonical( array_map(
+			static fn( $item ) => [ (int) $item['product_id'], $warehouse_id ],
+			$items
+		) );
+		$requested = [];
+		foreach ( $items as $item ) {
+			$pid = (int) $item['product_id'];
+			$requested[ $pid ] = ( $requested[ $pid ] ?? 0.0 )
+				+ $this->baseQty( $pid, (int) $item['unit_id'], (float) $item['qty'] );
+		}
+		$reserved = [];
+		$rows = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT baris.product_id, baris.unit_id, baris.qty FROM {$this->t_sales} antrean"
+				. " INNER JOIN {$this->t_items} baris ON baris.sale_id = antrean.id"
+				. " WHERE antrean.status = 'terbit' AND antrean.stock_pending = 1 AND antrean.id <> %d AND antrean.warehouse_id = %d",
+				(int) $sale['id'],
+				$warehouse_id
+			),
+			ARRAY_A
+		);
+		foreach ( $rows as $row ) {
+			$pid = (int) $row['product_id'];
+			if ( ! isset( $requested[ $pid ] ) ) {
+				continue;
+			}
+			$reserved[ $pid ] = ( $reserved[ $pid ] ?? 0.0 )
+				+ $this->baseQty( $pid, (int) $row['unit_id'], (float) $row['qty'] );
+		}
+		foreach ( $requested as $pid => $qty ) {
+			$available = $this->stock->get_balance( $pid, $warehouse_id ) - ( $reserved[ $pid ] ?? 0.0 );
+			if ( $available + 0.00005 < $qty ) {
+				$prod = $this->wpdb->get_row(
+					$this->wpdb->prepare( "SELECT sku, name FROM {$this->wpdb->prefix}sb_products WHERE id = %d", $pid ),
+					ARRAY_A
+				);
+				$label = (string) ( $prod['sku'] ?? $prod['name'] ?? ( '#' . $pid ) );
+				throw new \UnderflowException( sprintf(
+					"Stok tidak mencukupi untuk barang '%s' di gudang ini. Sisa stok: %s, diminta: %s.",
+					$label,
+					MoneyFormat::qty( max( 0.0, (float) $available ) ),
+					MoneyFormat::qty( (float) $qty )
+				) );
+			}
+		}
+	}
+
+	/** Qty baris → satuan dasar produk. */
+	private function baseQty( int $product_id, int $unit_id, float $qty ): float {
+		$base_id = (int) $this->wpdb->get_var(
+			$this->wpdb->prepare( "SELECT base_unit_id FROM {$this->wpdb->prefix}sb_products WHERE id = %d", $product_id )
+		);
+		if ( $unit_id <= 0 || $base_id <= 0 || $unit_id === $base_id ) {
+			return $qty;
+		}
+		return ( new UnitConversionService( $this->wpdb ) )->convert( $qty, $unit_id, $base_id, $product_id );
+	}
+
+	/**
+	 * 0.17.89: keluarkan stok penjualan antrean kasir — dipanggil
+	 * tepat saat kasir menerima LUNAS (addPayment), saat kasbon/
+	 * tempo sah menutup sisa tagihan, saat dokumen Rp0 terbit,
+	 * atau saat surat jalan manual diterbitkan (barang dikirim).
+	 * Sekali saja: stock_pending 1 → 0 di dalam transaksi yang
+	 * sama dengan pemotongannya; panggilan ulang tidak memotong
+	 * dua kali. Jurnal HPP + surat jalan otomatis (penjualan
+	 * Marketing, supir kosong tulis tangan) ikut di sini.
+	 *
+	 * @return bool true bila stok baru saja keluar.
+	 */
+	public function releaseStock( int $sale_id, int $actor_user_id, bool $create_auto_sj = true ): bool {
+		Transaction::begin( $this->wpdb );
+		try {
+			$sale = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE id = %d FOR UPDATE", $sale_id ),
+				ARRAY_A
+			);
+			if ( ! $sale ) {
+				throw new \RuntimeException( "Dokumen penjualan ID {$sale_id} tidak ditemukan." );
+			}
+			if ( empty( $sale['stock_pending'] ) ) {
+				Transaction::commit( $this->wpdb );
+				return false;
+			}
+			if ( ! in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
+				throw new \RuntimeException( "Stok hanya bisa keluar dari penjualan terbit/lunas. Status: {$sale['status']}." );
+			}
+			if ( $this->journal !== null ) {
+				$this->journal->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
+			}
+			$items = $this->getItems( $sale_id );
+			// T-13: kunci saldo kanonis sebelum mutasi pertama.
+			$this->stock->lockBalancesCanonical( array_map(
+				static fn( $item ) => [ (int) $item['product_id'], (int) $sale['warehouse_id'] ],
+				$items
+			) );
+			$cogs_lines = [];
+			foreach ( $items as $item ) {
+				$deducted = $this->stock->deduct_stock(
+					(int) $item['product_id'],
+					(int) $sale['warehouse_id'],
+					(float) $item['qty'],
+					'pos_sale',
+					$sale['doc_number'],
+					(int) $item['unit_id'],
+					0,
+					'Penjualan ' . $sale['invoice_type'] . ' — stok keluar sesudah lunas/kasbon sah',
+					$actor_user_id > 0 ? $actor_user_id : (int) $sale['cashier_user_id']
+				);
+				$base_qty = (float) ( $deducted['qty_deducted'] ?? $item['qty'] );
+				if ( $base_qty > 0 ) {
+					$cogs_lines[] = [
+						'product_id' => (int) $item['product_id'],
+						'base_qty'   => $base_qty,
+					];
+				}
+			}
+			WriteGuard::mustAffect(
+				$this->wpdb->update( $this->t_sales, [ 'stock_pending' => 0 ], [ 'id' => $sale_id, 'stock_pending' => 1 ] ),
+				$this->wpdb,
+				'Gagal menandai stok penjualan sudah keluar'
+			);
+			// Jurnal HPP (0.17.11 Gel.2): Dr 5101 / Cr 1104 sebesar
+			// Σ qty satuan dasar × harga pokok rata-rata bergerak,
+			// bertanggal hari barang keluar. Dilewati bila HPP 0.
+			if ( $this->journal !== null ) {
+				$cogs_total = 0;
+				usort( $cogs_lines, static fn( $a, $b ) => $a['product_id'] <=> $b['product_id'] );
+				foreach ( $cogs_lines as $cogs_line ) {
+					$unit_cost   = $this->products->unitCostForCogs( $cogs_line['product_id'], true );
+					$cogs_total += (int) round( $cogs_line['base_qty'] * $unit_cost );
+				}
+				if ( $cogs_total > 0 ) {
+					$this->journal->post(
+						'sale_cogs',
+						$sale_id,
+						substr( (string) SbTime::now(), 0, 10 ),
+						[
+							[ 'account_code' => '5101', 'debit' => $cogs_total, 'credit' => 0 ],
+							[ 'account_code' => '1104', 'debit' => 0, 'credit' => $cogs_total ],
+						],
+						'Harga pokok penjualan ' . $sale['doc_number'],
+						$actor_user_id > 0 ? $actor_user_id : (int) $sale['cashier_user_id']
+					);
+				}
+			}
+			// Surat jalan otomatis penjualan Marketing terbit
+			// bersama stok keluar (supir kosong, tulis tangan) —
+			// kasir mencetaknya bersama nota/invoice sesudah lunas.
+			if ( $create_auto_sj && ! empty( $sale['auto_delivery_note'] ) ) {
+				( new DeliveryNoteService( $this->wpdb, $this->numbering ) )
+					->createAutoForInvoice( $sale_id, $actor_user_id > 0 ? $actor_user_id : (int) ( $sale['created_by'] ?? $sale['cashier_user_id'] ) );
+			}
+			ChangeLog::note( 'sales', "Stok penjualan {$sale['doc_number']} keluar dari gudang." );
+			DataVersion::bump( 'sales' );
+			DataVersion::bump( 'stock' );
+			Transaction::commit( $this->wpdb );
+			return true;
 		} catch ( \Throwable $e ) {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
@@ -559,9 +705,12 @@ class SaleService {
 
 		Transaction::begin( $this->wpdb );
 		try {
-			// 0.17.61: checkout Marketing — tanpa shift, tanpa terima
-			// uang. Dokumen terbit belum bayar masuk antrean kasir;
-			// pembayaran apa pun yang ikut terkirim diabaikan server.
+			// 0.17.61/0.17.89: checkout Marketing — tanpa shift,
+			// tanpa terima uang. Nota/invoice terbit belum bayar
+			// masuk antrean kasir, stok ter-reservasi belum keluar,
+			// surat jalan belum terbit; pembayaran apa pun yang
+			// ikut terkirim diabaikan server. Kasir menerima lunas
+			// → stok keluar + surat jalan terbit → kasir cetak.
 			$marketing_checkout = ! empty( $data['marketing_checkout'] );
 			$marketing_kasbon   = $marketing_checkout && ( $payment['method'] ?? '' ) === 'kasbon';
 			// 0.17.62: kasbon tidak dianjurkan — selama Ramdan belum
@@ -999,6 +1148,21 @@ class SaleService {
 			// status TIDAK berubah, tanpa jurnal. Dokumen tetap 'terbit'
 			// dengan sisa penuh sampai ada uang nyata yang masuk.
 			if ( $method === 'kasbon' ) {
+				// 0.17.89: kasbon/tempo SAH yang menutup seluruh
+				// sisa tagihan = barang boleh keluar sebelum uang
+				// masuk (itulah arti tempo; kasbon Marketing sudah
+				// di-approve Ramdan sebelum sampai sini). Kasbon
+				// sebagian yang tidak menutup sisa TIDAK
+				// mengeluarkan stok.
+				$kasbon_total = $applied;
+				foreach ( $this->getPayments( $sale_id ) as $pay_row ) {
+					if ( ( $pay_row['method'] ?? '' ) === 'kasbon' && (int) $pay_row['id'] !== $payment_id ) {
+						$kasbon_total += (int) $pay_row['amount'];
+					}
+				}
+				if ( $kasbon_total >= $sisa ) {
+					$this->releaseStock( $sale_id, (int) $payment['created_by'] );
+				}
 				ChangeLog::note( 'sales', 'Kasbon ' . MoneyFormat::rupiah( $applied ) . " dicatat untuk penjualan {$sale['doc_number']} — piutang tetap ditagih." );
 				DataVersion::bump( 'sales' );
 				Transaction::commit( $this->wpdb );
@@ -1038,7 +1202,16 @@ class SaleService {
 				);
 			}
 
-			ChangeLog::note( 'sales', 'Pembayaran ' . MoneyFormat::rupiah( $applied ) . " diterima untuk penjualan {$sale['doc_number']}" . ( $new_status === 'lunas' ? ' — penjualan LUNAS.' : '.' ) );
+			// 0.17.89: lunas = stok keluar + surat jalan otomatis
+			// terbit, dalam transaksi yang sama. Gagal keluar
+			// stok (mis. saldo berubah manual) membatalkan
+			// pembayaran ini juga — uang tidak tercatat untuk
+			// barang yang tidak bisa keluar.
+			if ( $new_status === 'lunas' ) {
+				$this->releaseStock( $sale_id, (int) $payment['created_by'] );
+			}
+
+			ChangeLog::note( 'sales', 'Pembayaran ' . MoneyFormat::rupiah( $applied ) . " diterima untuk penjualan {$sale['doc_number']}" . ( $new_status === 'lunas' ? ' — penjualan LUNAS, stok keluar, kasir cetak nota/invoice + surat jalan.' : '.' ) );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );
 			return $payment_id;
@@ -1122,8 +1295,11 @@ class SaleService {
 				$this->journal->assertPeriodOpen( substr( (string) SbTime::now(), 0, 10 ) );
 			}
 
-			// Balik stok hanya jika sudah diterbitkan (stok sudah berkurang)
-			if ( $was_terbit ) {
+			// Balik stok hanya bila stok sudah benar-benar keluar.
+			// Void antrean kasir (stock_pending=1, belum lunas)
+			// tidak mengembalikan stok yang belum pernah keluar —
+			// reservasi antreannya cukup hilang bersama dokumen.
+			if ( $was_terbit && empty( $sale['stock_pending'] ) ) {
 				$items = $this->getItems( $sale_id );
 				// T-13 (0.17.25): kunci kanonis sebelum balik stok.
 				$this->stock->lockBalancesCanonical( array_map(

@@ -441,22 +441,22 @@ class AuditSedangBSyncTest {
 	private function test_downstream_sale_return_void_receipt_supplier_payment(): void {
 		$svc = $this->seedAccountingAndMaster();
 
-		// Publish: sales + stock + accounting masing-masing tepat +1
-		// walau banyak bump hilir di dalam transaksinya.
+		// Publish antrean kasir (0.17.89): sales + accounting
+		// tepat +1, stock belum bergerak (barang belum keluar).
 		$sale_id = $svc['sales']->createDraft( $this->saleData() );
 		$this->clearSync();
 		$svc['sales']->publish( $sale_id );
 		assert( DataVersion::get( 'sales' ) === 1, 'Publish harus menaikkan sales tepat sekali.' );
-		assert( DataVersion::get( 'stock' ) === 1, 'Publish harus menaikkan stock tepat sekali (hilir).' );
+		assert( DataVersion::get( 'stock' ) === 0, 'Publish antrean kasir tidak menaikkan stock.' );
 		assert( DataVersion::get( 'accounting' ) === 1, 'Publish harus menaikkan accounting tepat sekali (hilir jurnal).' );
 
 		// Pembayaran + replay idempoten.
 		$this->clearSync();
 		$payment = [ 'method' => 'tunai', 'amount' => 100000, 'created_by' => 1, 'idempotency_key' => 'sync-pay-001' ];
 		$svc['sales']->addPayment( $sale_id, $payment );
-		assert( DataVersion::get( 'sales' ) === 1 && DataVersion::get( 'accounting' ) === 1, 'Pembayaran harus menaikkan sales+accounting tepat sekali.' );
+		assert( DataVersion::get( 'sales' ) === 1 && DataVersion::get( 'accounting' ) === 1 && DataVersion::get( 'stock' ) === 1, 'Pembayaran lunas harus menaikkan sales+accounting+stock tepat sekali (stok keluar).' );
 		$svc['sales']->addPayment( $sale_id, $payment );
-		assert( DataVersion::get( 'sales' ) === 1 && DataVersion::get( 'accounting' ) === 1, 'Replay pembayaran tidak boleh bump.' );
+		assert( DataVersion::get( 'sales' ) === 1 && DataVersion::get( 'accounting' ) === 1 && DataVersion::get( 'stock' ) === 1, 'Replay pembayaran tidak boleh bump.' );
 
 		// Retur + replay idempoten: sales + stock + accounting +1.
 		$item_id = (int) $svc['sales']->getItems( $sale_id )[0]['id'];
@@ -482,6 +482,9 @@ class AuditSedangBSyncTest {
 		$sale2 = $svc['sales']->createDraft( $this->saleData() );
 		$svc['sales']->publish( $sale2 );
 		$svc['sales']->addPayment( $sale2, [ 'method' => 'tunai', 'amount' => 40000, 'created_by' => 1 ] );
+		// Kasbon sisa menutup tagihan → stok keluar, void
+		// mengembalikannya (bump stock hilir teruji).
+		$svc['sales']->addPayment( $sale2, [ 'method' => 'kasbon', 'amount' => 60000, 'created_by' => 1 ] );
 		$this->clearSync();
 		$svc['sales']->void( $sale2, 'Salah input harga', 1 );
 		assert( DataVersion::get( 'sales' ) === 1, 'Void harus menaikkan sales tepat sekali.' );

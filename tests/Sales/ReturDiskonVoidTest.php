@@ -106,6 +106,12 @@ class ReturDiskonVoidTest {
 			],
 		] );
 		$this->svc->publish( $id );
+		// 0.17.89: kasbon penuh menutup sisa → stok keluar,
+		// piutang tetap (retur belum-lunas tetap teruji).
+		$grand = (int) $this->svc->find( $id )['grand_total'];
+		if ( $grand > 0 ) {
+			$this->svc->addPayment( $id, [ 'method' => 'kasbon', 'amount' => $grand, 'created_by' => 1 ] );
+		}
 		return $id;
 	}
 
