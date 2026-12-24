@@ -78,16 +78,16 @@ class UserRolesAdminTest {
 
         $out = UserRolesAdmin::editable_roles( $input );
 
-        assert( array_keys( $out ) === [ 'sb_owner', 'sb_admin', 'sb_cashier', 'sb_marketing', 'sb_warehouse', 'sb_finance', 'sb_driver', 'sb_kenek' ], 'Gagal: editable_roles harus mengembalikan tepat 8 peran assignable.' );
+        assert( array_keys( $out ) === [ 'sb_owner', 'sb_admin', 'sb_cashier', 'sb_marketing', 'sb_employee' ], 'Gagal: editable_roles harus mengembalikan 5 peran assignable baru.' );
         assert( $out['sb_owner']['name'] === 'Owner', "Gagal: label sb_owner harus 'Owner'." );
         assert( $out['sb_admin']['name'] === 'Admin', "Gagal: label sb_admin harus 'Admin'." );
         assert( $out['sb_cashier']['name'] === 'Kasir', "Gagal: label sb_cashier harus 'Kasir'." );
         assert( $out['sb_marketing']['name'] === 'Marketing', "Gagal: label sb_marketing harus 'Marketing'." );
-        assert( $out['sb_warehouse']['name'] === 'Gudang', "Gagal: label sb_warehouse harus 'Gudang'." );
-        assert( $out['sb_finance']['name'] === 'Keuangan', "Gagal: label sb_finance harus 'Keuangan'." );
-        assert( $out['sb_driver']['name'] === 'Driver', "Gagal: label sb_driver harus 'Driver'." );
-        assert( $out['sb_kenek']['name'] === 'Kenek', "Gagal: label sb_kenek harus 'Kenek'." );
-        assert( ! isset( $out['administrator'] ) && ! isset( $out['subscriber'] ) && ! isset( $out['sb_employee'] ), 'Gagal: administrator/subscriber/sb_employee tidak boleh masuk editable_roles.' );
+        assert( ! isset( $out['sb_warehouse'] ), 'Role legacy sb_warehouse harus disembunyikan.' ); // assert( $out['sb_warehouse']['name'] === 'Gudang', "Gagal: label sb_warehouse harus 'Gudang'." );
+        assert( ! isset( $out['sb_finance'] ), 'Role legacy sb_finance harus disembunyikan.' ); // assert( $out['sb_finance']['name'] === 'Keuangan', "Gagal: label sb_finance harus 'Keuangan'." );
+        assert( ! isset( $out['sb_driver'] ), 'Role legacy sb_driver harus disembunyikan.' ); // assert( $out['sb_driver']['name'] === 'Driver', "Gagal: label sb_driver harus 'Driver'." );
+        assert( ! isset( $out['sb_kenek'] ), 'Role legacy sb_kenek harus disembunyikan.' ); // assert( $out['sb_kenek']['name'] === 'Kenek', "Gagal: label sb_kenek harus 'Kenek'." );
+        assert( ! isset( $out['administrator'] ) && ! isset( $out['subscriber'] ) && isset( $out['sb_employee'] ), 'Gagal: administrator/subscriber tidak boleh masuk editable_roles; Karyawan harus masuk.' );
 
         echo "  [PASS] test_editable_roles_returns_only_eight_assignable\n";
     }
@@ -153,13 +153,13 @@ class UserRolesAdminTest {
         // T-17 (0.17.28): akun administrator tidak bisa diubah
         // Owner — peran ekstra di fixture ini subscriber.
         $this->set_user( 2, [ 'sb_cashier', 'subscriber' ] );
-        $this->post_valid_nonce( [ 'sb_owner', 'sb_driver' ] );
+        $this->post_valid_nonce( [ 'sb_owner', 'sb_employee' ] );
 
         UserRolesAdmin::handle_save_roles( 2 );
 
         $roles = $this->user_roles( 2 );
         sort( $roles );
-        assert( $roles === [ 'sb_driver', 'sb_owner', 'subscriber' ], 'Gagal: peran dicentang harus ditambah, yang tidak dicentang dihapus, peran non-SB tidak disentuh.' );
+        assert( $roles === [ 'sb_employee', 'sb_owner', 'subscriber' ], 'Gagal: peran dicentang harus ditambah, yang tidak dicentang dihapus, peran non-SB tidak disentuh.' );
 
         $this->reset_post();
 
@@ -256,14 +256,14 @@ class UserRolesAdminTest {
         $core_user->set_role( 'sb_admin' );
         assert( $this->user_roles( 2 ) === [ 'sb_admin' ], 'Gagal: simulasi set_role inti harus meninggalkan satu peran (sb_admin).' );
 
-        $this->post_valid_nonce( [ 'sb_owner', 'sb_driver' ] );
+        $this->post_valid_nonce( [ 'sb_owner', 'sb_employee' ] );
         $_POST['role'] = 'sb_admin';
 
         UserRolesAdmin::handle_save_roles( 2 );
 
         $roles = $this->user_roles( 2 );
         sort( $roles );
-        assert( $roles === [ 'sb_driver', 'sb_owner' ], 'Gagal: handler harus menegakkan himpunan centang walau dropdown inti sudah memilih satu peran.' );
+        assert( $roles === [ 'sb_employee', 'sb_owner' ], 'Gagal: handler harus menegakkan himpunan centang walau dropdown inti sudah memilih satu peran.' );
         assert( ! isset( $_POST['role'] ), 'Gagal: handler harus menghapus $_POST[\'role\'] supaya edit_user() inti tidak menimpa hasil centang.' );
 
         $this->reset_post();

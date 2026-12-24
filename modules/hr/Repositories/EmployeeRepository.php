@@ -648,7 +648,7 @@ class EmployeeRepository {
 			return;
 		}
 		$held    = is_array( $user->roles ) ? $user->roles : [];
-		$revoked = array_values( array_intersect( $held, \SagaraBaja\Core\Auth\Roles::assignable_role_keys() ) );
+		$revoked = array_values( array_intersect( $held, array_merge( \SagaraBaja\Core\Auth\Roles::assignable_role_keys(), \SagaraBaja\Core\Auth\Roles::legacy_role_keys() ) ) );
 		foreach ( $revoked as $role ) {
 			$user->remove_role( $role );
 		}

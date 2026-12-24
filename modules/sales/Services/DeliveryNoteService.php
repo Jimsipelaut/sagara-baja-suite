@@ -156,7 +156,12 @@ class DeliveryNoteService {
 			// 0.17.16 T4: kirim sebelum lunas hanya bila sisa
 			// tagihan tertutup kasbon tercatat + batas kredit
 			// (Mitra tanpa batas kredit diatur tetap lolos).
-			if ( $sale['status'] === 'terbit' ) {
+			// 0.17.61: surat jalan otomatis bareng invoice marketing
+			// (auto_invoice) terbit bersama dokumennya sebelum kasir
+			// menerima uang — gerbang kirim-sebelum-lunas manual
+			// tidak berlaku untuk dokumen pendamping ini; SJ manual
+			// berikutnya tetap digerbangi seperti biasa.
+			if ( $sale['status'] === 'terbit' && empty( $data['auto_invoice'] ) ) {
 				$this->assertShippableBeforePayment( $sale );
 			}
 
@@ -247,6 +252,42 @@ class DeliveryNoteService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
+	}
+
+	/**
+	 * 0.17.61: surat jalan otomatis saat invoice marketing terbit.
+	 * Supir/kendaraan KOSONG — nama supir ditulis tangan di kertas
+	 * (keputusan user 22 Des 2026). Penerima diisi dari pelanggan.
+	 * Idempoten: SJ aktif yang sudah ada dikembalikan, tidak dobel.
+	 */
+	public function createAutoForInvoice( int $sale_id, int $created_by ): ?array {
+		$active = $this->findActiveBySale( $sale_id );
+		if ( $active !== null ) {
+			return $active;
+		}
+		$sale = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->t_sales} WHERE id = %d", $sale_id ),
+			ARRAY_A
+		);
+		if ( ! $sale || ! in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) {
+			return null;
+		}
+		$customer = null;
+		if ( ! empty( $sale['customer_id'] ) ) {
+			$customer = $this->wpdb->get_row(
+				$this->wpdb->prepare( "SELECT * FROM {$this->t_customers} WHERE id = %d", (int) $sale['customer_id'] ),
+				ARRAY_A
+			);
+		}
+		return $this->create( $sale_id, [
+			'auto_invoice'      => true,
+			'vehicle_no'        => '',
+			'driver_name'       => '',
+			'recipient_name'    => (string) ( $customer['name'] ?? '' ),
+			'recipient_address' => (string) ( $customer['address'] ?? '' ),
+			'recipient_phone'   => (string) ( $customer['phone'] ?? '' ),
+			'notes'             => 'Surat jalan terbit bersama invoice. Nama supir ditulis tangan.',
+		], $created_by );
 	}
 
 	// ── Pembatalan ────────────────────────────────────────────────────────────

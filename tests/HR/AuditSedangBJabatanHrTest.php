@@ -322,33 +322,33 @@ class AuditSedangBJabatanHrTest {
 		$service   = new AttendanceService( $wpdb );
 		$barcodes  = new BarcodeService( $wpdb );
 		$scan      = new ScanService( $wpdb );
-		$barcodes->create( 'Toko Utama', 'BC-MALAM', -6.2, 106.8, 100 );
+		$barcodes->create( 'Toko Utama', 'BC-MALAM' );
 		$id = $employees->create( [ 'name' => 'Scan Malam', 'position' => 'Kenek' ] );
 
-		$in = $scan->scanCheckIn( $id, 'BC-MALAM', -6.2, 106.8, 'dev-malam', '2026-12-02 21:00:00' );
+		$in = $scan->scanCheckIn( $id, 'BC-MALAM', 'dev-malam', '2026-12-02 21:00:00' );
 		assert( $in['action'] === 'check_in', 'Scan malam pertama harus check_in.' );
 
-		$out = $scan->scanCheckIn( $id, 'BC-MALAM', -6.2, 106.8, 'dev-malam', '2026-12-03 02:00:00' );
+		$out = $scan->scanCheckIn( $id, 'BC-MALAM', 'dev-malam', '2026-12-03 02:00:00' );
 		assert( $out['action'] === 'check_out', 'Scan dini hari sesudah shift malam harus check_out, bukan ditolak jam buka.' );
 		assert( $out['row']['work_date'] === '2026-12-02', 'Scan pulang lintas tengah malam menutup baris hari masuk.' );
 		assert( $service->getDay( $id, '2026-12-03' ) === null, 'Scan pulang dini hari tidak boleh membuat baris hari baru.' );
 
 		// Dini hari tanpa baris terbuka: tetap ditolak jam buka.
 		try {
-			$scan->scanCheckIn( $id, 'BC-MALAM', -6.2, 106.8, 'dev-malam', '2026-12-03 03:00:00' );
+			$scan->scanCheckIn( $id, 'BC-MALAM', 'dev-malam', '2026-12-03 03:00:00' );
 			assert( false, 'Scan check-in dini hari tanpa baris terbuka harus ditolak jam buka.' );
 		} catch ( \RuntimeException $e ) {
 			assert( str_contains( $e->getMessage(), '07:00' ), 'Penolakan dini hari harus menyebut jam buka.' );
 		}
 
 		// Pagi hari baru: check-in normal.
-		$morning = $scan->scanCheckIn( $id, 'BC-MALAM', -6.2, 106.8, 'dev-malam', '2026-12-03 08:00:00' );
+		$morning = $scan->scanCheckIn( $id, 'BC-MALAM', 'dev-malam', '2026-12-03 08:00:00' );
 		assert( $morning['action'] === 'check_in' && $morning['row']['work_date'] === '2026-12-03', 'Scan pagi hari baru harus check_in hari itu.' );
 
 		// Lupa pulang kemarin + scan pagi: check-in hari ini,
 		// bukan tertelan jadi pulang kemarin.
-		$scan->scanCheckIn( $id, 'BC-MALAM', -6.2, 106.8, 'dev-malam', '2026-12-04 08:00:00' );
-		$next = $scan->scanCheckIn( $id, 'BC-MALAM', -6.2, 106.8, 'dev-malam', '2026-12-05 08:00:00' );
+		$scan->scanCheckIn( $id, 'BC-MALAM', 'dev-malam', '2026-12-04 08:00:00' );
+		$next = $scan->scanCheckIn( $id, 'BC-MALAM', 'dev-malam', '2026-12-05 08:00:00' );
 		assert( $next['action'] === 'check_in' && $next['row']['work_date'] === '2026-12-05', 'Scan pagi sesudah lupa pulang harus check_in hari baru.' );
 
 		echo "  [PASS] test_scan_checkout_cross_midnight\n";

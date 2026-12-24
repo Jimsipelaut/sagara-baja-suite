@@ -3,9 +3,19 @@ namespace SagaraBaja\Modules\Dashboard\Frontend;
 
 use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\RoleExperience;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Core\Settings\SettingsRepository;
+use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
+use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Modules\Accounting\Services\PeriodService;
+use SagaraBaja\Modules\Accounting\Services\ReportService;
+use SagaraBaja\Core\Frontend\SelfTestFrontend;
+use SagaraBaja\Core\Frontend\FlowMapFrontend;
+use SagaraBaja\Modules\Sales\Services\SalesTargetService;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 	exit;
@@ -39,30 +49,125 @@ class DashboardFrontend {
 	public static function register(): void {
 		add_shortcode( 'sb_dashboard', [ self::class, 'render_shortcode' ] );
 		add_action( 'init', [ self::class, 'maybe_ensure_page' ] );
-	}
-
-	public static function ensure_page(): int {
-		$page_id = PageManager::ensure_page( self::PAGE_SLUG, self::PAGE_TITLE, '[sb_dashboard]', self::PAGE_OPTION );
-		if ( $page_id > 0 ) {
-			self::ensure_front_page( $page_id );
-		}
-		return $page_id;
+		add_action( 'admin_post_sb_sales_target_save', [ self::class, 'handleTargetSave' ] );
 	}
 
 	/**
-	 * Halaman depan situs = Dashboard (instruksi user, 0.15.1).
+	 * Simpan target Marketing (hanya Ramdan, sb_manage_sales_target).
 	 *
-	 * Root situs sebelumnya tertuju ke Kasir POS (ensure_pos_page lama
-	 * memasang POS sebagai beranda). Kini beranda adalah Dashboard:
-	 * atur `show_on_front` = 'page' dan `page_on_front` = halaman
-	 * Dashboard ini — idempoten, hanya menulis bila belum menunjuk ke
-	 * halaman Dashboard ini.
+	 * @param array<string,mixed> $post
+	 * @return array progres target tersimpan
+	 */
+	public static function processTargetSave( array $post ): array {
+		if ( ! current_user_can( Capabilities::MANAGE_SALES_TARGET ) ) {
+			throw new \RuntimeException( 'Hanya Ramdan (Owner) yang mengatur target penjualan Marketing.' );
+		}
+		$user_id = (int) ( $post['marketing_user_id'] ?? 0 );
+		$period  = isset( $post['period'] ) ? sanitize_text_field( wp_unslash( $post['period'] ) ) : date( 'Y-m' );
+		return ( new SalesTargetService() )->setTarget(
+			$user_id,
+			$period,
+			max( 0, MoneyFormat::parse_post_money( $post['target_amount'] ?? 0 ) ),
+			max( 0.0, min( 100.0, (float) str_replace( ',', '.', (string) ( $post['bonus_percent'] ?? 0 ) ) ) ),
+			get_current_user_id()
+		);
+	}
+
+	public static function handleTargetSave(): void {
+		if ( ! current_user_can( Capabilities::MANAGE_SALES_TARGET ) ) {
+			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
+		}
+		check_admin_referer( 'sb_sales_target_save_action', 'sb_sales_target_nonce' );
+		try {
+			self::processTargetSave( $_POST );
+			$args = [ 'target_saved' => '1' ];
+		} catch ( \Throwable $e ) {
+			$args = [ 'target_error' => $e->getMessage() ];
+		}
+		wp_safe_redirect( add_query_arg( $args, self::page_url() ) );
+		exit;
+	}
+
+	/**
+	 * Blok target penjualan (0.17.62): Marketing melihat progres
+	 * punya sendiri; Ramdan melihat semua Marketing + form atur
+	 * target/bonus per bulan.
+	 */
+	public static function render_sales_target_section( ?string $period = null ): string {
+		$period   = $period !== null && preg_match( '/^\d{4}-(0[1-9]|1[0-2])$/', $period ) ? $period : date( 'Y-m' );
+		$service  = new SalesTargetService();
+		$is_ramdan = current_user_can( Capabilities::MANAGE_SALES_TARGET );
+		$marketing = current_user_can( Capabilities::CREATE_SALES ) && ! current_user_can( Capabilities::PROCESS_SALE ) && ! current_user_can( 'manage_options' );
+		if ( ! $is_ramdan && ! $marketing ) {
+			return '';
+		}
+		$rows = [];
+		if ( $is_ramdan ) {
+			$users = function_exists( 'get_users' ) ? get_users( [ 'role' => 'sb_marketing', 'orderby' => 'display_name', 'order' => 'ASC' ] ) : [];
+			foreach ( (array) $users as $u ) {
+				$rows[] = [ 'name' => (string) ( $u->display_name ?? $u->user_login ?? ( '#' . (int) $u->ID ) ), 'progress' => $service->progress( (int) $u->ID, $period ) ];
+			}
+		} else {
+			$rows[] = [ 'name' => 'Target Saya', 'progress' => $service->progress( get_current_user_id(), $period ) ];
+		}
+		ob_start();
+		?>
+		<div class="sb-card" style="margin:20px 0;">
+			<h3 style="margin:0 0 6px;font-size:18px;">🎯 Target Penjualan <?php echo esc_html( $period ); ?></h3>
+			<p style="margin:0 0 14px;color:#64748b;font-size:14px;">Marketing tidak dapat komisi — gaji + target. Bonus = persen dari kelebihan penjualan LUNAS di atas target, masuk gaji bulan ini.</p>
+			<?php if ( isset( $_GET['target_saved'] ) ) : ?><div class="sb-notice sb-notice-success">Target tersimpan.</div><?php endif; ?>
+			<?php if ( isset( $_GET['target_error'] ) ) : ?><div class="sb-notice sb-notice-error"><?php echo esc_html( sanitize_text_field( wp_unslash( $_GET['target_error'] ) ) ); ?></div><?php endif; ?>
+			<?php if ( ! $rows ) : ?>
+				<p style="margin:0;color:#64748b;font-size:14px;">Belum ada akun Marketing.</p>
+			<?php endif; ?>
+			<?php foreach ( $rows as $row ) : $pr = $row['progress']; ?>
+				<div style="border-top:1px solid #e2e8f0;padding:12px 0;">
+					<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:15px;">
+						<strong><?php echo esc_html( $row['name'] ); ?></strong>
+						<span><?php echo esc_html( MoneyFormat::rupiah( $pr['achieved'] ) ); ?> / <?php echo esc_html( $pr['target'] > 0 ? MoneyFormat::rupiah( $pr['target'] ) : 'target belum diatur' ); ?><?php echo $pr['target'] > 0 ? ' (' . esc_html( number_format( $pr['percent'], 1, ',', '.' ) ) . '%)' : ''; ?></span>
+					</div>
+					<?php if ( $pr['target'] > 0 ) : ?>
+						<div style="height:10px;background:#e2e8f0;border-radius:6px;margin:8px 0;overflow:hidden;"><div style="height:100%;width:<?php echo esc_attr( (string) min( 100, $pr['percent'] ) ); ?>%;background:<?php echo $pr['exceeded'] ? '#059669' : '#2563eb'; ?>;"></div></div>
+						<div style="font-size:14px;color:#475569;"><?php echo $pr['exceeded']
+							? esc_html( 'Target terlampaui ' . MoneyFormat::rupiah( $pr['excess'] ) . ' — bonus ' . MoneyFormat::rupiah( $pr['bonus_due'] ) . ' masuk gaji bulan ini.' )
+							: esc_html( 'Kurang ' . MoneyFormat::rupiah( $pr['remaining'] ) . ' lagi (penjualan lunas). Bonus bila terlampaui: ' . rtrim( rtrim( number_format( $pr['bonus_percent'], 2, ',', '.' ), '0' ), ',' ) . '% dari kelebihan.' ); ?></div>
+					<?php endif; ?>
+					<?php if ( $is_ramdan ) : ?>
+						<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:end;">
+							<input type="hidden" name="action" value="sb_sales_target_save">
+							<?php wp_nonce_field( 'sb_sales_target_save_action', 'sb_sales_target_nonce' ); ?>
+							<input type="hidden" name="marketing_user_id" value="<?php echo esc_attr( (string) $pr['user_id'] ); ?>">
+							<label style="font-size:13px;display:grid;gap:4px;">Bulan
+								<input type="month" name="period" value="<?php echo esc_attr( $period ); ?>" required style="padding:9px;border:1px solid #cbd5e1;border-radius:8px;min-height:44px;">
+							</label>
+							<label style="font-size:13px;display:grid;gap:4px;">Target (Rp)
+								<input type="text" inputmode="numeric" data-sb-money name="target_amount" value="<?php echo esc_attr( 'Rp ' . number_format( $pr['target'], 0, ',', '.' ) ); ?>" style="padding:9px;border:1px solid #cbd5e1;border-radius:8px;min-height:44px;">
+							</label>
+							<label style="font-size:13px;display:grid;gap:4px;">Bonus dari kelebihan (%)
+								<input type="text" inputmode="decimal" name="bonus_percent" value="<?php echo esc_attr( rtrim( rtrim( number_format( $pr['bonus_percent'], 2, ',', '.' ), '0' ), ',' ) ); ?>" style="padding:9px;border:1px solid #cbd5e1;border-radius:8px;min-height:44px;">
+							</label>
+							<button type="submit" class="sb-btn sb-btn-primary" style="min-height:44px;">Simpan Target</button>
+						</form>
+					<?php endif; ?>
+				</div>
+			<?php endforeach; ?>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	}
+
+	public static function ensure_page(): int {
+		// 0.17.73: membuat halaman dashboard tidak boleh mengubah
+		// halaman depan publik. Beranda company profile adalah
+		// keputusan situs, bukan efek samping aktivasi plugin.
+		return PageManager::ensure_page( self::PAGE_SLUG, self::PAGE_TITLE, '[sb_dashboard]', self::PAGE_OPTION );
+	}
+
+	/**
+	 * Kompatibilitas lama: sengaja tidak mengubah Beranda.
+	 * Pengaturan halaman depan publik tidak disentuh plugin.
 	 */
 	public static function ensure_front_page( int $page_id ): void {
-		if ( (int) get_option( 'page_on_front', 0 ) !== $page_id ) {
-			update_option( 'show_on_front', 'page' );
-			update_option( 'page_on_front', $page_id );
-		}
 	}
 
 	/**
@@ -90,108 +195,7 @@ class DashboardFrontend {
 	 * @return array<int, array{key:string,label:string,icon:string,desc:string,url:?string}>
 	 */
 	public static function tiles_for_current_user(): array {
-		$all = [
-			[
-				'key'   => 'pos',
-				'label' => 'POS Kasir',
-				'icon'  => '🧾',
-				'desc'  => 'Terminal kasir & transaksi penjualan',
-				'caps'  => [ 'sb_access_pos', 'sb_process_sale' ],
-				'url'   => home_url( '/pos/' ),
-			],
-			[
-				'key'   => 'penjualan',
-				'label' => 'Penjualan',
-				'icon'  => '🛒',
-				'desc'  => 'Daftar penjualan, cetak invoice & surat jalan',
-				'caps'  => [ 'sb_view_sales' ],
-				'url'   => PageManager::page_url( 'sb_sales_page_id', 'penjualan' ),
-			],
-			[
-				'key'   => 'stok',
-				'label' => 'Stok & Gudang',
-				'icon'  => '📦',
-				'desc'  => 'Stok barang, opname, transfer gudang',
-				'caps'  => [ 'sb_view_inventory' ],
-				'url'   => PageManager::page_url( 'sb_stock_page_id', 'stok' ),
-			],
-			[
-				'key'   => 'katalog',
-				'label' => 'Katalog Produk',
-				'icon'  => '🏷️',
-				'desc'  => 'Daftar barang, SKU, ketebalan & harga bertingkat',
-				'caps'  => [ 'sb_view_inventory' ],
-				'url'   => add_query_arg( [ 'view' => 'master', 'master_tab' => 'products' ], PageManager::page_url( 'sb_stock_page_id', 'stok' ) ),
-			],
-			[
-				'key'   => 'opname',
-				'label' => 'Stock Opname',
-				'icon'  => '🔍',
-				'desc'  => 'Hitung fisik, draf selisih & persetujuan opname',
-				'caps'  => [ 'sb_manage_inventory', 'sb_approve_stock_opname' ],
-				'url'   => add_query_arg( 'tab', 'opname', PageManager::page_url( 'sb_stock_page_id', 'stok' ) ),
-			],
-			[
-				'key'   => 'pembelian',
-				'label' => 'Pembelian',
-				'icon'  => '🚚',
-				'desc'  => 'Purchase order & penerimaan barang',
-				'caps'  => [ 'sb_view_purchasing' ],
-				'url'   => PageManager::page_url( 'sb_purchasing_page_id', 'pembelian' ),
-			],
-			[
-				'key'   => 'pembukuan',
-				'label' => 'Pembukuan & Laporan',
-				'icon'  => '📊',
-				'desc'  => 'Jurnal, kas & bank, laporan keuangan',
-				'caps'  => [ 'sb_view_accounting', 'sb_view_financial_reports' ],
-				'url'   => PageManager::page_url( 'sb_reports_page_id', 'laporan' ),
-			],
-			[
-				'key'   => 'karyawan',
-				'label' => 'Karyawan & Absensi',
-				'icon'  => '👥',
-				'desc'  => 'Data karyawan, absensi, izin & cuti',
-				'caps'  => [ 'sb_view_employees', 'sb_record_attendance' ],
-				'url'   => PageManager::page_url( 'sb_hr_page_id', 'karyawan' ),
-			],
-			[
-				'key'   => 'scan',
-				'label' => 'Scan Absensi',
-				'icon'  => '📱',
-				'desc'  => 'Absen masuk & pulang dari HP',
-				'caps'  => [ 'sb_record_attendance' ],
-				'url'   => PageManager::page_url( 'sb_scan_page_id', 'scan-absensi' ),
-			],
-			[
-				'key'   => 'penggajian',
-				'label' => 'Penggajian',
-				'icon'  => '💰',
-				'desc'  => 'Lembur, kasbon, proses & slip gaji',
-				'caps'  => [ 'sb_view_payroll' ],
-				'url'   => PageManager::page_url( 'sb_payroll_page_id', 'penggajian' ),
-			],
-			[
-				'key'   => 'pengaturan',
-				'label' => 'Pengaturan',
-				'icon'  => '⚙️',
-				'desc'  => 'Profil toko & konfigurasi sistem',
-				'caps'  => [ 'sb_manage_settings' ],
-				'url'   => PageManager::page_url( 'sb_settings_page_id', 'pengaturan' ),
-			],
-		];
-
-		$tiles = [];
-		foreach ( $all as $tile ) {
-			foreach ( $tile['caps'] as $cap ) {
-				if ( current_user_can( $cap ) ) {
-					unset( $tile['caps'] );
-					$tiles[] = $tile;
-					break;
-				}
-			}
-		}
-		return $tiles;
+		return RoleExperience::tiles_for_current_user();
 	}
 
 	// ── Ringkasan ────────────────────────────────────────────────────────────
@@ -203,10 +207,12 @@ class DashboardFrontend {
 	 */
 	public static function sales_today_summary(): array {
 		global $wpdb;
+		$marketing = current_user_can( 'sb_create_sales' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' );
+		$own = $marketing ? ' AND COALESCE(created_by, cashier_user_id) = ' . (int) get_current_user_id() : '';
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
-				"SELECT COUNT(*) AS cnt, COALESCE(SUM(grand_total), 0) AS total FROM {$wpdb->prefix}sb_sales WHERE sale_date = %s AND status IN ('terbit', 'lunas')",
-				date( 'Y-m-d' )
+				"SELECT COUNT(*) AS cnt, COALESCE(SUM(grand_total), 0) AS total FROM {$wpdb->prefix}sb_sales WHERE sale_date = %s AND status IN ('terbit', 'lunas'){$own}",
+				SbTime::today()
 			),
 			ARRAY_A
 		);
@@ -262,43 +268,82 @@ class DashboardFrontend {
 		}
 
 		SyncEngine::enqueue();
-		$user     = wp_get_current_user();
-		$settings = SettingsRepository::get_all();
-		$tiles    = self::tiles_for_current_user();
+		$user       = wp_get_current_user();
+		$settings   = SettingsRepository::get_all();
+		$experience = RoleExperience::current_experience();
+		$tiles      = $experience['tiles'];
+		$primary    = null;
+		foreach ( $tiles as $tile ) {
+			if ( ! empty( $tile['primary'] ) ) {
+				$primary = $tile;
+				break;
+			}
+		}
+		if ( $primary === null && $tiles !== [] ) {
+			$primary = $tiles[0];
+		}
+		$secondary = array_values( array_filter(
+			$tiles,
+			static fn( array $tile ): bool => $primary === null || $tile['key'] !== $primary['key']
+		) );
+		$role_style = '--sb-role-accent:' . $experience['accent']
+			. ';--sb-role-accent-dark:' . $experience['accent_dark']
+			. ';--sb-role-accent-soft:' . $experience['accent_soft'] . ';';
 
 		ob_start();
 		?>
-		<div class="sb-app sb-container">
+		<div class="sb-app sb-container sb-role-<?php echo esc_attr( $experience['primary_role'] ); ?>" style="<?php echo esc_attr( $role_style ); ?>">
 			<?php echo AppShell::bar( 'dashboard' ); ?>
-			<div class="sb-hero">
-				<p style="margin:0 0 4px;font-size:13px;letter-spacing:1px;text-transform:uppercase;opacity:.85;"><?php echo esc_html( $settings['store_name'] ); ?></p>
-				<h2 style="margin:0 0 6px;font-size:26px;">Halo, <?php echo esc_html( $user->display_name ); ?> 👋</h2>
-				<p style="margin:0;font-size:14px;opacity:.9;"><?php echo esc_html( $settings['store_tagline'] ); ?> — pilih modul untuk mulai bekerja. Operasional harian berjalan dari sini, tanpa perlu masuk wp-admin.</p>
-			</div>
+			<section class="sb-hero sb-role-hero" aria-labelledby="sb-role-title">
+				<div class="sb-role-hero-main">
+					<p class="sb-role-eyebrow"><?php echo esc_html( $settings['store_name'] ); ?></p>
+					<h2 id="sb-role-title"><?php echo esc_html( $experience['title'] ); ?></h2>
+					<p class="sb-role-greeting">Halo, <?php echo esc_html( $user->display_name ); ?>. <?php echo esc_html( $experience['subtitle'] ); ?></p>
+				</div>
+				<div class="sb-role-badge" aria-label="Peran Anda">
+					<span class="sb-role-badge-icon" aria-hidden="true"><?php echo esc_html( $experience['icon'] ); ?></span>
+					<span><?php echo esc_html( implode( ' + ', $experience['role_labels'] ) ); ?></span>
+				</div>
+			</section>
 
 			<div<?php echo SyncEngine::fragment_attrs( 'dashboard' ); ?>><?php echo self::render_summaries( (int) $user->ID ); ?></div>
+			<?php echo MoneyFormat::script(); ?>
 
-			<div class="sb-tile-grid">
-				<?php foreach ( $tiles as $tile ) : ?>
-					<?php if ( $tile['url'] ) : ?>
-						<a class="sb-tile" href="<?php echo esc_url( $tile['url'] ); ?>">
-							<div style="font-size:30px;margin-bottom:10px;"><?php echo esc_html( $tile['icon'] ); ?></div>
-							<div style="font-size:16px;font-weight:700;margin-bottom:4px;"><?php echo esc_html( $tile['label'] ); ?></div>
-							<div style="font-size:13px;color:#64748b;"><?php echo esc_html( $tile['desc'] ); ?></div>
+			<?php if ( $primary !== null ) : ?>
+				<a class="sb-primary-action" href="<?php echo esc_url( $primary['url'] ); ?>">
+					<span class="sb-primary-action-icon" aria-hidden="true"><?php echo esc_html( $primary['icon'] ); ?></span>
+					<span class="sb-primary-action-text">
+						<span class="sb-primary-action-kicker">Mulai dari sini</span>
+						<strong><?php echo esc_html( $primary['label'] ); ?></strong>
+						<span><?php echo esc_html( $primary['desc'] ); ?></span>
+					</span>
+					<span class="sb-primary-action-arrow" aria-hidden="true">→</span>
+				</a>
+			<?php endif; ?>
+
+			<?php if ( in_array( RoleExperience::OWNER, $experience['roles'], true )
+				|| in_array( RoleExperience::MARKETING, $experience['roles'], true ) ) : ?>
+				<div id="target-marketing">
+					<?php echo self::render_sales_target_section( isset( $_GET['target_period'] ) ? sanitize_text_field( wp_unslash( $_GET['target_period'] ) ) : null ); ?>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( $secondary !== [] ) : ?>
+				<h3 class="sb-role-section-title">Pekerjaan Lainnya</h3>
+				<div class="sb-tile-grid sb-role-tile-grid">
+					<?php foreach ( $secondary as $tile ) : ?>
+						<a class="sb-tile sb-role-tile" href="<?php echo esc_url( $tile['url'] ); ?>">
+							<span class="sb-role-tile-icon" aria-hidden="true"><?php echo esc_html( $tile['icon'] ); ?></span>
+							<span class="sb-role-tile-label"><?php echo esc_html( $tile['label'] ); ?></span>
+							<span class="sb-role-tile-desc"><?php echo esc_html( $tile['desc'] ); ?></span>
 						</a>
-					<?php else : ?>
-						<div class="sb-tile-disabled">
-							<div style="font-size:30px;margin-bottom:10px;opacity:.55;"><?php echo esc_html( $tile['icon'] ); ?></div>
-							<div style="font-size:16px;font-weight:700;margin-bottom:4px;"><?php echo esc_html( $tile['label'] ); ?> <span class="sb-badge">Segera</span></div>
-							<div style="font-size:13px;"><?php echo esc_html( $tile['desc'] ); ?> — halaman front-end-nya menyusul fase berikutnya.</div>
-						</div>
-					<?php endif; ?>
-				<?php endforeach; ?>
-			</div>
+					<?php endforeach; ?>
+				</div>
+			<?php endif; ?>
 
 			<?php if ( ! $tiles ) : ?>
 				<div class="sb-notice sb-notice-error" style="margin-top:20px;">
-					Akun Anda belum memiliki akses ke modul apa pun. Hubungi Super Admin toko.
+					Belum ada pekerjaan yang bisa dibuka untuk akun ini. Plugin role Anda mungkin belum aktif, atau akun belum diberi peran. Hubungi Admin toko.
 				</div>
 			<?php endif; ?>
 		</div>
@@ -323,8 +368,13 @@ class DashboardFrontend {
 	private static function render_summaries( int $user_id ): string {
 		global $wpdb;
 		$cards = '';
+		$roles = RoleExperience::current_experience()['roles'];
+		$show_sales = array_intersect( $roles, [ RoleExperience::OWNER, RoleExperience::ADMIN, RoleExperience::MARKETING, RoleExperience::KASIR ] ) !== [];
+		$show_profit = array_intersect( $roles, [ RoleExperience::OWNER, RoleExperience::KASIR ] ) !== [];
+		$show_stock = array_intersect( $roles, [ RoleExperience::OWNER, RoleExperience::ADMIN, RoleExperience::MARKETING ] ) !== [];
+		$show_shift = in_array( RoleExperience::KASIR, $roles, true );
 
-		if ( current_user_can( 'sb_view_sales' ) || current_user_can( 'sb_access_dashboard' ) ) {
+		if ( $show_sales && ( current_user_can( 'sb_view_sales' ) || current_user_can( 'sb_access_dashboard' ) ) ) {
 			$sum = self::sales_today_summary();
 			$cards .= '<div class="sb-card">'
 				. '<div class="sb-card-label">Penjualan Hari Ini</div>'
@@ -332,7 +382,25 @@ class DashboardFrontend {
 				. '<div class="sb-card-sub">' . esc_html( MoneyFormat::decimal( (float) $sum['count'], 0 ) ) . ' dokumen terbit/lunas</div></div>';
 		}
 
-		if ( current_user_can( 'sb_view_inventory' ) ) {
+		// 0.17.61: laba hanya kasir + Owner (sb_view_profit).
+		if ( $show_profit && current_user_can( 'sb_view_profit' ) ) {
+			try {
+				// 0.17.63: ReportService butuh PeriodService —
+				// tanpa argumen ketiga kartu laba selalu gagal
+				// diam-diam di catch di bawah (temuan Uji Otomatis).
+				$journal = new JournalService( $wpdb, new NumberingService( $wpdb ) );
+				$report = new ReportService( $wpdb, $journal, new PeriodService( $wpdb, $journal ) );
+				$pl = $report->incomeStatement( date( 'Y-m-01' ), date( 'Y-m-d' ) );
+				$cards .= '<div class="sb-card">'
+					. '<div class="sb-card-label">Laba Kotor Bulan Ini</div>'
+					. '<div class="sb-card-value">' . esc_html( MoneyFormat::rupiah( (int) $pl['gross_profit'] ) ) . '</div>'
+					. '<div class="sb-card-sub">Laba bersih: ' . esc_html( MoneyFormat::rupiah( (int) $pl['net_profit'] ) ) . '</div></div>';
+			} catch ( \Throwable $e ) {
+				// Kartu laba tidak boleh menjatuhkan dashboard.
+			}
+		}
+
+		if ( $show_stock && current_user_can( 'sb_view_inventory' ) ) {
 			$low = self::low_stock_products();
 			$names = array_slice( array_map( static fn( $r ) => $r['name'], $low ), 0, 5 );
 			$cards .= '<div class="sb-card">'
@@ -341,13 +409,13 @@ class DashboardFrontend {
 				. '<div class="sb-card-sub">' . ( $names ? esc_html( implode( ', ', $names ) ) : 'Semua stok di atas batas minimum.' ) . '</div></div>';
 		}
 
-		if ( current_user_can( 'sb_manage_shifts' ) ) {
+		if ( $show_shift && current_user_can( 'sb_manage_shifts' ) ) {
 			$shift = self::open_shift_for( $user_id );
 			$cards .= '<div class="sb-card">'
 				. '<div class="sb-card-label">Shift Kasir Saya</div>'
 				. ( $shift
 					? '<div class="sb-card-value" style="color:#059669;">Terbuka</div><div class="sb-card-sub">' . esc_html( (string) ( $shift['warehouse_name'] ?? '' ) ) . ' — sejak ' . esc_html( date( 'H:i', strtotime( (string) $shift['opened_at'] ) ) ) . '</div>'
-					: '<div class="sb-card-value" style="color:#94a3b8;">Belum Dibuka</div><div class="sb-card-sub">Buka shift dari terminal POS sebelum bertransaksi.</div>' )
+					: '<div class="sb-card-value" style="color:#94a3b8;">Tanpa Shift</div><div class="sb-card-sub">Kasir langsung terima uang — shift tidak wajib.</div>' )
 				. '</div>';
 		}
 
@@ -364,7 +432,7 @@ class DashboardFrontend {
 		?>
 		<div class="sb-app sb-auth-card" style="max-width:480px;margin:60px auto;padding:36px;background:#fff;border:1px solid #e2e8f0;border-radius:16px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;box-shadow:0 10px 30px rgba(15,23,42,.08);">
 			<?php if ( ! empty( $settings['store_logo'] ) ) : ?>
-				<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" style="max-height:64px;max-width:200px;object-fit:contain;margin-bottom:12px;">
+				<img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo Sagara Baja" class="sb-dash-logo">
 			<?php else : ?>
 				<div style="font-size:40px;margin-bottom:12px;">🏗️</div>
 			<?php endif; ?>

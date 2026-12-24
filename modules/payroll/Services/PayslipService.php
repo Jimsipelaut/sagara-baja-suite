@@ -54,6 +54,8 @@ class PayslipService {
 
 		$base_salary = $fmt( (int) ( $item['base_salary'] ?? 0 ) );
 		$overtime    = $fmt( (int) ( $item['overtime_amount'] ?? 0 ) );
+		$bonus       = $fmt( (int) ( $item['bonus_amount'] ?? 0 ) );
+		$bonus_row   = (int) ( $item['bonus_amount'] ?? 0 ) > 0 ? "<tr><td>Bonus Target Penjualan</td><td style='text-align:right'>{$bonus}</td></tr>" : '';
 		$gross       = $fmt( (int) ( $item['gross'] ?? 0 ) );
 		$cash        = $fmt( (int) ( $item['cash_advance_deduction'] ?? 0 ) );
 		$bpjs        = $fmt( (int) ( $item['bpjs_amount'] ?? 0 ) );
@@ -174,6 +176,7 @@ class PayslipService {
   <tbody>
     <tr><td>Gaji Pokok</td><td style='text-align:right'>{$base_salary}</td></tr>
     <tr><td>Lembur ({$ot_label})</td><td style='text-align:right'>{$overtime}</td></tr>
+    {$bonus_row}
     <tr><td class='label'>Bruto</td><td style='text-align:right'><strong>{$gross}</strong></td></tr>
     <tr><td>Potongan Kasbon</td><td style='text-align:right'>- {$cash}</td></tr>
     {$bpjs_row}{$pph21_row}{$other_row}{$dynamic_rows}

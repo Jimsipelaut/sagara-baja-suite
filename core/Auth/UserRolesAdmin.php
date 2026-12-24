@@ -48,10 +48,18 @@ class UserRolesAdmin {
     public const FIELD        = 'sb_user_roles';
 
     public static function register(): void {
+        self::register_guards();
+        self::register_ui();
+    }
+
+    /** Penjaga global milik Core, aktif walau plugin Owner nonaktif. */
+    public static function register_guards(): void {
         add_filter( 'editable_roles', [ self::class, 'editable_roles' ] );
-        // T-17 (0.17.28): Owner memegang cap inti kelola pengguna
-        // tetapi tidak boleh menyentuh akun administrator WP.
         add_filter( 'map_meta_cap', [ self::class, 'map_meta_cap' ], 10, 4 );
+    }
+
+    /** Centang multi-peran milik permukaan Owner. */
+    public static function register_ui(): void {
         add_action( 'show_user_profile', [ self::class, 'render_role_checkboxes' ] );
         add_action( 'edit_user_profile', [ self::class, 'render_role_checkboxes' ] );
         add_action( 'personal_options_update', [ self::class, 'handle_save_roles' ] );

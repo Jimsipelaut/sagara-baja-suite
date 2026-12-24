@@ -45,10 +45,6 @@ class SettingsRepository {
             'vat_rate_pct'    => 11,
             'sb_attendance_open_time'  => '07:00',
             'sb_attendance_start_time' => '08:00',
-            // 0.17.53: cek GPS/radius pada scan QR oleh admin.
-            // Bawaan mati (admin hadir fisik); menyala pun GPS
-            // yang tidak tersedia tidak memblokir scan admin.
-            'sb_attendance_admin_gps_check' => 0,
             // Konfigurasi payroll (SEDANG Tema 7, 0.17.35): dulu
             // kunci-kunci ini tidak punya default/UI dan TERHAPUS
             // setiap simpan pengaturan umum karena update()
@@ -64,6 +60,12 @@ class SettingsRepository {
             // Hanya Owner (sb_manage_settings) yang bisa mengubahnya
             // lewat halaman Pengaturan.
             'sb_fixed_opening_cash'          => 0,
+            // 0.17.62: kasbon/tempo TIDAK dianjurkan — pilihan
+            // kasbon disembunyikan dari Marketing secara bawaan.
+            // Hanya Ramdan (sb_manage_settings) yang mengaktifkan
+            // di Pengaturan; bila aktif, kasbon Marketing tetap
+            // menunggu approve Ramdan (0.17.61).
+            'sb_kasbon_enabled'              => 0,
             // Logo toko bawaan (file di repo: assets/images/logo.png).
             // Kosong = logo disembunyikan di semua tempat.
             'store_logo' => defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL . 'assets/images/logo.png' : '',
@@ -96,6 +98,8 @@ class SettingsRepository {
         // dikenal form umum (mis. konfigurasi payroll lama atau
         // kunci modul lain) dipertahankan apa adanya — simpan
         // pengaturan umum tidak boleh menghapus konfigurasi lain.
+        // sb_attendance_admin_gps_check hanya dikenal agar nilai lama
+        // dibuang pada simpan berikutnya; absensi tidak lagi memakai GPS.
         $known = [
             'store_name', 'store_tagline', 'store_address', 'store_phone',
             'store_email', 'currency', 'currency_symbol', 'timezone',
@@ -103,7 +107,7 @@ class SettingsRepository {
             'sb_attendance_open_time', 'sb_attendance_start_time', 'sb_attendance_admin_gps_check', 'store_logo',
             'sb_payroll_overtime_divisor', 'sb_payroll_overtime_multiplier',
             'sb_payroll_bpjs_enabled', 'sb_payroll_pph21_enabled',
-            'sb_fixed_opening_cash',
+            'sb_fixed_opening_cash', 'sb_kasbon_enabled',
         ];
         $preserved = array_diff_key( $current, array_flip( $known ) );
 
@@ -121,7 +125,6 @@ class SettingsRepository {
             'vat_rate_pct'    => max( 0.0, min( 100.0, (float) ( $data['vat_rate_pct'] ?? $current['vat_rate_pct'] ) ) ),
             'sb_attendance_open_time'  => self::clean_time( $data['sb_attendance_open_time'] ?? $current['sb_attendance_open_time'] ?? '07:00', '07:00' ),
             'sb_attendance_start_time' => self::clean_time( $data['sb_attendance_start_time'] ?? $current['sb_attendance_start_time'] ?? '08:00', '08:00' ),
-            'sb_attendance_admin_gps_check' => array_key_exists( 'sb_attendance_admin_gps_check', $data ) ? ( ! empty( $data['sb_attendance_admin_gps_check'] ) ? 1 : 0 ) : (int) ( $current['sb_attendance_admin_gps_check'] ?? 0 ),
             'store_logo' => esc_url_raw( $data['store_logo'] ?? $current['store_logo'] ),
             // Konfigurasi payroll: hanya berubah bila form memang
             // mengirimnya; absen = nilai sekarang dipertahankan.
@@ -135,6 +138,7 @@ class SettingsRepository {
             'sb_fixed_opening_cash'          => array_key_exists( 'sb_fixed_opening_cash', $data )
                 ? max( 0, MoneyFormat::parse_post_money( $data['sb_fixed_opening_cash'] ) )
                 : (int) ( $current['sb_fixed_opening_cash'] ?? 0 ),
+            'sb_kasbon_enabled'              => array_key_exists( 'sb_kasbon_enabled', $data ) ? ( ! empty( $data['sb_kasbon_enabled'] ) ? 1 : 0 ) : (int) ( $current['sb_kasbon_enabled'] ?? 0 ),
         ];
 
         // Bump SESUDAH tulis berhasil (sebelumnya bump mendahului
@@ -155,6 +159,11 @@ class SettingsRepository {
 
     // RENDAH Batch B (0.17.39): zona waktu harus identifier sah;
     // nilai mustahil jatuh ke nilai sekarang, bukan tersimpan.
+    /** Kasbon/tempo diizinkan tampil ke Marketing? Bawaan tidak. */
+    public static function kasbonEnabled(): bool {
+        return (int) self::get( 'sb_kasbon_enabled', 0 ) === 1;
+    }
+
     private static function clean_timezone( mixed $value, string $fallback ): string {
         $value = is_string( $value ) ? trim( $value ) : '';
         if ( $value !== '' && in_array( $value, timezone_identifiers_list(), true ) ) {

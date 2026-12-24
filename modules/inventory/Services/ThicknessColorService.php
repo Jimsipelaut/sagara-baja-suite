@@ -8,14 +8,18 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 /**
  * ThicknessColorService — Kategori warna berdasarkan ketebalan bahan.
  *
- * Pemetaan resmi dari Owner (30 Nov 2026):
+ * Pemetaan resmi dari Owner (30 Nov 2026), dilengkapi keputusan
+ * pengguna 21 Des 2026 ("0.8mm: kuning, 1mm: merah, 1.2mm: biru,
+ * 1.5mm: orange, 2mm: putih"):
  *   0.8 mm → kuning  #FACC15
  *   1.0 mm → merah   #EF4444
  *   1.2 mm → biru    #3B82F6
- *   1.6 mm → oranye  #F97316
+ *   1.5 mm → oranye  #F97316
+ *   1.6 mm → oranye  #F97316 (pemetaan lama dipertahankan — data lama
+ *            mungkin memakainya)
  *   2.0 mm → putih   #FFFFFF
  *
- * Ketebalan lain yang ada di data nyata (mis. 1.5, 3, 4 mm) TIDAK dipetakan —
+ * Ketebalan lain yang ada di data nyata (mis. 3, 4 mm) TIDAK dipetakan —
  * warnanya belum diputuskan Owner, jadi for_thickness() mengembalikan null
  * dan produk tampil tanpa warna (bukan warna tebakan). Lihat PROGRESS.md §4.
  *
@@ -31,6 +35,7 @@ class ThicknessColorService {
         '0.8' => [ 'name' => 'kuning', 'hex' => '#FACC15' ],
         '1.0' => [ 'name' => 'merah',  'hex' => '#EF4444' ],
         '1.2' => [ 'name' => 'biru',   'hex' => '#3B82F6' ],
+        '1.5' => [ 'name' => 'oranye', 'hex' => '#F97316' ],
         '1.6' => [ 'name' => 'oranye', 'hex' => '#F97316' ],
         '2.0' => [ 'name' => 'putih',  'hex' => '#FFFFFF' ],
     ];

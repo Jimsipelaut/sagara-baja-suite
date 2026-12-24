@@ -420,7 +420,7 @@ class DeliveryNotePrintServiceTest {
 		// Tanpa driver + tanpa kendaraan: kotak menampilkan "—".
 		$note['vehicle_no'] = '';
 		$html = $this->renderNote( $note );
-		assert( str_contains( $html, 'No. Kendaraan: —' ) && str_contains( $html, 'Driver: —' ), 'Tanpa kendaraan + driver, kotak harus menampilkan "—" seperti sebelumnya.' );
+		assert( str_contains( $html, 'Supir: ________________ (tulis tangan)' ), 'Tanpa supir, kotak harus garis tulis tangan (0.17.61).' );
 
 		// Kendaraan terisi, driver kosong: hanya nomor kendaraan tampil.
 		$note['vehicle_no'] = 'B 1234 CD';

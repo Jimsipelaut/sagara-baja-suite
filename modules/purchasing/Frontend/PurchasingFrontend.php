@@ -123,21 +123,46 @@ class PurchasingFrontend {
 	 *
 	 * @return array<int, array>
 	 */
+	/**
+	 * 0.17.61: lingkup Marketing di pembelian = buat PO saja
+	 * (tanpa approve/terima/bayar). PO-nya hanya punya sendiri;
+	 * approve hanya Ramdan/Owner (sb_approve_po), terima barang +
+	 * bayar supplier pindah ke Owner.
+	 */
+	public static function is_marketing_scope(): bool {
+		return current_user_can( Capabilities::MANAGE_PURCHASING )
+			&& ! current_user_can( Capabilities::APPROVE_PO )
+			&& ! current_user_can( Capabilities::RECEIVE_GOODS )
+			&& ! current_user_can( Capabilities::PAY_SUPPLIER )
+			&& ! current_user_can( 'manage_options' );
+	}
+
+	public static function can_view_po( array $po ): bool {
+		if ( ! self::is_marketing_scope() ) {
+			return true;
+		}
+		return (int) ( $po['created_by'] ?? 0 ) === get_current_user_id();
+	}
+
 	public static function list_pos( string $status_filter = '' ): array {
 		global $wpdb;
+		$where = ''; // own-only marketing disaring server-side di PHP di bawah.
 		$rows = (array) $wpdb->get_results(
-			"SELECT id, doc_number, supplier_id, warehouse_id, po_date, expected_date, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, cancel_reason, notes, created_by, approved_by, updated_by, created_at, updated_at FROM {$wpdb->prefix}sb_purchase_orders ORDER BY po_date DESC, id DESC LIMIT 100",
+			"SELECT id, doc_number, supplier_id, warehouse_id, po_date, expected_date, subtotal, discount_amount, tax_amount, grand_total, paid_amount, status, cancel_reason, notes, created_by, approved_by, updated_by, created_at, updated_at FROM {$wpdb->prefix}sb_purchase_orders{$where} ORDER BY po_date DESC, id DESC LIMIT 500",
 			ARRAY_A
 		);
+		if ( self::is_marketing_scope() ) {
+			$rows = array_values( array_filter( $rows, static fn( $po ) => self::can_view_po( (array) $po ) ) );
+		}
 		if ( $status_filter !== '' ) {
 			$rows = array_values( array_filter( $rows, static fn( $po ) => (string) $po['status'] === $status_filter ) );
 		}
-		return $rows;
+		return array_slice( $rows, 0, 100 );
 	}
 
 	public static function status_label( string $status ): string {
 		return [
-			'draft'            => 'Draft',
+			'draft'            => 'Draf (belum dikirim)',
 			'disetujui'        => 'Disetujui',
 			'diterima_sebagian' => 'Diterima Sebagian',
 			'diterima'         => 'Diterima',
@@ -264,7 +289,7 @@ class PurchasingFrontend {
 		}
 		if ( $view === 'edit' && $po_id > 0 ) {
 			$po = self::po_service()->find( $po_id );
-			if ( $po ) {
+			if ( $po && self::can_view_po( $po ) ) {
 				return self::render_po_form( $po, self::po_service()->getItems( $po_id ) );
 			}
 		}
@@ -292,10 +317,10 @@ class PurchasingFrontend {
 		$can_price = current_user_can( Capabilities::VIEW_PURCHASE_PRICE );
 
 		ob_start();
-		echo AppShell::head( 'Pembelian', self::page_url() );
+		echo AppShell::head( self::is_marketing_scope() ? 'PO Saya' : 'Pembelian', self::page_url() );
 		echo self::render_tabs( 'po' );
 		?>
-		<?php if ( isset( $_GET['created'] ) ) : ?><div class="sb-notice sb-notice-success">Draft PO baru berhasil dibuat.</div><?php endif; ?>
+		<?php if ( isset( $_GET['created'] ) ) : ?><div class="sb-notice sb-notice-success">Draf PO berhasil dibuat — periksa isinya, lalu minta persetujuan Owner sebelum barang dipesan.</div><?php endif; ?>
 		<?php if ( $can_manage ) : ?>
 			<p class="sb-actions" style="margin-bottom:14px;">
 				<a class="sb-btn sb-btn-primary" href="<?php echo esc_url( add_query_arg( 'view', 'new', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'new', 'po_id' => 0, 'status' => '', 'supplier_edit' => 0 ] ); ?>>+ Buat PO Baru</a>
@@ -304,7 +329,7 @@ class PurchasingFrontend {
 		<form method="get" class="sb-filterbar" data-sb-nav-form>
 			<label>Status:
 				<select name="status" onchange="this.form.submit()">
-					<?php foreach ( [ '' => '— Semua —', 'draft' => 'Draft', 'disetujui' => 'Disetujui', 'diterima_sebagian' => 'Diterima Sebagian', 'diterima' => 'Diterima', 'batal' => 'Batal' ] as $value => $label ) : ?>
+					<?php foreach ( [ '' => '— Semua —', 'draft' => 'Draf (belum dikirim)', 'disetujui' => 'Disetujui', 'diterima_sebagian' => 'Diterima Sebagian', 'diterima' => 'Diterima', 'batal' => 'Batal' ] as $value => $label ) : ?>
 						<option value="<?php echo esc_attr( $value ); ?>" <?php echo $status_filter === $value ? 'selected' : ''; ?>><?php echo esc_html( $label ); ?></option>
 					<?php endforeach; ?>
 				</select>
@@ -333,7 +358,7 @@ class PurchasingFrontend {
 						<td><?php echo esc_html( $pay_status ); ?></td>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $pos ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada PO.</td></tr><?php endif; ?>
+				<?php if ( ! $pos ) : ?><tr><td colspan="8" style="padding:20px;text-align:center;color:#64748b;">Belum ada pesanan pembelian. Buat PO baru untuk memesan barang ke supplier.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -348,7 +373,7 @@ class PurchasingFrontend {
 	private static function render_detail_inner( int $po_id ): string {
 		$po_service = self::po_service();
 		$po         = $po_service->find( $po_id );
-		if ( ! $po ) {
+		if ( ! $po || ! self::can_view_po( $po ) ) {
 			return '<div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:16px;">PO tidak ditemukan. <a href="' . esc_url( self::page_url() ) . '">Kembali ke daftar</a></div>';
 		}
 
@@ -387,7 +412,7 @@ class PurchasingFrontend {
 		</p>
 		<?php if ( isset( $_GET['paid'] ) ) : ?><div class="sb-notice sb-notice-success">Pembayaran hutang berhasil dicatat.</div><?php endif; ?>
 		<?php if ( isset( $_GET['received'] ) ) : ?><div class="sb-notice sb-notice-success">Penerimaan barang berhasil dicatat.</div><?php endif; ?>
-		<?php if ( isset( $_GET['updated'] ) ) : ?><div class="sb-notice sb-notice-success">Draft PO berhasil diubah.</div><?php endif; ?>
+		<?php if ( isset( $_GET['updated'] ) ) : ?><div class="sb-notice sb-notice-success">Draf PO berhasil diubah.</div><?php endif; ?>
 		<?php if ( isset( $_GET['approved'] ) ) : ?><div class="sb-notice sb-notice-success">PO berhasil disetujui.</div><?php endif; ?>
 		<?php if ( isset( $_GET['cancelled'] ) ) : ?><div class="sb-notice sb-notice-error">PO dibatalkan.</div><?php endif; ?>
 
@@ -415,15 +440,19 @@ class PurchasingFrontend {
 				<?php
 				$cancel_form = (string) ob_get_clean();
 			}
-			if ( $can_manage && $is_draft ) {
+			if ( $is_draft && ( $can_manage || current_user_can( Capabilities::APPROVE_PO ) ) ) {
 				ob_start();
 				?>
+				<?php if ( current_user_can( Capabilities::APPROVE_PO ) ) : ?>
 				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form>
 					<input type="hidden" name="action" value="sb_fe_po_approve">
 					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_po_approve' ) ); ?>">
 					<input type="hidden" name="po_id" value="<?php echo esc_attr( $po_id ); ?>">
 					<button type="submit" class="sb-btn sb-btn-primary">Setujui PO</button>
 				</form>
+				<?php else : ?>
+				<p style="margin:0;font-size:14px;">Menunggu persetujuan Ramdan (Owner).</p>
+				<?php endif; ?>
 				<?php
 				$primary = (string) ob_get_clean();
 				ob_start();
@@ -432,7 +461,7 @@ class PurchasingFrontend {
 				<?php echo $cancel_form; ?>
 				<?php
 				$secondary = (string) ob_get_clean();
-				echo AppShell::next_action( 'Setujui PO ini, atau ubah dulu bila ada yang keliru', $primary, $secondary );
+				echo AppShell::next_action( current_user_can( Capabilities::APPROVE_PO ) ? 'Setujui PO ini, atau ubah dulu bila ada yang keliru' : 'PO menunggu persetujuan Ramdan (Owner)', $primary, $secondary );
 			} elseif ( $can_receive ) {
 				$primary = '<a class="sb-btn sb-btn-primary" href="#sb-po-receive">' . ( $po['status'] === 'diterima_sebagian' ? 'Terima Lanjutan' : 'Terima Barang' ) . '</a>';
 				$secondary = ( $can_pay ? '<a class="sb-btn sb-btn-secondary" href="#sb-po-pay">Catat Pembayaran</a>' : '' ) . $cancel_form;
@@ -507,7 +536,7 @@ class PurchasingFrontend {
 		<h3>Tanda Terima</h3>
 		<div class="sb-card sb-section" style="padding-top:6px;padding-bottom:6px;">
 			<?php if ( ! $receipts ) : ?>
-				<p style="font-size:14px;color:#64748b;">Belum ada penerimaan barang untuk PO ini.</p>
+				<p style="font-size:14px;color:#64748b;">Barang belum diterima. Saat barang datang, catat penerimaannya di formulir di bawah.</p>
 			<?php else : ?>
 				<?php foreach ( $receipts as $r ) : ?>
 					<?php
@@ -525,7 +554,7 @@ class PurchasingFrontend {
 		<h3>Riwayat Pembayaran Hutang</h3>
 		<div class="sb-card sb-section" style="padding-top:6px;padding-bottom:6px;">
 			<?php if ( ! $payments ) : ?>
-				<p style="font-size:14px;color:#64748b;">Belum ada pembayaran untuk PO ini.</p>
+				<p style="font-size:14px;color:#64748b;">Belum ada pembayaran ke supplier untuk PO ini.</p>
 			<?php else : ?>
 				<?php foreach ( $payments as $pay ) : ?>
 					<p style="font-size:14px;border-bottom:1px dashed #e2e8f0;padding:8px 0;margin:0;"><strong><?php echo esc_html( $pay['payment_number'] ); ?></strong> — <?php echo esc_html( $pay['payment_date'] ); ?> · <?php echo esc_html( $pay['method'] === 'transfer' ? 'Transfer' : 'Tunai' ); ?> <?php echo $can_price ? '· Rp ' . esc_html( number_format( (int) $pay['amount'], 0, ',', '.' ) ) : ''; ?><?php echo ! empty( $pay['reference'] ) ? ' · Ref: ' . esc_html( $pay['reference'] ) : ''; ?></p>
@@ -650,7 +679,7 @@ class PurchasingFrontend {
 				<label style="font-size:13px;">Catatan / Syarat<br>
 					<input type="text" name="notes" value="<?php echo esc_attr( (string) ( $po['notes'] ?? '' ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 			</div>
-			<button type="submit" class="sb-btn sb-btn-primary"><?php echo $is_edit ? 'Simpan Perubahan PO' : 'Simpan Draft PO'; ?></button>
+			<button type="submit" class="sb-btn sb-btn-primary"><?php echo $is_edit ? 'Simpan Perubahan PO' : 'Simpan Draf PO'; ?></button>
 			<?php if ( $is_edit ) : ?>
 				<a href="<?php echo esc_url( self::detail_url( (int) $po['id'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'po_id' => (int) $po['id'], 'status' => '', 'supplier_edit' => 0 ] ); ?> style="margin-left:10px;font-size:14px;">Batal</a>
 			<?php else : ?>
@@ -716,7 +745,7 @@ class PurchasingFrontend {
 						<?php endif; ?>
 					</tr>
 				<?php endforeach; ?>
-				<?php if ( ! $rows ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada supplier.</td></tr><?php endif; ?>
+				<?php if ( ! $rows ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada supplier. Tambahkan supplier dulu sebelum membuat PO.</td></tr><?php endif; ?>
 				</tbody>
 			</table>
 		</div>
@@ -725,7 +754,7 @@ class PurchasingFrontend {
 	}
 
 	private static function wrap( string $inner ): string {
-		return '<div class="sb-app sb-container" style="max-width:1100px;margin:0 auto;padding:24px 16px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">'
+		return '<div class="sb-app sb-container">'
 			. '<p style="margin:0 0 14px;font-size:13px;"><a href="' . esc_url( DashboardFrontend::page_url() ) . '" style="color:#2563eb;text-decoration:none;">← Dashboard</a></p>'
 			. $inner . '</div>';
 	}
@@ -826,12 +855,16 @@ class PurchasingFrontend {
 		$po_id = (int) ( $post['po_id'] ?? 0 );
 		$data  = self::po_data_from_post( $post );
 		if ( $po_id > 0 ) {
+			$existing = self::po_service()->find( $po_id );
+			if ( ! $existing || ! self::can_view_po( $existing ) ) {
+				throw new \RuntimeException( 'PO tidak ditemukan.' );
+			}
 			// T-04 (0.17.24): pengedit terakhir dicatat untuk
 			// segregasi persetujuan PO.
 			$data['updated_by'] = get_current_user_id();
 			self::po_service()->updateDraft( $po_id, $data );
 			return [
-				'message'     => 'Draft PO berhasil diubah.',
+				'message'     => 'Draf PO berhasil diubah.',
 				'frag_params' => [ 'view' => '', 'po_id' => $po_id ],
 			];
 		}
@@ -840,7 +873,7 @@ class PurchasingFrontend {
 		$data['idempotency_key'] = sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null;
 		$new_id = self::po_service()->createDraft( $data );
 		return [
-			'message'     => 'Draft PO baru berhasil dibuat.',
+			'message'     => 'Draf PO berhasil dibuat — periksa isinya, lalu minta persetujuan Owner sebelum barang dipesan.',
 			'frag_params' => [ 'view' => '', 'po_id' => $new_id ],
 		];
 	}
@@ -850,9 +883,15 @@ class PurchasingFrontend {
 	 * @return array{message:string}
 	 */
 	public static function processPoApprove( array $post ): array {
-		// 0.17.3: penyetuju dicatat (kolom approved_by, Migration_021).
-		self::po_service()->approve( (int) ( $post['po_id'] ?? 0 ), get_current_user_id() );
-		return [ 'message' => 'PO berhasil disetujui.' ];
+		if ( ! current_user_can( Capabilities::APPROVE_PO ) && ! current_user_can( 'manage_options' ) ) {
+			throw new \RuntimeException( 'Hanya Ramdan (Owner) atau kasir (approve sementara) yang bisa menyetujui PO.' );
+		}
+		// 0.17.62: approve kasir = sementara (Ramdan tidak di
+		// tempat), tercatat audit; pembuat/pengedit terakhir tetap
+		// tidak bisa approve sendiri (segregasi di service).
+		$temporary = ! current_user_can( Capabilities::MANAGE_SETTINGS ) && ! current_user_can( 'manage_options' );
+		self::po_service()->approve( (int) ( $post['po_id'] ?? 0 ), get_current_user_id(), $temporary );
+		return [ 'message' => $temporary ? 'PO disetujui sementara oleh kasir.' : 'PO berhasil disetujui.' ];
 	}
 
 	/**
@@ -860,6 +899,10 @@ class PurchasingFrontend {
 	 * @return array{message:string}
 	 */
 	public static function processPoCancel( array $post ): array {
+		$existing = self::po_service()->find( (int) ( $post['po_id'] ?? 0 ) );
+		if ( ! $existing || ! self::can_view_po( $existing ) ) {
+			throw new \RuntimeException( 'PO tidak ditemukan.' );
+		}
 		self::po_service()->cancel( (int) ( $post['po_id'] ?? 0 ), sanitize_text_field( $post['reason'] ?? '' ) );
 		return [ 'message' => 'PO dibatalkan.' ];
 	}
@@ -939,7 +982,7 @@ class PurchasingFrontend {
 	}
 
 	public static function handlePoApprove(): void {
-		if ( ! current_user_can( 'sb_manage_purchasing' ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( Capabilities::APPROVE_PO ) && ! current_user_can( 'manage_options' ) ) wp_die( 'Akses ditolak. Hanya Ramdan (Owner) atau kasir (approve sementara) yang bisa menyetujui PO.' );
 		check_admin_referer( 'sb_po_approve' );
 		$po_id = (int) ( $_POST['po_id'] ?? 0 );
 		try {
@@ -1000,7 +1043,7 @@ class PurchasingFrontend {
 		check_admin_referer( 'sb_print_po_' . $po_id );
 
 		$po = self::po_service()->find( $po_id );
-		if ( ! $po ) wp_die( 'PO tidak ditemukan.' );
+		if ( ! $po || ! self::can_view_po( $po ) ) wp_die( 'PO tidak ditemukan.' );
 
 		$items    = self::po_service()->getItems( $po_id );
 		$supplier = self::suppliers()->find( (int) $po['supplier_id'] );
@@ -1030,7 +1073,7 @@ class PurchasingFrontend {
 	}
 
 	public static function ajaxPoApprove(): void {
-		SyncEngine::handle_ajax( 'sb_manage_purchasing', 'sb_po_approve', static fn (): array => self::processPoApprove( $_POST ), 'purchasing' );
+		SyncEngine::handle_ajax_any( [ Capabilities::APPROVE_PO, 'manage_options' ], 'sb_po_approve', static fn (): array => self::processPoApprove( $_POST ), 'purchasing' );
 	}
 
 	public static function ajaxPoCancel(): void {

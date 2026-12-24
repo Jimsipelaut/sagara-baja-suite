@@ -261,7 +261,7 @@ class PurchaseOrderService {
 	 *                         cetakan PO).
 	 * @throws \RuntimeException jika PO tidak ditemukan atau status bukan 'draft'.
 	 */
-	public function approve( int $po_id, int $approved_by = 0 ): void {
+	public function approve( int $po_id, int $approved_by = 0, bool $temporary_by_kasir = false ): void {
 		if ( $approved_by <= 0 && function_exists( 'get_current_user_id' ) ) {
 			$approved_by = (int) get_current_user_id();
 		}
@@ -299,14 +299,14 @@ class PurchaseOrderService {
 			// entri khusus po_approve; persetujuan hanya terlihat dari
 			// perubahan status tanpa jejak siapa/kapan di log).
 			AuditLogger::log(
-				'po_approve',
+				$temporary_by_kasir ? 'po_approve_sementara_kasir' : 'po_approve',
 				'purchase_order',
 				$po['doc_number'],
 				[ 'status' => 'draft' ],
 				[ 'status' => 'disetujui' ]
 			);
 
-			ChangeLog::note( 'purchasing', "PO {$po['doc_number']} disetujui." );
+			ChangeLog::note( 'purchasing', $temporary_by_kasir ? "PO {$po['doc_number']} disetujui sementara oleh kasir (Ramdan tidak di tempat)." : "PO {$po['doc_number']} disetujui." );
 			DataVersion::bump( 'purchasing' );
 			Transaction::commit( $this->wpdb );
 

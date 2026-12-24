@@ -14,8 +14,9 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
 /**
  * BarcodeService
  *
- * CRUD titik absen (sb_barcodes). Lokasi toko (lat/lng + radius)
- * diisi admin saat membuat barcode — tidak di-hardcode.
+ * CRUD barcode toko (sb_barcodes): cukup nama dan nilai barcode.
+ * Kolom lokasi lama di database dipertahankan demi kompatibilitas
+ * data lama, tetapi tidak lagi diisi, ditampilkan, atau divalidasi.
  *
  * Hapus barcode DITOLAK bila masih dipakai absensi mana pun:
  * referensi memakai cascade (absensi ikut terhapus), tapi riwayat
@@ -39,8 +40,8 @@ class BarcodeService {
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
-	public function create( string $name, string $value, ?float $latitude, ?float $longitude, int $radius ): int {
-		$data = $this->validate( $name, $value, $latitude, $longitude, $radius );
+	public function create( string $name, string $value ): int {
+		$data = $this->validate( $name, $value );
 		if ( $this->findByValue( $data['value'] ) ) {
 			throw new \InvalidArgumentException( "Nilai barcode '{$data['value']}' sudah digunakan." );
 		}
@@ -48,9 +49,10 @@ class BarcodeService {
 		$result = $this->wpdb->insert( $this->table, [
 			'name'       => $data['name'],
 			'value'      => $data['value'],
-			'latitude'   => $data['latitude'],
-			'longitude'  => $data['longitude'],
-			'radius'     => $data['radius'],
+			// Kolom lama NOT NULL: 0 berarti tidak dipakai lagi.
+			'latitude'   => null,
+			'longitude'  => null,
+			'radius'     => 0,
 			'created_at' => $now,
 			'updated_at' => $now,
 		] );
@@ -58,13 +60,13 @@ class BarcodeService {
 			throw SafeError::dbException( $this->wpdb, 'Gagal menyimpan barcode.' );
 		}
 		$id = (int) $this->wpdb->insert_id;
-		ChangeLog::note( 'hr', "Titik absen barcode '{$data['name']}' ditambahkan." );
+		ChangeLog::note( 'hr', "Barcode toko '{$data['name']}' ditambahkan." );
 		DataVersion::bump( 'hr' );
 		return $id;
 	}
 
 	/**
-	 * @param array{name?:string, value?:string, latitude?:float|null, longitude?:float|null, radius?:int} $data
+	 * @param array{name?:string, value?:string} $data
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
@@ -75,10 +77,7 @@ class BarcodeService {
 		}
 		$clean = $this->validate(
 			(string) ( $data['name'] ?? $existing['name'] ),
-			(string) ( $data['value'] ?? $existing['value'] ),
-			array_key_exists( 'latitude', $data ) ? $data['latitude'] : ( $existing['latitude'] !== null ? (float) $existing['latitude'] : null ),
-			array_key_exists( 'longitude', $data ) ? $data['longitude'] : ( $existing['longitude'] !== null ? (float) $existing['longitude'] : null ),
-			isset( $data['radius'] ) ? (int) $data['radius'] : (int) $existing['radius']
+			(string) ( $data['value'] ?? $existing['value'] )
 		);
 		$other = $this->findByValue( $clean['value'] );
 		if ( $other && (int) $other['id'] !== $id ) {
@@ -91,7 +90,7 @@ class BarcodeService {
 			'Gagal mengubah barcode'
 		);
 		if ( $result > 0 ) {
-			ChangeLog::note( 'hr', "Titik absen barcode '{$clean['name']}' diubah." );
+			ChangeLog::note( 'hr', "Barcode toko '{$clean['name']}' diubah." );
 			DataVersion::bump( 'hr' );
 		}
 	}
@@ -116,7 +115,7 @@ class BarcodeService {
 			$this->wpdb,
 			'Gagal menghapus barcode'
 		);
-		ChangeLog::note( 'hr', "Titik absen barcode '{$existing['name']}' dihapus." );
+		ChangeLog::note( 'hr', "Barcode toko '{$existing['name']}' dihapus." );
 		DataVersion::bump( 'hr' );
 	}
 
@@ -148,10 +147,10 @@ class BarcodeService {
 	}
 
 	/**
-	 * @return array{name:string, value:string, latitude:float|null, longitude:float|null, radius:int}
+	 * @return array{name:string, value:string}
 	 * @throws \InvalidArgumentException
 	 */
-	private function validate( string $name, string $value, ?float $latitude, ?float $longitude, int $radius ): array {
+	private function validate( string $name, string $value ): array {
 		$name  = trim( $name );
 		$value = trim( $value );
 		if ( $name === '' ) {
@@ -160,21 +159,9 @@ class BarcodeService {
 		if ( $value === '' ) {
 			throw new \InvalidArgumentException( 'Nilai barcode wajib diisi.' );
 		}
-		if ( $latitude !== null && ( $latitude < -90 || $latitude > 90 ) ) {
-			throw new \InvalidArgumentException( 'Lintang barcode harus di antara -90 dan 90.' );
-		}
-		if ( $longitude !== null && ( $longitude < -180 || $longitude > 180 ) ) {
-			throw new \InvalidArgumentException( 'Bujur barcode harus di antara -180 dan 180.' );
-		}
-		if ( $radius <= 0 ) {
-			throw new \InvalidArgumentException( 'Radius barcode harus lebih dari 0 meter.' );
-		}
 		return [
-			'name'      => $name,
-			'value'     => $value,
-			'latitude'  => $latitude,
-			'longitude' => $longitude,
-			'radius'    => $radius,
+			'name'  => $name,
+			'value' => $value,
 		];
 	}
 

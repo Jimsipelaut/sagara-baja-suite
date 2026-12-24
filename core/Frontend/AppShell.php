@@ -52,24 +52,7 @@ class AppShell {
 	 * @return array<int, array{key:string,label:string,url:string}>
 	 */
 	public static function nav_items(): array {
-		$items = [
-			[
-				'key'   => 'dashboard',
-				'label' => 'Dashboard',
-				'url'   => DashboardFrontend::page_url(),
-			],
-		];
-		foreach ( DashboardFrontend::tiles_for_current_user() as $tile ) {
-			if ( empty( $tile['url'] ) ) {
-				continue;
-			}
-			$items[] = [
-				'key'   => (string) $tile['key'],
-				'label' => (string) $tile['label'],
-				'url'   => (string) $tile['url'],
-			];
-		}
-		return $items;
+		return RoleExperience::nav_items_for( RoleExperience::current_experience() );
 	}
 
 	/**
@@ -84,10 +67,14 @@ class AppShell {
 		$name     = $user && ! empty( $user->display_name ) ? (string) $user->display_name : '';
 		$logout   = function_exists( 'wp_logout_url' ) ? wp_logout_url( home_url( '/' ) ) : '';
 		$notif    = self::notif_bell();
+		$experience = RoleExperience::current_experience();
+		$role_style = '--sb-role-accent:' . $experience['accent']
+			. ';--sb-role-accent-dark:' . $experience['accent_dark']
+			. ';--sb-role-accent-soft:' . $experience['accent_soft'] . ';';
 
 		ob_start();
 		?>
-		<header class="sb-appbar">
+		<header class="sb-appbar sb-role-<?php echo esc_attr( $experience['primary_role'] ); ?>" style="<?php echo esc_attr( $role_style ); ?>">
 			<div class="sb-appbar-top">
 				<a class="sb-brand" href="<?php echo esc_url( DashboardFrontend::page_url() ); ?>">
 					<?php if ( ! empty( $settings['store_logo'] ) ) : ?>
@@ -105,14 +92,28 @@ class AppShell {
 					<?php if ( $name !== '' ) : ?>
 						<span class="sb-user-name"><?php echo esc_html( $name ); ?></span>
 					<?php endif; ?>
+					<span class="sb-appbar-role"><?php echo esc_html( implode( ' + ', $experience['role_labels'] ) ); ?></span>
 					<?php if ( $logout !== '' ) : ?>
 						<a class="sb-user-logout" href="<?php echo esc_url( $logout ); ?>">Keluar</a>
 					<?php endif; ?>
 				</div>
 			</div>
 			<nav class="sb-mainnav" aria-label="Navigasi utama">
+				<?php
+				$active_aliases = [
+					'pembelian' => [ 'pembelian', 'buat-po', 'persetujuan-po', 'persetujuan-sementara' ],
+					'penjualan' => [ 'penjualan', 'terima-uang', 'persetujuan-kasbon' ],
+					'stok' => [ 'stok', 'katalog', 'opname' ],
+					'karyawan' => [ 'karyawan', 'absensi-admin', 'riwayat-izin', 'profil-saya' ],
+					'scan' => [ 'scan', 'scan-qr' ],
+					'pembukuan' => [ 'pembukuan', 'laporan', 'laba', 'kas-jurnal', 'bayar-supplier' ],
+					'penggajian' => [ 'penggajian', 'kasbon-lembur' ],
+					'pengaturan' => [ 'pengaturan' ],
+				];
+				$active_keys = $active_aliases[ $current_key ] ?? [ $current_key ];
+				?>
 				<?php foreach ( self::nav_items() as $item ) : ?>
-					<a href="<?php echo esc_url( $item['url'] ); ?>"<?php echo $item['key'] === $current_key ? ' class="is-active" aria-current="page"' : ''; ?>><?php echo esc_html( $item['label'] ); ?></a>
+					<a href="<?php echo esc_url( $item['url'] ); ?>"<?php echo in_array( $item['key'], $active_keys, true ) ? ' class="is-active" aria-current="page"' : ''; ?>><?php echo esc_html( $item['label'] ); ?></a>
 				<?php endforeach; ?>
 			</nav>
 		</header>
@@ -173,14 +174,30 @@ class AppShell {
 	 * Kepala halaman di dalam fragmen: breadcrumb + judul. Judul adalah
 	 * sub-halaman bila ada (mis. "Detail PO-…"), selain itu nama modul.
 	 */
+	/** Penjelasan satu kalimat per modul (0.17.58 UX): halaman ini untuk apa. */
+	private const MODULE_INTRO = [
+		'Penjualan'           => 'Lihat semua penjualan, cetak nota/invoice dan surat jalan, catat pembayaran pelanggan.',
+		'Stok & Gudang'       => 'Cek sisa stok tiap gudang, hitung stok fisik (opname), dan kelola daftar barang.',
+		'Pembelian'           => 'Buat pesanan ke supplier (PO), terima barang datang, lalu catat pembayarannya.',
+		'Karyawan & Absensi'  => 'Data karyawan, rekap absensi, dan pengajuan izin/cuti dalam satu tempat.',
+		'Scan Absensi'        => 'Absen masuk dan pulang dengan memindai QR karyawan.',
+		'Scan QR Karyawan'    => 'Arahkan kamera ke QR karyawan: pindai pertama = masuk, pindai kedua = pulang.',
+		'Penggajian'          => 'Hitung gaji, lembur, dan kasbon, lalu cetak slip gaji karyawan.',
+		'Pembukuan & Laporan' => 'Lihat uang masuk-keluar, laba, piutang, dan jurnal — semua otomatis dari transaksi.',
+		'Pengaturan Toko'     => 'Nama, alamat, telepon, dan aturan toko yang tampil di nota/invoice.',
+		'Uji Otomatis'        => 'Sekali klik memeriksa alur Marketing, kasir, dan Ramdan — data uji dibersihkan otomatis.',
+		'Peta Alur'           => 'Gambar aliran data antar akun: siapa mengerjakan apa, data mengalir ke mana.',
+	];
+
 	public static function head( string $module_label, string $module_url, ?string $sub_label = null ): string {
 		$dashboard_url = DashboardFrontend::page_url();
 		$title         = $sub_label !== null && $sub_label !== '' ? $sub_label : $module_label;
+		$intro         = self::MODULE_INTRO[ $module_label ] ?? '';
 		ob_start();
 		?>
 		<div class="sb-pagehead">
 			<nav class="sb-breadcrumb" aria-label="Breadcrumb">
-				<a href="<?php echo esc_url( $dashboard_url ); ?>">Dashboard</a>
+				<a href="<?php echo esc_url( $dashboard_url ); ?>">Beranda</a>
 				<span class="sb-crumb-sep" aria-hidden="true">›</span>
 				<?php if ( $sub_label !== null && $sub_label !== '' ) : ?>
 					<a href="<?php echo esc_url( $module_url ); ?>"><?php echo esc_html( $module_label ); ?></a>
@@ -191,6 +208,7 @@ class AppShell {
 				<?php endif; ?>
 			</nav>
 			<h2 class="sb-pagetitle"><?php echo esc_html( $title ); ?></h2>
+			<?php if ( $intro !== '' ) : ?><p class="sb-pageintro"><?php echo esc_html( $intro ); ?></p><?php endif; ?>
 		</div>
 		<?php
 		return (string) ob_get_clean();

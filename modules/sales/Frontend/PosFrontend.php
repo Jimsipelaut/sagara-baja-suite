@@ -128,7 +128,36 @@ class PosFrontend {
 	/**
 	 * Render Shortcode [sb_pos].
 	 */
+	/** 0.17.61: Marketing membuat penjualan, kasir terima uang. */
+	public static function is_marketing_scope(): bool {
+		return current_user_can( Capabilities::CREATE_SALES )
+			&& ! current_user_can( Capabilities::PROCESS_SALE )
+			&& ! current_user_can( 'manage_options' );
+	}
+
+	/** Kasir alur baru: langsung terima uang, shift tidak wajib. */
+	public static function is_kasir_scope(): bool {
+		return current_user_can( Capabilities::PROCESS_SALE )
+			&& ! current_user_can( Capabilities::EDIT_POS_PRICE )
+			&& ! current_user_can( 'manage_options' );
+	}
+
+	/** Shift terbuka milik user login sendiri; shift user lain diabaikan. */
+	public static function open_shift_for_user( int $user_id ): ?array {
+		global $wpdb;
+		return ( new ShiftService( $wpdb ) )->getOpenShiftForUser( $user_id );
+	}
+
 	public static function render_shortcode(): string {
+		// Gerbang shift bergantung user + data terbaru: jangan sajikan
+		// halaman POS dari cache (shift baru dibuka harus langsung
+		// dikenali, bukan tertahan tampilan "buka shift" lama).
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		if ( function_exists( 'nocache_headers' ) ) {
+			nocache_headers();
+		}
 		if ( ! is_user_logged_in() ) {
 			return self::render_login_view();
 		}
@@ -144,15 +173,15 @@ class PosFrontend {
 		global $wpdb;
 		$user_id = (int) $user->ID;
 
-		// Cek Shift Aktif
-		$shift = $wpdb->get_row(
-			$wpdb->prepare(
-				"SELECT s.*, w.name as warehouse_name FROM {$wpdb->prefix}sb_cashier_shifts s LEFT JOIN {$wpdb->prefix}sb_warehouses w ON w.id = s.warehouse_id WHERE s.cashier_user_id = %d AND s.status = 'open' ORDER BY s.opened_at DESC LIMIT 1",
-				$user_id
-			),
-			ARRAY_A
-		);
+		// Cek shift aktif milik user login sendiri (Administrator/
+		// Owner/Admin/Kasir sama): shift terbuka user lain tidak
+		// menggantikan dan tidak memblokir shift sendiri.
+		$shift = self::open_shift_for_user( $user_id );
 
+		if ( ! $shift && ( self::is_marketing_scope() || self::is_kasir_scope() ) ) { // 0.17.62: kasir tanpa shift langsung masuk
+			$wh = $wpdb->get_row( "SELECT id, name FROM {$wpdb->prefix}sb_warehouses WHERE is_active = 1 ORDER BY id ASC LIMIT 1", ARRAY_A );
+			$shift = [ 'id' => 0, 'warehouse_id' => (int) ( $wh['id'] ?? 1 ), 'warehouse_name' => (string) ( $wh['name'] ?? 'Gudang Utama' ), 'opened_at' => date( 'Y-m-d H:i:s' ), 'opening_cash' => 0 ];
+		}
 		if ( ! $shift ) {
 			return self::render_open_shift_view( $user );
 		}
@@ -372,7 +401,7 @@ class PosFrontend {
 
 		ob_start();
 		?>
-		<div id="sb-pos-app" class="sb-app sb-pos-app" style="display:flex;flex-direction:column;height:100vh;background:#090d16;">
+		<div id="sb-pos-app" class="sb-app sb-pos-app" style="display:flex;flex-direction:column;height:100vh;width:100%;max-width:1280px;margin:0 auto;background:#090d16;box-shadow:0 0 0 1px #1e293b;">
 			<!-- Header Atas -->
 			<header style="background:#131c2e;border-bottom:1px solid #1e293b;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
 				<div style="display:flex;align-items:center;gap:12px;">
@@ -388,11 +417,17 @@ class PosFrontend {
 				</div>
 
 				<div style="display:flex;align-items:center;gap:16px;">
+					<?php if ( self::is_marketing_scope() ) : ?>
+					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">Mode Marketing — pembayaran diterima kasir</div>
+					<?php elseif ( (int) $shift['id'] === 0 ) : ?>
+					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">Kasir — langsung terima uang (tanpa shift)</div>
+					<?php else : ?>
 					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">
 						Shift #<?php echo esc_html( $shift['id'] ); ?> (Buka: <?php echo esc_html( date( 'H:i', strtotime( $shift['opened_at'] ) ) ); ?> | Kas Awal: Rp <?php echo number_format( (int) $shift['opening_cash'], 0, ',', '.' ); ?>)
 					</div>
 
 					<button onclick="openCloseShiftModal()" style="background:#dc2626;color:#fff;border:none;padding:8px 14px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">Tutup Shift</button>
+					<?php endif; ?>
 
 					<?php if ( current_user_can( 'manage_options' ) || current_user_can( 'sb_access_dashboard' ) ): ?>
 						<a href="<?php echo esc_url( admin_url( 'admin.php?page=sagara-baja' ) ); ?>" target="_blank" style="color:#94a3b8;font-size:12px;text-decoration:none;border:1px solid #334155;padding:7px 12px;border-radius:6px;">Dashboard Admin ↗</a>
@@ -551,7 +586,9 @@ class PosFrontend {
 							<button type="button" class="pos-method-btn" data-method="tunai" onclick="setPaymentMethod('tunai')" style="padding:14px 8px;background:#0b1120;border:2px solid #10b981;border-radius:10px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;">💵 Tunai</button>
 							<button type="button" class="pos-method-btn" data-method="transfer" onclick="setPaymentMethod('transfer')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">🏦 Transfer</button>
 							<button type="button" class="pos-method-btn" data-method="qris" onclick="setPaymentMethod('qris')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">📱 QRIS</button>
+							<?php if ( ! self::is_marketing_scope() || SettingsRepository::kasbonEnabled() ) : // 0.17.62: kasbon disembunyikan dari Marketing secara bawaan. ?>
 							<button type="button" class="pos-method-btn" data-method="kasbon" onclick="setPaymentMethod('kasbon')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">📝 Kasbon / Tempo</button>
+							<?php endif; ?>
 						</div>
 						<div id="payment-hint" style="font-size:13px;color:#94a3b8;margin-bottom:12px;">Terima uang tunai dari pelanggan, lalu ketik jumlahnya di bawah.</div>
 						<div style="margin-bottom:12px;">
@@ -660,6 +697,8 @@ class PosFrontend {
 		const cashierId = <?php echo (int) $user->ID; ?>;
 		const ajaxUrl = '<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>';
 		const checkoutNonce = '<?php echo esc_attr( $nonce_checkout ); ?>';
+		window.SB_MARKETING_MODE = <?php echo self::is_marketing_scope() ? 'true' : 'false'; ?>;
+		if (window.SB_MARKETING_MODE) { document.querySelectorAll('#quick-cash-row').forEach(function(el){el.style.display='none';}); var inp=document.getElementById('inp-cash-paid'); if(inp){inp.closest('div').style.display='none';} var bt=document.getElementById('btn-submit-text'); if(bt){bt.textContent='BUAT PENJUALAN — KIRIM KE KASIR';} var hint=document.getElementById('payment-hint'); if(hint){hint.textContent='Pilih cara bayar pelanggan. Uang diterima kasir dan harus lunas.';} }
 		const customerNonce = '<?php echo esc_attr( $nonce_customer ); ?>';
 		const canEditPrice = <?php echo $can_edit_price ? 'true' : 'false'; ?>;
 
@@ -1189,6 +1228,7 @@ class PosFrontend {
 
 			const method = document.getElementById('pos-payment-method').value;
 			let paid = parseRupiah(document.getElementById('inp-cash-paid').value) || 0;
+		if (window.SB_MARKETING_MODE) { proceedSale(disc, method, 0); return; }
 
 			// 0.17.41: transfer/QRIS selalu pas sebesar total (kotak
 			// nominal terkunci) — kasir tidak bisa salah ketik dan
@@ -1454,7 +1494,7 @@ class PosFrontend {
 	public static function ajaxCustomerQuick(): void {
 		check_ajax_referer( 'sb_pos_customer_nonce', '_nonce' );
 
-		if ( ! current_user_can( 'sb_access_pos' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( 'sb_access_pos' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( Capabilities::CREATE_SALES ) && ! current_user_can( 'manage_options' ) ) {
 			wp_send_json_error( [ 'message' => 'Akses ditolak.' ] );
 		}
 
@@ -1540,19 +1580,22 @@ class PosFrontend {
 				'invoice_type'    => $data['invoice_type'] ?? 'non_resmi',
 				'sale_date'       => date( 'Y-m-d' ),
 				'warehouse_id'    => (int) ( $data['warehouse_id'] ?? 1 ),
-				'shift_id'        => (int) ( $data['shift_id'] ?? 0 ),
+				'shift_id'        => (int) ( $data['shift_id'] ?? 0 ) > 0 ? (int) $data['shift_id'] : null,
 				'customer_id'     => ! empty( $data['customer_id'] ) ? (int) $data['customer_id'] : null,
 				'cashier_user_id' => $user_id,
+				'created_by'      => $user_id,
+				'marketing_checkout' => self::is_marketing_scope(),
 				'discount_amount' => MoneyFormat::parse_post_money( $data['discount_amount'] ?? 0 ),
-				'notes'           => 'Kasir POS Frontend',
+				'notes'           => self::is_marketing_scope() ? 'Penjualan Marketing — pembayaran di kasir' : 'Kasir POS Frontend',
 				'items'           => $data['items'] ?? [],
 				// K5 (0.17.15): token yang sama menjadi kunci
 				// idempotensi level checkout di dokumen penjualan —
 				// retry transaksi yang sama mengembalikan dokumen
 				// asal, bukan membuat penjualan kedua.
 				'checkout_idempotency_key' => sanitize_text_field( $data['idempotency_key'] ?? '' ),
-				// 0.17.11 (S2): gerbang shift server — hanya jalur POS.
-				'pos_checkout'    => true,
+				// Gerbang shift hanya bila shift memang dibuka;
+				// kasir tanpa shift langsung transaksi (0.17.62).
+				'pos_checkout'    => (int) ( $data['shift_id'] ?? 0 ) > 0,
 			];
 
 			// 0.17.11 (M2): draft → terbit → bayar dalam SATU transaksi
@@ -1642,7 +1685,7 @@ class PosFrontend {
 		$pdf       = new PdfInvoiceService();
 
 		$sale = $sales->find( $sale_id );
-		if ( ! $sale ) {
+		if ( ! $sale || ( self::is_marketing_scope() && (int) ( $sale['created_by'] ?? $sale['cashier_user_id'] ?? 0 ) !== get_current_user_id() ) ) {
 			wp_die( 'Transaksi tidak ditemukan.' );
 		}
 

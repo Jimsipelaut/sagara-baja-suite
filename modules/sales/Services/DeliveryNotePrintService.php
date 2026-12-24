@@ -152,7 +152,8 @@ class DeliveryNotePrintService {
 			$driver !== '' ? 'Driver: ' . $driver : '',
 		] ) ) );
 		if ( $vehicle_line === '' ) {
-			$vehicle_line = 'No. Kendaraan: — &nbsp;&nbsp; Driver: —';
+			// 0.17.61: supir ditulis tangan di kertas.
+			$vehicle_line = 'No. Kendaraan: ________________ &nbsp;&nbsp; Supir: ________________ (tulis tangan)';
 		}
 
 		// ── Baris Barang ───────────────────────────────────────────────────

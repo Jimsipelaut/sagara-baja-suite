@@ -1,0 +1,76 @@
+<?php
+/**
+ * Plugin Name:       Sagara Baja Karyawan
+ * Description:       Absensi, izin/sakit, lembur/kasbon, profil, dan tugas jabatan Driver/Kenek untuk Karyawan Sagara Baja.
+ * Version:           0.17.77
+ * Requires at least: 6.0
+ * Requires PHP:      8.1
+ * Requires Plugins:  sagara-baja-core
+ * Author:            Sagara Baja Team
+ * Text Domain:       sagara-baja-suite
+ * License:           Proprietary
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+$sagara_baja_karyawan_components = [
+        'dashboard_frontend',
+        'hr_frontend',
+        'scan_frontend',
+        'attendance_admin',
+];
+
+// Urutan file plugin aktif tidak dijamin WordPress. Plugin role ini
+// bisa dimuat sebelum Core, jadi keberadaan Core TIDAK boleh dinilai
+// saat file ini di-include. Hook aktivasi/deaktivasi dan listener
+// aktivasi Core didaftarkan sekarang; pemeriksaan Core dilakukan
+// saat hook itu benar-benar berjalan, sesudah semua plugin aktif
+// selesai dimuat.
+register_activation_hook( __FILE__, static function() use ( $sagara_baja_karyawan_components ): void {
+    if ( defined( 'SB_CORE_API_VERSION' ) && class_exists( '\SagaraBaja\Core\RolePlugin' ) ) {
+        \SagaraBaja\Core\RolePlugin::activate(
+            'sagara-baja-karyawan',
+            'Sagara Baja Karyawan',
+            $sagara_baja_karyawan_components,
+            __FILE__
+        );
+        return;
+    }
+    if ( function_exists( 'deactivate_plugins' ) && function_exists( 'plugin_basename' ) ) {
+        deactivate_plugins( plugin_basename( __FILE__ ) );
+    }
+    wp_die( esc_html__( 'Sagara Baja Karyawan membutuhkan Sagara Baja Core aktif terlebih dahulu.', 'sagara-baja-suite' ) );
+} );
+register_deactivation_hook( __FILE__, static function(): void {
+    if ( class_exists( '\SagaraBaja\Core\RolePlugin' ) ) {
+        \SagaraBaja\Core\RolePlugin::deactivate( 'sagara-baja-karyawan' );
+    } elseif ( function_exists( 'flush_rewrite_rules' ) ) {
+        flush_rewrite_rules();
+    }
+} );
+add_action( 'sb_core_activated', static function() use ( $sagara_baja_karyawan_components ): void {
+    if ( class_exists( '\SagaraBaja\Core\SurfaceCatalog' ) ) {
+        \SagaraBaja\Core\SurfaceCatalog::ensure_pages( $sagara_baja_karyawan_components );
+    }
+} );
+
+// Boot ditunda sampai plugins_loaded: pada titik ini Core yang aktif
+// pasti sudah ter-include, apa pun urutan load file pluginnya.
+add_action( 'plugins_loaded', static function() use ( $sagara_baja_karyawan_components ): void {
+    if ( defined( 'SB_CORE_API_VERSION' ) && class_exists( '\SagaraBaja\Core\RolePlugin' ) ) {
+        \SagaraBaja\Core\RolePlugin::boot(
+            'sagara-baja-karyawan',
+            'Sagara Baja Karyawan',
+            $sagara_baja_karyawan_components,
+            __FILE__
+        );
+        return;
+    }
+    add_action( 'admin_notices', static function(): void {
+        echo '<div class="notice notice-error"><p>'
+            . esc_html__( 'Sagara Baja Karyawan membutuhkan Sagara Baja Core aktif terlebih dahulu.', 'sagara-baja-suite' )
+            . '</p></div>';
+    } );
+}, 5 );

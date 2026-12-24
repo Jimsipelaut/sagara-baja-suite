@@ -15,7 +15,8 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *
  *   1. Slug halaman termasuk slug halaman front-end plugin
  *      (pos, dashboard, penjualan, stok, pembelian, laporan,
- *      karyawan, penggajian, scan-absensi), ATAU
+ *      karyawan, penggajian, scan-absensi, pengaturan,
+ *      uji-otomatis, peta-alur), ATAU
  *   2. Isi konten halaman memuat salah satu shortcode plugin, ATAU
  *   3. Data Elementor halaman (`_elementor_data`) memuat shortcode
  *      plugin — widget Shortcode Elementor menyimpan teksnya di meta
@@ -28,6 +29,10 @@ class FrontendAssets {
 
 	public const STYLE_HANDLE = 'sb-frontend';
 	public const STYLE_PATH   = 'assets/css/sb-frontend.css';
+	public const JSQR_HANDLE  = 'sb-jsqr';
+	public const JSQR_PATH    = 'assets/js/vendor/jsQR.js';
+	public const QRCODE_HANDLE = 'sb-qrcodejs';
+	public const QRCODE_PATH   = 'assets/js/vendor/qrcode.min.js';
 
 	/** Shortcode front-end plugin yang memicu pemuatan stylesheet. */
 	public static function shortcodes(): array {
@@ -42,6 +47,8 @@ class FrontendAssets {
 			'sb_payroll',
 			'sb_scan_attendance',
 			'sb_settings',
+			'sb_self_test',
+			'sb_flow_map',
 		];
 	}
 
@@ -58,6 +65,8 @@ class FrontendAssets {
 			'penggajian',
 			'scan-absensi',
 			'pengaturan',
+			'uji-otomatis',
+			'peta-alur',
 		];
 	}
 
@@ -67,6 +76,14 @@ class FrontendAssets {
 
 	public static function style_url(): string {
 		return ( defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL : '' ) . self::STYLE_PATH;
+	}
+
+	public static function jsqr_url(): string {
+		return ( defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL : '' ) . self::JSQR_PATH;
+	}
+
+	public static function qrcode_url(): string {
+		return ( defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL : '' ) . self::QRCODE_PATH;
 	}
 
 	public static function enqueue(): void {
@@ -81,6 +98,42 @@ class FrontendAssets {
 				defined( 'SB_VERSION' ) ? SB_VERSION : null
 			);
 		}
+		// Library QR lokal (bukan CDN): dimuat di head khusus halaman
+		// scan/karyawan agar inline scanner/kartu QR sesudahnya siap.
+		if ( self::current_page_needs_qr_scripts() && function_exists( 'wp_enqueue_script' ) ) {
+			wp_enqueue_script( self::JSQR_HANDLE, self::jsqr_url(), [], defined( 'SB_VERSION' ) ? SB_VERSION : null, false );
+			wp_enqueue_script( self::QRCODE_HANDLE, self::qrcode_url(), [], defined( 'SB_VERSION' ) ? SB_VERSION : null, false );
+		}
+	}
+
+	public static function current_page_needs_qr_scripts(): bool {
+		if ( function_exists( 'is_admin' ) && is_admin() ) {
+			return false;
+		}
+		global $post;
+		if ( ! is_object( $post ) ) {
+			return false;
+		}
+		$elementor = '';
+		if ( function_exists( 'get_post_meta' ) && isset( $post->ID ) ) {
+			$meta = get_post_meta( (int) $post->ID, '_elementor_data', true );
+			$elementor = is_string( $meta ) ? $meta : '';
+		}
+		return self::post_needs_qr_scripts( $post, $elementor );
+	}
+
+	public static function post_needs_qr_scripts( object $post, string $elementor_data = '' ): bool {
+		$slug = isset( $post->post_name ) ? (string) $post->post_name : '';
+		if ( in_array( $slug, [ 'scan-absensi', 'karyawan' ], true ) ) {
+			return true;
+		}
+		$content = isset( $post->post_content ) ? (string) $post->post_content : '';
+		foreach ( [ 'sb_scan_attendance', 'sb_hr' ] as $tag ) {
+			if ( str_contains( $content, '[' . $tag ) || str_contains( $elementor_data, '[' . $tag ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

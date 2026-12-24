@@ -183,7 +183,7 @@ class Fase32CanvasTest {
 		echo "  [PASS] test_admin_bar_hidden_only_on_app_pages\n";
 	}
 
-	private function test_front_page_points_to_dashboard(): void {
+	private function test_front_page_points_to_dashboard(): void { // 0.17.73: nama lama, perilaku baru Beranda tidak diubah.
 		$this->resetState();
 		// Keadaan situs user saat ini: beranda menunjuk ke halaman POS.
 		$GLOBALS['_mock_posts'][601] = [
@@ -199,12 +199,12 @@ class Fase32CanvasTest {
 
 		$dashboard_id = DashboardFrontend::ensure_page();
 		assert( $dashboard_id > 0, 'ensure_page dashboard harus menghasilkan id.' );
-		assert( (int) $GLOBALS['_mock_options']['page_on_front'] === $dashboard_id, 'page_on_front harus berpindah ke halaman Dashboard.' );
+		assert( (int) $GLOBALS['_mock_options']['page_on_front'] === 601, 'page_on_front/Beranda publik tidak boleh diubah plugin.' );
 		assert( $GLOBALS['_mock_options']['show_on_front'] === 'page', 'show_on_front harus tetap page.' );
 
 		$updates_before = $GLOBALS['_mock_options'];
 		DashboardFrontend::ensure_page();
 		assert( $GLOBALS['_mock_options'] === $updates_before, 'ensure kedua tidak mengubah apa pun (idempoten).' );
-		echo "  [PASS] test_front_page_points_to_dashboard\n";
+		echo "  [PASS] test_front_page_points_to_dashboard\n"; // Beranda tetap.
 	}
 }

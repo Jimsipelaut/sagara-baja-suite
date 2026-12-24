@@ -49,7 +49,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   tercatat check-in; sebaliknya check-in ditolak bila tanggal
  *   itu sudah ada cuti yang disetujui, supaya satu hari tidak
  *   terhitung hadir dan izin/cuti sekaligus.
- * - Validasi alur scan (GPS, barcode, jarak, jam buka, device)
+ * - Validasi alur scan (barcode/QR, jam buka, device)
  *   HANYA berlaku di ScanService — checkIn di sini tetap seperti
  *   semula (karyawan aktif, tidak ganda, tidak bentrok cuti) supaya
  *   admin boleh mencatat susulan di luar jam mesin.
@@ -585,6 +585,72 @@ class AttendanceService {
 			$this->wpdb->prepare( "SELECT * FROM {$this->attendances} WHERE work_date = %s ORDER BY employee_id ASC", $date ),
 			ARRAY_A
 		);
+	}
+
+	/**
+	 * Ringkasan absensi satu tanggal (B4 UAT 24 Des 2026).
+	 *
+	 * Basisnya karyawan AKTIF yang sama dengan daftar Absensi
+	 * Harian (EmployeeRepository::list) — bukan hanya karyawan
+	 * yang sudah punya baris absensi. Dulu ringkasan yang dibaca
+	 * dari baris absensi saja menampilkan Hadir 1, Belum Absen 0,
+	 * Total 1 padahal karyawan aktif 10.
+	 *
+	 * - hadir: check-in tercatat (present + late; terlambat adalah
+	 *   subset hadir, bukan tambahan).
+	 * - izin_cuti_sakit: tanpa check-in, status excused/sick/
+	 *   pending_excused/pending_sick.
+	 * - belum_absen: total - hadir - izin_cuti_sakit, tidak negatif.
+	 * Baris karyawan nonaktif/tidak dikenal dan baris ganda satu
+	 * karyawan tidak ikut dihitung (hadir menang atas status lain).
+	 *
+	 * @return array{date:string,total:int,hadir:int,terlambat:int,izin_cuti_sakit:int,belum_absen:int}
+	 */
+	public function dailySummary( string $date ): array {
+		$date      = $this->normalizeDate( $date );
+		$employees = ( new EmployeeRepository( $this->wpdb ) )->list( '', 1000, 0 );
+		$active    = [];
+		foreach ( $employees as $emp ) {
+			$active[ (int) $emp['id'] ] = true;
+		}
+
+		$classified = [];
+		foreach ( $this->listDay( $date ) as $row ) {
+			$eid = (int) ( $row['employee_id'] ?? 0 );
+			if ( ! isset( $active[ $eid ] ) ) {
+				continue;
+			}
+			if ( ! empty( $row['check_in'] ) ) {
+				$classified[ $eid ] = (string) ( $row['status'] ?? '' ) === 'late' ? 'terlambat' : 'hadir';
+			} elseif ( ! isset( $classified[ $eid ] )
+				&& in_array( (string) ( $row['status'] ?? '' ), [ 'excused', 'sick', 'pending_excused', 'pending_sick' ], true ) ) {
+				$classified[ $eid ] = 'izin_cuti_sakit';
+			}
+		}
+
+		$hadir     = 0;
+		$terlambat = 0;
+		$izin      = 0;
+		foreach ( $classified as $kind ) {
+			if ( $kind === 'hadir' ) {
+				$hadir++;
+			} elseif ( $kind === 'terlambat' ) {
+				$hadir++;
+				$terlambat++;
+			} else {
+				$izin++;
+			}
+		}
+
+		$total = count( $employees );
+		return [
+			'date'            => $date,
+			'total'           => $total,
+			'hadir'           => $hadir,
+			'terlambat'       => $terlambat,
+			'izin_cuti_sakit' => $izin,
+			'belum_absen'     => max( 0, $total - $hadir - $izin ),
+		];
 	}
 
 	/**

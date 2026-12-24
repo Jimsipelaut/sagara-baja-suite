@@ -150,7 +150,9 @@ class AuditSedangTema6Test {
 		assert( ! str_contains( $detail, '500.000' ), 'Total PO tidak boleh bocor ke Gudang di detail.' );
 		assert( ! str_contains( $detail, 'Cetak PO' ), 'Tautan cetak PO tidak tampil untuk Gudang.' );
 
-		// Marketing (pembuat PO) tetap melihat harga.
+		// Marketing (pembuat PO) tetap melihat harga PO-nya sendiri.
+		global $wpdb;
+		$wpdb->update( $wpdb->prefix . 'sb_purchase_orders', [ 'created_by' => 1 ], [ 'id' => $po_id ] );
 		$this->loginWithCaps( [ Capabilities::VIEW_PURCHASING, Capabilities::MANAGE_PURCHASING, Capabilities::VIEW_PURCHASE_PRICE ] );
 		$detail = PurchasingFrontend::render_fragment( [ 'view' => '', 'po_id' => $po_id, 'status' => '', 'supplier_edit' => 0 ] );
 		assert( str_contains( $detail, '50.000' ), 'Marketing tetap melihat harga satuan PO.' );

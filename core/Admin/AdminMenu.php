@@ -4,6 +4,9 @@ namespace SagaraBaja\Core\Admin;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\RoleExperience;
+use SagaraBaja\Core\Helpers\SbTime;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
     exit;
@@ -14,12 +17,43 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  */
 class AdminMenu {
     public static function register(): void {
-        add_action( 'admin_menu', [ self::class, 'add_menus' ] );
+        self::register_parent();
+        self::register_dashboard();
+        self::register_settings();
+        self::register_audit();
+    }
+
+    /** Menu induk Core agar submenu plugin role selalu punya parent. */
+    public static function register_parent(): void {
+        add_action( 'admin_menu', [ self::class, 'add_parent_menu' ], 9 );
+        // Menu disederhanakan per role sesudah semua submenu
+        // terdaftar. Ini hanya menyembunyikan menu, bukan menghapus
+        // halaman atau capability.
+        add_action( 'admin_menu', [ RoleExperience::class, 'prune_admin_menus' ], 999 );
+    }
+
+    public static function register_dashboard(): void {
+        add_action( 'admin_menu', [ self::class, 'add_dashboard_menu' ] );
+        add_action( 'admin_menu', [ self::class, 'add_shortcut_menus' ], 30 );
+    }
+
+    public static function register_settings(): void {
+        add_action( 'admin_menu', [ self::class, 'add_settings_menu' ] );
         add_action( 'admin_post_sb_save_settings', [ self::class, 'handle_save_settings' ] );
     }
 
+    public static function register_audit(): void {
+        add_action( 'admin_menu', [ self::class, 'add_audit_menu' ] );
+    }
+
     public static function add_menus(): void {
-        // Menu Utama
+        self::add_parent_menu();
+        self::add_dashboard_menu();
+        self::add_settings_menu();
+        self::add_audit_menu();
+    }
+
+    public static function add_parent_menu(): void {
         add_menu_page(
             __( 'Sagara Baja Suite', 'sagara-baja-suite' ),
             __( 'Sagara Baja', 'sagara-baja-suite' ),
@@ -29,8 +63,9 @@ class AdminMenu {
             'dashicons-store',
             25
         );
+    }
 
-        // Submenu: Dashboard
+    public static function add_dashboard_menu(): void {
         add_submenu_page(
             'sagara-baja',
             __( 'Dashboard Sagara Baja', 'sagara-baja-suite' ),
@@ -39,8 +74,43 @@ class AdminMenu {
             'sagara-baja',
             [ self::class, 'render_dashboard' ]
         );
+    }
 
-        // Submenu: Pengaturan
+    /**
+     * Jalan pintas wp-admin ke permukaan frontend yang sudah ada.
+     * Capability sama dengan gerbang halamannya; target tetap hanya
+     * Owner (sb_manage_sales_target), peta alur Owner/Admin.
+     */
+    public static function add_shortcut_menus(): void {
+        add_submenu_page(
+            'sagara-baja',
+            __( 'Target Marketing', 'sagara-baja-suite' ),
+            __( 'Target Marketing', 'sagara-baja-suite' ),
+            Capabilities::MANAGE_SALES_TARGET,
+            'sb-sales-targets',
+            [ self::class, 'render_sales_targets_redirect' ]
+        );
+        add_submenu_page(
+            'sagara-baja',
+            __( 'Peta Alur', 'sagara-baja-suite' ),
+            __( 'Peta Alur', 'sagara-baja-suite' ),
+            Capabilities::VIEW_FLOW_MAP,
+            'sb-flow-map',
+            [ self::class, 'render_flow_map_redirect' ]
+        );
+    }
+
+    public static function render_sales_targets_redirect(): void {
+        wp_safe_redirect( PageManager::page_url( 'sb_dashboard_page_id', 'dashboard' ) . '#target-marketing' );
+        exit;
+    }
+
+    public static function render_flow_map_redirect(): void {
+        wp_safe_redirect( PageManager::page_url( 'sb_flow_map_page_id', 'peta-alur' ) );
+        exit;
+    }
+
+    public static function add_settings_menu(): void {
         add_submenu_page(
             'sagara-baja',
             __( 'Pengaturan Toko', 'sagara-baja-suite' ),
@@ -49,8 +119,9 @@ class AdminMenu {
             'sb-settings',
             [ self::class, 'render_settings' ]
         );
+    }
 
-        // Submenu: Audit Log
+    public static function add_audit_menu(): void {
         add_submenu_page(
             'sagara-baja',
             __( 'Jejak Audit Sistem', 'sagara-baja-suite' ),
@@ -69,29 +140,33 @@ class AdminMenu {
             wp_die( esc_html__( 'Anda tidak memiliki hak akses ke halaman ini.', 'sagara-baja-suite' ) );
         }
 
-        $settings = SettingsRepository::get_all();
+        $settings   = SettingsRepository::get_all();
+        $experience = RoleExperience::current_experience();
         ?>
         <div class="wrap">
             <?php if ( ! empty( $settings['store_logo'] ) ) : ?>
                 <p style="margin:10px 0 0;"><img src="<?php echo esc_url( $settings['store_logo'] ); ?>" alt="Logo toko" style="max-height:64px;max-width:220px;object-fit:contain;"></p>
             <?php endif; ?>
-            <h1><?php echo esc_html( $settings['store_name'] ); ?> — Suite Panel</h1>
-            <p class="description"><?php echo esc_html( $settings['store_tagline'] ); ?></p>
+            <h1><?php echo esc_html( $experience['title'] ); ?></h1>
+            <p class="description">
+                <?php echo esc_html( $settings['store_name'] ); ?> — <?php echo esc_html( implode( ' + ', $experience['role_labels'] ) ); ?>.
+                <?php echo esc_html( $experience['subtitle'] ); ?>
+            </p>
             <hr class="wp-header-end">
 
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-top: 20px;">
-                <div class="postbox" style="padding: 16px; border-left: 4px solid #2563EB;">
-                    <h2 style="margin-top: 0;">Status Sistem</h2>
-                    <p><strong>Versi:</strong> <?php echo esc_html( SB_VERSION ); ?></p>
-                    <p><strong>Zona Waktu:</strong> <?php echo esc_html( $settings['timezone'] ); ?></p>
-                    <p><strong>Mata Uang:</strong> <?php echo esc_html( $settings['currency'] . ' (' . $settings['currency_symbol'] . ')' ); ?></p>
-                </div>
-
-                <div class="postbox" style="padding: 16px; border-left: 4px solid #10B981;">
-                    <h2 style="margin-top: 0;">Sprint 0 — Core Ready</h2>
-                    <p>Database migration system, role & capabilities, audit logger append-only, dan transactional document numbering telah aktif.</p>
-                </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:20px;max-width:1100px;">
+                <?php foreach ( $experience['tiles'] as $tile ) : ?>
+                    <a href="<?php echo esc_url( $tile['url'] ); ?>" style="display:block;background:#fff;border:1px solid #dcdcde;border-left:5px solid <?php echo esc_attr( $experience['accent'] ); ?>;border-radius:8px;padding:18px;text-decoration:none;color:#1d2327;">
+                        <strong style="display:block;font-size:16px;margin-bottom:6px;"><?php echo esc_html( $tile['icon'] . ' ' . $tile['label'] ); ?></strong>
+                        <span style="color:#646970;"><?php echo esc_html( $tile['desc'] ); ?></span>
+                    </a>
+                <?php endforeach; ?>
             </div>
+
+            <p style="margin-top:22px;color:#646970;">
+                Versi <?php echo esc_html( SB_VERSION ); ?> · Zona waktu <?php echo esc_html( $settings['timezone'] ); ?> ·
+                Mata uang <?php echo esc_html( $settings['currency'] . ' (' . $settings['currency_symbol'] . ')' ); ?>
+            </p>
         </div>
         <?php
     }
@@ -271,7 +346,7 @@ class AdminMenu {
                         <?php foreach ( $logs as $log ) : ?>
                             <tr>
                                 <td>#<?php echo esc_html( $log['id'] ); ?></td>
-                                <td><?php echo esc_html( $log['created_at'] ); ?></td>
+                                <td><?php echo esc_html( SbTime::fromUtc( (string) $log['created_at'] ) ); ?></td>
                                 <td><?php echo esc_html( $log['user_name'] ?: 'Sistem' ); ?></td>
                                 <td><code><?php echo esc_html( $log['action'] ); ?></code></td>
                                 <td><?php echo esc_html( $log['object_type'] ); ?></td>

@@ -13,6 +13,22 @@ final class Capabilities {
     public const ACCESS_DASHBOARD     = 'sb_access_dashboard';
     public const MANAGE_SETTINGS       = 'sb_manage_settings';
     public const VIEW_AUDIT_LOGS      = 'sb_view_audit_logs';
+    // 0.17.63: tombol Uji Otomatis (alur nyata data uji berlabel,
+    // dibersihkan otomatis) hanya Owner/Admin. Perlu nonaktifkan-
+    // aktifkan sekali sesudah update agar peran tersimpan menerima
+    // cap ini.
+    public const RUN_SELF_TEST        = 'sb_run_self_test';
+    // 0.17.64: halaman Peta Alur gaya n8n (diagram node + pipa
+    // aliran data antar peran) hanya Owner/Admin.
+    public const VIEW_FLOW_MAP        = 'sb_view_flow_map';
+    // 0.17.69: tombol Kosongkan Data Uji khusus staging (hapus
+    // seluruh data operasional sampai 0 seperti live) hanya
+    // Owner/Admin. Capability saja tidak cukup: server juga
+    // menolak bila situs bukan staging (judul mengandung STAGING
+    // atau domain staging.*) dan kata konfirmasi tidak persis
+    // KOSONGKAN. Perlu nonaktifkan-aktifkan sekali sesudah update
+    // agar peran tersimpan menerima cap ini.
+    public const WIPE_TEST_DATA       = 'sb_wipe_test_data';
 
     // Inventory & Gudang
     public const VIEW_INVENTORY       = 'sb_view_inventory';
@@ -52,6 +68,24 @@ final class Capabilities {
     // terpisah dari sb_process_sale agar kasir tidak bisa menjadikan
     // pelanggan Mitra diskon 100% sendiri.
     public const MANAGE_SPECIAL_CUSTOMERS = 'sb_manage_special_customers';
+    // 0.17.61 (keputusan user 22 Des 2026): laba kotor/bersih hanya
+    // Kasir + Owner. Marketing membuat penjualan tetapi TIDAK
+    // melihat laba; cap ini membuka kartu laba dashboard + laporan
+    // Laba Rugi saja (bukan neraca/jurnal).
+    public const VIEW_PROFIT          = 'sb_view_profit';
+    // 0.17.61: kasbon/tempo dari Marketing menunggu approve Ramdan
+    // (Owner) sebelum penjualan terbit / uang diterima kasir.
+    public const APPROVE_KASBON       = 'sb_approve_kasbon';
+    // 0.17.61: retur dicatat Marketing, tukar barang saja (uang
+    // tidak kembali). Kasir tidak mencatat retur.
+    public const CREATE_SALE_RETURN   = 'sb_create_sale_return';
+    // 0.17.61: harga modal/HPP master barang hanya Ramdan (Owner)
+    // yang isi/ubah — Admin pun tidak. Tanpa bypass manage_options.
+    public const MANAGE_COST_PRICE    = 'sb_manage_cost_price';
+    // 0.17.62 (keputusan user 22 Des 2026): target penjualan +
+    // bonus Marketing hanya Ramdan (Owner) yang atur. Marketing
+    // hanya melihat progres target punya sendiri di dashboard.
+    public const MANAGE_SALES_TARGET  = 'sb_manage_sales_target';
 
     // Pembelian & Supplier
     // 0.17.17 (T11 audit 8 Des 2026): segregasi tugas PO → GR → bayar.
@@ -70,6 +104,11 @@ final class Capabilities {
     public const MANAGE_PURCHASING    = 'sb_manage_purchasing';
     public const RECEIVE_GOODS        = 'sb_receive_goods';
     public const PAY_SUPPLIER         = 'sb_pay_supplier';
+    // 0.17.61: PO dibuat Marketing, di-approve Ramdan (Owner) saja.
+    // Cap tersendiri agar pemegang MANAGE_PURCHASING (Marketing)
+    // tidak bisa approve PO siapa pun; segregasi pembuat/pengedit
+    // terakhir tetap ditegakkan PurchaseOrderService.
+    public const APPROVE_PO           = 'sb_approve_po';
 
     // Akuntansi & Keuangan
     public const VIEW_ACCOUNTING      = 'sb_view_accounting';
@@ -81,15 +120,17 @@ final class Capabilities {
     public const VIEW_EMPLOYEES       = 'sb_view_employees';
     public const MANAGE_EMPLOYEES     = 'sb_manage_employees';
     public const RECORD_ATTENDANCE    = 'sb_record_attendance';
+    // 0.17.62: scan QR absensi karyawan dilakukan KASIR (Ramdan/
+    // Owner tetap bisa; pemegang MANAGE_EMPLOYEES lama tetap bisa).
+    public const SCAN_EMPLOYEE_QR     = 'sb_scan_employee_qr';
     public const APPROVE_LEAVE        = 'sb_approve_leave';
     public const APPROVE_OVERTIME     = 'sb_approve_overtime';
     public const VIEW_PAYROLL         = 'sb_view_payroll';
     public const PROCESS_PAYROLL      = 'sb_process_payroll';
     public const LOCK_PAYROLL         = 'sb_lock_payroll';
-    // DICADANGKAN (0.17.6, temuan audit F7): belum diwujudkan di
-    // handler mana pun dan JANGAN dipakai sebagai filter absensi
+    // 0.17.73: dipakai resolver tampilan untuk tile Profil Saya
+    // Karyawan saja. JANGAN dipakai sebagai filter absensi
     // (temuan F4 dibatalkan user 2026-12-07 — rekap/daftar izin
-    // sengaja terlihat semua peran). Cadangan untuk layanan mandiri
-    // pegawai di masa depan (mis. melihat slip gaji sendiri).
+    // sengaja terlihat semua peran).
     public const VIEW_OWN_DATA        = 'sb_view_own_data';
 }

@@ -143,10 +143,10 @@ class RolesTest {
             Capabilities::EDIT_POS_PRICE,
             Capabilities::ACCESS_POS,
             Capabilities::PROCESS_SALE,
-            Capabilities::CREATE_SALES,
-            Capabilities::CREATE_INVOICE_RESMI,
-            Capabilities::CREATE_NOTA_NONRESMI,
             Capabilities::VOID_TRANSACTION,
+            Capabilities::VIEW_PROFIT,
+            Capabilities::APPROVE_PO,
+            Capabilities::APPROVE_KASBON,
             Capabilities::MANAGE_INVENTORY,
             Capabilities::MANAGE_PRODUCTS,
             Capabilities::VIEW_ACCOUNTING,
@@ -264,7 +264,7 @@ class RolesTest {
      * bayar supplier bisa ditempelkan ke akun yang ada.
      */
     private function test_assignable_role_keys(): void {
-        assert( Roles::assignable_role_keys() === [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_MARKETING, Roles::ROLE_WAREHOUSE, Roles::ROLE_FINANCE, Roles::ROLE_DRIVER, Roles::ROLE_KENEK ], 'Gagal: assignable_role_keys() wajib mengembalikan tepat 8 slug peran yang bisa diberikan, urut Owner, Admin, Kasir, Marketing, Gudang, Keuangan, Driver, Kenek.' );
+        assert( Roles::assignable_role_keys() === [ Roles::ROLE_OWNER, Roles::ROLE_ADMIN, Roles::ROLE_CASHIER, Roles::ROLE_MARKETING, Roles::ROLE_EMPLOYEE ], 'Gagal: assignable_role_keys() wajib mengembalikan Owner, Admin, Kasir, Marketing, Karyawan; role legacy disembunyikan.' );
         echo "  [PASS] test_assignable_role_keys\n";
     }
 }

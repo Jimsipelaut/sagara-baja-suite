@@ -54,6 +54,10 @@ class AuditLogger {
 
         $ip_address = $this->get_client_ip();
         $user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? substr( sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ), 0, 255 ) : null;
+        // created_at disimpan UTC (kanonis, urutan per id tidak
+        // berubah). Tampilan WAJIB mengonversi ke zona toko via
+        // SbTime::fromUtc() — jangan tampilkan mentah berlabel WIB
+        // (B3 UAT 24 Des 2026).
         $created_at = function_exists( 'current_time' ) ? current_time( 'mysql', true ) : gmdate( 'Y-m-d H:i:s' );
 
         $data = [

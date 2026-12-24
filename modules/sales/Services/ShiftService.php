@@ -320,6 +320,22 @@ class ShiftService {
 	}
 
 	/**
+	 * Shift terbuka milik satu user di gudang mana pun (gerbang POS).
+	 * Shift user lain tidak ikut terbaca; beberapa shift sendiri
+	 * (gudang berbeda) dipilih yang paling baru dibuka.
+	 */
+	public function getOpenShiftForUser( int $cashier_user_id ): ?array {
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare(
+				"SELECT s.*, w.name AS warehouse_name FROM {$this->table} s LEFT JOIN {$this->wpdb->prefix}sb_warehouses w ON w.id = s.warehouse_id WHERE s.cashier_user_id = %d AND s.status = 'open' ORDER BY s.opened_at DESC, s.id DESC LIMIT 1",
+				$cashier_user_id
+			),
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
+	/**
 	 * Kunci baris shift terbuka milik kasir+gudang (FOR UPDATE) dan
 	 * kembalikan barisnya; null bila tidak ada shift terbuka.
 	 *

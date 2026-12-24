@@ -19,6 +19,7 @@ class UiUxTest {
         $this->test_logout_button_is_solid();
         $this->test_po_quantities_use_qty();
         $this->test_pos_no_native_alert();
+        $this->test_ux_pass_01758_plain_language();
     }
 
     private function test_appbar_text_is_white_on_blue(): void {
@@ -90,5 +91,23 @@ class UiUxTest {
             return '';
         }
         return substr( $css, $open, $close - $open );
+    }
+
+    private function test_ux_pass_01758_plain_language(): void {
+        // 0.17.58 UX: penjelasan halaman, istilah awam, empty state
+        // berlangkah berikut, tanpa confirm() native, target sentuh 44px.
+        $shell = (string) file_get_contents( SB_PLUGIN_DIR . 'core/Frontend/AppShell.php' );
+        assert( str_contains( $shell, 'MODULE_INTRO' ) && str_contains( $shell, 'sb-pageintro' ), 'Kepala halaman harus memuat penjelasan satu kalimat per modul.' );
+        assert( str_contains( $shell, '>Beranda</a>' ), 'Breadcrumb memakai kata Beranda.' );
+        $dash = (string) file_get_contents( SB_PLUGIN_DIR . 'core/Frontend/RoleExperience.php' );
+        assert( str_contains( $dash, 'Hitung Stok (Opname)' ) && str_contains( $dash, 'Kasir (POS)' ), 'Tile dashboard memakai label awam.' );
+        $scan = (string) file_get_contents( SB_PLUGIN_DIR . 'modules/attendance/Frontend/ScanFrontend.php' );
+        assert( ! str_contains( $scan, 'return confirm(' ), 'ScanFrontend tidak boleh memakai confirm() native.' );
+        assert( str_contains( $scan, 'data-sb-twostep' ), 'Buat ulang QR memakai konfirmasi dua langkah.' );
+        $stock = (string) file_get_contents( SB_PLUGIN_DIR . 'modules/inventory/Frontend/StockFrontend.php' );
+        assert( str_contains( $stock, 'Belum pernah hitung stok. Mulai dari formulir di atas' ), 'Empty state opname memberi langkah berikutnya.' );
+        $css = $this->frontend_css();
+        assert( str_contains( $css, '.sb-pageintro' ) && str_contains( $css, 'min-height: 44px' ), 'CSS: intro halaman + target sentuh 44px.' );
+        echo "  [PASS] test_ux_pass_01758_plain_language\n";
     }
 }

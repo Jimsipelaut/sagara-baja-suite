@@ -145,7 +145,7 @@ class Fase31ShellTest {
 		// Kasir: POS + Penjualan saja (plus Dashboard).
 		$this->loginWithCaps( [ 'sb_access_pos', 'sb_process_sale', 'sb_view_sales' ] );
 		$bar = AppShell::bar( 'penjualan' );
-		assert( str_contains( $bar, 'POS Kasir' ), 'Kasir harus melihat nav POS.' );
+		assert( str_contains( $bar, 'Kasir (POS)' ), 'Kasir harus melihat nav POS.' );
 		assert( str_contains( $bar, 'Penjualan' ), 'Kasir harus melihat nav Penjualan.' );
 		assert( ! str_contains( $bar, 'Pembelian' ), 'Kasir TIDAK boleh melihat nav Pembelian.' );
 		assert( ! str_contains( $bar, 'Pengaturan' ), 'Kasir TIDAK boleh melihat nav Pengaturan.' );
@@ -176,7 +176,7 @@ class Fase31ShellTest {
 
 	private function test_po_detail_stepper_draft_then_approved(): void {
 		// T11 (0.17.17): dilihat pemegang semua cap pembelian (Admin).
-		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_manage_purchasing', 'sb_receive_goods', 'sb_pay_supplier' ] );
+		$this->loginWithCaps( [ 'sb_view_purchasing', 'sb_manage_purchasing', 'sb_receive_goods', 'sb_pay_supplier', 'sb_approve_po' ] );
 
 		$draft = PurchasingFrontend::render_fragment( [ 'view' => '', 'po_id' => $this->po_id, 'status' => '', 'supplier_edit' => 0 ] );
 		assert( str_contains( $draft, 'sb-stepper' ), 'Detail PO harus memuat stepper tahapan.' );
@@ -251,7 +251,7 @@ class Fase31ShellTest {
 		$this->loginWithCaps( [ 'sb_view_sales' ] );
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'sb-appbar' ), 'Dashboard harus dibungkus bar kerangka aplikasi.' );
-		assert( preg_match( '/class="is-active"[^>]*>Dashboard/', $html ) === 1, 'Nav Dashboard harus aktif di halaman Dashboard.' );
+		assert( preg_match( '/class="is-active"[^>]*>Beranda/', $html ) === 1, 'Nav Beranda role harus aktif di halaman Dashboard.' );
 		echo "  [PASS] test_dashboard_shortcode_has_shell_bar\n";
 	}
 

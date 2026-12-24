@@ -47,7 +47,7 @@ class DashboardFrontendTest {
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'Masuk (Login)' ), 'Tamu harus melihat ajakan login.' );
 		assert( str_contains( $html, 'wp-login.php' ), 'Ajakan login harus menaut ke wp-login.php.' );
-		assert( ! str_contains( $html, 'POS Kasir' ), 'Tamu tidak boleh melihat tile modul.' );
+		assert( ! str_contains( $html, 'Kasir (POS)' ), 'Tamu tidak boleh melihat tile modul.' );
 		echo "  [PASS] test_guest_sees_login_invitation\n";
 	}
 
@@ -68,7 +68,7 @@ class DashboardFrontendTest {
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'Halo, Owner Sagara' ), 'Sapaan harus memuat nama user.' );
 		assert( str_contains( $html, 'Sagara Baja' ), 'Sapaan harus memuat nama toko.' );
-		assert( str_contains( $html, 'POS Kasir' ) && str_contains( $html, 'Penjualan' ), 'Tile kasir harus tampil.' );
+		assert( str_contains( $html, 'Kasir (POS)' ) && str_contains( $html, 'Penjualan' ), 'Tile kasir harus tampil.' );
 		assert( str_contains( $html, 'Terbuka' ) && str_contains( $html, 'Gudang Utama Setu' ), 'Ringkasan shift aktif harus tampil dengan nama gudang.' );
 		assert( str_contains( $html, 'Penjualan Hari Ini' ), 'Ringkasan penjualan hari ini harus tampil untuk sb_view_sales.' );
 		echo "  [PASS] test_cashier_tiles_and_shift_summary\n";
@@ -92,9 +92,9 @@ class DashboardFrontendTest {
 	}
 
 	private function test_owner_sees_settings_tile(): void {
-		$this->loginWithCaps( [ 'sb_access_pos', 'sb_view_sales', 'sb_view_inventory', 'sb_view_purchasing', 'sb_view_accounting', 'sb_view_employees', 'sb_record_attendance', 'sb_view_payroll', 'sb_manage_settings', 'sb_manage_shifts' ] );
+		$this->loginWithCaps( [ 'sb_approve_po', 'sb_approve_kasbon', 'sb_view_financial_reports', 'sb_manage_sales_target', 'sb_view_payroll', 'sb_manage_settings', 'sb_view_audit_logs' ] );
 		$keys = array_column( DashboardFrontend::tiles_for_current_user(), 'key' );
-		assert( $keys === [ 'pos', 'penjualan', 'stok', 'katalog', 'pembelian', 'pembukuan', 'karyawan', 'scan', 'penggajian', 'pengaturan' ], 'Owner (cap set ini tanpa kelola/persetujuan stok) harus melihat 10 tile berurutan termasuk Katalog Produk (0.17.52). Dapat: ' . implode( ',', $keys ) );
+		assert( $keys === [ 'persetujuan-po', 'persetujuan-kasbon', 'laporan', 'target-marketing', 'penggajian', 'pengaturan', 'audit-log' ], 'Dashboard Owner sederhana: persetujuan, laporan, target, penggajian, pengaturan, audit. Dapat: ' . implode( ',', $keys ) );
 		echo "  [PASS] test_owner_sees_settings_tile\n";
 	}
 
