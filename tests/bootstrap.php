@@ -3,8 +3,8 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.17.89' );
-define( 'SB_CORE_VERSION', '0.17.89' );
+define( 'SB_VERSION', '0.17.90' );
+define( 'SB_CORE_VERSION', '0.17.90' );
 define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
@@ -1078,6 +1078,26 @@ class MockWPDB extends wpdb {
                 }
             }
             $this->sequences =& $this->tables['wp_sb_document_sequences'];
+        } elseif ( str_contains( $query, 'Migration_042' ) || ( str_starts_with( $q, 'UPDATE `WP_SB_PRODUCTS` SET COST_PRICE = CASE' ) ) ) {
+            // 0.17.90 Migration_042: satu modal per barang — modal
+            // Ramdan (cost_price > 0) menang dan avg_cost disamakan;
+            // modal kosong mengambil avg/harga beli terakhir.
+            foreach ( $this->tables['wp_sb_products'] ?? [] as $key => $row ) {
+                $cost = (float) ( $row['cost_price'] ?? 0 );
+                if ( $cost > 0 ) {
+                    $new_cost = (int) $cost;
+                    $new_avg  = $cost;
+                } else {
+                    $basis = $row['avg_cost'] ?? $row['last_purchase_cost'] ?? null;
+                    $new_cost = $basis === null || $basis === '' ? 0 : (int) round( (float) $basis );
+                    $new_avg  = $new_cost > 0 ? (float) $new_cost : ( $row['avg_cost'] ?? null );
+                }
+                if ( (int) ( $row['cost_price'] ?? 0 ) !== $new_cost || ( $row['avg_cost'] ?? null ) !== $new_avg ) {
+                    $this->tables['wp_sb_products'][ $key ]['cost_price'] = $new_cost;
+                    $this->tables['wp_sb_products'][ $key ]['avg_cost']   = $new_avg;
+                    $affected++;
+                }
+            }
         } elseif ( $q === 'ROLLBACK' ) {
             $snap = array_pop( $this->tx_stack );
             if ( $snap !== null ) {

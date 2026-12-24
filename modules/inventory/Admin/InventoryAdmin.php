@@ -174,10 +174,15 @@ class InventoryAdmin {
         ];
 
         $repo = new ProductRepository();
-        // 0.17.61: harga modal hanya Ramdan (Owner) isi/ubah.
+        // 0.17.61/0.17.90: harga modal hanya Ramdan (Owner) isi/ubah.
+        // Peran lain: kunci cost_price DIBUANG agar repository tidak
+        // mengira modal diubah (jurnal selisih hanya dari Ramdan).
         if ( ! current_user_can( Capabilities::MANAGE_COST_PRICE ) ) {
-            $existing = $product_id > 0 ? $repo->find_by_id( $product_id ) : null;
-            $data['cost_price'] = $existing ? (int) $existing['cost_price'] : 0;
+            if ( $product_id > 0 ) {
+                unset( $data['cost_price'] );
+            } else {
+                $data['cost_price'] = 0;
+            }
         }
         try {
             if ( $product_id > 0 ) {
@@ -331,7 +336,7 @@ class InventoryAdmin {
                                         -
                                     <?php endif; ?>
                                 </td>
-                                <td><?php echo current_user_can( Capabilities::MANAGE_COST_PRICE ) ? 'Rp ' . number_format( (float) $p['cost_price'], 0, ',', '.' ) : '—'; ?></td>
+                                <td><?php echo current_user_can( Capabilities::MANAGE_COST_PRICE ) ? 'Rp ' . number_format( ProductRepository::effectiveCost( $p ), 0, ',', '.' ) : '—'; ?></td>
                                 <td><strong>Rp <?php echo number_format( (float) $p['sell_price_retail'], 0, ',', '.' ); ?></strong></td>
                                 <td>Rp <?php echo number_format( (float) $p['sell_price_wholesale'], 0, ',', '.' ); ?></td>
                                 <td>Rp <?php echo number_format( (float) $p['sell_price_project'], 0, ',', '.' ); ?></td>
@@ -467,8 +472,8 @@ class InventoryAdmin {
                         </td>
                     </tr>
                     <tr>
-                        <th scope="row"><label for="sb-cost"><?php esc_html_e( 'Harga Pokok (Rp)', 'sagara-baja-suite' ); ?></label></th>
-                        <td><?php if ( current_user_can( Capabilities::MANAGE_COST_PRICE ) ) : ?><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-cost" name="cost_price" value="<?php echo esc_attr( MoneyFormat::rupiah( MoneyFormat::parse_post_money( $v( 'cost_price', 0 ) ) ) ); ?>" class="regular-text"><?php else : ?>— <span class="description">hanya Ramdan (Owner)</span><?php endif; ?></td>
+                        <th scope="row"><label for="sb-cost"><?php esc_html_e( 'Harga Modal / HPP (Rp) — satu-satunya modal, hanya Ramdan; mengubahnya menjurnal selisih nilai stok', 'sagara-baja-suite' ); ?></label></th>
+                        <td><?php if ( current_user_can( Capabilities::MANAGE_COST_PRICE ) ) : ?><input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="sb-cost" name="cost_price" value="<?php echo esc_attr( MoneyFormat::rupiah( isset( $_GET['f_cost_price'] ) ? MoneyFormat::parse_post_money( $v( 'cost_price', 0 ) ) : ( $product ? (int) round( ProductRepository::effectiveCost( $product ) ) : 0 ) ) ); ?>" class="regular-text"><?php else : ?>— <span class="description">hanya Ramdan (Owner)</span><?php endif; ?></td>
                     </tr>
                     <tr>
                         <th scope="row"><label for="sb-retail"><?php esc_html_e( 'Harga Retail (Rp)', 'sagara-baja-suite' ); ?></label></th>

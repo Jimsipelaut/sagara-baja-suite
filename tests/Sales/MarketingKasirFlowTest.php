@@ -4,6 +4,7 @@ namespace SagaraBaja\Tests\Sales;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Database\Migrations\Migration_008_Accounting;
+use SagaraBaja\Core\Database\Migrations\Migration_029_StockAdjustmentAccount;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
@@ -64,6 +65,7 @@ class MarketingKasirFlowTest {
 		global $wpdb;
 		$wpdb->reset();
 		( new Migration_008_Accounting( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
+		( new Migration_029_StockAdjustmentAccount( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
 		$GLOBALS['_mock_options'] = [];
 		$wpdb->insert( $wpdb->prefix . 'sb_units', [ 'id' => 1, 'code' => 'BTG', 'name' => 'Batang' ] );
 		$wpdb->insert( $wpdb->prefix . 'sb_warehouses', [ 'id' => 1, 'code' => 'GD-UTAMA', 'name' => 'Gudang Utama', 'is_active' => 1 ] );
@@ -368,6 +370,7 @@ class MarketingKasirFlowTest {
 		] );
 		$product = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$wpdb->prefix}sb_products WHERE id = %d", 1 ), ARRAY_A );
 		assert( (int) $product['cost_price'] === 41000, 'Ramdan bisa ubah modal.' );
+		assert( (float) $product['avg_cost'] === 41000.0, '0.17.90: HPP ikut modal Ramdan (satu modal).' );
 		echo "  [PASS] test_cost_price_only_ramdan\n";
 	}
 }

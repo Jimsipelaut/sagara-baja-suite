@@ -1,6 +1,6 @@
 <?php
 /**
- * Buat enam ZIP plugin Sagara Baja 0.17.89 dari monorepo lokal.
+ * Buat enam ZIP plugin Sagara Baja 0.17.90 dari monorepo lokal.
  * Pemakaian: php tools/build-plugin-packages.php [folder-output]
  */
 if ( defined( 'ABSPATH' ) ) {
@@ -17,7 +17,7 @@ if ( ! is_dir( $output ) && ! mkdir( $output, 0777, true ) ) {
     exit( 2 );
 }
 
-// 0.17.89: izin entri ZIP dipaksa, apa pun izin file lokal.
+// 0.17.88: izin entri ZIP dipaksa, apa pun izin file lokal.
 // File VM berizin 0660 tersimpan apa adanya di ZIP, lalu hasil
 // extract cPanel ikut 0660 sehingga aset publik (CSS/JS/gambar)
 // kena 403 dan halaman tampil tanpa CSS (logo raksasa).
@@ -63,7 +63,7 @@ foreach ( [ 'owner', 'admin', 'marketing', 'kasir', 'karyawan' ] as $role ) {
 }
 
 foreach ( $packages as $slug => [ $source, $exclude ] ) {
-    $file = rtrim( $output, '/' ) . '/' . $slug . '-0.17.89.zip';
+    $file = rtrim( $output, '/' ) . '/' . $slug . '-0.17.90.zip';
     $zip = new ZipArchive();
     if ( $zip->open( $file, ZipArchive::CREATE | ZipArchive::OVERWRITE ) !== true ) {
         fwrite( STDERR, "Gagal membuat {$file}\n" );

@@ -83,10 +83,10 @@ class AuditT7T11T12Test {
 		$wpdb->insert( $wpdb->prefix . 'sb_warehouses', [
 			'id' => 1, 'code' => 'GDG-UTAMA', 'name' => 'Gudang Utama', 'is_active' => 1,
 		] );
-		// Produk 1: HPP rata-rata bergerak 42000 (di atas cost_price).
+		// Produk 1: satu modal/HPP 42000 (0.17.90 cost_price = avg_cost).
 		$wpdb->insert( $wpdb->prefix . 'sb_products', [
 			'id' => 1, 'sku' => 'BJA-T7', 'name' => 'Besi Beton 8mm', 'base_unit_id' => 1,
-			'cost_price' => 40000, 'avg_cost' => 42000,
+			'cost_price' => 42000, 'avg_cost' => 42000,
 			'sell_price_retail' => 50000, 'sell_price_wholesale' => 48000,
 			'sell_price_project' => 46000, 'is_active' => 1,
 		] );
