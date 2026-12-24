@@ -115,6 +115,18 @@ class PosFrontend {
 				body { background: #0f172a; color: #f8fafc; min-height: 100dvh; overflow-x: hidden; overflow-y: auto; } /* 0.17.81: bisa scroll, tidak kepotong */
 				#wpadminbar { display: none !important; }
 				html { margin-top: 0 !important; }
+				/* 0.17.87: gerbang login/shift POS tidak memakai .sb-app,
+				   jadi CSS tema/Elementor dari wp_head() bisa menimpa
+				   ukuran logo inline dan logo tampil raksasa. Aturan
+				   !important di sini dicetak sesudah wp_head() dan
+				   mengunci logo gerbang tetap kecil proporsional. */
+				.sb-pos-gate, .sb-pos-gate * { box-sizing: border-box !important; }
+				.sb-pos-gate { width: 100% !important; max-width: 100% !important; overflow-x: hidden !important; }
+				.sb-pos-gate-card { width: 100% !important; box-sizing: border-box !important; overflow: hidden !important; }
+				.sb-pos-gate--login .sb-pos-gate-card { max-width: 420px !important; }
+				.sb-pos-gate--shift .sb-pos-gate-card { max-width: 480px !important; }
+				.sb-pos-gate img, .sb-pos-gate img.sb-pos-gate-logo { width: auto !important; height: auto !important; max-width: 64px !important; max-height: 64px !important; object-fit: contain !important; }
+				.sb-pos-gate input, .sb-pos-gate select, .sb-pos-gate textarea, .sb-pos-gate button { max-width: 100% !important; box-sizing: border-box !important; }
 			</style>
 		</head>
 		<body>
@@ -167,7 +179,7 @@ class PosFrontend {
 		// gerbang checkout di ajaxCheckout().
 		$can_pos = current_user_can( 'sb_access_pos' ) || current_user_can( 'sb_process_sale' ) || current_user_can( 'sb_create_sales' ) || current_user_can( 'manage_options' );
 		if ( ! $can_pos ) {
-			return '<div style="max-width:500px;margin:100px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center;color:#ef4444;border:1px solid #ef4444;"><h3>Akses Ditolak</h3><p style="margin-top:10px;color:#cbd5e1;">Akun Anda tidak memiliki wewenang untuk membuka Terminal Kasir POS.</p><p style="margin-top:20px;"><a href="' . esc_url( wp_logout_url( home_url() ) ) . '" style="color:#38bdf8;">Keluar (Logout)</a></p></div>';
+			return '<div class="sb-pos-gate sb-pos-gate--shift" style="max-width:500px;margin:100px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center;color:#ef4444;border:1px solid #ef4444;"><h3>Akses Ditolak</h3><p style="margin-top:10px;color:#cbd5e1;">Akun Anda tidak memiliki wewenang untuk membuka Terminal Kasir POS.</p><p style="margin-top:20px;"><a href="' . esc_url( wp_logout_url( home_url() ) ) . '" style="color:#38bdf8;">Keluar (Logout)</a></p></div>';
 		}
 
 		global $wpdb;
@@ -196,10 +208,10 @@ class PosFrontend {
 		$login_url = wp_login_url( home_url( '/pos/' ) );
 		ob_start();
 		?>
-		<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090d16;padding:20px;">
-			<div style="width:100%;max-width:420px;background:#131c2e;padding:40px;border-radius:16px;border:1px solid #1e293b;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);text-align:center;">
+		<div class="sb-pos-gate sb-pos-gate--login" style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090d16;padding:20px;">
+			<div class="sb-pos-gate-card" style="width:100%;max-width:420px;background:#131c2e;padding:40px;border-radius:16px;border:1px solid #1e293b;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);text-align:center;">
 				<?php if ( ! empty( $store['store_logo'] ) ) : ?>
-					<img src="<?php echo esc_url( $store['store_logo'] ); ?>" alt="Logo Sagara Baja" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:16px;padding:8px;margin:0 auto 16px;display:block;">
+					<img class="sb-pos-gate-logo" width="64" height="64" src="<?php echo esc_url( $store['store_logo'] ); ?>" alt="Logo Sagara Baja" style="width:64px;height:64px;max-width:64px;max-height:64px;object-fit:contain;background:#fff;border-radius:16px;padding:8px;margin:0 auto 16px;display:block;">
 				<?php else : ?>
 					<div style="width:64px;height:64px;margin:0 auto 16px;background:linear-gradient(135deg, #2563eb, #1d4ed8);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;">🏗️</div>
 				<?php endif; ?>
@@ -240,10 +252,10 @@ class PosFrontend {
 		ob_start();
 		echo MoneyFormat::script();
 		?>
-		<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090d16;padding:20px;">
-			<div style="width:100%;max-width:480px;background:#131c2e;padding:36px;border-radius:16px;border:1px solid #1e293b;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);">
+		<div class="sb-pos-gate sb-pos-gate--shift" style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090d16;padding:20px;">
+			<div class="sb-pos-gate-card" style="width:100%;max-width:480px;background:#131c2e;padding:36px;border-radius:16px;border:1px solid #1e293b;box-shadow:0 25px 50px -12px rgba(0,0,0,0.5);">
 				<div style="display:flex;align-items:center;gap:14px;margin-bottom:20px;">
-					<div style="width:48px;height:48px;background:#0284c7;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:24px;">🔑</div>
+					<div class="sb-pos-gate-icon" style="width:48px;height:48px;max-width:48px;max-height:48px;flex:0 0 auto;background:#0284c7;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:24px;">🔑</div>
 					<div>
 						<h2 style="font-size:20px;font-weight:700;color:#f8fafc;">Buka Shift Kasir Baru</h2>
 						<p style="color:#94a3b8;font-size:13px;">Kasir: <strong><?php echo esc_html( $user->display_name ); ?></strong></p>

@@ -1521,3 +1521,19 @@ body:has(#sb-pos-app){overflow-y:auto!important;height:auto!important}
  .sb-pos-pay{position:sticky;bottom:0}
  #products-grid{max-height:none}
 }
+
+/* ── 0.17.87 logo gerbang POS tidak raksasa ──
+   Gerbang login/shift sebelum masuk kasir tidak memakai .sb-app,
+   jadi batas img aplikasi tidak berlaku di sana dan CSS tema/
+   Elementor bisa menimpa ukuran logo inline (logo tampil besar
+   sekali, kartu kacau). Kunci logo gerbang maks 64px proporsional
+   dan kartu gerbang tidak melebar/overflow, apa pun CSS tema.
+   Aturan sama juga dicetak inline sesudah wp_head() di wrapper
+   fullscreen POS, jadi tetap berlaku walau berkas ini gagal muat. */
+.sb-pos-gate,.sb-pos-gate *{box-sizing:border-box!important}
+.sb-pos-gate{width:100%!important;max-width:100%!important;overflow-x:hidden!important}
+.sb-pos-gate-card{width:100%!important;box-sizing:border-box!important;overflow:hidden!important}
+.sb-pos-gate--login .sb-pos-gate-card{max-width:420px!important}
+.sb-pos-gate--shift .sb-pos-gate-card{max-width:480px!important}
+.sb-pos-gate img,.sb-pos-gate img.sb-pos-gate-logo{width:auto!important;height:auto!important;max-width:64px!important;max-height:64px!important;object-fit:contain!important}
+.sb-pos-gate input,.sb-pos-gate select,.sb-pos-gate textarea,.sb-pos-gate button{max-width:100%!important;box-sizing:border-box!important}

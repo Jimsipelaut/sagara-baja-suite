@@ -25,6 +25,16 @@ class KasirUiUxTest {
 		assert( str_contains( $css, '#sb-pos-app{height:auto!important;min-height:100dvh}' ) && str_contains( $css, '.sb-pos-main{overflow:visible!important' ), 'Halaman POS scroll normal, tidak terkunci.' );
 		assert( str_contains( $css, '#products-grid{overflow:visible!important;flex:none!important}' ), 'Grid produk mengalir, tidak terjepit kategori.' );
 		assert( str_contains( $css, '#pos-right-panel{position:sticky;top:0;max-height:100dvh' ) && str_contains( $css, '.sb-pos-pay{position:sticky;bottom:0' ), 'Panel kanan + pembayaran sticky.' );
+		// 0.17.87 regresi logo raksasa gerbang POS: login + shift
+		// memakai class sb-pos-gate, logo class khusus maks 64px
+		// !important di CSS aplikasi DAN style wrapper sesudah
+		// wp_head(), kartu gerbang terkunci lebarnya.
+		assert( str_contains( $css, '0.17.87 logo gerbang POS tidak raksasa' ), 'Blok perbaikan logo gerbang POS 0.17.87 ada.' );
+		assert( str_contains( $css, '.sb-pos-gate img,.sb-pos-gate img.sb-pos-gate-logo{width:auto!important;height:auto!important;max-width:64px!important;max-height:64px!important;object-fit:contain!important}' ), 'Logo gerbang POS maks 64px proporsional apa pun CSS tema.' );
+		assert( str_contains( $css, '.sb-pos-gate--login .sb-pos-gate-card{max-width:420px!important}' ) && str_contains( $css, '.sb-pos-gate--shift .sb-pos-gate-card{max-width:480px!important}' ), 'Kartu gerbang login/shift tidak melebar.' );
+		assert( str_contains( $pos, 'sb-pos-gate sb-pos-gate--login' ) && str_contains( $pos, 'sb-pos-gate sb-pos-gate--shift' ), 'Wrapper gerbang login + shift berclass sb-pos-gate.' );
+		assert( str_contains( $pos, 'class="sb-pos-gate-logo" width="64" height="64"' ), 'Logo gerbang login berclass khusus + atribut 64x64.' );
+		assert( str_contains( $pos, '.sb-pos-gate img, .sb-pos-gate img.sb-pos-gate-logo { width: auto !important; height: auto !important; max-width: 64px !important; max-height: 64px !important; object-fit: contain !important; }' ), 'Aturan logo gerbang dicetak inline sesudah wp_head() di wrapper fullscreen.' );
 		assert( str_contains( $pos, 'filterGrade' ) && str_contains( $pos, 'Semua Grade' ), 'Pemilihan grade POS.' );
 		assert( str_contains( $read('modules/sales/Services/PdfInvoiceService.php'), ' — Grade ' ), 'Nota tampil grade.' );
 		echo "  [PASS] test_kasir_ui_ux\n";
