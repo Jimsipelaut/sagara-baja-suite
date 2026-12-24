@@ -16,8 +16,15 @@ class KasirUiUxTest {
 		$sales = $read( 'modules/sales/Frontend/SalesFrontend.php' );
 		assert( str_contains( $sales, 'pelanggan belum bayar' ) && str_contains( $sales, 'Terima Uang Rp' ), 'Antrean jelas 1 klik.' );
 		assert( str_contains( $sales, 'name="method" value="tunai" checked' ) && str_contains( $sales, 'Terima Uang — Lunas Rp' ), 'Terima uang 2 klik: cara bayar + tombol lunas.' );
-		assert( str_contains( $css, '.sb-pos-categories{display:grid' ) && str_contains( $css, 'max-width:1600px' ) && str_contains( $css, '.sb-pos-options-grid' ), 'Kategori grid + katalog lebar + opsi tidak kepotong.' );
-		assert( str_contains( $pos, 'sb-pos-categories' ) && ! str_contains( $pos, 'overflow-x:auto;padding-bottom:4px' ), 'Kategori tidak scroll memanjang.' );
+		assert( str_contains( $css, 'max-width:1600px' ) && str_contains( $css, '.sb-pos-options-grid' ), 'Katalog lebar + opsi tidak kepotong.' );
+		assert( str_contains( $pos, 'sb-pos-categories' ), 'Kategori pill POS.' );
+		// 0.17.86 regresi scroll POS: kategori pill scroll-x satu baris,
+		// halaman tidak terkunci 100dvh, produk tidak terjepit, bayar sticky.
+		assert( str_contains( $css, '0.17.86 POS bisa scroll lagi' ), 'Blok perbaikan scroll POS 0.17.86 ada.' );
+		assert( str_contains( $css, '.sb-pos-categories{display:flex;flex-wrap:nowrap' ) && str_contains( $css, 'overflow-x:auto;overflow-y:hidden' ), 'Kategori pill horizontal scroll-x, bukan grid membungkus.' );
+		assert( str_contains( $css, '#sb-pos-app{height:auto!important;min-height:100dvh}' ) && str_contains( $css, '.sb-pos-main{overflow:visible!important' ), 'Halaman POS scroll normal, tidak terkunci.' );
+		assert( str_contains( $css, '#products-grid{overflow:visible!important;flex:none!important}' ), 'Grid produk mengalir, tidak terjepit kategori.' );
+		assert( str_contains( $css, '#pos-right-panel{position:sticky;top:0;max-height:100dvh' ) && str_contains( $css, '.sb-pos-pay{position:sticky;bottom:0' ), 'Panel kanan + pembayaran sticky.' );
 		assert( str_contains( $pos, 'filterGrade' ) && str_contains( $pos, 'Semua Grade' ), 'Pemilihan grade POS.' );
 		assert( str_contains( $read('modules/sales/Services/PdfInvoiceService.php'), ' — Grade ' ), 'Nota tampil grade.' );
 		echo "  [PASS] test_kasir_ui_ux\n";
