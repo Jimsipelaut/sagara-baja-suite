@@ -448,7 +448,7 @@ class PosFrontend {
 						<div style="display:flex;gap:12px;margin-bottom:12px;">
 							<input type="text" id="pos-search" placeholder="🔍 Cari nama barang / SKU material (Besi beton, spandek, hollow, semen...)" style="flex:1;padding:12px 16px;background:#1e293b;border:1px solid #334155;border-radius:8px;color:#fff;font-size:14px;outline:none;">
 						</div>
-						<div id="category-pills" style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;">
+						<div id="category-pills" class="sb-pos-categories">
 							<button class="cat-pill active" onclick="filterCategory(0)" style="background:#2563eb;color:#fff;border:none;padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;white-space:nowrap;">Semua Material</button>
 							<?php foreach ( $categories as $cat ): ?>
 								<button class="cat-pill" data-id="<?php echo esc_attr( $cat['id'] ); ?>" onclick="filterCategory(<?php echo esc_attr( $cat['id'] ); ?>)" style="background:#1e293b;color:#cbd5e1;border:none;padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;white-space:nowrap;"><?php echo esc_html( $cat['name'] ); ?></button>
@@ -502,7 +502,7 @@ class PosFrontend {
 				<section id="pos-right-panel" style="flex:4;display:flex;flex-direction:column;min-height:0;min-width:0;background:#0f172a;overflow-y:auto;overflow-x:hidden;">
 					<!-- Opsi Transaksi (Nota vs Resmi & Pelanggan) -->
 					<div class="sb-pos-options" style="padding:16px 20px;border-bottom:1px solid #1e293b;background:#131c2e;">
-						<div style="display:flex;gap:12px;margin-bottom:12px;">
+						<div class="sb-pos-options-grid">
 							<div style="flex:1;">
 								<label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:4px;">Jenis Dokumen</label>
 								<select id="pos-invoice-type" style="width:100%;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;font-weight:600;">
@@ -512,7 +512,7 @@ class PosFrontend {
 							</div>
 							<div style="flex:1;">
 								<label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:4px;">Pelanggan (wajib)</label>
-								<div style="display:flex;gap:6px;">
+								<div class="sb-pos-customer-row">
 									<div id="pos-customer-picker" style="position:relative;flex:1;min-width:0;">
 										<input type="text" id="pos-customer-search" placeholder="🔍 Ketik nama / kode pelanggan…" autocomplete="off" style="width:100%;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
 										<div id="pos-customer-list" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:260px;overflow-y:auto;background:#131c2e;border:1px solid #334155;border-radius:8px;z-index:50;box-shadow:0 12px 30px rgba(0,0,0,0.5);"></div>
