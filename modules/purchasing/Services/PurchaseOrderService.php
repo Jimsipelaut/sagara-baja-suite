@@ -277,15 +277,22 @@ class PurchaseOrderService {
 			// — pembuat tidak boleh menyetujui PO buatannya sendiri
 			// (pemisahan tugas). PO lama tanpa pembuat tercatat
 			// (created_by 0) tetap bisa disetujui siapa pun.
+			// 0.17.80 (keputusan pengguna 24 Des 2026): pengecualian
+			// HANYA Ramdan (peran sb_owner) — Owner boleh membuat PO
+			// dan menyetujuinya sendiri. Peran lain (termasuk kasir
+			// approve sementara dan administrator) tetap tidak boleh
+			// menyetujui PO buatan/editannya sendiri.
+			$approver_is_owner = $this->userIsOwner( $approved_by );
 			$created_by = (int) ( $po['created_by'] ?? 0 );
-			if ( $created_by > 0 && $approved_by > 0 && $approved_by === $created_by ) {
+			if ( ! $approver_is_owner && $created_by > 0 && $approved_by > 0 && $approved_by === $created_by ) {
 				throw new \RuntimeException( 'Penyetuju PO harus berbeda dari pembuat PO — pembuat tidak boleh menyetujui PO buatannya sendiri.' );
 			}
 			// T-04 (0.17.24): pengedit terakhir juga tidak boleh
 			// menyetujui — isi draft yang disetujui adalah hasil
-			// editannya, sama seperti pembuat.
+			// editannya, sama seperti pembuat. Pengecualian Owner
+			// 0.17.80 berlaku sama di sini.
 			$updated_by = (int) ( $po['updated_by'] ?? 0 );
-			if ( $updated_by > 0 && $approved_by > 0 && $approved_by === $updated_by ) {
+			if ( ! $approver_is_owner && $updated_by > 0 && $approved_by > 0 && $approved_by === $updated_by ) {
 				throw new \RuntimeException( 'Penyetuju PO harus berbeda dari pengedit terakhir draft PO — pengedit terakhir tidak boleh menyetujui PO hasil editannya sendiri.' );
 			}
 
@@ -298,12 +305,15 @@ class PurchaseOrderService {
 			// C-05: jejak persetujuan PO di audit log (sebelumnya tidak ada
 			// entri khusus po_approve; persetujuan hanya terlihat dari
 			// perubahan status tanpa jejak siapa/kapan di log).
+			$owner_self_approve = $approver_is_owner
+				&& $approved_by > 0
+				&& ( $approved_by === $created_by || $approved_by === $updated_by );
 			AuditLogger::log(
-				$temporary_by_kasir ? 'po_approve_sementara_kasir' : 'po_approve',
+				$temporary_by_kasir ? 'po_approve_sementara_kasir' : ( $owner_self_approve ? 'po_approve_sendiri_owner' : 'po_approve' ),
 				'purchase_order',
 				$po['doc_number'],
 				[ 'status' => 'draft' ],
-				[ 'status' => 'disetujui' ]
+				[ 'status' => 'disetujui', 'approved_by' => $approved_by, 'owner_self_approve' => $owner_self_approve ]
 			);
 
 			ChangeLog::note( 'purchasing', $temporary_by_kasir ? "PO {$po['doc_number']} disetujui sementara oleh kasir (Ramdan tidak di tempat)." : "PO {$po['doc_number']} disetujui." );
@@ -314,6 +324,16 @@ class PurchaseOrderService {
 			Transaction::rollback( $this->wpdb );
 			throw $e;
 		}
+	}
+
+	/** Penyetuju memegang peran Owner (sb_owner)? Pengecualian segregasi PO 0.17.80 hanya untuk peran ini. */
+	private function userIsOwner( int $user_id ): bool {
+		if ( $user_id <= 0 || ! function_exists( 'get_userdata' ) ) {
+			return false;
+		}
+		$user  = get_userdata( $user_id );
+		$roles = $user ? (array) ( $user->roles ?? [] ) : [];
+		return in_array( 'sb_owner', $roles, true );
 	}
 
 	/**

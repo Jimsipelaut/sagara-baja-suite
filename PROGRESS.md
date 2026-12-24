@@ -2,6 +2,8 @@
 
 Terakhir diperbarui: 2026-12-24
 
+**0.17.80: Owner boleh approve PO sendiri (keputusan pengguna 24 Des)** — Ramdan (peran `sb_owner`) boleh membuat PO dan menyetujuinya sendiri, termasuk PO hasil editan terakhirnya; pengecualian segregasi hanya Owner, peran lain (Marketing, kasir approve sementara, administrator) tetap tidak boleh menyetujui PO buatan/editannya sendiri, kasir tetap boleh approve sementara PO orang lain. Self-approve Owner tercatat di audit `po_approve_sendiri_owner`. **1027 tes lulus exit 0**. Tanpa migrasi/capability baru. Belum dipasang staging/live.
+
 **0.17.79: fix UAT 24 Des** — harga jual master di bawah modal tanpa diskon kini ditolak dengan pesan akurat (harga jual vs modal per satuan, harga master salah, minta Ramdan betulkan; tidak lagi menyuruh kurangi diskon yang tidak ada); penolakan karena diskon tetap pesan sesudah diskon. Panel kanan POS bisa di-scroll (overflow-y auto + min-height 0), grid produk min-height 0. **1026 tes lulus exit 0**. Tanpa migrasi/capability baru. Belum dipasang staging/live.
 
 0.17.78: **audit pemecahan 0.17.77** (24 Des 2026) — suite awal 1020 lulus/1 gagal (GLOB_BRACE tidak portabel), sesudah fix **1025 tes lulus exit 0**. Dipulihkan dari monolit 0.17.70/0.17.71 yang tidak ikut basis split: purge LiteSpeed saat aktivasi Core + shift terbuka dilanjutkan (open_or_resume, endpoint POS, ShiftResumeTest terdaftar lagi; no-cache halaman aplikasi ternyata sudah utuh di develop). Migrasi jabatan Driver/Kenek tidak lagi ikut mengubah jabatan Gudang/Keuangan ke Karyawan. Paket Core tidak lagi memuat compro-v2/.github. Tanpa migrasi/capability baru. Belum dipasang staging/live; main/dev tertinggal (kehilangan no-cache + ShiftResumeTest + compro-v2) — samakan lewat merge develop, jangan push langsung.

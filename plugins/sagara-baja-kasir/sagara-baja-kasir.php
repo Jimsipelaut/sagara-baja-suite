@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sagara Baja Kasir
  * Description:       POS, shift, penjualan, pembayaran, persetujuan sementara, dan absensi sendiri untuk Kasir Sagara Baja.
- * Version:           0.17.79
+ * Version:           0.17.80
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Requires Plugins:  sagara-baja-core

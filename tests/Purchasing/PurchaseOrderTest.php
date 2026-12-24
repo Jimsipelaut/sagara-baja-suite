@@ -34,6 +34,53 @@ class PurchaseOrderTest {
 		$this->test_unknown_product_rejected( $svc );
 		$this->test_zero_qty_rejected( $svc );
 		$this->test_get_payable_amount( $svc );
+		$this->test_owner_self_approve_allowed_others_rejected( $svc );
+	}
+
+	/**
+	 * 0.17.80: Ramdan (sb_owner) boleh membuat PO dan menyetujuinya
+	 * sendiri; peran lain tetap tidak boleh self-approve, termasuk
+	 * kasir approve sementara dan administrator.
+	 */
+	private function test_owner_self_approve_allowed_others_rejected( PurchaseOrderService $svc ): void {
+		$GLOBALS['_mock_users'][9101] = [ 'display_name' => 'Ramdan', 'roles' => [ 'sb_owner' ] ];
+		$GLOBALS['_mock_users'][9102] = [ 'display_name' => 'Marketing 1', 'roles' => [ 'sb_marketing' ] ];
+		$GLOBALS['_mock_users'][9103] = [ 'display_name' => 'Kasir', 'roles' => [ 'sb_kasir' ] ];
+		$GLOBALS['_mock_users'][9104] = [ 'display_name' => 'Admin WP', 'roles' => [ 'administrator' ] ];
+
+		// Owner buat + approve sendiri: lolos, approved_by tercatat.
+		$data = $this->base_data();
+		$data['created_by'] = 9101;
+		$id = $svc->createDraft( $data );
+		$svc->approve( $id, 9101 );
+		$po = $svc->find( $id );
+		assert( $po['status'] === 'disetujui', "PO buatan Owner harus bisa disetujui Owner sendiri. Status: {$po['status']}." );
+		assert( (int) $po['approved_by'] === 9101, 'approved_by harus Owner penyetuju.' );
+
+		// Peran lain self-approve: tetap ditolak (kasir jalur sementara).
+		foreach ( [ [ 9102, false ], [ 9103, true ], [ 9104, false ] ] as [ $uid, $temporary ] ) {
+			$data = $this->base_data();
+			$data['created_by'] = $uid;
+			$id = $svc->createDraft( $data );
+			$threw = false;
+			try {
+				$svc->approve( $id, $uid, $temporary );
+			} catch ( \RuntimeException $e ) {
+				$threw = str_contains( $e->getMessage(), 'berbeda dari pembuat' );
+			}
+			assert( $threw, "User {$uid} tidak boleh menyetujui PO buatannya sendiri." );
+			assert( $svc->find( $id )['status'] === 'draft', "PO user {$uid} harus tetap draft sesudah penolakan." );
+		}
+
+		// Kasir approve sementara PO buatan Marketing: tetap boleh.
+		$data = $this->base_data();
+		$data['created_by'] = 9102;
+		$id = $svc->createDraft( $data );
+		$svc->approve( $id, 9103, true );
+		assert( $svc->find( $id )['status'] === 'disetujui', 'Kasir tetap boleh approve sementara PO orang lain.' );
+
+		unset( $GLOBALS['_mock_users'][9101], $GLOBALS['_mock_users'][9102], $GLOBALS['_mock_users'][9103], $GLOBALS['_mock_users'][9104] );
+		echo "  [PASS] test_owner_self_approve_allowed_others_rejected\n";
 	}
 
 	private function seedMaster( $wpdb ): void {
