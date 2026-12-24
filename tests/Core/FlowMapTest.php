@@ -105,7 +105,7 @@ class FlowMapTest {
 		assert( str_contains( $css, '0.17.67 Audit UI/UX' ), 'CSS audit UI/UX 0.17.67 harus ada.' );
 		assert( str_contains( $css, 'max-width: 1280px' ), 'Lebar container seragam 1280px.' );
 		foreach ( [ 'SalesFrontend', 'StockFrontend', 'PurchasingFrontend', 'HrFrontend', 'PayrollFrontend', 'ReportsFrontend', 'SettingsFrontend', 'ScanFrontend', 'FlowMapFrontend' ] as $cls ) {
-			$found = glob( dirname( __DIR__, 2 ) . '/{core,modules}/*/{Frontend,}/' . $cls . '.php', GLOB_BRACE );
+			$found = array_merge( glob( dirname( __DIR__, 2 ) . '/core/*/' . $cls . '.php' ) ?: [], glob( dirname( __DIR__, 2 ) . '/core/*/Frontend/' . $cls . '.php' ) ?: [], glob( dirname( __DIR__, 2 ) . '/modules/*/Frontend/' . $cls . '.php' ) ?: [] );
 			foreach ( $found as $file ) {
 				$src = (string) file_get_contents( $file );
 				assert( ! str_contains( $src, 'max-width:1100px;margin' ), "{$cls} masih container inline 1100px." );

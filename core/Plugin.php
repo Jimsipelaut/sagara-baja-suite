@@ -148,6 +148,11 @@ class Plugin {
         // halaman permukaan secara sepihak.
         do_action( 'sb_core_activated' );
         flush_rewrite_rules();
+        // 0.17.70/0.17.78: bersihkan cache halaman agar redirect basi
+        // per-peran halaman aplikasi tidak terus disajikan.
+        if ( function_exists( 'do_action' ) ) {
+            do_action( 'litespeed_purge_all' );
+        }
     }
 
     /**

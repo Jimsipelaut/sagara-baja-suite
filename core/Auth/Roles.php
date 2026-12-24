@@ -403,7 +403,7 @@ class Roles {
             try {
                 $check = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
                 if ( $check ) {
-                    foreach ( self::legacy_role_keys() as $legacy_role ) {
+                    foreach ( [ self::ROLE_DRIVER, self::ROLE_KENEK ] as $legacy_role ) {
                         $result = $wpdb->update(
                             $table,
                             [ 'role_key' => self::ROLE_EMPLOYEE ],

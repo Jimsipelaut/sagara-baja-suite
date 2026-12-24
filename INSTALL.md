@@ -223,7 +223,7 @@ WHERE option_name IN ('siteurl', 'home');
 - Setiap perubahan perilaku harus disertai test yang lulus dan pembaruan `PROGRESS.md`
 
 
-## Instalasi terpisah 0.17.77 (basis monolit 0.17.69)
+## Instalasi terpisah 0.17.78 (basis monolit 0.17.69)
 
 Buat paket dari monorepo:
 
@@ -237,10 +237,10 @@ Urutan pasang/aktifkan di staging:
 2. Bila WordPress meminta deaktivasi sebelum mengganti ZIP, nonaktifkan
    plugin role lebih dulu (Karyawan, Kasir, Marketing, Admin, Owner),
    lalu Core. Jangan hapus data/tabel/option; monolit lama tetap nonaktif.
-3. Pasang/ganti lalu aktifkan `sagara-baja-core-0.17.77.zip` terlebih dahulu.
+3. Pasang/ganti lalu aktifkan `sagara-baja-core-0.17.78.zip` terlebih dahulu.
 4. Pasang/ganti lalu aktifkan plugin role berurutan: Owner, Admin,
    Marketing, Kasir, Karyawan.
-5. Verifikasi enam plugin aktif 0.17.77, monolit nonaktif, tidak ada
+5. Verifikasi enam plugin aktif 0.17.78, monolit nonaktif, tidak ada
    notice Core/menu ganda, Reading homepage tetap Beranda, dan homepage
    publik tetap company profile; bersihkan cache bila perlu.
 6. Verifikasi absensi tanpa koordinat: admin/kasir scan QR karyawan
@@ -250,7 +250,7 @@ Urutan pasang/aktifkan di staging:
    dengan harga master; tile/submenu Kendaraan, Stock Opname, Peta
    Alur terlihat Owner/Admin/Administrator; audit log jam WIB;
    ringkasan absensi total = karyawan aktif; pratinjau Kosongkan Data
-   Uji merinci baris per tabel. Re-UAT 0.17.77: baris draf hanya
+   Uji merinci baris per tabel. Re-UAT 0.17.78: baris draf hanya
    satu tombol Terbitkan (konfirmasi dua langkah), dan /pos/ langsung
    masuk bila user login punya shift terbuka walau ada shift user lain.
 7. Verifikasi login tiap role: Owner/Admin/Marketing/Karyawan masuk

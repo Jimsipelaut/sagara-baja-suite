@@ -55,6 +55,8 @@ require_once __DIR__ . '/Sales/BugStagingB3B4B5Test.php';
 require_once __DIR__ . '/Core/BugStagingB6B8Test.php';
 // 0.17.32 SEDANG Tema 4: transfer/QRIS checkout wajib lunas penuh di server
 require_once __DIR__ . '/Sales/AuditSedangTema4Test.php';
+// 0.17.71/0.17.78 shift terbuka dilanjutkan (resume)
+require_once __DIR__ . '/Sales/ShiftResumeTest.php';
 require_once __DIR__ . '/Sales/ReceivablesAgingTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteTest.php';
 require_once __DIR__ . '/Sales/DeliveryNoteRecipientQtyTest.php';
@@ -258,6 +260,7 @@ $tests = [
     'BugStagingB3B4B5'     => new \SagaraBaja\Tests\Sales\BugStagingB3B4B5Test(),
     'BugStagingB6B8'       => new \SagaraBaja\Tests\Core\BugStagingB6B8Test(),
     'AuditSedangTema4'     => new \SagaraBaja\Tests\Sales\AuditSedangTema4Test(),
+    'ShiftResume'          => new \SagaraBaja\Tests\Sales\ShiftResumeTest(),
     'ReceivablesAging'     => new \SagaraBaja\Tests\Sales\ReceivablesAgingTest(),
     'DeliveryNoteService'  => new \SagaraBaja\Tests\Sales\DeliveryNoteServiceTest(),
     'PosPriceOverride'     => new \SagaraBaja\Tests\Sales\PosPriceOverrideTest(),

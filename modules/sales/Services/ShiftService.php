@@ -106,6 +106,31 @@ class ShiftService {
 	}
 
 	/**
+	 * Buka shift, atau LANJUTKAN shift yang sudah terbuka (0.17.71,
+	 * dipulihkan 0.17.78 sesudah pemecahan plugin 0.17.78 berbasis
+	 * 0.17.69 membuangnya): form buka shift bisa tampil basi (cache)
+	 * padahal shift masih terbuka; resume memakai shift lama, kas
+	 * awal tidak ditimpa, bukan error buntu.
+	 *
+	 * @return array{shift_id:int,resumed:bool}
+	 */
+	public function open_or_resume( int $cashier_user_id, int $warehouse_id, int $opening_cash = 0, string $notes = '' ): array {
+		$existing = $this->getOpenShift( $cashier_user_id, $warehouse_id );
+		if ( $existing ) {
+			return [ 'shift_id' => (int) $existing['id'], 'resumed' => true ];
+		}
+		try {
+			return [ 'shift_id' => $this->open( $cashier_user_id, $warehouse_id, $opening_cash, $notes ), 'resumed' => false ];
+		} catch ( \RuntimeException $e ) {
+			$existing = $this->getOpenShift( $cashier_user_id, $warehouse_id );
+			if ( $existing ) {
+				return [ 'shift_id' => (int) $existing['id'], 'resumed' => true ];
+			}
+			throw $e;
+		}
+	}
+
+	/**
 	 * Tutup shift. Catat uang fisik akhir (closing_cash).
 	 *
 	 * @param int $actor_user_id User yang menutup (0 = user login saat ini).

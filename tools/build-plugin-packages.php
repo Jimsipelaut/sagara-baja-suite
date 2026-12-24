@@ -1,6 +1,6 @@
 <?php
 /**
- * Buat enam ZIP plugin Sagara Baja 0.17.77 dari monorepo lokal.
+ * Buat enam ZIP plugin Sagara Baja 0.17.78 dari monorepo lokal.
  * Pemakaian: php tools/build-plugin-packages.php [folder-output]
  */
 if ( defined( 'ABSPATH' ) ) {
@@ -39,14 +39,14 @@ function add_tree( ZipArchive $zip, string $source, string $prefix, array $exclu
 }
 
 $packages = [
-    'sagara-baja-core' => [ $root, [ '.git', '.gitignore', 'plugins', 'tests', 'dist', 'packages', 'tools', 'snippets', 'README.md', 'PROGRESS.md', 'INSTALL.md', 'SOUL.md' ] ],
+    'sagara-baja-core' => [ $root, [ '.git', '.gitignore', 'plugins', 'tests', 'dist', 'packages', 'tools', 'snippets', 'compro-v2', '.github', 'README.md', 'PROGRESS.md', 'INSTALL.md', 'SOUL.md' ] ],
 ];
 foreach ( [ 'owner', 'admin', 'marketing', 'kasir', 'karyawan' ] as $role ) {
     $packages[ 'sagara-baja-' . $role ] = [ $root . '/plugins/sagara-baja-' . $role, [] ];
 }
 
 foreach ( $packages as $slug => [ $source, $exclude ] ) {
-    $file = rtrim( $output, '/' ) . '/' . $slug . '-0.17.77.zip';
+    $file = rtrim( $output, '/' ) . '/' . $slug . '-0.17.78.zip';
     $zip = new ZipArchive();
     if ( $zip->open( $file, ZipArchive::CREATE | ZipArchive::OVERWRITE ) !== true ) {
         fwrite( STDERR, "Gagal membuat {$file}\n" );
