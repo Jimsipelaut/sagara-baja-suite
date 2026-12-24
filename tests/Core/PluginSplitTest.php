@@ -15,6 +15,24 @@ class PluginSplitTest {
         $this->test_role_plugin_without_core_guard();
         $this->test_role_surface_mapping_contract();
         $this->test_plugin_load_order_both_ways();
+        $this->test_zip_entry_permissions_forced();
+    }
+
+    private function test_zip_entry_permissions_forced(): void {
+        // Regresi staging 0.17.87: file VM 0660 tersimpan apa adanya
+        // di ZIP, hasil extract cPanel ikut 0660, aset publik kena
+        // 403 dan dashboard tampil tanpa CSS (logo raksasa). Build
+        // script wajib memaksa atribut Unix file 0100644 / folder
+        // 040755 untuk setiap entri, apa pun izin lokal.
+        $root = dirname( __DIR__, 2 );
+        $build = (string) file_get_contents( $root . '/tools/build-plugin-packages.php' );
+        assert( str_contains( $build, 'setExternalAttributesName' ), 'Build ZIP wajib mengatur external attributes entri.' );
+        assert( str_contains( $build, 'ZipArchive::OPSYS_UNIX' ), 'Atribut entri ZIP wajib Unix.' );
+        assert( str_contains( $build, '0100644' ), 'Izin file entri ZIP wajib 0100644.' );
+        assert( str_contains( $build, '040755' ), 'Izin folder entri ZIP wajib 040755.' );
+        assert( str_contains( $build, 'set_zip_permissions( $zip, $zip_path, false )' ), 'Setiap file ZIP wajib dipaksa izinnya.' );
+        assert( str_contains( $build, "set_zip_permissions( \$zip, \$zip_path . '/', true )" ), 'Setiap folder ZIP wajib dipaksa izinnya.' );
+        echo "  [PASS] test_zip_entry_permissions_forced\n";
     }
 
     private function test_registry_deduplicates_components(): void {
@@ -37,7 +55,7 @@ class PluginSplitTest {
             $file = $root . '/plugins/sagara-baja-' . $role . '/sagara-baja-' . $role . '.php';
             assert( is_file( $file ), "Plugin role {$role} belum ada." );
             $source = (string) file_get_contents( $file );
-            assert( str_contains( $source, 'Version:           0.17.87' ), "Versi plugin {$role} harus 0.17.87." );
+            assert( str_contains( $source, 'Version:           0.17.88' ), "Versi plugin {$role} harus 0.17.88." );
             assert( str_contains( $source, 'Requires Plugins:  sagara-baja-core' ), "Plugin {$role} wajib menyatakan dependensi Core." );
             preg_match_all( "/'([a-z_]+_frontend|[a-z_]+_admin|admin_[a-z_]+_menu|user_roles_admin)'/", $source, $matches );
             $union = array_merge( $union, $matches[1] );
