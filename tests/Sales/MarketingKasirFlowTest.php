@@ -44,6 +44,7 @@ class MarketingKasirFlowTest {
 		$this->test_dashboard_tiles_per_role();
 		$this->test_kasir_must_lunas();
 		$this->test_return_exchange_no_refund();
+		$this->test_return_exchange_total_multi_replacement();
 		$this->test_marketing_add_customer_and_stock_no_cost();
 		$this->test_antrean_reservasi_dan_void_pending();
 		$this->test_cost_price_only_ramdan();
@@ -320,6 +321,60 @@ class MarketingKasirFlowTest {
 		$last = end( $rets );
 		assert( ( $last['return_type'] ?? '' ) === 'tukar' && (int) $last['refund_cash_amount'] === 0, 'Retur tercatat tukar tanpa refund.' );
 		echo "  [PASS] test_return_exchange_no_refund\n";
+	}
+
+	// 0.17.97 (keputusan user 25 Des 2026): nilai retur = TOTAL
+	// harga barang yang diretur. Beli 5, retur 3 (3 x Rp50rb =
+	// Rp150rb), tukar 2 barang beda jenis total Rp150rb. Barang
+	// retur masuk lagi ke stok, stok pengganti berkurang, total
+	// kurang/lebih ditolak, pengganti di bawah modal hanya Owner.
+	private function test_return_exchange_total_multi_replacement(): void {
+		global $wpdb;
+		foreach ( [
+			[ 'id' => 12, 'sku' => 'HLO-12', 'name' => 'Besi Pengganti A', 'cost_price' => 60000, 'sell_price_retail' => 100000 ],
+			[ 'id' => 13, 'sku' => 'HLO-13', 'name' => 'Pipa Pengganti B', 'cost_price' => 30000, 'sell_price_retail' => 50000 ],
+			[ 'id' => 14, 'sku' => 'HLO-14', 'name' => 'Barang Harga Master Salah', 'cost_price' => 40000, 'sell_price_retail' => 25000 ],
+		] as $prod ) {
+			$wpdb->insert( $wpdb->prefix . 'sb_products', array_merge( [ 'base_unit_id' => 1, 'is_active' => 1, 'sell_price_wholesale' => $prod['sell_price_retail'], 'sell_price_project' => $prod['sell_price_retail'] ], $prod ) );
+			$this->stock->add_stock( $prod['id'], 1, 10.0, 'initial_stock', 'SEED/RT' . $prod['id'], 1, $prod['cost_price'], 'Stok awal' );
+		}
+		$id = $this->checkoutMarketing( [ 'data' => [ 'items' => [ [ 'product_id' => 1, 'unit_id' => 1, 'qty' => 5, 'unit_price' => 50000, 'discount_amount' => 0 ] ] ] ] );
+		$this->loginCaps( [ Capabilities::PROCESS_SALE, Capabilities::VIEW_SALES ] );
+		SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 250000, 'method' => 'tunai' ] );
+		$item_id = (int) $this->svc->getItems( $id )[0]['id'];
+		$stok1 = $this->stock->get_balance( 1, 1 );
+		$stok2 = $this->stock->get_balance( 12, 1 );
+		$stok3 = $this->stock->get_balance( 13, 1 );
+		$this->loginCaps( $this->marketingCaps() );
+		$items3 = [ [ 'sale_item_id' => $item_id, 'qty' => 3, 'condition' => 'baik' ] ];
+		// Total pengganti kurang (Rp100rb < Rp150rb) ditolak.
+		$thrown = null;
+		try { SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => $items3, 'replacements' => [ [ 'product_id' => 12, 'qty' => 1 ] ] ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'sama persis' ), 'Total pengganti kurang dari nilai retur ditolak.' );
+		// Total pengganti lebih (Rp200rb > Rp150rb) ditolak.
+		$thrown = null;
+		try { SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => $items3, 'replacements' => [ [ 'product_id' => 12, 'qty' => 1 ], [ 'product_id' => 13, 'qty' => 2 ] ] ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'sama persis' ), 'Total pengganti lebih dari nilai retur ditolak.' );
+		assert( $this->stock->get_balance( 1, 1 ) === $stok1, 'Penolakan tidak mengubah stok.' );
+		// Pas: 2 barang beda jenis, total Rp150rb = nilai retur.
+		SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => $items3, 'replacements' => [ [ 'product_id' => 12, 'qty' => 1 ], [ 'product_id' => 13, 'qty' => 1 ] ], 'reason' => 'Tukar total' ] );
+		assert( $this->stock->get_balance( 1, 1 ) === $stok1 + 3.0, 'Barang retur masuk lagi ke stok (+3).' );
+		assert( $this->stock->get_balance( 12, 1 ) === $stok2 - 1.0 && $this->stock->get_balance( 13, 1 ) === $stok3 - 1.0, 'Stok kedua barang pengganti berkurang.' );
+		$sale = $this->svc->find( $id );
+		assert( (int) $sale['grand_total'] === 250000 && (int) $sale['paid_amount'] === 250000, 'Uang tidak kembali, total penjualan tetap.' );
+		// Pengganti di bawah modal: non-Owner ditolak tanpa angka modal.
+		$items1 = [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ];
+		$thrown = null;
+		try { SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => $items1, 'replacements' => [ [ 'product_id' => 14, 'qty' => 2 ] ] ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'batas minimum' ) && ! str_contains( $thrown->getMessage(), '40.000' ), 'Pengganti di bawah modal ditolak non-Owner tanpa angka modal.' );
+		// Owner boleh.
+		$this->loginCaps( [ Capabilities::CREATE_SALE_RETURN, Capabilities::MANAGE_COST_PRICE, Capabilities::VIEW_SALES ] );
+		SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => $items1, 'replacements' => [ [ 'product_id' => 14, 'qty' => 2 ] ], 'reason' => 'Owner tukar' ] );
+		assert( $this->stock->get_balance( 14, 1 ) === 8.0, 'Owner boleh tukar pengganti di bawah modal.' );
+		echo "  [PASS] test_return_exchange_total_multi_replacement\n";
 	}
 
 	private function test_marketing_add_customer_and_stock_no_cost(): void {

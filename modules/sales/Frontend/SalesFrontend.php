@@ -526,27 +526,45 @@ class SalesFrontend {
 		<?php if ( current_user_can( Capabilities::CREATE_SALE_RETURN ) && in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) : ?>
 			<h3>Retur Tukar Barang</h3>
 			<div class="sb-card sb-section" style="max-width:640px;">
-				<p style="margin:0 0 10px;font-size:14px;">Uang <strong>tidak kembali</strong> — barang diganti barang sejenis/nilai sama. Stok barang lama kembali, barang pengganti keluar.</p>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;">
+				<p style="margin:0 0 10px;font-size:14px;">Uang <strong>tidak kembali</strong>. Nilai retur = <strong>total harga barang yang diretur</strong>, ditukar barang lain apa saja (boleh beberapa barang) yang total harganya sama persis. Barang retur yang kondisinya baik <strong>masuk lagi ke stok</strong>, stok barang pengganti berkurang.</p>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-retur-form style="display:grid;gap:10px;">
 					<input type="hidden" name="action" value="sb_fe_sale_return_exchange">
 					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_return_exchange' ) ); ?>">
 					<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
 					<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
-					<?php foreach ( $items as $ri => $rit ) : ?>
-						<label style="font-size:13px;"><?php echo esc_html( ( $rit['product_name'] ?? ( '#' . $rit['product_id'] ) ) . ' — terjual ' . MoneyFormat::qty( (float) $rit['qty'] ) ); ?>, qty diretur<br>
+					<?php
+					// Nilai bersih per satuan sesudah alokasi diskon
+					// dokumen, sama seperti hitungan service.
+					$rt_subtotal = max( 1, (int) $sale['subtotal'] );
+					$rt_factor = 1 - min( 1, max( 0, (int) $sale['discount_amount'] ) / $rt_subtotal );
+					foreach ( $items as $ri => $rit ) :
+						$rt_unit_net = (float) $rit['qty'] > 0 ? ( (int) $rit['line_total'] / (float) $rit['qty'] ) * $rt_factor : 0;
+					?>
+						<label style="font-size:13px;"><?php echo esc_html( ( $rit['product_name'] ?? ( '#' . $rit['product_id'] ) ) . ' — terjual ' . MoneyFormat::qty( (float) $rit['qty'] ) . ' × Rp ' . number_format( (int) round( $rt_unit_net ), 0, ',', '.' ) ); ?>, qty diretur<br>
 						<input type="hidden" name="items[<?php echo (int) $ri; ?>][sale_item_id]" value="<?php echo esc_attr( (int) $rit['id'] ); ?>">
-						<input type="number" name="items[<?php echo (int) $ri; ?>][qty]" value="0" min="0" step="any" style="width:120px;">
-						<select name="items[<?php echo (int) $ri; ?>][condition]"><option value="baik">Kondisi baik</option><option value="rusak">Kondisi rusak</option></select></label>
+						<input type="number" name="items[<?php echo (int) $ri; ?>][qty]" value="0" min="0" step="any" data-sb-retur-qty data-unit-net="<?php echo esc_attr( (string) $rt_unit_net ); ?>" style="width:120px;">
+						<select name="items[<?php echo (int) $ri; ?>][condition]"><option value="baik">Kondisi baik (masuk stok lagi)</option><option value="rusak">Kondisi rusak (tidak masuk stok)</option></select></label>
 					<?php endforeach; ?>
-					<?php global $wpdb; $repl_products = (array) $wpdb->get_results( "SELECT id, name, sell_price_retail FROM {$wpdb->prefix}sb_products WHERE is_active = 1 ORDER BY name ASC LIMIT 500", ARRAY_A ); ?>
-					<label style="font-size:13px;">Barang pengganti (nilai harus sama)<br>
-						<select name="replacement_product_id" required style="width:100%;"><option value="0">— Pilih barang pengganti —</option>
-						<?php foreach ( $repl_products as $rp ) : ?><option value="<?php echo esc_attr( (int) $rp['id'] ); ?>"><?php echo esc_html( $rp['name'] . ' — Rp ' . number_format( (int) $rp['sell_price_retail'], 0, ',', '.' ) ); ?></option><?php endforeach; ?>
-						</select></label>
-					<label style="font-size:13px;">Qty pengganti<br><input type="number" name="replacement_qty" value="1" min="0" step="any" required style="width:120px;"></label>
+					<p style="margin:0;font-size:15px;">Nilai retur: <strong data-sb-retur-total>Rp 0</strong></p>
+					<?php
+					global $wpdb;
+					$repl_products = (array) $wpdb->get_results( $wpdb->prepare( "SELECT p.id, p.name, p.sell_price_retail, COALESCE(b.qty,0) AS stok FROM {$wpdb->prefix}sb_products p LEFT JOIN {$wpdb->prefix}sb_stock_balances b ON b.product_id = p.id AND b.warehouse_id = %d WHERE p.is_active = 1 ORDER BY p.name ASC LIMIT 500", (int) $sale['warehouse_id'] ), ARRAY_A );
+					?>
+					<div data-sb-repl-rows style="display:grid;gap:10px;">
+						<div data-sb-repl-row style="display:grid;gap:6px;">
+							<label style="font-size:13px;">Barang pengganti (semua barang boleh)<br>
+								<select name="replacements[0][product_id]" data-sb-repl-product style="width:100%;"><option value="0" data-price="0">— Pilih barang pengganti —</option>
+								<?php foreach ( $repl_products as $rp ) : ?><option value="<?php echo esc_attr( (int) $rp['id'] ); ?>" data-price="<?php echo esc_attr( (int) $rp['sell_price_retail'] ); ?>"><?php echo esc_html( $rp['name'] . ' — Rp ' . number_format( (int) $rp['sell_price_retail'], 0, ',', '.' ) . ' · stok ' . MoneyFormat::qty( (float) $rp['stok'] ) ); ?></option><?php endforeach; ?>
+								</select></label>
+							<label style="font-size:13px;">Qty pengganti<br><input type="number" name="replacements[0][qty]" value="1" min="0" step="any" data-sb-repl-qty style="width:120px;"></label>
+						</div>
+					</div>
+					<button type="button" class="sb-btn" data-sb-repl-add>+ Tambah Barang Pengganti</button>
+					<p style="margin:0;font-size:15px;">Total pengganti: <strong data-sb-repl-total>Rp 0</strong><br><span data-sb-retur-sisa>Sisa nilai retur yang belum terpakai: <strong>Rp 0</strong></span></p>
 					<label style="font-size:13px;">Alasan<br><input type="text" name="reason" style="width:100%;"></label>
 					<button type="submit" class="sb-btn">Catat Retur Tukar Barang</button>
 				</form>
+				<script>(function(){var f=document.querySelector("form[data-sb-retur-form]");if(!f){return;}function rp(n){return "Rp "+Math.round(n).toLocaleString("id-ID");}function num(v){var n=parseFloat(String(v||"0").replace(",","."));return isNaN(n)?0:n;}function hitung(){var retur=0;f.querySelectorAll("[data-sb-retur-qty]").forEach(function(i){retur+=num(i.value)*num(i.getAttribute("data-unit-net"));});var ganti=0;f.querySelectorAll("[data-sb-repl-row]").forEach(function(r){var sel=r.querySelector("[data-sb-repl-product]"),qty=r.querySelector("[data-sb-repl-qty]"),opt=sel.options[sel.selectedIndex];ganti+=num(qty.value)*num(opt?opt.getAttribute("data-price"):0);});f.querySelector("[data-sb-retur-total]").textContent=rp(retur);f.querySelector("[data-sb-repl-total]").textContent=rp(ganti);var sisa=Math.round(retur)-Math.round(ganti);f.querySelector("[data-sb-retur-sisa]").innerHTML=sisa===0?"<strong style=\"color:#166534;\">Pas — total pengganti sama dengan nilai retur.</strong>":(sisa>0?"Sisa nilai retur yang belum terpakai: <strong>"+rp(sisa)+"</strong>":"Pengganti kelebihan: <strong>"+rp(-sisa)+"</strong> — kurangi barang penggantinya.");}f.addEventListener("input",hitung);f.addEventListener("change",hitung);var idx=1;f.querySelector("[data-sb-repl-add]").addEventListener("click",function(){var rows=f.querySelector("[data-sb-repl-rows]"),clone=rows.querySelector("[data-sb-repl-row]").cloneNode(true);clone.querySelector("[data-sb-repl-product]").name="replacements["+idx+"][product_id]";clone.querySelector("[data-sb-repl-product]").selectedIndex=0;var q=clone.querySelector("[data-sb-repl-qty]");q.name="replacements["+idx+"][qty]";q.value="1";idx++;rows.appendChild(clone);hitung();});hitung();})();</script>
 			</div>
 		<?php endif; ?>
 
@@ -1161,6 +1179,23 @@ class SalesFrontend {
 				'condition' => sanitize_text_field( $row['condition'] ?? 'baik' ),
 			];
 		}
+		// 0.17.97: pengganti boleh BANYAK baris, semua barang,
+		// totalnya sama persis total nilai retur. Format lama
+		// satu pengganti tetap diterima (tes/self-test lama).
+		$replacements = [];
+		foreach ( (array) ( $post['replacements'] ?? [] ) as $row ) {
+			$qty = MoneyFormat::parse_post_decimal( $row['qty'] ?? 0 );
+			if ( (int) ( $row['product_id'] ?? 0 ) <= 0 || $qty <= 0 ) {
+				continue;
+			}
+			$replacements[] = [ 'product_id' => (int) $row['product_id'], 'qty' => $qty ];
+		}
+		if ( ! $replacements && (int) ( $post['replacement_product_id'] ?? 0 ) > 0 ) {
+			$replacements[] = [
+				'product_id' => (int) $post['replacement_product_id'],
+				'qty' => MoneyFormat::parse_post_decimal( $post['replacement_qty'] ?? 0 ),
+			];
+		}
 		global $wpdb;
 		$numbering = new NumberingService( $wpdb );
 		$service = new SaleReturnService( $wpdb, $numbering, new StockService( $wpdb ), self::sales(), new JournalService( $wpdb, $numbering ) );
@@ -1171,10 +1206,7 @@ class SalesFrontend {
 			'reason' => sanitize_textarea_field( $post['reason'] ?? '' ),
 			'idempotency_key' => sanitize_text_field( $post['idempotency_key'] ?? '' ),
 			'items' => $items,
-			'replacements' => [ [
-				'product_id' => (int) ( $post['replacement_product_id'] ?? 0 ),
-				'qty' => MoneyFormat::parse_post_decimal( $post['replacement_qty'] ?? 0 ),
-			] ],
+			'replacements' => $replacements,
 		] );
 		AuditLogger::log( 'sale_return_exchange', 'sb_sale_returns', (string) $return_id, null, [ 'sale_id' => $sale_id ] );
 		return [ 'message' => 'Retur tukar barang berhasil dicatat. Uang tidak kembali.' ];

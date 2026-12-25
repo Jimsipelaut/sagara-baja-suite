@@ -473,7 +473,11 @@ class SaleReturnService {
 	/**
 	 * 0.17.61: retur TUKAR BARANG (keputusan user 22 Des 2026) —
 	 * dicatat Marketing, uang TIDAK kembali, ganti barang
-	 * sejenis/nilai sama. Stok barang lama (kondisi baik) kembali,
+	 * barang lain senilai TOTAL harga bersih barang yang diretur
+	 * (keputusan user 25 Des 2026: beli 5 retur 3, nilai tukar =
+	 * total harga 3 itu; pengganti semua barang boleh, banyak
+	 * baris, totalnya sama persis). Stok barang lama (kondisi
+	 * baik) masuk lagi ke stok,
 	 * barang pengganti keluar, total penjualan & pembayaran TIDAK
 	 * berubah, tidak ada refund/piutang berubah. Nilai pengganti
 	 * (qty × harga retail master) harus sama dengan nilai bersih
@@ -607,7 +611,15 @@ class SaleReturnService {
 			}
 			unset( $repl );
 			if ( $repl_total !== $total ) {
-				throw new \InvalidArgumentException( 'Nilai barang pengganti (Rp ' . number_format( $repl_total, 0, ',', '.' ) . ') harus sama dengan nilai barang yang diretur (Rp ' . number_format( $total, 0, ',', '.' ) . ') — retur hanya tukar barang sejenis/nilai sama, uang tidak kembali.' );
+				throw new \InvalidArgumentException( 'Total barang pengganti (Rp ' . number_format( $repl_total, 0, ',', '.' ) . ') harus sama persis dengan total nilai barang yang diretur (Rp ' . number_format( $total, 0, ',', '.' ) . ') — uang tidak kembali, sesuaikan barang penggantinya.' );
+			}
+			// 0.17.97: lantai modal pengganti — barang pengganti
+			// yang harga retail master-nya di bawah modal tidak
+			// boleh keluar oleh non-Owner (sama seperti penjualan
+			// biasa). Owner (sb_manage_cost_price) tetap boleh.
+			// Pesan non-Owner tanpa angka modal (assertNotBelowCost).
+			if ( ! SaleService::isOwnerActor() ) {
+				$this->sales->assertNotBelowCost( $replacements );
 			}
 
 			$doc_no = $this->numbering->generate( 'sale_return' );

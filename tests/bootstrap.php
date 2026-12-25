@@ -3,8 +3,8 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.17.96' );
-define( 'SB_CORE_VERSION', '0.17.96' );
+define( 'SB_VERSION', '0.17.97' );
+define( 'SB_CORE_VERSION', '0.17.97' );
 define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
@@ -3096,7 +3096,7 @@ class MockWPDB extends wpdb {
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
-        // Laba per barang (ReportService::productProfit 0.17.96):
+        // Laba per barang (ReportService::productProfit 0.17.97):
         // baris item penjualan LUNAS saja pada rentang tanggal +
         // subtotal/diskon dokumen; agregasi dilakukan service di PHP.
         if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? i\\s+INNER JOIN [`]?wp_sb_sales[`]? s ON s\\.id = i\\.sale_id\\s+INNER JOIN [`]?wp_sb_products[`]? p ON p\\.id = i\\.product_id WHERE s\\.status = 'lunas' AND s\\.sale_date >= '([0-9-]+)' AND s\\.sale_date <= '([0-9-]+)'/i", $query, $m ) ) {
