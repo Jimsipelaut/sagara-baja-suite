@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sagara Baja Owner
  * Description:       Pengaturan, persetujuan, payroll, laporan penuh, audit, dan seluruh permukaan operasional Sagara Baja.
- * Version:           0.18.10
+ * Version:           0.18.11
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Requires Plugins:  sagara-baja-core

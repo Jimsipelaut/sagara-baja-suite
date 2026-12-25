@@ -1138,7 +1138,7 @@ class HrAdmin {
 								<strong><?php esc_html_e( 'Buat akun login sekalian', 'sagara-baja-suite' ); ?></strong>
 							</label>
 							<p class="description"><?php esc_html_e( 'Untuk karyawan yang belum punya akun: akun dibuatkan sistem, langsung tertaut ke karyawan ini, dan kata sandi awalnya ditampilkan sekali sesudah simpan untuk Anda serahkan. Kosongkan pilihan Akun Login di atas bila memakai opsi ini.', 'sagara-baja-suite' ); ?></p>
-							<div id="sb-emp-account-fields" style="margin-top:10px;<?php echo $create_checked ? '' : 'display:none;'; ?>">
+							<div id="sb-emp-account-fields" style="margin-top:10px;">
 								<p>
 									<label for="sb-emp-account-username"><?php esc_html_e( 'Username', 'sagara-baja-suite' ); ?></label><br>
 									<input type="text" id="sb-emp-account-username" name="account_username" value="<?php echo esc_attr( $val( 'account_username' ) ); ?>" class="regular-text" autocomplete="off">

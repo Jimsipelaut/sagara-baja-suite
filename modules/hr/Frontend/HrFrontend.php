@@ -583,7 +583,7 @@ class HrFrontend {
 				<div style="grid-column:1/-1;border:1px solid #e2e8f0;border-radius:8px;padding:12px;">
 					<label style="font-size:14px;"><input type="checkbox" id="sb-fe-create-account" name="create_account" value="1"> <strong>Buat akun login sekalian</strong></label>
 					<p style="margin:6px 0;color:#64748b;font-size:13px;">Akun dibuatkan sistem, langsung tertaut, kata sandi awal tampil sekali sesudah simpan. Kosongkan Akun Login di atas bila memakai opsi ini.</p>
-					<div id="sb-fe-account-fields" style="display:none;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+					<div id="sb-fe-account-fields" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
 						<label style="font-size:13px;">Username<br><input type="text" name="account_username" autocomplete="off" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 						<label style="font-size:13px;">Kata Sandi Awal (opsional)<br><input type="password" name="account_password" autocomplete="new-password" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><span style="color:#64748b;">Kosong = acak tampil sekali. Isi = minimal 8 karakter.</span></label>
 						<label style="font-size:13px;">Email<br><input type="email" name="account_email" autocomplete="off" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
@@ -784,7 +784,7 @@ class HrFrontend {
 		$repo        = new EmployeeRepository();
 		$new_account = null;
 		$account_input = null;
-		// 0.18.10 samakan backend: buat akun login sekalian hanya
+		// 0.18.11 samakan backend: buat akun login sekalian hanya
 		// karyawan baru + Owner/administrator (can_provision).
 		if ( $employee_id === 0 && ! empty( $post['create_account'] ) ) {
 			$actor       = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
@@ -1021,7 +1021,7 @@ class HrFrontend {
 		check_admin_referer( 'sb_fe_employee_save_action' );
 		try {
 			$result = self::processEmployeeSave( $_POST );
-			// 0.18.10: sandi awal tampil sekali juga jalur non-AJAX
+			// 0.18.11: sandi awal tampil sekali juga jalur non-AJAX
 			// lewat transient 5 menit (bukan URL/log).
 			if ( function_exists( 'set_transient' ) && ! empty( $result['message'] ) ) {
 				set_transient( 'sb_emp_flash_' . get_current_user_id() . '_' . (int) $result['frag_params']['employee_id'], (string) $result['message'], 300 );
