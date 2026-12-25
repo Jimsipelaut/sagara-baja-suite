@@ -320,7 +320,7 @@ class PdfInvoiceService {
 </head>
 <body>
 <button onclick='window.print()' style='margin-bottom:12px;padding:6px 16px;cursor:pointer'>🖨 Cetak</button>
-<p class='sb-print-guide' style='margin:0 0 12px;color:#475569'>Printer dot matrix: bila Paper size hanya Letter/A4, buat Custom Size <strong>9,5 x 11 inci</strong> (241 x 279 mm) di pengaturan printer/driver, pilih ukuran itu, skala 100%, margin None/Minimum. Ukuran kertas sudah dideklarasikan halaman ini agar muat 1 lembar continuous form.</p>
+<p class='sb-print-guide' style='margin:0 0 12px;color:#475569'>Konfigurasi cetak invoice — Printer: <strong>Epson LX-310</strong> · Kertas: <strong>Continuous Form 3 Ply NCR</strong> · Ukuran: <strong>9,5 × 11 inci</strong> (241,3 × 279,4 mm) · Metode cetak: <strong>Browser → Windows Driver</strong>. Bila Paper size hanya Letter/A4, buat Custom Size 9,5 x 11 inci di pengaturan printer/driver, pilih ukuran itu, skala 100%, margin None/Minimum. Ukuran kertas sudah dideklarasikan halaman ini agar muat 1 lembar continuous form.</p>
 
 <!-- Blok 1: kop toko + nomor FAKTUR PENJUALAN -->
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
@@ -541,7 +541,7 @@ class PdfInvoiceService {
 </head>
 <body>
 <button onclick='window.print()' style='margin-bottom:12px;padding:6px 16px;cursor:pointer'>🖨 Cetak</button>
-<p class='sb-print-guide' style='margin:0 0 12px;color:#475569'>Printer dot matrix: bila Paper size hanya Letter/A4, buat Custom Size <strong>9,5 x 11 inci</strong> (241 x 279 mm) di pengaturan printer/driver, pilih ukuran itu, skala 100%, margin None/Minimum. Ukuran kertas sudah dideklarasikan halaman ini agar muat 1 lembar continuous form.</p>
+<p class='sb-print-guide' style='margin:0 0 12px;color:#475569'>Konfigurasi cetak invoice — Printer: <strong>Epson LX-310</strong> · Kertas: <strong>Continuous Form 3 Ply NCR</strong> · Ukuran: <strong>9,5 × 11 inci</strong> (241,3 × 279,4 mm) · Metode cetak: <strong>Browser → Windows Driver</strong>. Bila Paper size hanya Letter/A4, buat Custom Size 9,5 x 11 inci di pengaturan printer/driver, pilih ukuran itu, skala 100%, margin None/Minimum. Ukuran kertas sudah dideklarasikan halaman ini agar muat 1 lembar continuous form.</p>
 
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
   <div>

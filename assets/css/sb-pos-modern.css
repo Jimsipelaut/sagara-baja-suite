@@ -53,3 +53,16 @@
 #sb-pos-app .sb-pos-options-grid{display:flex;gap:12px;flex-wrap:wrap}
 #sb-pos-app .sb-pos-customer-row{display:flex;gap:8px}
 @media(max-width:900px){#pos-right-panel{overflow:visible!important}#sb-pos-app .sb-pos-pay{max-height:none}}
+
+/* 0.18.5 — POS terang lebar modern, gampang dipakai */
+body{background:#f4f6f8!important}
+#sb-pos-app{width:100%!important;max-width:none!important;margin:0!important;height:100dvh}
+#sb-pos-app .sb-pos-main{flex:1;min-height:0}
+#sb-pos-app .sb-pos-catalog{flex:1 1 auto!important}
+#pos-right-panel{flex:0 0 400px!important;width:400px;max-width:42vw}
+#products-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))!important}
+#sb-pos-app .product-card h4{font-size:14px;line-height:1.35}
+#sb-pos-app .sb-pos-steps{background:#e8f0fe!important;color:#1e3a5f!important;font-weight:600}
+#btn-submit-sale{padding:16px!important;font-size:17px!important;font-weight:800!important}
+#sb-pos-app #txt-grandtotal{font-size:24px;font-weight:800}
+@media(max-width:900px){#pos-right-panel{flex:1 1 auto!important;width:auto;max-width:none}}
