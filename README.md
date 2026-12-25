@@ -1,5 +1,7 @@
 # Sagara Baja Suite
 
+**0.18.2: CSS impor barang (25 Des)** — pratinjau + hasil impor CSV kini halaman mandiri ber-CSS inline rapi (sebelumnya polos karena dirender dari admin-post.php tanpa CSS wp-admin): kartu ringkasan, tabel terbaca, tombol jelas, indikator langkah.
+
 **0.18.1: logout ke halaman login (25 Des)** — Keluar dari dashboard/app/POS/kasir mendarat di wp-login.php dengan redirect_to dashboard, bukan beranda compro.
 
 **0.18.0: POS marketing modern no AI slop + grade ketebalan warna (25 Des)** — POS terang bersih fungsional toko besi tanpa gradien/glow/emoji, grid kartu barang, kategori+pencarian, keranjang lengket, bahasa awam tanpa modal; badge+titik grade 0,8 kuning, 1 merah, 1,2 biru, 1,6 orange, 2 putih di POS, filter grade POS+Stok, badge stok. Live stok+harga dikosongkan tidak diimpor; staging impor Excel barang+stok saja.

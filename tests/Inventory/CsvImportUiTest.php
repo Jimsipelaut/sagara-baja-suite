@@ -125,6 +125,7 @@ class CsvImportUiTest {
         InventoryAdmin::handle_import_preview();
         $html = (string) ob_get_clean();
         assert( str_contains( $html, 'Pratinjau Impor Barang' ), 'Pratinjau harus tampil.' );
+        assert( str_contains( $html, 'sb-imp' ) && str_contains( $html, 'sb-stats' ) && str_contains( $html, 'sb-tablewrap' ), '0.18.2 pratinjau harus ber-CSS mandiri rapi (admin-post tanpa CSS wp-admin).' );
         assert( str_contains( $html, 'sudah terdaftar' ), 'SKU lama harus diperingatkan di pratinjau.' );
         assert( preg_match( '/name="import_token" value="([^"]+)"/', $html, $m ) === 1, 'Token impor harus ada.' );
         $token = $m[1];
@@ -138,6 +139,7 @@ class CsvImportUiTest {
         InventoryAdmin::handle_import_run();
         $html = (string) ob_get_clean();
         assert( str_contains( $html, 'Berhasil: 1 barang' ), 'Satu barang harus berhasil.' );
+        assert( str_contains( $html, 'sb-notice ok' ), '0.18.2 hasil impor harus ber-CSS mandiri.' );
         assert( str_contains( $html, 'Dilewati: 1 baris' ), 'Satu baris dilewati dilaporkan.' );
         $p = ( new ProductRepository() )->find_by_sku( 'IMP-BARU' );
         assert( $p !== null && abs( (float) $p['thickness_mm'] - 1.5 ) < 0.001, 'Produk baru + ketebalan harus masuk.' );

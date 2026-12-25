@@ -542,7 +542,7 @@ class InventoryAdmin {
                         <input type="file" id="sb-import-file" name="csv_file" accept=".csv,.txt" required>
                     </p>
                     <p class="description"><?php esc_html_e( 'Ukuran maksimal 2 MB. Pemisah koma atau titik-koma sama-sama bisa. Belum ada yang disimpan pada langkah ini — Anda melihat pratinjau dulu.', 'sagara-baja-suite' ); ?></p>
-                    <p><button type="submit" class="button button-primary button-hero"><?php esc_html_e( 'Lihat Pratinjau', 'sagara-baja-suite' ); ?></button></p>
+                    <p><button type="submit" class="sb-btn primary"><?php esc_html_e( 'Lihat Pratinjau', 'sagara-baja-suite' ); ?></button></p>
                 </form>
             </div>
         </div>
@@ -609,42 +609,90 @@ class InventoryAdmin {
         self::render_import_preview( $token, $parsed, $summary );
     }
 
+
+    /** 0.18.2: pratinjau/hasil dirender dari admin-post.php (tanpa CSS wp-admin),
+     *  jadi halaman mandiri ber-CSS inline rapi, no AI slop. */
+    private static function import_page_open( string $title ): void {
+        if ( ! headers_sent() ) { header( 'Content-Type: text/html; charset=utf-8' ); }
+        ?>
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title><?php echo esc_html( $title ); ?> — Sagara Baja</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#17202b;font:15px/1.55 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+.sb-imp{max-width:1080px;margin:0 auto;padding:28px 20px 48px}
+.sb-imp h1{font-size:26px;margin:0 0 6px}.sb-imp h2{font-size:18px;margin:26px 0 10px}
+.sb-imp .lead{color:#46536a;max-width:760px;margin:0 0 18px}
+.sb-steps{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+.sb-steps span{background:#fff;border:1px solid #d7dee8;border-radius:999px;padding:5px 14px;font-size:13px;color:#46536a}
+.sb-steps span.on{background:#0b4ea2;border-color:#0b4ea2;color:#fff;font-weight:600}
+.sb-card{background:#fff;border:1px solid #d7dee8;border-radius:10px;padding:18px 20px;margin:0 0 16px}
+.sb-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:0 0 16px}
+.sb-stat{background:#fff;border:1px solid #d7dee8;border-radius:10px;padding:14px 16px}
+.sb-stat b{display:block;font-size:22px;line-height:1.2}.sb-stat small{color:#5b6b82}
+.sb-tablewrap{overflow-x:auto;background:#fff;border:1px solid #d7dee8;border-radius:10px}
+table.sb-t{width:100%;border-collapse:collapse;font-size:14px}
+table.sb-t th{background:#eef2f7;text-align:left;padding:10px 12px;border-bottom:1px solid #d7dee8;white-space:nowrap}
+table.sb-t td{padding:9px 12px;border-bottom:1px solid #e6ebf2;vertical-align:top}
+table.sb-t tr:last-child td{border-bottom:0}
+table.sb-t .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.sb-notice{border-radius:8px;padding:12px 16px;margin:0 0 12px;border:1px solid}
+.sb-notice.warn{background:#fff8e6;border-color:#e8cf8a}.sb-notice.ok{background:#eaf7ee;border-color:#9fd3ae}
+.sb-notice.err{background:#fdecec;border-color:#eda9a9}
+.sb-list{margin:0;padding-left:20px}.sb-list li{margin:3px 0}
+.sb-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:20px}
+.sb-btn{display:inline-block;border:1px solid #b9c6d6;background:#fff;color:#17202b;border-radius:8px;
+ padding:11px 20px;font-size:15px;font-weight:600;cursor:pointer;text-decoration:none}
+.sb-btn.primary{background:#0b4ea2;border-color:#0b4ea2;color:#fff}
+.sb-btn:hover{filter:brightness(.96)}
+code{background:#eef2f7;border-radius:4px;padding:2px 6px;word-break:break-all}
+</style></head><body><main class="sb-imp">
+        <?php
+    }
+    private static function import_steps( int $active ): void {
+        $labels = [ 1 => '1 · Pilih file', 2 => '2 · Pratinjau', 3 => '3 · Hasil' ];
+        echo '<div class="sb-steps">';
+        foreach ( $labels as $n => $label ) {
+            echo '<span' . ( $n === $active ? ' class="on"' : '' ) . '>' . esc_html( $label ) . '</span>';
+        }
+        echo '</div>';
+    }
+    private static function import_page_close(): void { echo '</main></body></html>'; }
+
     private static function render_import_preview( string $token, array $parsed, array $summary ): void {
         $rows = $parsed['rows'];
+        self::import_page_open( __( 'Pratinjau Impor Barang', 'sagara-baja-suite' ) );
         ?>
-        <div class="wrap">
             <h1><?php esc_html_e( 'Pratinjau Impor Barang', 'sagara-baja-suite' ); ?></h1>
-            <p style="max-width:760px;"><?php esc_html_e( 'Langkah 2 — periksa ringkasannya. Belum ada yang disimpan. Bila angkanya sudah cocok, klik Impor Sekarang di bawah.', 'sagara-baja-suite' ); ?></p>
+            <?php self::import_steps( 2 ); ?>
+            <p class="lead"><?php esc_html_e( 'Langkah 2 — periksa ringkasannya. Belum ada yang disimpan. Bila angkanya sudah cocok, klik Impor Sekarang di bawah.', 'sagara-baja-suite' ); ?></p>
 
-            <table class="widefat striped" style="max-width:760px;">
-                <tbody>
-                    <tr><th><?php esc_html_e( 'Total baris barang', 'sagara-baja-suite' ); ?></th><td><strong><?php echo esc_html( number_format( (float) $summary['total_rows'], 0, ',', '.' ) ); ?></strong></td></tr>
-                    <tr><th><?php esc_html_e( 'Siap diimpor', 'sagara-baja-suite' ); ?></th><td><strong><?php echo esc_html( number_format( (float) $summary['ready_rows'], 0, ',', '.' ) ); ?></strong></td></tr>
-                    <tr><th><?php esc_html_e( 'Akan dilewati (bermasalah/sudah ada)', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( number_format( (float) count( $summary['problems'] ), 0, ',', '.' ) ); ?></td></tr>
-                    <tr><th><?php esc_html_e( 'Total stok awal (qty)', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( MoneyFormat::qty( (float) $summary['total_qty'] ) ); ?></td></tr>
-                    <tr><th><?php esc_html_e( 'Nilai modal stok awal', 'sagara-baja-suite' ); ?></th><td>Rp <?php echo esc_html( number_format( (float) $summary['total_value'], 0, ',', '.' ) ); ?></td></tr>
-                </tbody>
-            </table>
+            <div class="sb-stats">
+                <div class="sb-stat"><b><?php echo esc_html( number_format( (float) $summary['total_rows'], 0, ',', '.' ) ); ?></b><small><?php esc_html_e( 'Total baris barang', 'sagara-baja-suite' ); ?></small></div>
+                <div class="sb-stat"><b><?php echo esc_html( number_format( (float) $summary['ready_rows'], 0, ',', '.' ) ); ?></b><small><?php esc_html_e( 'Siap diimpor', 'sagara-baja-suite' ); ?></small></div>
+                <div class="sb-stat"><b><?php echo esc_html( number_format( (float) count( $summary['problems'] ), 0, ',', '.' ) ); ?></b><small><?php esc_html_e( 'Akan dilewati (bermasalah/sudah ada)', 'sagara-baja-suite' ); ?></small></div>
+                <div class="sb-stat"><b><?php echo esc_html( MoneyFormat::qty( (float) $summary['total_qty'] ) ); ?></b><small><?php esc_html_e( 'Total stok awal (qty)', 'sagara-baja-suite' ); ?></small></div>
+                <div class="sb-stat"><b>Rp <?php echo esc_html( number_format( (float) $summary['total_value'], 0, ',', '.' ) ); ?></b><small><?php esc_html_e( 'Nilai modal stok awal', 'sagara-baja-suite' ); ?></small></div>
+            </div>
 
             <?php foreach ( $parsed['warnings'] as $warning ) : ?>
-                <div class="notice notice-warning"><p><?php echo esc_html( $warning ); ?></p></div>
+                <div class="sb-notice warn"><p style="margin:0"><?php echo esc_html( $warning ); ?></p></div>
             <?php endforeach; ?>
 
             <?php if ( $summary['problems'] ) : ?>
                 <h2><?php esc_html_e( 'Baris yang akan dilewati', 'sagara-baja-suite' ); ?></h2>
-                <ul style="max-width:760px; list-style:disc; margin-left:20px;">
+                <div class="sb-card"><ul class="sb-list">
                     <?php foreach ( array_slice( $summary['problems'], 0, 50 ) as $problem ) : ?>
                         <li><?php echo esc_html( $problem ); ?></li>
                     <?php endforeach; ?>
                     <?php if ( count( $summary['problems'] ) > 50 ) : ?>
                         <li><?php echo esc_html( sprintf( __( '…dan %d baris lainnya.', 'sagara-baja-suite' ), count( $summary['problems'] ) - 50 ) ); ?></li>
                     <?php endif; ?>
-                </ul>
+                </ul></div>
             <?php endif; ?>
 
             <h2><?php esc_html_e( 'Contoh 5 baris pertama', 'sagara-baja-suite' ); ?></h2>
-            <div style="overflow-x:auto; max-width:100%;">
-            <table class="widefat striped">
+            <div class="sb-tablewrap">
+            <table class="sb-t">
                 <thead><tr>
                     <th>SKU</th><th><?php esc_html_e( 'Nama Barang', 'sagara-baja-suite' ); ?></th>
                     <th><?php esc_html_e( 'Kategori', 'sagara-baja-suite' ); ?></th><th><?php esc_html_e( 'Satuan', 'sagara-baja-suite' ); ?></th>
@@ -658,9 +706,9 @@ class InventoryAdmin {
                             <td><?php echo esc_html( (string) ( $row['name'] ?? '' ) ); ?></td>
                             <td><?php echo esc_html( (string) ( $row['category'] ?? '' ) ); ?></td>
                             <td><?php echo esc_html( (string) ( $row['unit'] ?? '' ) ); ?></td>
-                            <td>Rp <?php echo esc_html( number_format( (float) ( $row['cost_price'] ?? 0 ), 0, ',', '.' ) ); ?></td>
-                            <td>Rp <?php echo esc_html( number_format( (float) ( $row['sell_price_retail'] ?? 0 ), 0, ',', '.' ) ); ?></td>
-                            <td><?php echo esc_html( MoneyFormat::qty( (float) ( $row['initial_stock'] ?? 0 ) ) ); ?></td>
+                            <td class="num">Rp <?php echo esc_html( number_format( (float) ( $row['cost_price'] ?? 0 ), 0, ',', '.' ) ); ?></td>
+                            <td class="num">Rp <?php echo esc_html( number_format( (float) ( $row['sell_price_retail'] ?? 0 ), 0, ',', '.' ) ); ?></td>
+                            <td class="num"><?php echo esc_html( MoneyFormat::qty( (float) ( $row['initial_stock'] ?? 0 ) ) ); ?></td>
                             <td><?php echo esc_html( (string) ( $row['thickness_mm'] ?? '' ) ); ?></td>
                         </tr>
                     <?php endforeach; ?>
@@ -668,19 +716,19 @@ class InventoryAdmin {
             </table>
             </div>
 
-            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:20px;">
+            <form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="sb-actions">
                 <input type="hidden" name="action" value="sb_import_products_run">
                 <input type="hidden" name="import_token" value="<?php echo esc_attr( $token ); ?>">
                 <?php wp_nonce_field( 'sb_import_products_run_action', 'sb_import_products_run_nonce' ); ?>
                 <span data-sb-import-step1>
-                    <button type="submit" class="button button-primary button-hero"><?php echo esc_html( sprintf( __( 'Impor Sekarang (%d barang)', 'sagara-baja-suite' ), $summary['ready_rows'] ) ); ?></button>
+                    <button type="submit" class="sb-btn primary"><?php echo esc_html( sprintf( __( 'Impor Sekarang (%d barang)', 'sagara-baja-suite' ), $summary['ready_rows'] ) ); ?></button>
                 </span>
                 <span data-sb-import-step2 hidden>
                     <strong><?php esc_html_e( 'Yakin? Barang + stok awal akan langsung masuk dan tercatat di Kartu Stok.', 'sagara-baja-suite' ); ?></strong>
-                    <button type="submit" class="button button-primary button-hero"><?php esc_html_e( 'Ya, Impor Sekarang', 'sagara-baja-suite' ); ?></button>
-                    <button type="button" class="button button-hero" data-sb-import-cancel><?php esc_html_e( 'Batal', 'sagara-baja-suite' ); ?></button>
+                    <button type="submit" class="sb-btn primary"><?php esc_html_e( 'Ya, Impor Sekarang', 'sagara-baja-suite' ); ?></button>
+                    <button type="button" class="sb-btn" data-sb-import-cancel><?php esc_html_e( 'Batal', 'sagara-baja-suite' ); ?></button>
                 </span>
-                <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-import-products' ], admin_url( 'admin.php' ) ) ); ?>" class="button button-hero"><?php esc_html_e( 'Ganti File', 'sagara-baja-suite' ); ?></a>
+                <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-import-products' ], admin_url( 'admin.php' ) ) ); ?>" class="sb-btn"><?php esc_html_e( 'Ganti File', 'sagara-baja-suite' ); ?></a>
             </form>
             <script>
             (function(){
@@ -693,8 +741,8 @@ class InventoryAdmin {
                 form.querySelector('[data-sb-import-cancel]').addEventListener('click',function(){step2.hidden=true;step1.hidden=false;});
             })();
             </script>
-        </div>
         <?php
+        self::import_page_close();
     }
 
     public static function handle_import_run(): void {
@@ -725,31 +773,32 @@ class InventoryAdmin {
 
         $imported = (int) ( $result['imported'] ?? 0 );
         $errors = (array) ( $result['errors'] ?? [] );
+        self::import_page_open( __( 'Hasil Impor Barang', 'sagara-baja-suite' ) );
         ?>
-        <div class="wrap">
             <h1><?php esc_html_e( 'Hasil Impor Barang', 'sagara-baja-suite' ); ?></h1>
+            <?php self::import_steps( 3 ); ?>
             <?php if ( $imported > 0 ) : ?>
-                <div class="notice notice-success"><p><strong><?php echo esc_html( sprintf( __( 'Berhasil: %d barang masuk beserta stok awalnya.', 'sagara-baja-suite' ), $imported ) ); ?></strong></p></div>
+                <div class="sb-notice ok"><p style="margin:0"><strong><?php echo esc_html( sprintf( __( 'Berhasil: %d barang masuk beserta stok awalnya.', 'sagara-baja-suite' ), $imported ) ); ?></strong></p></div>
             <?php else : ?>
-                <div class="notice notice-error"><p><strong><?php esc_html_e( 'Tidak ada barang yang masuk.', 'sagara-baja-suite' ); ?></strong></p></div>
+                <div class="sb-notice err"><p style="margin:0"><strong><?php esc_html_e( 'Tidak ada barang yang masuk.', 'sagara-baja-suite' ); ?></strong></p></div>
             <?php endif; ?>
             <?php if ( $errors ) : ?>
                 <h2><?php echo esc_html( sprintf( __( 'Dilewati: %d baris', 'sagara-baja-suite' ), count( $errors ) ) ); ?></h2>
-                <ul style="max-width:760px; list-style:disc; margin-left:20px;">
+                <div class="sb-card"><ul class="sb-list">
                     <?php foreach ( array_slice( $errors, 0, 100 ) as $error ) : ?>
                         <li><?php echo esc_html( (string) $error ); ?></li>
                     <?php endforeach; ?>
                     <?php if ( count( $errors ) > 100 ) : ?>
                         <li><?php echo esc_html( sprintf( __( '…dan %d baris lainnya.', 'sagara-baja-suite' ), count( $errors ) - 100 ) ); ?></li>
                     <?php endif; ?>
-                </ul>
+                </ul></div>
             <?php endif; ?>
             <p>
-                <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-products' ], admin_url( 'admin.php' ) ) ); ?>" class="button button-primary button-hero"><?php esc_html_e( 'Lihat Master Barang', 'sagara-baja-suite' ); ?></a>
-                <a href="<?php echo esc_url( $back ); ?>" class="button button-hero"><?php esc_html_e( 'Impor File Lain', 'sagara-baja-suite' ); ?></a>
+                <a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-products' ], admin_url( 'admin.php' ) ) ); ?>" class="sb-btn primary"><?php esc_html_e( 'Lihat Master Barang', 'sagara-baja-suite' ); ?></a>
+                <a href="<?php echo esc_url( $back ); ?>" class="sb-btn"><?php esc_html_e( 'Impor File Lain', 'sagara-baja-suite' ); ?></a>
             </p>
-        </div>
         <?php
+        self::import_page_close();
     }
 
     /**
