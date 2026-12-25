@@ -180,6 +180,35 @@ class StockService {
                 ) );
             }
 
+            // T3 audit 25 Des 2026 (0.17.95): reservasi antrean
+            // kasir (penjualan terbit, stok belum keluar) tidak
+            // boleh dimakan jalur stok keluar lain — transfer,
+            // penyesuaian manual/opname, barang pengganti retur
+            // tukar. Dulu reservasi hanya dihormati antar-
+            // penjualan, sehingga stok bisa dipindah/disesuaikan
+            // habis lalu pelepasan stok saat pelanggan lunas
+            // gagal padahal uang sudah diterima kasir.
+            // Pengecualian: pos_sale adalah pelepasan reservasi
+            // penjualan itu sendiri; sale_return_void adalah
+            // pembalikan retur (koreksi dokumen lama, tidak boleh
+            // terkunci reservasi). allow_negative eksplisit tetap
+            // override sadar pemanggil.
+            if ( ! $allow_negative && ! in_array( $ref_type, [ 'pos_sale', 'sale_return_void' ], true ) ) {
+                $reserved  = $this->reserved_qty( $product_id, $warehouse_id );
+                $available = $current_balance - $reserved;
+                if ( $reserved > 0.00005 && $available + 0.00005 < $base_qty ) {
+                    $sku = $this->get_product_sku( $product_id );
+                    throw new \UnderflowException( sprintf(
+                        "Stok barang '%s' ter-reservasi antrean kasir. Stok tersedia: %s (stok gudang %s, ter-reservasi antrean kasir %s), diminta: %s. Selesaikan atau batalkan antrean kasirnya dulu.",
+                        esc_html( $sku ),
+                        MoneyFormat::qty( max( 0.0, (float) $available ) ),
+                        MoneyFormat::qty( (float) $current_balance ),
+                        MoneyFormat::qty( (float) $reserved ),
+                        MoneyFormat::qty( (float) $base_qty )
+                    ) );
+                }
+            }
+
             $new_balance = round( $current_balance - $base_qty, 4 );
 
             // Update saldo
@@ -601,6 +630,42 @@ class StockService {
             'moves_value_sum' => $moves_value_sum,
             'balance_value'   => $balance_value,
         ];
+    }
+
+    /**
+     * T3 (0.17.95): qty satuan dasar yang ter-reservasi antrean
+     * kasir (penjualan 'terbit' stock_pending=1) untuk satu
+     * barang+gudang. Pola query sama dengan
+     * SaleService::assertStockAvailable agar konsisten.
+     */
+    public function reserved_qty( int $product_id, int $warehouse_id ): float {
+        $prefix = $this->wpdb->prefix . SB_TABLE_PREFIX;
+        $rows = (array) $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                "SELECT baris.product_id, baris.unit_id, baris.qty FROM {$prefix}sales antrean"
+                . " INNER JOIN {$prefix}sale_items baris ON baris.sale_id = antrean.id"
+                . " WHERE antrean.status = 'terbit' AND antrean.stock_pending = 1 AND antrean.id <> %d AND antrean.warehouse_id = %d",
+                0,
+                $warehouse_id
+            ),
+            \ARRAY_A
+        );
+        $base_unit_id = $this->get_product_base_unit( $product_id );
+        $reserved = 0.0;
+        foreach ( $rows as $row ) {
+            if ( (int) $row['product_id'] !== $product_id ) {
+                continue;
+            }
+            $unit_id = (int) ( $row['unit_id'] ?? 0 );
+            $qty = (float) $row['qty'];
+            if ( $qty <= 0 ) {
+                continue;
+            }
+            $reserved += ( $unit_id > 0 && $base_unit_id > 0 && $unit_id !== $base_unit_id )
+                ? $this->conversion_service->convert( $qty, $unit_id, $base_unit_id, $product_id )
+                : $qty;
+        }
+        return round( $reserved, 4 );
     }
 
     /**

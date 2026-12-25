@@ -947,14 +947,19 @@ class SalesFrontend {
 			);
 			self::sales()->publish( $sale_id, [
 				'actor_user_id'      => get_current_user_id(),
+				'enforce_cost_floor' => ! current_user_can( Capabilities::MANAGE_COST_PRICE ),
 			] );
 			AuditLogger::log( 'sale_publish', 'sb_sales', (string) $sale_id, null, [] );
 			return [ 'message' => 'Nota/invoice masuk antrean kasir. Stok + surat jalan keluar sesudah kasir menerima lunas, lalu kasir mencetak.' ];
 		}
+		// K1 (0.17.95): jalur non-Marketing ikut lantai modal +
+		// gerbang kasbon menunggu (di service publish). Hanya
+		// Owner (sb_manage_cost_price) boleh di bawah modal.
 		self::sales()->publish( $sale_id, [
 			'require_shift' => true,
-			'actor_user_id' => get_current_user_id(),
-			'shift_exempt'  => true, // 0.17.62: shift tidak menghalangi kasir
+			'actor_user_id'      => get_current_user_id(),
+			'shift_exempt'       => true, // 0.17.62: shift tidak menghalangi kasir
+			'enforce_cost_floor' => ! current_user_can( Capabilities::MANAGE_COST_PRICE ),
 		] );
 		AuditLogger::log( 'sale_publish', 'sb_sales', (string) $sale_id, null, [] );
 		return [ 'message' => 'Nota/invoice masuk antrean kasir. Stok + surat jalan keluar sesudah lunas di kasir.' ];
@@ -987,6 +992,11 @@ class SalesFrontend {
 		$temporary = ! current_user_can( Capabilities::MANAGE_SETTINGS ) && ! current_user_can( 'manage_options' );
 		self::sales()->publish( $sale_id, [
 			'actor_user_id'      => get_current_user_id(),
+			// K1 (0.17.95): satu-satunya jalur yang boleh
+			// menerbitkan kasbon menunggu; lantai modal tetap
+			// berlaku kecuali approver Owner.
+			'kasbon_approved'    => true,
+			'enforce_cost_floor' => ! current_user_can( Capabilities::MANAGE_COST_PRICE ),
 		] );
 		global $wpdb;
 		$wpdb->update( $wpdb->prefix . 'sb_sales', [
@@ -1054,13 +1064,15 @@ class SalesFrontend {
 	}
 
 	public static function processSaleVoid( array $post ): array {
-		// K4 (0.17.13): kasir hanya void penjualannya sendiri; void
-		// milik kasir lain butuh sb_void_transaction (Owner/Admin).
+		// T2 (0.17.95): kasir hanya void penjualannya sendiri.
+		// sb_void_transaction dipegang kasir juga, jadi cap itu
+		// BUKAN izin void milik orang lain — hanya Owner
+		// (sb_manage_cost_price) / Administrator yang boleh.
 		self::sales()->void(
 			(int) ( $post['sale_id'] ?? 0 ),
 			sanitize_textarea_field( $post['reason'] ?? '' ),
 			get_current_user_id(),
-			current_user_can( Capabilities::VOID_TRANSACTION )
+			current_user_can( Capabilities::MANAGE_COST_PRICE ) || current_user_can( 'manage_options' )
 		);
 		return [ 'message' => 'Penjualan berhasil dibatalkan (void).' ];
 	}

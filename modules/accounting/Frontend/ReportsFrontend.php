@@ -364,7 +364,7 @@ class ReportsFrontend {
 		}
 		$extra .= '<option value="none"' . ( $grade === 'none' ? ' selected' : '' ) . '>Tanpa ketebalan</option></select></label>';
 		ob_start();
-		echo self::filter_form( 'labarugi', $from, $to, $to, $extra );
+		echo self::filter_form( 'labarugi', $from, $to, $to, current_user_can( Capabilities::MANAGE_COST_PRICE ) ? $extra : '' );
 		?>
 		<h3>Laba Rugi — <?php echo esc_html( $from ); ?> s.d. <?php echo esc_html( $to ); ?></h3>
 		<?php echo self::table_open(); ?>
@@ -383,8 +383,14 @@ class ReportsFrontend {
 				<tr style="border-top:2px solid #0f172a;"><th>Laba/Rugi Bersih</th><th><?php echo esc_html( self::rp( (int) $data['net_profit'] ) ); ?></th></tr>
 			</tbody>
 		</table></div>
+		<?php // K2 audit 25 Des 2026 (0.17.95): tabel per barang
+		// memuat HPP per barang — modal satuan bisa dihitung dari
+		// HPP/qty, padahal modal hanya Ramdan. Kasir (sb_view_profit)
+		// tetap melihat laba TOTAL di atas; rincian per barang
+		// hanya pemegang sb_manage_cost_price (Owner). ?>
+		<?php if ( current_user_can( Capabilities::MANAGE_COST_PRICE ) ) : ?>
 		<h3>Laba per Barang<?php echo $grade !== '' ? ' — grade ' . esc_html( $grade === 'none' ? 'tanpa ketebalan' : str_replace( '.', ',', $grade ) . ' mm' ) : ''; ?></h3>
-		<p style="font-size:13px;color:#64748b;">HPP memakai harga pokok rata-rata barang saat ini.</p>
+		<p style="font-size:13px;color:#64748b;">HPP memakai harga pokok rata-rata barang saat ini, qty dalam satuan dasar.</p>
 		<?php $rows = self::reports()->productProfit( $from, $to, $grade === '' ? null : $grade ); ?>
 		<?php echo self::table_open(); ?>
 			<thead><tr><th>Barang</th><th>Grade</th><th>Qty Terjual</th><th>Penjualan</th><th>HPP</th><th>Laba</th></tr></thead>
@@ -393,6 +399,7 @@ class ReportsFrontend {
 			<?php foreach ( $rows as $r ) : ?><tr><td><?php echo esc_html( $r['name'] ); ?></td><td><?php echo esc_html( $r['thickness_mm'] === null ? '—' : str_replace( '.', ',', number_format( $r['thickness_mm'], 1, '.', '' ) ) . ' mm' ); ?></td><td><?php echo esc_html( rtrim( rtrim( number_format( $r['qty'], 2, ',', '.' ), '0' ), ',' ) ); ?></td><td><?php echo esc_html( self::rp( $r['revenue'] ) ); ?></td><td><?php echo esc_html( self::rp( $r['cogs'] ) ); ?></td><td><strong><?php echo esc_html( self::rp( $r['profit'] ) ); ?></strong></td></tr><?php endforeach; ?>
 			</tbody>
 		</table></div>
+		<?php endif; ?>
 		<?php
 		return ob_get_clean();
 	}

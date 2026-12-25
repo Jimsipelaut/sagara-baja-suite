@@ -258,7 +258,7 @@ class SaleService {
 	 * Tanpa opsi, perilaku lama berlaku (checkout POS sudah digerbang
 	 * assertOpenShift di checkout()).
 	 *
-	 * @param array{require_shift?:bool, actor_user_id?:int, shift_exempt?:bool} $options
+	 * @param array{require_shift?:bool, actor_user_id?:int, shift_exempt?:bool, enforce_cost_floor?:bool, kasbon_approved?:bool} $options
 	 * @throws \RuntimeException jika status bukan 'draft', stok tidak
 	 *         cukup, atau gerbang shift menolak.
 	 */
@@ -274,6 +274,14 @@ class SaleService {
 			}
 			if ( $sale['status'] !== 'draft' ) {
 				throw new \RuntimeException( "Hanya draft yang bisa diterbitkan. Status saat ini: {$sale['status']}." );
+			}
+			// K1 audit 25 Des 2026 (0.17.95): kasbon yang masih
+			// menunggu Ramdan tidak boleh diterbitkan lewat jalur
+			// publish biasa (frontend non-Marketing/wp-admin dulu
+			// melewati approve). Hanya processKasbonApprove yang
+			// boleh menerbitkannya, dengan opsi kasbon_approved.
+			if ( ( $sale['kasbon_approval_status'] ?? '' ) === 'menunggu_ramdan' && empty( $options['kasbon_approved'] ) ) {
+				throw new \RuntimeException( 'Kasbon ini menunggu persetujuan Ramdan (Owner) — belum bisa diterbitkan lewat jalur biasa.' );
 			}
 			// 0.17.18: penjualan Rp0/HPP 0 tidak berjurnal — kunci
 			// periode tetap berlaku untuk tanggal dokumennya.
@@ -309,6 +317,22 @@ class SaleService {
 			}
 
 			$items = $this->getItems( $sale_id );
+			// K1 audit 25 Des 2026 (0.17.95): lantai modal ditegakkan
+			// di publish untuk SEMUA jalur produksi (checkout,
+			// frontend, wp-admin) — dulu hanya checkout/publish
+			// Marketing, sehingga kasir/Admin bisa menerbitkan
+			// penjualan di bawah modal/Rp0. Pemanggil memasang
+			// enforce_cost_floor untuk semua non-Owner; hanya
+			// pemegang sb_manage_cost_price (Ramdan) yang boleh
+			// jual di bawah modal. Pesan non-Owner tanpa angka
+			// modal (assertNotBelowCost, 0.17.94).
+			if ( ! empty( $options['enforce_cost_floor'] ) ) {
+				$this->assertNotBelowCost(
+					$items,
+					max( 0, (int) $sale['discount_amount'] - (int) ( $sale['special_discount_amount'] ?? 0 ) ),
+					(int) ( $sale['special_discount_amount'] ?? 0 )
+				);
+			}
 			// 0.17.89: stok belum keluar saat nota/invoice terbit —
 			// yang dicek ketersediaan bersih sesudah reservasi
 			// antrean kasir lain, agar barang yang sama tidak
@@ -780,13 +804,21 @@ class SaleService {
 				Transaction::commit( $this->wpdb );
 				return $sale_id;
 			}
+			// K1 (0.17.95): checkout non-Marketing (kasir/Admin/POS)
+			// ikut lantai modal; hanya Owner (sb_manage_cost_price)
+			// yang boleh di bawah modal. Checkout Marketing sudah
+			// dicek sebelum draft dibuat, dicek ulang di publish
+			// agar tidak ada celah antar-jalur.
+			$enforce_cost_floor = ! ( function_exists( 'current_user_can' )
+				&& current_user_can( Capabilities::MANAGE_COST_PRICE ) );
 			$this->publish( $sale_id, $marketing_checkout ? [
 				// 0.17.91 (gabungan): surat jalan otomatis HANYA
 				// terbit di releaseStock sesudah kasir lunas — flag
 				// ini menandainya, bukan menerbitkannya saat terbit.
 				'auto_delivery_note' => true,
 				'actor_user_id'      => (int) ( $data['created_by'] ?? $data['cashier_user_id'] ?? 0 ),
-			] : [] );
+				'enforce_cost_floor' => $enforce_cost_floor,
+			] : [ 'enforce_cost_floor' => $enforce_cost_floor ] );
 			$amount = (int) ( $payment['amount'] ?? 0 );
 			$method = $payment['method'] ?? 'tunai';
 			$grand_total = (int) ( $this->find( $sale_id )['grand_total'] ?? 0 );
@@ -1288,8 +1320,18 @@ class SaleService {
 			if ( ! $sale ) {
 				throw new \RuntimeException( "Dokumen ID {$sale_id} tidak ditemukan." );
 			}
-			if ( ! $can_void_others && $voided_by !== (int) $sale['cashier_user_id'] ) {
-				throw new \RuntimeException( 'Penjualan ini milik kasir lain — hanya kasir pemiliknya (atau Owner/Admin) yang bisa membatalkannya.' );
+			// T2 audit 25 Des 2026 (0.17.95): milik sendiri = pembuat
+			// ATAU kasir tercatat dokumen. Handler hanya boleh
+			// mengisi $can_void_others untuk Owner/Ramdan
+			// (sb_manage_cost_price) / Administrator — kasir yang
+			// memegang sb_void_transaction TIDAK otomatis boleh
+			// void penjualan orang lain.
+			$is_own_sale = $voided_by > 0 && (
+				$voided_by === (int) $sale['cashier_user_id']
+				|| $voided_by === (int) ( $sale['created_by'] ?? 0 )
+			);
+			if ( ! $can_void_others && ! $is_own_sale ) {
+				throw new \RuntimeException( 'Penjualan ini milik orang lain — hanya pembuatnya atau Ramdan (Owner) yang bisa membatalkannya.' );
 			}
 			if ( $sale['status'] === 'batal' ) {
 				throw new \RuntimeException( 'Dokumen sudah dibatalkan sebelumnya.' );
@@ -1405,6 +1447,22 @@ class SaleService {
 				}
 			}
 
+			// T2 (0.17.95): void wajib jejak audit permanen di
+			// service (semua jalur), bukan hanya ChangeLog 100
+			// peristiwa terakhir / audit handler wp-admin.
+			( new AuditLogger( $this->wpdb ) )->record(
+				'sale_void',
+				'sale',
+				(string) $sale_id,
+				[ 'status' => (string) $sale['status'] ],
+				[
+					'voided_by'       => $voided_by,
+					'can_void_others' => $can_void_others,
+					'doc_number'      => (string) $sale['doc_number'],
+					'grand_total'     => (int) $sale['grand_total'],
+					'reason'          => $reason,
+				]
+			);
 			ChangeLog::note( 'sales', "Penjualan {$sale['doc_number']} dibatalkan — alasan: {$reason}." );
 			DataVersion::bump( 'sales' );
 			Transaction::commit( $this->wpdb );

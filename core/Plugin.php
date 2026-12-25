@@ -76,6 +76,35 @@ class Plugin {
     }
 
     /**
+     * 0.17.95: peringatan (bukan perubahan diam-diam) bila
+     * halaman depan situs menunjuk halaman aplikasi Sagara Baja
+     * (warisan 0.15.1 Dashboard/POS jadi front page). Akibatnya
+     * slug aplikasi (mis. /dashboard/) ter-redirect kanonis ke
+     * '/' dan beranda publik bukan company profile. Plugin
+     * tidak mengubah Pengaturan > Membaca sendiri — itu
+     * keputusan situs; admin diarahkan memperbaikinya.
+     */
+    public static function front_page_app_notice(): void {
+        if ( ! function_exists( 'current_user_can' ) || ! current_user_can( 'manage_options' ) ) {
+            return;
+        }
+        if ( get_option( 'show_on_front' ) !== 'page' ) {
+            return;
+        }
+        $front_id = (int) get_option( 'page_on_front', 0 );
+        if ( $front_id <= 0 || ! function_exists( 'get_post_field' ) ) {
+            return;
+        }
+        $slug = (string) get_post_field( 'post_name', $front_id );
+        if ( ! in_array( $slug, \SagaraBaja\Core\Frontend\FrontendAssets::page_slugs(), true ) ) {
+            return;
+        }
+        echo '<div class="notice notice-warning"><p><strong>Sagara Baja:</strong> halaman depan situs saat ini adalah halaman aplikasi <code>/' . esc_html( $slug ) . '/</code>. '
+            . 'Ini membuat akses langsung ke <code>/' . esc_html( $slug ) . '/</code> ter-redirect ke beranda dan beranda publik bukan company profile. '
+            . 'Perbaiki di <strong>Pengaturan &gt; Membaca</strong>: pilih halaman Beranda company profile sebagai halaman depan. Plugin tidak mengubah pengaturan ini otomatis.</p></div>';
+    }
+
+    /**
      * Banner penjaga versi skema (0.17.14, T10 audit logika 8 Des 2026).
      *
      * Migrasi hanya jalan saat plugin diaktifkan. Bila file plugin
@@ -87,6 +116,7 @@ class Plugin {
      * dinonaktifkan lalu diaktifkan lagi.
      */
     public static function schema_guard_notice(): void {
+        self::front_page_app_notice();
         if ( ! function_exists( 'current_user_can' )
             || ( ! current_user_can( 'activate_plugins' ) && ! current_user_can( 'sb_manage_settings' ) ) ) {
             return;

@@ -3,8 +3,8 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.17.94' );
-define( 'SB_CORE_VERSION', '0.17.94' );
+define( 'SB_VERSION', '0.17.95' );
+define( 'SB_CORE_VERSION', '0.17.95' );
 define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
@@ -3038,6 +3038,43 @@ class MockWPDB extends wpdb {
                         'qty'        => $item['qty'],
                     ];
                 }
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Laba per barang (ReportService::productProfit 0.17.95):
+        // baris item penjualan terbit/lunas pada rentang tanggal,
+        // digabung data produk; agregasi dilakukan service di PHP.
+        if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? i\\s+INNER JOIN [`]?wp_sb_sales[`]? s ON s\\.id = i\\.sale_id\\s+INNER JOIN [`]?wp_sb_products[`]? p ON p\\.id = i\\.product_id WHERE s\\.status IN \\('terbit','lunas'\\) AND s\\.sale_date >= '([0-9-]+)' AND s\\.sale_date <= '([0-9-]+)'/i", $query, $m ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_sale_items'] ?? [] as $item ) {
+                $sale = null;
+                foreach ( $this->tables['wp_sb_sales'] ?? [] as $candidate ) {
+                    if ( (int) ( $candidate['id'] ?? 0 ) === (int) ( $item['sale_id'] ?? 0 ) ) { $sale = $candidate; break; }
+                }
+                if ( $sale === null || ! in_array( $sale['status'] ?? '', [ 'terbit', 'lunas' ], true ) ) { continue; }
+                $sale_date = substr( (string) ( $sale['sale_date'] ?? '' ), 0, 10 );
+                if ( $sale_date < $m[1] || $sale_date > $m[2] ) { continue; }
+                $product = null;
+                foreach ( $this->tables['wp_sb_products'] ?? [] as $candidate ) {
+                    if ( (int) ( $candidate['id'] ?? 0 ) === (int) ( $item['product_id'] ?? 0 ) ) { $product = $candidate; break; }
+                }
+                if ( $product === null ) { continue; }
+                if ( preg_match( "/p\\.thickness_mm IS NULL/i", $query ) && ( $product['thickness_mm'] ?? null ) !== null ) { continue; }
+                if ( preg_match( "/p\\.thickness_mm = ([0-9.]+)/i", $query, $g ) && abs( (float) ( $product['thickness_mm'] ?? -1 ) - (float) $g[1] ) > 0.001 ) { continue; }
+                $unit_cost = ! empty( $product['cost_price'] ) ? (float) $product['cost_price']
+                    : (float) ( $product['avg_cost'] ?? $product['last_purchase_cost'] ?? 0 );
+                $rows[] = [
+                    'product_id'   => $product['id'],
+                    'name'         => $product['name'] ?? '',
+                    'sku'          => $product['sku'] ?? '',
+                    'thickness_mm' => $product['thickness_mm'] ?? null,
+                    'base_unit_id' => $product['base_unit_id'] ?? 0,
+                    'unit_id'      => $item['unit_id'] ?? 0,
+                    'qty'          => $item['qty'] ?? 0,
+                    'revenue'      => $item['line_total'] ?? 0,
+                    'unit_cost'    => $unit_cost,
+                ];
             }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }

@@ -52,6 +52,14 @@ class AppCanvas {
 		// internal (fragmen), reload (no-cache), dan ?query lolos,
 		// dan Administrator tidak kena karena tidak di-cache.
 		add_action( 'template_redirect', [ self::class, 'maybe_no_cache_app_page' ], 0 );
+		// 0.17.95: /dashboard/ ketik langsung masih terlempar ke
+		// beranda di staging sesudah purge 0.17.94. Bila halaman
+		// aplikasi pernah jadi halaman depan warisan, redirect
+		// kanonis WordPress mengarahkan slug-nya ke '/'. Cegah
+		// HANYA redirect slug aplikasi -> beranda; halaman depan
+		// situs tidak diubah diam-diam (peringatan admin di
+		// Plugin::front_page_app_notice).
+		add_filter( 'redirect_canonical', [ self::class, 'filter_canonical_app_page' ], 10, 2 );
 	}
 
 	/** Lokasi absolut berkas template kanvas di dalam plugin. */
@@ -175,6 +183,33 @@ class AppCanvas {
 		if ( ! headers_sent() ) {
 			header( 'X-LiteSpeed-Cache-Control: no-cache' );
 		}
+	}
+
+	/**
+	 * Keputusan murni (0.17.95): batalkan redirect kanonis hanya
+	 * bila URL yang diminta adalah slug halaman aplikasi dan
+	 * tujuan kanonisnya beranda ('/' atau kosong). Redirect lain
+	 * (www, https, trailing slash, slug biasa) tidak disentuh.
+	 */
+	public static function should_block_canonical_to_home( string $requested_path, string $redirect_path ): bool {
+		$slug = basename( trim( $requested_path, '/' ) );
+		if ( $slug === '' || ! in_array( $slug, FrontendAssets::page_slugs(), true ) ) {
+			return false;
+		}
+		return trim( $redirect_path, '/' ) === '';
+	}
+
+	/** Filter redirect_canonical WordPress. */
+	public static function filter_canonical_app_page( $redirect_url, $requested_url ) {
+		if ( ! is_string( $redirect_url ) || $redirect_url === '' ) {
+			return $redirect_url;
+		}
+		$requested_path = (string) parse_url( (string) $requested_url, PHP_URL_PATH );
+		$redirect_path  = (string) parse_url( $redirect_url, PHP_URL_PATH );
+		if ( self::should_block_canonical_to_home( $requested_path, $redirect_path ) ) {
+			return false;
+		}
+		return $redirect_url;
 	}
 
 	public static function maybe_hide_admin_bar(): void {

@@ -717,10 +717,15 @@ class SalesAdmin {
 			// T3 (0.17.13): menerbitkan dari wp-admin wajib shift
 			// terbuka milik penerbit, sama seperti POS. Pemegang
 			// sb_edit_pos_price (Owner) dikecualikan.
+			// K1 (0.17.95): publish wp-admin ikut lantai modal +
+			// gerbang kasbon menunggu (service). Hanya Owner
+			// (sb_manage_cost_price) boleh di bawah modal —
+			// Administrator tanpa cap modal pun tertahan.
 			$this->sale_service->publish( $id, [
 				'require_shift' => true,
-				'actor_user_id' => get_current_user_id(),
-				'shift_exempt'  => current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' ),
+				'actor_user_id'      => get_current_user_id(),
+				'shift_exempt'       => current_user_can( Capabilities::EDIT_POS_PRICE ) || current_user_can( 'manage_options' ),
+				'enforce_cost_floor' => ! current_user_can( Capabilities::MANAGE_COST_PRICE ),
 			] );
 			$this->audit->log( 'sale_publish', 'sb_sales', $id, null, [] );
 			wp_redirect( admin_url( 'admin.php?page=sb-sales&published=' . $id ) );
@@ -738,9 +743,10 @@ class SalesAdmin {
 		$id     = (int) ( $_POST['sale_id'] ?? 0 );
 		$reason = sanitize_textarea_field( $_POST['void_reason'] ?? '' );
 		try {
-			// K4 (0.17.13): kasir hanya void penjualannya sendiri;
-			// void milik kasir lain butuh sb_void_transaction.
-			$this->sale_service->void( $id, $reason, get_current_user_id(), current_user_can( Capabilities::VOID_TRANSACTION ) );
+			// T2 (0.17.95): kasir hanya void miliknya sendiri;
+			// sb_void_transaction (dipegang kasir) bukan izin void
+			// milik orang lain — hanya Owner/Administrator.
+			$this->sale_service->void( $id, $reason, get_current_user_id(), current_user_can( Capabilities::MANAGE_COST_PRICE ) || current_user_can( 'manage_options' ) );
 			$this->audit->log( 'sale_void', 'sb_sales', $id, null, [ 'reason' => $reason ] );
 			wp_redirect( admin_url( 'admin.php?page=sb-sales&voided=' . $id ) );
 		} catch ( \Throwable $e ) {

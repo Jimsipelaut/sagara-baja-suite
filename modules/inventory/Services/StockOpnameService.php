@@ -7,6 +7,7 @@ use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\WarehouseGuard;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -199,6 +200,17 @@ class StockOpnameService {
 
         $approver_id = $approver_id ?? get_current_user_id();
 
+        // T4 audit 25 Des 2026 (0.17.95): segregasi opname —
+        // pembuat draf tidak boleh menyetujui opnamenya sendiri
+        // (Admin memegang buat+approve sekaligus). Pengecualian
+        // hanya Owner (sb_manage_cost_price), konsisten aturan
+        // approve PO sendiri Ramdan.
+        $is_owner = function_exists( 'current_user_can' )
+            && current_user_can( Capabilities::MANAGE_COST_PRICE );
+        if ( ! $is_owner && $approver_id > 0 && (int) ( $opname['created_by'] ?? 0 ) === $approver_id ) {
+            throw new \RuntimeException( 'Pembuat opname tidak boleh menyetujui opnamenya sendiri — minta Owner/Admin lain menyetujui.' );
+        }
+
         Transaction::begin( $this->wpdb );
 
         try {
@@ -206,10 +218,32 @@ class StockOpnameService {
             // nonaktif ditolak juga bila semua selisih 0 (tanpa
             // adjust_stock yang akan menjaga gudangnya).
             WarehouseGuard::assertWarehouse( $this->wpdb, (int) $opname['warehouse_id'] );
+            // T4 (0.17.95): kunci saldo kanonis lalu hitung ULANG
+            // selisih terhadap saldo KINI. Draf basi (stok berubah
+            // sesudah hitung fisik) dulu menerapkan diff lama
+            // dengan allow_negative sehingga saldo bisa negatif
+            // (sistem 10 fisik 0, lalu 10 terjual, approve -> -10).
+            // Kini hasil akhir selalu = qty fisik (>= 0); baris
+            // opname diperbarui ke angka yang benar-benar diposting.
+            $this->stock_service->lockBalancesCanonical( array_map(
+                static fn( $item ) => [ (int) $item['product_id'], (int) $opname['warehouse_id'] ],
+                $items
+            ) );
             foreach ( $items as $item ) {
-                $diff = (float) $item['diff_qty'];
                 $product_id = (int) $item['product_id'];
                 $warehouse_id = (int) $opname['warehouse_id'];
+                $physical = max( 0.0, (float) $item['physical_qty'] );
+                $current  = $this->stock_service->get_balance( $product_id, $warehouse_id );
+                $diff     = round( $physical - $current, 4 );
+                if ( abs( $diff - (float) $item['diff_qty'] ) > 0.00005 || abs( $current - (float) $item['system_qty'] ) > 0.00005 ) {
+                    WriteGuard::mustSucceed( $this->wpdb->update(
+                        $this->table_items,
+                        [ 'system_qty' => $current, 'diff_qty' => $diff ],
+                        [ 'id' => (int) $item['id'] ],
+                        [ '%f', '%f' ],
+                        [ '%d' ]
+                    ), $this->wpdb, 'Gagal memperbarui selisih opname terhadap saldo kini' );
+                }
 
                 // T7 (0.17.17): selisih opname adalah penyesuaian
                 // stok — lewat adjust_stock() agar berjurnal selisih
@@ -240,7 +274,7 @@ class StockOpnameService {
                         "Penyesuaian kurang hasil opname " . $opname['opname_number'],
                         $approver_id,
                         null,
-                        true, // penyesuaian opname diizinkan menyamakan fisik
+                        false, // T4 (0.17.95): tidak ada lagi allow_negative — diff dihitung ulang ke fisik
                         'opname_adjustment',
                         (string) $opname['opname_number'],
                         'opname-' . $opname_id . '-' . $product_id

@@ -139,6 +139,8 @@ class Release01752Test {
 		assert( $stock->get_balance( $product_id, 1 ) === 50.0, 'Persetujuan yang ditolak tidak boleh mengubah stok.' );
 
 		// Owner/Admin menyetujui lewat handler: stok jadi 48.
+		// T4 (0.17.95): penyetuju user lain, bukan pembuat draf.
+		$GLOBALS['_mock_current_user_id'] = 2;
 		$this->loginWithCaps( [ Capabilities::VIEW_INVENTORY, Capabilities::APPROVE_STOCK_OPNAME ] );
 		$html = StockFrontend::render_fragment( [ 'view' => '', 'tab' => 'opname', 'warehouse_id' => 0 ] );
 		assert( str_contains( $html, 'sb_fe_opname_approve' ), 'Penyetuju harus melihat tombol Setujui.' );
@@ -149,6 +151,7 @@ class Release01752Test {
 			assert( str_contains( $e->url, 'opname_approved=1' ), 'Redirect persetujuan harus membawa opname_approved=1. URL: ' . $e->url );
 		}
 		assert( $stock->get_balance( $product_id, 1 ) === 48.0, 'Sesudah persetujuan stok harus 48.' );
+		$GLOBALS['_mock_current_user_id'] = 1;
 
 		// Persetujuan kedua ditolak service.
 		$thrown = false;

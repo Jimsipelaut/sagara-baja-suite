@@ -142,22 +142,57 @@ class ReportService {
 		$where = ''; $args = [ $from, $to ];
 		if ( $grade === 'none' ) { $where = ' AND p.thickness_mm IS NULL'; }
 		elseif ( $grade !== null && $grade !== '' ) { $where = ' AND p.thickness_mm = %f'; $args[] = round( (float) $grade, 1 ); }
+		// K2 (0.17.95): HPP satuan non-dasar dibetulkan — qty baris
+		// dikonversi ke satuan dasar dulu (1 ikat 25 batang = 25x
+		// modal batang, bukan 1x). Agregasi per baris di PHP karena
+		// faktor konversi per barang/satuan tidak ada di SQL.
 		$rows = (array) $this->wpdb->get_results( $this->wpdb->prepare(
 			"SELECT p.id AS product_id, p.name AS name, p.sku AS sku, p.thickness_mm AS thickness_mm, "
-			. "COALESCE(SUM(i.qty),0) AS qty, COALESCE(SUM(i.line_total),0) AS revenue, "
-			. "COALESCE(SUM(i.qty * COALESCE(NULLIF(p.cost_price, 0), p.avg_cost, p.last_purchase_cost, 0)),0) AS cogs "
+			. "p.base_unit_id AS base_unit_id, i.unit_id AS unit_id, i.qty AS qty, i.line_total AS revenue, "
+			. "COALESCE(NULLIF(p.cost_price, 0), p.avg_cost, p.last_purchase_cost, 0) AS unit_cost "
 			. "FROM {$this->wpdb->prefix}sb_sale_items i "
 			. "INNER JOIN {$this->wpdb->prefix}sb_sales s ON s.id = i.sale_id "
 			. "INNER JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id "
-			. "WHERE s.status IN ('terbit','lunas') AND s.sale_date >= %s AND s.sale_date <= %s{$where} "
-			. "GROUP BY p.id, p.name, p.sku, p.thickness_mm ORDER BY revenue DESC",
+			. "WHERE s.status IN ('terbit','lunas') AND s.sale_date >= %s AND s.sale_date <= %s{$where}",
 			...$args ), ARRAY_A );
-		return array_map( static function ( array $r ): array {
-			$revenue = (int) round( (float) $r['revenue'] ); $cogs = (int) round( (float) $r['cogs'] );
-			return [ 'product_id'=>(int)$r['product_id'],'name'=>(string)$r['name'],'sku'=>(string)($r['sku']??''),
-				'thickness_mm'=> $r['thickness_mm']===null||$r['thickness_mm']==='' ? null : (float)$r['thickness_mm'],
-				'qty'=>(float)$r['qty'],'revenue'=>$revenue,'cogs'=>$cogs,'profit'=>$revenue-$cogs ];
-		}, $rows );
+		$conversion = new \SagaraBaja\Modules\Inventory\Services\UnitConversionService( $this->wpdb );
+		$grouped = [];
+		foreach ( $rows as $r ) {
+			$pid = (int) $r['product_id'];
+			$qty = (float) $r['qty'];
+			$unit_id = (int) ( $r['unit_id'] ?? 0 );
+			$base_id = (int) ( $r['base_unit_id'] ?? 0 );
+			$base_qty = $qty;
+			if ( $qty > 0 && $unit_id > 0 && $base_id > 0 && $unit_id !== $base_id ) {
+				try {
+					$base_qty = $conversion->convert( $qty, $unit_id, $base_id, $pid );
+				} catch ( \InvalidArgumentException $e ) {
+					// Konversi tidak terdaftar: jangan mengarang faktor;
+					// qty apa adanya (perilaku lama) agar laporan tetap jalan.
+					$base_qty = $qty;
+				}
+			}
+			if ( ! isset( $grouped[ $pid ] ) ) {
+				$grouped[ $pid ] = [
+					'product_id' => $pid,
+					'name' => (string) $r['name'],
+					'sku' => (string) ( $r['sku'] ?? '' ),
+					'thickness_mm' => $r['thickness_mm'] === null || $r['thickness_mm'] === '' ? null : (float) $r['thickness_mm'],
+					'qty' => 0.0, 'revenue' => 0, 'cogs' => 0,
+				];
+			}
+			$grouped[ $pid ]['qty'] += $base_qty;
+			$grouped[ $pid ]['revenue'] += (int) round( (float) $r['revenue'] );
+			$grouped[ $pid ]['cogs'] += (int) round( $base_qty * (float) $r['unit_cost'] );
+		}
+		$out = [];
+		foreach ( $grouped as $g ) {
+			$g['qty'] = round( $g['qty'], 4 );
+			$g['profit'] = $g['revenue'] - $g['cogs'];
+			$out[] = $g;
+		}
+		usort( $out, static fn( array $a, array $b ): int => $b['revenue'] <=> $a['revenue'] );
+		return $out;
 	}
 
 	/** Opsi grade/ketebalan yang ada di master barang. @return float[] */

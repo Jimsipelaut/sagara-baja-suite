@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sagara Baja Marketing
  * Description:       PO, pembelian, penjualan, stok, pelanggan, dan absensi sendiri untuk Marketing Sagara Baja.
- * Version:           0.17.94
+ * Version:           0.17.95
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Requires Plugins:  sagara-baja-core

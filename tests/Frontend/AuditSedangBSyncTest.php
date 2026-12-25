@@ -643,7 +643,7 @@ class AuditSedangBSyncTest {
 		$opname    = new StockOpnameService( $wpdb );
 		$opname_id = $opname->create_draft( 1, [ [ 'product_id' => 1, 'system_qty' => 50.0, 'physical_qty' => 50.0 ] ], 'Opname sinkron', 1 );
 		assert( DataVersion::get( 'stock' ) === 1, 'Draf opname harus menaikkan stock.' );
-		$opname->approve( $opname_id, 1 );
+		$opname->approve( $opname_id, 2 ); // T4: penyetuju != pembuat
 		assert( DataVersion::get( 'stock' ) === 2, 'Setuju opname tanpa selisih tetap harus menaikkan stock.' );
 		assert( DataVersion::get( 'accounting' ) === 0, 'Opname tanpa selisih tidak boleh menaikkan accounting.' );
 
