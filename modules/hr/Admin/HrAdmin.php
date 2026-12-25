@@ -608,7 +608,7 @@ class HrAdmin {
 		<?php if ( $can_manage && (int) ( $employee['user_id'] ?? 0 ) <= 0 ) : ?>
 			<div class="notice notice-warning inline" style="margin:12px 0;"><p><strong><?php esc_html_e( 'Akun login belum ditautkan.', 'sagara-baja-suite' ); ?></strong> <?php esc_html_e( 'Karyawan ini belum bisa scan absensi. Tautkan akunnya lewat tombol "Ubah Data" di bawah (kolom Akun Login).', 'sagara-baja-suite' ); ?></p></div>
 		<?php endif; ?>
-		<?php echo ScanFrontend::render_qr_card( $employee, $can_manage ); // 0.18.6 QR pribadi tiap karyawan, di-scan kasir. ?>
+		<?php echo ScanFrontend::render_qr_card( $employee, $can_manage ); // 0.18.7 QR pribadi tiap karyawan, di-scan kasir. ?>
 		<?php if ( $can_manage ) : ?>
 			<p><a href="<?php echo esc_url( add_query_arg( [ 'page' => 'sb-employees', 'action' => 'edit', 'id' => (int) $employee['id'] ], admin_url( 'admin.php' ) ) ); ?>" class="button"><?php esc_html_e( 'Ubah Data', 'sagara-baja-suite' ); ?></a></p>
 		<?php endif; ?>

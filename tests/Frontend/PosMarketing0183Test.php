@@ -1,5 +1,5 @@
 <?php
-// 0.18.6 perbaikan audit POS marketing.
+// 0.18.7 perbaikan audit POS marketing.
 $pos = file_get_contents( __DIR__ . '/../../modules/sales/Frontend/PosFrontend.php' );
 $css = file_get_contents( __DIR__ . '/../../assets/css/sb-pos-modern.css' );
 $inv = file_get_contents( __DIR__ . '/../../modules/inventory/Admin/InventoryAdmin.php' );

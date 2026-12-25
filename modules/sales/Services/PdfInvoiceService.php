@@ -306,7 +306,7 @@ class PdfInvoiceService {
   .stamp { display: inline-block; padding: 3px 12px; border: 3px double currentColor;
            border-radius: 6px; font-size: 16px; font-weight: bold; letter-spacing: 3px;
            margin: 6px 0 2px; }
-  /* 0.18.6 dot matrix: continuous form 9,5x11 inci
+  /* 0.18.7 dot matrix: continuous form 9,5x11 inci
      (foto cetakan user 25 Des; Paper size browser hanya Letter/A4
      sehingga ukuran ini harus dideklarasikan lewat @page) — faktur/nota/SJ/retur harus
      muat 1 lembar, tidak melebar ke lembar berikutnya. */
@@ -527,7 +527,7 @@ class PdfInvoiceService {
   .label { font-weight: bold; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 4px;
            background: #e0f0e0; color: #165016; font-size: 11px; }
-  /* 0.18.6 dot matrix: continuous form 9,5x11 inci
+  /* 0.18.7 dot matrix: continuous form 9,5x11 inci
      (foto cetakan user 25 Des; Paper size browser hanya Letter/A4
      sehingga ukuran ini harus dideklarasikan lewat @page) — faktur/nota/SJ/retur harus
      muat 1 lembar, tidak melebar ke lembar berikutnya. */

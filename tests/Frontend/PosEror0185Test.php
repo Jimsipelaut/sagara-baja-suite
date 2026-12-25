@@ -1,5 +1,5 @@
 <?php
-// 0.18.6 POS marketing eror serius diperbaiki + terang lebar modern.
+// 0.18.7 POS marketing eror serius diperbaiki + terang lebar modern.
 $pos = file_get_contents( __DIR__ . '/../../modules/sales/Frontend/PosFrontend.php' );
 $css = file_get_contents( __DIR__ . '/../../assets/css/sb-pos-modern.css' );
 $pdf = file_get_contents( __DIR__ . '/../../modules/sales/Services/PdfInvoiceService.php' );

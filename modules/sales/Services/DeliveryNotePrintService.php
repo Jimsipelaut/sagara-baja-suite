@@ -258,7 +258,7 @@ class DeliveryNotePrintService {
   th, td { padding: 3px 5px; border: 1px solid #ccc; vertical-align: top; }
   th { background: #f4f4f4; }
   .vehicle-box { border: 1px solid #111; padding: 8px 12px; margin-top: 12px; font-weight: bold; }
-  /* 0.18.6 dot matrix: continuous form 9,5x11 inci
+  /* 0.18.7 dot matrix: continuous form 9,5x11 inci
      (foto cetakan user 25 Des; Paper size browser hanya Letter/A4
      sehingga ukuran ini harus dideklarasikan lewat @page) — faktur/nota/SJ/retur harus
      muat 1 lembar, tidak melebar ke lembar berikutnya. */

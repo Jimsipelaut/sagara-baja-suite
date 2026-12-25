@@ -38,7 +38,7 @@ class ThicknessColorTest {
         // Format berantakan dari data stok nyata (kolom TBL) harus dinormalisasi.
         $cases = [
             [ '1,2 mm', 1.2, 'biru' ],
-            [ '1,5MM',  1.5, null ], // 0.18.6 aturan user: 1,5 bukan grade
+            [ '1,5MM',  1.5, null ], // 0.18.7 aturan user: 1,5 bukan grade
             [ '0,7mm',  0.7, null ],
             [ '0,8mm',  0.8, 'kuning' ],
             [ '0.8 mm', 0.8, 'kuning' ],

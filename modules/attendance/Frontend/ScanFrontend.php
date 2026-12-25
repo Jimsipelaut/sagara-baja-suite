@@ -411,7 +411,7 @@ class ScanFrontend {
 			</script>
 			<?php endif; ?>
 		</div>
-		<?php // qrcodejs lokal di-enqueue FrontendAssets (assets/js/vendor/qrcode.min.js). ?>
+		<?php // 0.18.7 muat qrcodejs langsung agar QR tampil juga wp-admin. ?><script src="<?php echo esc_url( \SagaraBaja\Core\Frontend\FrontendAssets::qrcode_url() ); ?>"></script>
 		<script>
 		(function(){ var el=document.getElementById('<?php echo esc_js( $uid ); ?>'); if(el && window.QRCode){ new QRCode(el,{text:'<?php echo esc_js( $code ); ?>',width:220,height:220,correctLevel:QRCode.CorrectLevel.M}); } })();
 		function sbQrDownload(uid, name){ var c=document.querySelector('#'+uid+' canvas'); var img=document.querySelector('#'+uid+' img'); var url=c?c.toDataURL('image/png'):(img?img.src:''); if(!url)return; var a=document.createElement('a'); a.href=url; a.download='qr-absensi-'+name+'.png'; a.click(); }

@@ -4,7 +4,7 @@ namespace SagaraBaja\Tests\Sales;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
 
 /**
- * 0.18.6 — cetak dot matrix: faktur/nota harus muat 1 lembar
+ * 0.18.7 — cetak dot matrix: faktur/nota harus muat 1 lembar
  * continuous form setengah lembar 9,5x11 inci,
  * tidak melebar ke lembar berikutnya (foto cetakan user 25 Des).
  */
