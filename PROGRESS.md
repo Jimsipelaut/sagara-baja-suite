@@ -1,6 +1,6 @@
 # PROGRESS
 
-**0.18.9: form karyawan frontend sama backend (25 Des)** — dropdown Akun Login nama+peran menggantikan kolom angka user_id; opsi Buat akun login sekalian (username/email/peran) untuk karyawan baru bila Owner/administrator, sandi awal tampil sekali.
+**0.18.10: form karyawan frontend sama backend (25 Des)** — dropdown Akun Login nama+peran menggantikan kolom angka user_id; opsi Buat akun login sekalian (username/email/peran) untuk karyawan baru bila Owner/administrator, sandi awal tampil sekali.
 
 
 **0.18.7: cetak dot matrix 1 lembar (25 Des)** — faktur/nota/surat jalan/nota retur kini ukuran continuous form 9,5×11 inci (`@page`, karena Paper size browser hanya Letter/A4) + panduan Custom Size printer di halaman cetak, layout dipadatkan (font 10px, padding tabel kecil, cap status + blok tanda tangan ringkas) agar muat 1 lembar dan tidak melebar ke lembar berikutnya seperti foto cetakan user.

@@ -71,9 +71,9 @@ class EmployeeAccountProvisioning {
 	 * @return string[]
 	 */
 	public static function allowed_roles_for( array $actor_roles, array $assignable ): array {
-		if ( in_array( Roles::ROLE_OWNER, $actor_roles, true ) ) {
-			return array_values( $assignable );
-		}
+		// 0.18.10: Owner tidak pernah ditawarkan di form karyawan —
+		// tautan akun sb_owner ke data karyawan ditolak repository,
+		// jadi checkbox-nya hanya membuat simpan selalu gagal.
 		return array_values( array_diff( $assignable, [ Roles::ROLE_OWNER ] ) );
 	}
 

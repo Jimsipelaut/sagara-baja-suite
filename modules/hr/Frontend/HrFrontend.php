@@ -247,6 +247,12 @@ class HrFrontend {
 		}
 
 		ob_start();
+		$flash = '';
+		if ( ! $is_new && function_exists( 'get_transient' ) ) {
+			$key = 'sb_emp_flash_' . get_current_user_id() . '_' . $employee_id;
+			$flash = (string) get_transient( $key );
+			if ( $flash !== '' ) { delete_transient( $key ); }
+		}
 		echo AppShell::head( 'Karyawan & Absensi', self::page_url() );
 		echo self::render_section_tabs( $section, $can_employees, $can_attendance, $params );
 		?>
@@ -513,6 +519,7 @@ class HrFrontend {
 		ob_start();
 		echo AppShell::head( 'Karyawan & Absensi', self::page_url(), $is_new ? 'Tambah Karyawan' : $employee['name'] . ' (' . $employee['employee_code'] . ')' );
 		?>
+		<?php if ( $flash !== '' ) : ?><div class="sb-notice sb-notice-success"><?php echo esc_html( $flash ); ?></div><?php endif; ?>
 		<?php if ( ! $is_new ) : ?>
 			<div class="sb-pills">
 				<?php foreach ( [ 'data' => 'Data Karyawan', 'dokumen' => 'Dokumen', 'riwayat' => 'Riwayat' ] as $key => $label ) : ?>
@@ -777,7 +784,7 @@ class HrFrontend {
 		$repo        = new EmployeeRepository();
 		$new_account = null;
 		$account_input = null;
-		// 0.18.9 samakan backend: buat akun login sekalian hanya
+		// 0.18.10 samakan backend: buat akun login sekalian hanya
 		// karyawan baru + Owner/administrator (can_provision).
 		if ( $employee_id === 0 && ! empty( $post['create_account'] ) ) {
 			$actor       = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
@@ -1014,6 +1021,11 @@ class HrFrontend {
 		check_admin_referer( 'sb_fe_employee_save_action' );
 		try {
 			$result = self::processEmployeeSave( $_POST );
+			// 0.18.10: sandi awal tampil sekali juga jalur non-AJAX
+			// lewat transient 5 menit (bukan URL/log).
+			if ( function_exists( 'set_transient' ) && ! empty( $result['message'] ) ) {
+				set_transient( 'sb_emp_flash_' . get_current_user_id() . '_' . (int) $result['frag_params']['employee_id'], (string) $result['message'], 300 );
+			}
 			wp_safe_redirect( self::detail_url( (int) $result['frag_params']['employee_id'] ) );
 		} catch ( \Throwable $e ) {
 			wp_die( esc_html( $e->getMessage() ) );
