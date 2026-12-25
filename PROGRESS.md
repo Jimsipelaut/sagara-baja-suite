@@ -1,5 +1,7 @@
 # PROGRESS
 
+**0.18.3: perbaikan POS marketing (25 Des)** — keranjang kanan terlihat penuh (panel flex, ringkasan tidak menutup opsi/item), subtotal+Grand Total label+angka benar terang, kategori jadi dropdown bersih (sampah/uji dibuang, ejaan mirip digabung), satuan tampil sesuai barang (kg/pcs/lembar/dll, bukan semua Batang), stok habis/harga belum diisi tidak bisa ditambah, filter grade highlight biru jelas, layout padat tanpa ruang kosong besar, tombol Lihat Pratinjau impor terlihat. Grade resmi hanya 0,8 kuning, 1 merah, 1,2 biru, 1,6 orange, 2 putih — ketebalan lain (0,7/1,5/3/4) bukan chip/filter grade. Modern no AI slop.
+
 **0.18.2: CSS impor barang (25 Des)** — pratinjau + hasil impor CSV kini halaman mandiri ber-CSS inline rapi (sebelumnya polos karena dirender dari admin-post.php tanpa CSS wp-admin): kartu ringkasan, tabel terbaca, tombol jelas, indikator langkah.
 
 **0.18.1: logout ke halaman login (25 Des)** — Keluar dari dashboard/app/POS/kasir mendarat di wp-login.php dengan redirect_to dashboard, bukan beranda compro.

@@ -14,7 +14,6 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *   0.8 mm → kuning  #FACC15
  *   1.0 mm → merah   #EF4444
  *   1.2 mm → biru    #3B82F6
- *   1.5 mm → oranye  #F97316
  *   1.6 mm → oranye  #F97316 (pemetaan lama dipertahankan — data lama
  *            mungkin memakainya)
  *   2.0 mm → putih   #FFFFFF
@@ -35,7 +34,6 @@ class ThicknessColorService {
         '0.8' => [ 'name' => 'kuning', 'hex' => '#FACC15' ],
         '1.0' => [ 'name' => 'merah',  'hex' => '#EF4444' ],
         '1.2' => [ 'name' => 'biru',   'hex' => '#3B82F6' ],
-        '1.5' => [ 'name' => 'oranye', 'hex' => '#F97316' ],
         '1.6' => [ 'name' => 'oranye', 'hex' => '#F97316' ],
         '2.0' => [ 'name' => 'putih',  'hex' => '#FFFFFF' ],
     ];
@@ -127,9 +125,15 @@ class ThicknessColorService {
      * (border transparan menjaga ukuran lencana konsisten).
      */
     /** Opsi grade dari master barang. @return float[] */
+    /** Grade resmi user (25 Des 2026): hanya lima ini. Ketebalan
+     *  lain (0,7/1,5/3/4 dst) bukan grade — tidak jadi chip/filter. */
+    public const GRADES = [ 0.8, 1.0, 1.2, 1.6, 2.0 ];
+    public static function is_grade( $value ): bool {
+        $num = self::normalize( $value );
+        return $num !== null && in_array( $num, self::GRADES, true );
+    }
     public static function grade_options( $wpdb ): array {
-        $rows = (array) $wpdb->get_results( "SELECT DISTINCT thickness_mm FROM {$wpdb->prefix}sb_products WHERE thickness_mm IS NOT NULL ORDER BY thickness_mm ASC", ARRAY_A );
-        return array_map( static fn( array $r ): float => (float) $r['thickness_mm'], $rows );
+        return self::GRADES;
     }
     /** HTML select filter grade (name=grade). */
     public static function grade_select_html( $wpdb, string $current ): string {

@@ -542,7 +542,7 @@ class InventoryAdmin {
                         <input type="file" id="sb-import-file" name="csv_file" accept=".csv,.txt" required>
                     </p>
                     <p class="description"><?php esc_html_e( 'Ukuran maksimal 2 MB. Pemisah koma atau titik-koma sama-sama bisa. Belum ada yang disimpan pada langkah ini — Anda melihat pratinjau dulu.', 'sagara-baja-suite' ); ?></p>
-                    <p><button type="submit" class="sb-btn primary"><?php esc_html_e( 'Lihat Pratinjau', 'sagara-baja-suite' ); ?></button></p>
+                    <p><button type="submit" class="button button-primary button-hero" style="background:#1d4ed8;border-color:#1d4ed8;color:#fff;padding:8px 22px;font-weight:700;"><?php esc_html_e( 'Lihat Pratinjau', 'sagara-baja-suite' ); ?></button></p>
                 </form>
             </div>
         </div>

@@ -20,7 +20,6 @@ class ThicknessColorTest {
             [ 0.8, 'kuning', '#FACC15' ],
             [ 1.0, 'merah',  '#EF4444' ],
             [ 1.2, 'biru',   '#3B82F6' ],
-            [ 1.5, 'oranye', '#F97316' ], // keputusan pengguna 21 Des 2026
             [ 1.6, 'oranye', '#F97316' ], // pemetaan lama dipertahankan
             [ 2.0, 'putih',  '#FFFFFF' ],
         ];
@@ -39,7 +38,8 @@ class ThicknessColorTest {
         // Format berantakan dari data stok nyata (kolom TBL) harus dinormalisasi.
         $cases = [
             [ '1,2 mm', 1.2, 'biru' ],
-            [ '1,5MM',  1.5, 'oranye' ], // 1.5 oranye sejak 0.17.56
+            [ '1,5MM',  1.5, null ], // 0.18.3 aturan user: 1,5 bukan grade
+            [ '0,7mm',  0.7, null ],
             [ '0,8mm',  0.8, 'kuning' ],
             [ '0.8 mm', 0.8, 'kuning' ],
             [ '2  MM',  2.0, 'putih' ],

@@ -198,6 +198,19 @@ class PosFrontend {
 	private static function render_login_view(): string {
 		$store     = SettingsRepository::get_all();
 		$login_url = wp_login_url( home_url( '/pos/' ) );
+		// 0.18.3: satuan tampil — impor lama semua 'btg'; barang
+		// yang namanya jelas kg/pcs/lembar/roll/liter/set/meter
+		// ditampilkan satuan itu, bukan Batang.
+		$unit_label = static function ( $prod ) {
+			$unit = trim( (string) ( $prod['unit_name'] ?? '' ) );
+			if ( '' !== $unit && ! in_array( strtolower( $unit ), array( 'btg', 'batang' ), true ) ) { return $unit; }
+			$name = strtoupper( (string) $prod['name'] );
+			foreach ( array( 'KG' => 'kg', 'PCS' => 'pcs', 'LEMBAR' => 'lembar', 'ROLL' => 'roll', 'LITER' => 'liter', 'METER' => 'meter', 'PASANG' => 'pasang', 'SET' => 'set', 'DUS' => 'dus', 'PAK' => 'pak' ) as $kw => $label ) {
+				if ( preg_match( '/\\b' . $kw . '\\b/', $name ) ) { return $label; }
+			}
+			return '' !== $unit ? $unit : 'btg';
+		};
+
 		ob_start();
 		?>
 		<div class="sb-pos-gate sb-pos-gate--login" style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#090d16;padding:20px;">
@@ -403,11 +416,26 @@ class PosFrontend {
 		// agar total layar tetap sama dengan server.
 		$customers = $wpdb->get_results( "SELECT id, code, name, is_special FROM {$wpdb->prefix}sb_customers WHERE is_active = 1 ORDER BY name ASC", ARRAY_A );
 
-		// Kategori
-		$categories = $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}sb_categories ORDER BY name ASC", ARRAY_A );
+		// Kategori 0.18.3: hanya yang berisi produk aktif, buang
+		// kategori sampah (nama <3 huruf / kategori uji) dan gabung
+		// ejaan mirip (Cin-Cin/Cincin, Meteran/Meterran) jadi satu
+		// pilihan — chip ±110 dari impor tidak lagi memenuhi POS.
+		$cat_counts = array();
+		foreach ( (array) $products as $prod ) { $cid = (int) $prod['category_id']; if ( $cid > 0 ) { $cat_counts[ $cid ] = ( $cat_counts[ $cid ] ?? 0 ) + 1; } }
+		$categories = array();
+		$seen_cat = array();
+		foreach ( (array) $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}sb_categories ORDER BY name ASC", ARRAY_A ) as $cat ) {
+			$name = trim( (string) $cat['name'] );
+			if ( ! isset( $cat_counts[ (int) $cat['id'] ] ) || mb_strlen( $name ) < 3 || stripos( $name, 'kategori uji' ) === 0 ) { continue; }
+			$key = preg_replace( '/[^a-z0-9]/', '', strtolower( $name ) );
+			$key = str_replace( array( 'meterran', 'expanda', 'silen' ), array( 'meteran', 'expand', 'silent' ), $key );
+			if ( isset( $seen_cat[ $key ] ) ) { $categories[ $seen_cat[ $key ] ]['ids'][] = (int) $cat['id']; continue; }
+			$seen_cat[ $key ] = count( $categories );
+			$categories[] = array( 'id' => (int) $cat['id'], 'ids' => array( (int) $cat['id'] ), 'name' => $name );
+		}
 
 		$grades = array();
-		foreach ( (array) $products as $prod ) { if ( isset($prod['thickness_mm']) && $prod['thickness_mm'] !== null && (float)$prod['thickness_mm'] > 0 ) { $grades[(string)(float)$prod['thickness_mm']] = (float)$prod['thickness_mm']; } }
+		foreach ( (array) $products as $prod ) { if ( isset($prod['thickness_mm']) && ThicknessColorService::is_grade( $prod['thickness_mm'] ) ) { $g = ThicknessColorService::normalize( $prod['thickness_mm'] ); $grades[(string)$g] = $g; } }
 		sort( $grades );
 		$nonce_checkout = wp_create_nonce( 'sb_pos_checkout_nonce' );
 		$nonce_shift    = wp_create_nonce( 'sb_pos_shift_nonce' );
@@ -467,11 +495,14 @@ class PosFrontend {
 						<div style="display:flex;gap:12px;margin-bottom:12px;">
 							<input type="text" id="pos-search" placeholder="Cari nama barang atau SKU" style="flex:1;padding:12px 16px;background:#1e293b;border:1px solid #334155;border-radius:8px;color:#fff;font-size:14px;outline:none;">
 						</div>
-						<div id="category-pills" class="sb-pos-categories">
-							<button class="cat-pill active" onclick="filterCategory(0)" style="background:#2563eb;color:#fff;border:none;padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;white-space:nowrap;">Semua Barang</button>
-							<?php foreach ( $categories as $cat ): ?>
-								<button class="cat-pill" data-id="<?php echo esc_attr( $cat['id'] ); ?>" onclick="filterCategory(<?php echo esc_attr( $cat['id'] ); ?>)" style="background:#1e293b;color:#cbd5e1;border:none;padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;white-space:nowrap;"><?php echo esc_html( $cat['name'] ); ?></button>
-							<?php endforeach; ?>
+						<div class="sb-pos-catrow">
+							<label for="pos-category">Kategori</label>
+							<select id="pos-category" onchange="filterCategory(this.value)">
+								<option value="0">Semua Barang</option>
+								<?php foreach ( $categories as $cat ): ?>
+								<option value="<?php echo esc_attr( implode( ',', $cat['ids'] ) ); ?>"><?php echo esc_html( $cat['name'] ); ?></option>
+								<?php endforeach; ?>
+							</select>
 						</div>
 					</div>
 
@@ -493,25 +524,26 @@ class PosFrontend {
 							     data-retail="<?php echo esc_attr( $prod['sell_price_retail'] ); ?>"
 							     data-wholesale="<?php echo esc_attr( $prod['sell_price_wholesale'] ); ?>"
 							     data-project="<?php echo esc_attr( $prod['sell_price_project'] ); ?>"
-							     data-unit="<?php echo esc_attr( $prod['unit_name'] ); ?>"
+							     data-unit="<?php echo esc_attr( $unit_label( $prod ) ); ?>"
 							     data-unit-id="<?php echo esc_attr( $prod['base_unit_id'] ); ?>"
 							     data-stock="<?php echo esc_attr( max( 0.0, (float) $prod['stock_qty'] - (float) ( $prod['reserved_qty'] ?? 0 ) ) ); ?>"
-							     data-grade="<?php echo esc_attr( isset($prod['thickness_mm']) && $prod['thickness_mm'] !== null ? (string)(float)$prod['thickness_mm'] : '' ); ?>"
-							     data-grade-label="<?php echo esc_attr( isset($prod['thickness_mm']) && $prod['thickness_mm'] !== null && (float)$prod['thickness_mm']>0 ? 'Grade ' . number_format((float)$prod['thickness_mm'],1,',','.') . ' mm' : 'Tanpa grade' ); ?>"
+							     data-grade="<?php echo esc_attr( isset($prod['thickness_mm']) && ThicknessColorService::is_grade( $prod['thickness_mm'] ) ? (string) ThicknessColorService::normalize( $prod['thickness_mm'] ) : '' ); ?>"
+							     data-grade-label="<?php echo esc_attr( isset($prod['thickness_mm']) && ThicknessColorService::is_grade( $prod['thickness_mm'] ) ? 'Grade ' . number_format(ThicknessColorService::normalize($prod['thickness_mm']),1,',','.') . ' mm' : 'Tanpa grade' ); ?>"
+							     data-disabled="<?php echo ( max( 0.0, (float) $prod['stock_qty'] - (float) ( $prod['reserved_qty'] ?? 0 ) ) <= 0 || (int) $prod['sell_price_retail'] <= 0 ) ? '1' : '0'; ?>"
 							     onclick="addToCart(this)"
-							     style="background:#131c2e;border:1px solid #1e293b;border-radius:12px;padding:16px;cursor:pointer;transition:transform 0.1s, border-color 0.1s;display:flex;flex-direction:column;justify-content:space-between;">
+							     style="background:#fff;border:1px solid #dde3ea;border-radius:12px;padding:16px;cursor:pointer;transition:transform 0.1s, border-color 0.1s;display:flex;flex-direction:column;justify-content:space-between;">
 								<div>
 									<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
 										<span style="font-size:11px;color:#94a3b8;font-family:monospace;"><?php echo esc_html( $prod['sku'] ); ?></span>
 										<?php // 0.17.94: tampilkan stok TERSEDIA (fisik − reservasi antrean kasir) agar sama dengan validasi server. ?>
 										<?php $sb_available = max( 0.0, (float) $prod['stock_qty'] - (float) ( $prod['reserved_qty'] ?? 0 ) ); ?>
 										<span style="font-size:11px;padding:2px 8px;border-radius:10px;background:<?php echo $sb_available > 0 ? '#064e3b' : '#7f1d1d'; ?>;color:<?php echo $sb_available > 0 ? '#34d399' : '#f87171'; ?>;">
-											Tersedia: <?php echo esc_html( MoneyFormat::qty( $sb_available ) ); ?> <?php echo esc_html( $prod['unit_name'] ); ?><?php if ( (float) ( $prod['reserved_qty'] ?? 0 ) > 0 ) : ?> (gudang <?php echo esc_html( MoneyFormat::qty( (float) $prod['stock_qty'] ) ); ?>)<?php endif; ?>
+											Tersedia: <?php echo esc_html( MoneyFormat::qty( $sb_available ) ); ?> <?php echo esc_html( $unit_label( $prod ) ); ?><?php if ( (float) ( $prod['reserved_qty'] ?? 0 ) > 0 ) : ?> (gudang <?php echo esc_html( MoneyFormat::qty( (float) $prod['stock_qty'] ) ); ?>)<?php endif; ?>
 										</span>
 									</div>
 									<h4 style="font-size:14px;color:#f8fafc;font-weight:600;line-height:1.3;margin-bottom:6px;"><?php echo esc_html( $prod['name'] ); ?></h4>
 									<?php $tcolor = ThicknessColorService::for_thickness( $prod['thickness_mm'] ?? null ); ?>
-									<?php if ( isset( $prod['thickness_mm'] ) && $prod['thickness_mm'] !== null ) : ?>
+									<?php if ( isset( $prod['thickness_mm'] ) && ThicknessColorService::is_grade( $prod['thickness_mm'] ) ) : ?>
 										<div style="margin-bottom:2px;">
 											<span style="<?php echo esc_attr( ThicknessColorService::badge_style( $tcolor ) ); ?>">
 												Grade <?php echo esc_html( number_format( (float) $prod['thickness_mm'], 1, ',', '.' ) ); ?> mm<?php echo $tcolor ? ' · ' . esc_html( $tcolor['name'] ) : ''; ?>
@@ -520,8 +552,12 @@ class PosFrontend {
 									<?php endif; ?>
 								</div>
 								<div style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;border-top:1px dashed #1e293b;padding-top:10px;">
-									<span style="font-size:15px;font-weight:700;color:#38bdf8;">Rp <?php echo number_format( (int) $prod['sell_price_retail'], 0, ',', '.' ); ?></span>
-									<span style="background:#2563eb;color:#fff;width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:bold;">+</span>
+									<?php if ( (int) $prod['sell_price_retail'] > 0 ) : ?>
+									<span class="sb-pos-price">Rp <?php echo number_format( (int) $prod['sell_price_retail'], 0, ',', '.' ); ?></span>
+									<?php else : ?><span class="sb-pos-noprice">Harga belum diisi</span><?php endif; ?>
+									<?php if ( $sb_available > 0 && (int) $prod['sell_price_retail'] > 0 ) : ?>
+									<span class="sb-pos-add" aria-hidden="true">+</span>
+									<?php else : ?><span class="sb-pos-add is-off" aria-hidden="true"><?php echo $sb_available > 0 ? '—' : 'Habis'; ?></span><?php endif; ?>
 								</div>
 							</div>
 						<?php endforeach; ?>
@@ -592,19 +628,19 @@ class PosFrontend {
 						<!-- Subtotal, Diskon, Grand Total -->
 						<div style="display:flex;justify-content:space-between;font-size:13px;color:#94a3b8;margin-bottom:6px;">
 							<span>Subtotal</span>
-							<span id="txt-subtotal" style="color:#f8fafc;font-weight:600;">Rp 0</span>
+							<span id="txt-subtotal" style="color:#17202b;font-weight:700;">Rp 0</span>
 						</div>
-						<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#94a3b8;margin-bottom:10px;">
-							<span>Diskon Nota (Rp)</span>
-						<div id="row-special-discount" style="display:none;justify-content:space-between;font-size:13px;color:#f59e0b;margin-bottom:10px;">
+						<div id="row-special-discount" style="display:none;justify-content:space-between;font-size:13px;color:#b45309;margin-bottom:10px;">
 							<span>Diskon Pelanggan Mitra</span>
 							<span id="txt-special-discount">- Rp 0</span>
 						</div>
+						<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#43536a;margin-bottom:10px;">
+							<span>Diskon Nota (Rp)</span>
 							<input type="text" inputmode="numeric" autocomplete="off" data-sb-money id="inp-discount" value="Rp 0" oninput="formatMoneyInput(this); recalcTotals()" style="width:140px;padding:4px 8px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;text-align:right;font-size:13px;">
 						</div>
-						<div style="display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:#f8fafc;padding-top:10px;border-top:1px dashed #334155;margin-bottom:16px;">
+						<div style="display:flex;justify-content:space-between;font-size:18px;font-weight:700;color:#17202b;padding-top:10px;border-top:1px dashed #334155;margin-bottom:16px;">
 							<span>Grand Total</span>
-							<span id="txt-grandtotal" style="color:#38bdf8;">Rp 0</span>
+							<span id="txt-grandtotal" style="color:#1d4ed8;">Rp 0</span>
 						</div>
 
 						<!-- 0.17.41: cara bayar = 4 tombol besar, satu pilihan.
@@ -761,20 +797,9 @@ class PosFrontend {
 		}
 
 		// ── Filter Produk & Kategori ─────────────────────────────────────────
-		let selectedGrade=''; let selectedCat=0;
+		let selectedGrade=''; let selectedCat='0';
 		function filterGrade(g){ selectedGrade=g; document.querySelectorAll('.grade-pill').forEach(p=>p.classList.toggle('active',p.dataset.grade===g)); applyFilter(selectedCat, document.getElementById('pos-search').value.toLowerCase().trim()); }
-		function filterCategory(catId) { selectedCat=catId;
-			document.querySelectorAll('.cat-pill').forEach(p => {
-				p.style.background = '#1e293b';
-				p.style.color = '#cbd5e1';
-			});
-			const btn = event.target;
-			btn.style.background = '#2563eb';
-			btn.style.color = '#fff';
-
-			const search = document.getElementById('pos-search').value.toLowerCase().trim();
-			applyFilter(catId, search);
-		}
+		function filterCategory(catId) { selectedCat = String(catId || '0'); applyFilter(selectedCat, document.getElementById('pos-search').value.toLowerCase().trim()); }
 
 		document.getElementById('pos-search').addEventListener('input', function(e) {
 			const search = e.target.value.toLowerCase().trim();
@@ -787,7 +812,7 @@ class PosFrontend {
 				const cardName = card.dataset.name;
 				const cardSku = card.dataset.sku;
 
-				let matchCat = (catId === null || catId === 0 || cardCat === catId);
+				let matchCat = (!catId || catId === '0' || String(catId).split(',').map(Number).includes(cardCat));
 				let matchSearch = (!search || cardName.includes(search) || cardSku.includes(search));
 				let matchGrade = (!selectedGrade || card.dataset.grade === selectedGrade);
 
@@ -797,6 +822,7 @@ class PosFrontend {
 
 		// ── Keranjang Transaksi ──────────────────────────────────────────────
 		function addToCart(el) {
+			if (el.dataset.disabled === '1') { return; }
 			const id = parseInt(el.dataset.id);
 			const sku = el.dataset.sku.toUpperCase();
 			const name = el.querySelector('h4').textContent;
@@ -852,20 +878,20 @@ class PosFrontend {
 			cart.forEach((item, index) => {
 				const totalBaris = lineTotal(item);
 				const div = document.createElement('div');
-				div.style.cssText = 'background:#131c2e;border:1px solid #1e293b;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;';
+				div.style.cssText = 'background:#fff;border:1px solid #dde3ea;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;';
 
 				div.innerHTML = `
 					<div style="display:flex;justify-content:space-between;align-items:start;">
 						<div>
-							<div style="font-size:13px;font-weight:600;color:#f8fafc;">${escapeHtml(item.name)}</div>
-							<div style="font-size:11px;color:#94a3b8;">${escapeHtml(item.sku)} — <strong style="color:#facc15;">${escapeHtml(item.grade || 'Tanpa grade')}</strong> — Satuan: ${escapeHtml(item.unit)}</div>
+							<div style="font-size:13px;font-weight:600;color:#17202b;">${escapeHtml(item.name)}</div>
+							<div style="font-size:11px;color:#5b6b7d;">${escapeHtml(item.sku)} — <strong style="color:#92400e;">${escapeHtml(item.grade || 'Tanpa grade')}</strong> — Satuan: ${escapeHtml(item.unit)}</div>
 						</div>
 						<button onclick="removeFromCart(${index})" aria-label="Hapus barang dari keranjang" style="background:transparent;border:none;color:#ef4444;cursor:pointer;font-size:18px;width:44px;height:44px;flex:0 0 44px;">✕</button>
 					</div>
 
 					<div class="sb-cart-controls" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
 						<!-- Tier Harga -->
-						<select onchange="changeTier(${index}, this.value)" style="flex:1 1 150px;min-width:0;min-height:44px;padding:4px 8px;background:#0b1120;border:1px solid #334155;border-radius:4px;color:#cbd5e1;font-size:13px;">
+						<select onchange="changeTier(${index}, this.value)" style="flex:1 1 150px;min-width:0;min-height:44px;padding:4px 8px;background:#fff;border:1px solid #c3cedb;border-radius:4px;color:#26364c;font-size:13px;">
 							<option value="retail" ${item.price_tier === 'retail' ? 'selected' : ''}>Retail (Rp ${item.price_retail.toLocaleString('id-ID')})</option>
 							<option value="wholesale" ${item.price_tier === 'wholesale' ? 'selected' : ''}>Grosir (Rp ${item.price_wholesale.toLocaleString('id-ID')})</option>
 							<option value="project" ${item.price_tier === 'project' ? 'selected' : ''}>Proyek (Rp ${item.price_project.toLocaleString('id-ID')})</option>
@@ -874,24 +900,24 @@ class PosFrontend {
 						<!-- Harga Satuan: input hanya untuk Super Admin (cap sb_edit_pos_price), kasir melihat teks terkunci -->
 						${canEditPrice ? `
 							<div style="display:flex;flex-direction:column;gap:2px;">
-								<input type="number" min="1" step="any" value="${item.unit_price}" onchange="setUnitPrice(${index}, this.value)" title="Harga satuan — dapat diedit Super Admin" style="width:110px;padding:4px 8px;background:#0b1120;border:1px solid #b45309;border-radius:4px;color:#fbbf24;font-size:12px;font-weight:600;text-align:right;">
+								<input type="number" min="1" step="any" value="${item.unit_price}" onchange="setUnitPrice(${index}, this.value)" title="Harga satuan — dapat diedit Super Admin" style="width:110px;padding:4px 8px;background:#fffbeb;border:1px solid #b45309;border-radius:4px;color:#92400e;font-size:12px;font-weight:600;text-align:right;">
 								${item.price_edited
 									? '<span style="font-size:10px;color:#f59e0b;">✎ diubah dari harga master</span>'
 									: '<span style="font-size:10px;color:#64748b;">✎ harga satuan (Super Admin)</span>'}
 							</div>
 						` : `
-							<div style="font-size:12px;color:#94a3b8;white-space:nowrap;">Rp ${item.unit_price.toLocaleString('id-ID')} <span style="color:#64748b;">/ ${escapeHtml(item.unit)}</span></div>
+							<div style="font-size:12px;color:#26364c;white-space:nowrap;">Rp ${item.unit_price.toLocaleString('id-ID')} <span style="color:#64748b;">/ ${escapeHtml(item.unit)}</span></div>
 						`}
 
 						<!-- Qty Stepper -->
 						<div style="display:flex;align-items:center;gap:4px;">
-							<button onclick="changeQty(${index}, -1)" style="width:44px;height:44px;flex:0 0 44px;font-size:18px;background:#1e293b;border:1px solid #334155;color:#fff;border-radius:4px;cursor:pointer;">-</button>
-							<input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal value="${formatDecimal(item.qty)}" oninput="formatDecimalInput(this)" onchange="setQty(${index}, parseDecimal(this.value))" style="width:64px;min-height:44px;text-align:center;padding:2px 4px;background:#0b1120;border:1px solid #334155;border-radius:4px;color:#fff;font-size:12px;">
-							<button onclick="changeQty(${index}, 1)" style="width:44px;height:44px;flex:0 0 44px;font-size:18px;background:#1e293b;border:1px solid #334155;color:#fff;border-radius:4px;cursor:pointer;">+</button>
+							<button onclick="changeQty(${index}, -1)" style="width:44px;height:44px;flex:0 0 44px;font-size:18px;background:#eef2f6;border:1px solid #c3cedb;color:#17202b;border-radius:4px;cursor:pointer;">-</button>
+							<input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal value="${formatDecimal(item.qty)}" oninput="formatDecimalInput(this)" onchange="setQty(${index}, parseDecimal(this.value))" style="width:64px;min-height:44px;text-align:center;padding:2px 4px;background:#fff;border:1px solid #c3cedb;border-radius:4px;color:#17202b;font-size:12px;">
+							<button onclick="changeQty(${index}, 1)" style="width:44px;height:44px;flex:0 0 44px;font-size:18px;background:#eef2f6;border:1px solid #c3cedb;color:#17202b;border-radius:4px;cursor:pointer;">+</button>
 						</div>
 
 						<!-- Subtotal baris -->
-						<div style="font-size:13px;font-weight:700;color:#38bdf8;text-align:right;">
+						<div style="font-size:13px;font-weight:700;color:#1d4ed8;text-align:right;">
 							Rp ${totalBaris.toLocaleString('id-ID')}
 						</div>
 					</div>
