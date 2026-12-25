@@ -179,6 +179,7 @@ class StockFrontend {
 			'product_edit' => (int) ( $_GET['product_edit'] ?? 0 ),
 			'master_edit'  => (int) ( $_GET['master_edit'] ?? 0 ),
 			'warehouse_id' => (int) ( $_GET['warehouse_id'] ?? 0 ),
+			'grade' => sanitize_text_field( wp_unslash( $_GET['grade'] ?? '' ) ),
 		];
 	}
 
@@ -266,7 +267,12 @@ class StockFrontend {
 	private static function render_stock_section( array $params ): string {
 		$warehouse_id = (int) ( $params['warehouse_id'] ?? 0 );
 		$warehouses   = self::warehouses();
-		$balances     = self::stock_balances( $warehouse_id );
+		global $wpdb; $grade = ThicknessColorService::valid_grade( $wpdb, (string) ( $params['grade'] ?? '' ) );
+		$balances = array_values( array_filter( self::stock_balances( $warehouse_id ), static function ( $b ) use ( $grade ) {
+			if ( $grade === '' ) return true;
+			if ( $grade === 'none' ) return ! isset( $b['thickness_mm'] ) || $b['thickness_mm'] === null;
+			return isset( $b['thickness_mm'] ) && $b['thickness_mm'] !== null && abs( (float) $b['thickness_mm'] - (float) $grade ) < 0.001;
+		} ) );
 		$low          = self::low_stock();
 		$can_manage   = current_user_can( 'sb_manage_inventory' );
 
@@ -285,6 +291,7 @@ class StockFrontend {
 					<?php endforeach; ?>
 				</select>
 			</label>
+			<?php global $wpdb; echo ThicknessColorService::grade_select_html( $wpdb, $grade ); ?>
 		</form>
 
 		<div class="sb-table-wrap sb-section">

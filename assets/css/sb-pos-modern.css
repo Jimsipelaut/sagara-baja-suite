@@ -1,0 +1,31 @@
+/* POS 0.18.0 — bersih, fungsional toko besi. Tanpa gradien/glow/dekorasi. */
+#sb-pos-app{background:#f4f6f8!important;color:#17202b;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:none!important}
+#sb-pos-app .sb-pos-header{background:#fff!important;border-bottom:1px solid #dde3ea!important;padding:10px 20px!important}
+#sb-pos-app .sb-pos-header h1{color:#17202b!important;letter-spacing:0!important}
+#sb-pos-app .sb-pos-header p{color:#5b6b7d!important}
+#sb-pos-app .sb-pos-steps{display:flex;gap:10px;align-items:center;padding:8px 20px;background:#eef2f6;border-bottom:1px solid #dde3ea;font-size:13px;color:#43536a}
+#sb-pos-app .sb-pos-steps b{display:inline-flex;width:20px;height:20px;border-radius:50%;background:#1d4ed8;color:#fff;align-items:center;justify-content:center;font-size:12px;margin-right:5px}
+#sb-pos-app .sb-pos-catalog{background:#f4f6f8!important;border-right:1px solid #dde3ea!important}
+#sb-pos-app .sb-pos-catalog>div:first-child{background:#fff!important;border-bottom:1px solid #dde3ea!important;padding:14px 20px!important}
+#pos-search{background:#fff!important;border:1px solid #c3cedb!important;color:#17202b!important;border-radius:6px!important;padding:11px 14px!important}
+#pos-search:focus{border-color:#1d4ed8!important;outline:2px solid #bfdbfe}
+#sb-pos-app .sb-pos-categories{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+#sb-pos-app .cat-pill{background:#eef2f6!important;color:#33465e!important;border:1px solid #d7dfe9!important;border-radius:999px!important;padding:6px 13px!important;font-weight:600}
+#sb-pos-app .cat-pill.active{background:#1d4ed8!important;color:#fff!important;border-color:#1d4ed8!important}
+#sb-pos-app .sb-pos-grades{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:10px 20px 0}
+#sb-pos-app .sb-pos-grades-label{font-size:13px;font-weight:700;color:#33465e}
+#sb-pos-app .grade-pill{display:inline-flex;gap:6px;align-items:center;background:#fff;border:1px solid #c3cedb;color:#26364c;border-radius:999px;padding:5px 11px;font-size:12px;font-weight:700;cursor:pointer}
+#sb-pos-app .grade-pill.active{border-color:#17202b;box-shadow:inset 0 0 0 1px #17202b}
+.sb-grade-dot{width:11px;height:11px;border-radius:50%;border:1px solid #94a3b8;display:inline-block}
+#products-grid{padding:14px 20px 20px!important;gap:10px!important;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))!important}
+#sb-pos-app .product-card{background:#fff!important;border:1px solid #dde3ea!important;border-radius:8px!important;padding:13px!important;transition:border-color .08s}
+#sb-pos-app .product-card:hover{border-color:#1d4ed8!important}
+#sb-pos-app .product-card h4{color:#17202b!important}
+#pos-right-panel{background:#fff!important;position:sticky;top:0}
+#sb-pos-app .sb-pos-options{background:#fff!important;border-bottom:1px solid #dde3ea!important}
+#sb-pos-app .sb-pos-pay{background:#f8fafc!important;border-top:1px solid #dde3ea!important;position:sticky;bottom:0}
+#sb-pos-app input,#sb-pos-app select,#sb-pos-app textarea{background:#fff!important;border-color:#c3cedb!important;color:#17202b!important}
+#sb-pos-app label{color:#5b6b7d!important}
+#btn-submit-sale{background:#15803d!important;border-radius:6px!important}
+#sb-pos-app .pos-method-btn{background:#fff!important;color:#26364c!important;border-color:#c3cedb!important;border-radius:6px!important}
+@media(max-width:900px){#sb-pos-app .sb-pos-main{flex-direction:column!important;overflow-y:auto!important}#pos-right-panel{position:static}}

@@ -204,7 +204,7 @@ class PosFrontend {
 				<?php if ( ! empty( $store['store_logo'] ) ) : ?>
 					<img class="sb-pos-gate-logo" width="64" height="64" src="<?php echo esc_url( $store['store_logo'] ); ?>" alt="Logo Sagara Baja" style="width:64px;height:64px;max-width:64px;max-height:64px;object-fit:contain;background:#fff;border-radius:16px;padding:8px;margin:0 auto 16px;display:block;">
 				<?php else : ?>
-					<div style="width:64px;height:64px;margin:0 auto 16px;background:linear-gradient(135deg, #2563eb, #1d4ed8);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;">🏗️</div>
+					<div style="width:64px;height:64px;margin:0 auto 16px;background:linear-gradient(135deg, #2563eb, #1d4ed8);border-radius:16px;display:flex;align-items:center;justify-content:center;font-size:28px;">SB</div>
 				<?php endif; ?>
 				<h2 style="font-size:24px;font-weight:700;color:#f8fafc;margin-bottom:8px;">SAGARA BAJA</h2>
 				<p style="color:#94a3b8;font-size:14px;margin-bottom:28px;">Sistem Kasir & Toko Material Bangunan</p>
@@ -426,7 +426,7 @@ class PosFrontend {
 					<?php if ( ! empty( $store['store_logo'] ) ) : ?>
 						<img src="<?php echo esc_url( $store['store_logo'] ); ?>" alt="Logo Sagara Baja" style="width:36px;height:36px;object-fit:contain;background:#fff;border-radius:8px;padding:3px;">
 					<?php else : ?>
-						<div style="width:36px;height:36px;background:#2563eb;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;">🏗️</div>
+						<div style="width:36px;height:36px;background:#2563eb;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;">SB</div>
 					<?php endif; ?>
 					<div>
 						<h1 style="font-size:16px;font-weight:700;color:#f8fafc;letter-spacing:0.5px;">SAGARA BAJA POS</h1>
@@ -464,10 +464,10 @@ class PosFrontend {
 					<!-- Search Bar & Kategori -->
 					<div style="padding:16px 20px;background:#0f172a;border-bottom:1px solid #1e293b;">
 						<div style="display:flex;gap:12px;margin-bottom:12px;">
-							<input type="text" id="pos-search" placeholder="🔍 Cari nama barang / SKU material (Besi beton, spandek, hollow, semen...)" style="flex:1;padding:12px 16px;background:#1e293b;border:1px solid #334155;border-radius:8px;color:#fff;font-size:14px;outline:none;">
+							<input type="text" id="pos-search" placeholder="Cari nama barang atau SKU" style="flex:1;padding:12px 16px;background:#1e293b;border:1px solid #334155;border-radius:8px;color:#fff;font-size:14px;outline:none;">
 						</div>
 						<div id="category-pills" class="sb-pos-categories">
-							<button class="cat-pill active" onclick="filterCategory(0)" style="background:#2563eb;color:#fff;border:none;padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;white-space:nowrap;">Semua Material</button>
+							<button class="cat-pill active" onclick="filterCategory(0)" style="background:#2563eb;color:#fff;border:none;padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;white-space:nowrap;">Semua Barang</button>
 							<?php foreach ( $categories as $cat ): ?>
 								<button class="cat-pill" data-id="<?php echo esc_attr( $cat['id'] ); ?>" onclick="filterCategory(<?php echo esc_attr( $cat['id'] ); ?>)" style="background:#1e293b;color:#cbd5e1;border:none;padding:6px 14px;border-radius:20px;font-size:12px;cursor:pointer;white-space:nowrap;"><?php echo esc_html( $cat['name'] ); ?></button>
 							<?php endforeach; ?>
@@ -478,7 +478,7 @@ class PosFrontend {
 						<span class="sb-pos-grades-label">Grade:</span>
 						<button type="button" class="grade-pill active" data-grade="" onclick="filterGrade('')">Semua Grade</button>
 						<?php foreach ( $grades as $grade ) : $gc = ThicknessColorService::for_thickness( $grade ); ?>
-						<button type="button" class="grade-pill" data-grade="<?php echo esc_attr( (string) $grade ); ?>" onclick="filterGrade('<?php echo esc_attr( (string) $grade ); ?>')"><?php echo esc_html( number_format( $grade, 1, ',', '.' ) ); ?> mm<?php echo $gc ? ' · ' . esc_html( $gc['name'] ) : ''; ?></button>
+						<button type="button" class="grade-pill" data-grade="<?php echo esc_attr( (string) $grade ); ?>" onclick="filterGrade('<?php echo esc_attr( (string) $grade ); ?>')"><?php if ( $gc ) : ?><span class="sb-grade-dot" style="background:<?php echo esc_attr( $gc['hex'] ); ?>"></span><?php endif; ?><?php echo esc_html( number_format( $grade, 1, ',', '.' ) ); ?> mm<?php echo $gc ? ' · ' . esc_html( $gc['name'] ) : ''; ?></button>
 						<?php endforeach; ?>
 					</div>
 					<!-- Grid Produk -->
@@ -543,7 +543,7 @@ class PosFrontend {
 								<label style="font-size:11px;color:#94a3b8;display:block;margin-bottom:4px;">Pelanggan (wajib)</label>
 								<div class="sb-pos-customer-row">
 									<div id="pos-customer-picker" style="position:relative;flex:1;min-width:0;">
-										<input type="text" id="pos-customer-search" placeholder="🔍 Ketik nama / kode pelanggan…" autocomplete="off" style="width:100%;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
+										<input type="text" id="pos-customer-search" placeholder="Ketik nama / kode pelanggan…" autocomplete="off" style="width:100%;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
 										<div id="pos-customer-list" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:260px;overflow-y:auto;background:#131c2e;border:1px solid #334155;border-radius:8px;z-index:50;box-shadow:0 12px 30px rgba(0,0,0,0.5);"></div>
 										<select id="pos-customer" onchange="onCustomerChange()" style="display:none;">
 										<option value="">— Pilih Pelanggan —</option>
@@ -579,9 +579,9 @@ class PosFrontend {
 					<!-- Daftar Item Keranjang -->
 					<div id="cart-list" style="flex:1 0 auto;min-height:160px;overflow-y:auto;padding:12px 20px;">
 						<div id="cart-empty" style="text-align:center;padding:60px 20px;color:#64748b;">
-							<div style="font-size:48px;margin-bottom:12px;">🛒</div>
+							<div style="font-size:48px;margin-bottom:12px;"></div>
 							<p style="font-size:14px;">Keranjang transaksi masih kosong.</p>
-							<p style="font-size:12px;margin-top:4px;">Klik salah satu material di sebelah kiri untuk menambahkan.</p>
+							<p style="font-size:12px;margin-top:4px;">Klik barang di sebelah kiri untuk menambahkan.</p>
 						</div>
 						<div id="cart-items" style="display:none;display:flex;flex-direction:column;gap:10px;"></div>
 					</div>
@@ -612,11 +612,11 @@ class PosFrontend {
 						<div style="font-size:13px;color:#94a3b8;margin-bottom:8px;">Pelanggan bayar pakai apa?</div>
 						<input type="hidden" id="pos-payment-method" value="tunai">
 						<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
-							<button type="button" class="pos-method-btn" data-method="tunai" onclick="setPaymentMethod('tunai')" style="padding:14px 8px;background:#0b1120;border:2px solid #10b981;border-radius:10px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;">💵 Tunai</button>
-							<button type="button" class="pos-method-btn" data-method="transfer" onclick="setPaymentMethod('transfer')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">🏦 Transfer</button>
-							<button type="button" class="pos-method-btn" data-method="qris" onclick="setPaymentMethod('qris')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">📱 QRIS</button>
+							<button type="button" class="pos-method-btn" data-method="tunai" onclick="setPaymentMethod('tunai')" style="padding:14px 8px;background:#0b1120;border:2px solid #10b981;border-radius:10px;color:#fff;font-size:16px;font-weight:700;cursor:pointer;">Tunai</button>
+							<button type="button" class="pos-method-btn" data-method="transfer" onclick="setPaymentMethod('transfer')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">Transfer</button>
+							<button type="button" class="pos-method-btn" data-method="qris" onclick="setPaymentMethod('qris')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">QRIS</button>
 							<?php if ( ! self::is_marketing_scope() || SettingsRepository::kasbonEnabled() ) : // 0.17.62: kasbon disembunyikan dari Marketing secara bawaan. ?>
-							<button type="button" class="pos-method-btn" data-method="kasbon" onclick="setPaymentMethod('kasbon')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">📝 Kasbon / Tempo</button>
+							<button type="button" class="pos-method-btn" data-method="kasbon" onclick="setPaymentMethod('kasbon')" style="padding:14px 8px;background:#0b1120;border:2px solid #334155;border-radius:10px;color:#cbd5e1;font-size:16px;font-weight:700;cursor:pointer;">Kasbon / Tempo</button>
 							<?php endif; ?>
 						</div>
 						<div id="payment-hint" style="font-size:13px;color:#94a3b8;margin-bottom:12px;">Terima uang tunai dari pelanggan, lalu ketik jumlahnya di bawah.</div>
@@ -642,7 +642,7 @@ class PosFrontend {
 
 						<!-- Tombol Bayar & Proses -->
 						<button id="btn-submit-sale" onclick="submitSale()" style="width:100%;padding:14px;background:#10b981;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;">
-							<span>⚡</span>
+							
 							<span id="btn-submit-text">SELESAI — CETAK NOTA</span>
 						</button>
 					</div>
@@ -704,6 +704,7 @@ class PosFrontend {
 			</div>
 		</div>
 
+		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-pos-modern.css?ver=' . SB_VERSION ); ?>">
 		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-confirm.css' ); ?>">
 		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-confirm.js' ); ?>"></script>
 		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css?ver=' . SB_VERSION ); ?>">
