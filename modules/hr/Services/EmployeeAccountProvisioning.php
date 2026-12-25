@@ -102,7 +102,8 @@ class EmployeeAccountProvisioning {
 		array $roles,
 		array $allowed_roles,
 		bool $username_taken,
-		bool $email_taken
+		bool $email_taken,
+		string $password = ''
 	): ?string {
 		$username = self::normalize_username( $username );
 		if ( $username === '' ) {
@@ -132,6 +133,9 @@ class EmployeeAccountProvisioning {
 			if ( ! in_array( $role, $allowed_roles, true ) ) {
 				return 'Peran "' . $role . '" tidak boleh diberikan dari form karyawan.';
 			}
+		}
+		if ( $password !== '' && strlen( $password ) < 8 ) {
+			return 'Kata sandi awal minimal 8 karakter, atau kosongkan agar dibuatkan acak.';
 		}
 		return null;
 	}
@@ -180,12 +184,12 @@ class EmployeeAccountProvisioning {
 	 * @param string[] $roles Kunci peran (sudah tervalidasi).
 	 * @return array{user_id:int,password:string}|string
 	 */
-	public static function create_account( string $username, string $email, string $display_name, array $roles ) {
+	public static function create_account( string $username, string $email, string $display_name, array $roles, string $password = '' ) {
 		if ( ! function_exists( 'wp_insert_user' ) || ! function_exists( 'wp_generate_password' ) ) {
 			return 'Pembuatan akun login tidak tersedia di lingkungan ini.';
 		}
 		$roles    = array_values( $roles );
-		$password = wp_generate_password( 16, true, true );
+		$password = $password !== '' ? $password : wp_generate_password( 16, true, true );
 		$user_id  = wp_insert_user( [
 			'user_login'   => self::normalize_username( $username ),
 			'user_email'   => trim( $email ),

@@ -578,6 +578,7 @@ class HrFrontend {
 					<p style="margin:6px 0;color:#64748b;font-size:13px;">Akun dibuatkan sistem, langsung tertaut, kata sandi awal tampil sekali sesudah simpan. Kosongkan Akun Login di atas bila memakai opsi ini.</p>
 					<div id="sb-fe-account-fields" style="display:none;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
 						<label style="font-size:13px;">Username<br><input type="text" name="account_username" autocomplete="off" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<label style="font-size:13px;">Kata Sandi Awal (opsional)<br><input type="password" name="account_password" autocomplete="new-password" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><span style="color:#64748b;">Kosong = acak tampil sekali. Isi = minimal 8 karakter.</span></label>
 						<label style="font-size:13px;">Email<br><input type="email" name="account_email" autocomplete="off" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 						<div style="font-size:13px;">Peran Sagara (boleh lebih dari satu):<br>
 						<?php foreach ( EmployeeAccountProvisioning::allowed_roles_for( $actor_roles, Roles::assignable_role_keys() ) as $role_key ) : ?>
@@ -776,7 +777,7 @@ class HrFrontend {
 		$repo        = new EmployeeRepository();
 		$new_account = null;
 		$account_input = null;
-		// 0.18.8 samakan backend: buat akun login sekalian hanya
+		// 0.18.9 samakan backend: buat akun login sekalian hanya
 		// karyawan baru + Owner/administrator (can_provision).
 		if ( $employee_id === 0 && ! empty( $post['create_account'] ) ) {
 			$actor       = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
@@ -796,6 +797,7 @@ class HrFrontend {
 			$account_input = [
 				'account_username' => sanitize_text_field( wp_unslash( $post['account_username'] ?? '' ) ),
 				'account_email'    => sanitize_email( wp_unslash( $post['account_email'] ?? '' ) ),
+				'account_password' => (string) wp_unslash( $post['account_password'] ?? '' ),
 				'account_roles'    => isset( $post['account_roles'] ) && is_array( $post['account_roles'] ) ? array_map( 'sanitize_text_field', wp_unslash( $post['account_roles'] ) ) : [],
 			];
 			$account_error = EmployeeAccountProvisioning::validate_new_account(
@@ -804,12 +806,13 @@ class HrFrontend {
 				$account_input['account_roles'],
 				EmployeeAccountProvisioning::allowed_roles_for( $actor_roles, Roles::assignable_role_keys() ),
 				function_exists( 'username_exists' ) && (bool) username_exists( EmployeeAccountProvisioning::normalize_username( $account_input['account_username'] ) ),
-				function_exists( 'email_exists' ) && (bool) email_exists( $account_input['account_email'] )
+				function_exists( 'email_exists' ) && (bool) email_exists( $account_input['account_email'] ),
+				$account_input['account_password']
 			);
 			if ( $account_error !== null ) {
 				throw new \InvalidArgumentException( $account_error );
 			}
-			$created_account = EmployeeAccountProvisioning::create_account( $account_input['account_username'], $account_input['account_email'], (string) $data['name'], $account_input['account_roles'] );
+			$created_account = EmployeeAccountProvisioning::create_account( $account_input['account_username'], $account_input['account_email'], (string) $data['name'], $account_input['account_roles'], $account_input['account_password'] );
 			if ( is_string( $created_account ) ) {
 				throw new \InvalidArgumentException( $created_account );
 			}

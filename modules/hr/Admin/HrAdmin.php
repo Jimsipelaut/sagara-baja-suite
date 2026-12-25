@@ -202,11 +202,12 @@ class HrAdmin {
 			'create_account'   => $create_account ? '1' : '',
 			'account_username' => isset( $_POST['account_username'] ) ? sanitize_text_field( wp_unslash( $_POST['account_username'] ) ) : '',
 			'account_email'    => isset( $_POST['account_email'] ) ? sanitize_email( wp_unslash( $_POST['account_email'] ) ) : '',
+			'account_password' => isset( $_POST['account_password'] ) ? (string) wp_unslash( $_POST['account_password'] ) : '',
 			'account_roles'    => isset( $_POST['account_roles'] ) && is_array( $_POST['account_roles'] )
 				? array_map( 'sanitize_text_field', wp_unslash( $_POST['account_roles'] ) )
 				: [],
 		];
-		$form_values = array_merge( $data, $account_input );
+		$form_values = array_merge( $data, $account_input ); unset( $form_values['account_password'] ); // sandi tidak pernah dipantulkan
 		$new_account = null;
 
 		if ( $create_account ) {
@@ -233,7 +234,8 @@ class HrAdmin {
 				$account_input['account_roles'],
 				EmployeeAccountProvisioning::allowed_roles_for( $actor_roles, Roles::assignable_role_keys() ),
 				function_exists( 'username_exists' ) && (bool) username_exists( EmployeeAccountProvisioning::normalize_username( $account_input['account_username'] ) ),
-				function_exists( 'email_exists' ) && (bool) email_exists( $account_input['account_email'] )
+				function_exists( 'email_exists' ) && (bool) email_exists( $account_input['account_email'] ),
+				$account_input['account_password']
 			);
 			if ( $account_error !== null ) {
 				self::redirect_employee_form_error( $id, $account_error, $form_values );
@@ -242,7 +244,8 @@ class HrAdmin {
 				$account_input['account_username'],
 				$account_input['account_email'],
 				$data['name'],
-				$account_input['account_roles']
+				$account_input['account_roles'],
+				$account_input['account_password']
 			);
 			if ( is_string( $created_account ) ) {
 				self::redirect_employee_form_error( $id, $created_account, $form_values );
@@ -1143,6 +1146,11 @@ class HrAdmin {
 								<p>
 									<label for="sb-emp-account-email"><?php esc_html_e( 'Email', 'sagara-baja-suite' ); ?></label><br>
 									<input type="email" id="sb-emp-account-email" name="account_email" value="<?php echo esc_attr( $val( 'account_email' ) ); ?>" class="regular-text" autocomplete="off">
+								</p>
+								<p>
+									<label for="sb-emp-account-password"><?php esc_html_e( 'Kata Sandi Awal (opsional)', 'sagara-baja-suite' ); ?></label><br>
+									<input type="password" id="sb-emp-account-password" name="account_password" value="" class="regular-text" autocomplete="new-password">
+									<span class="description"><?php esc_html_e( 'Kosong = dibuatkan acak tampil sekali. Isi = pakai ini, minimal 8 karakter.', 'sagara-baja-suite' ); ?></span>
 								</p>
 								<p style="margin-bottom:4px;"><?php esc_html_e( 'Peran Sagara (boleh lebih dari satu):', 'sagara-baja-suite' ); ?></p>
 								<?php foreach ( EmployeeAccountProvisioning::allowed_roles_for( $actor ? (array) ( $actor->roles ?? [] ) : [], Roles::assignable_role_keys() ) as $role_key ) : ?>
