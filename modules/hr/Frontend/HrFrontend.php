@@ -784,7 +784,7 @@ class HrFrontend {
 		$repo        = new EmployeeRepository();
 		$new_account = null;
 		$account_input = null;
-		// 0.18.11 samakan backend: buat akun login sekalian hanya
+		// 0.18.12 samakan backend: buat akun login sekalian hanya
 		// karyawan baru + Owner/administrator (can_provision).
 		if ( $employee_id === 0 && ! empty( $post['create_account'] ) ) {
 			$actor       = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
@@ -1021,7 +1021,7 @@ class HrFrontend {
 		check_admin_referer( 'sb_fe_employee_save_action' );
 		try {
 			$result = self::processEmployeeSave( $_POST );
-			// 0.18.11: sandi awal tampil sekali juga jalur non-AJAX
+			// 0.18.12: sandi awal tampil sekali juga jalur non-AJAX
 			// lewat transient 5 menit (bukan URL/log).
 			if ( function_exists( 'set_transient' ) && ! empty( $result['message'] ) ) {
 				set_transient( 'sb_emp_flash_' . get_current_user_id() . '_' . (int) $result['frag_params']['employee_id'], (string) $result['message'], 300 );

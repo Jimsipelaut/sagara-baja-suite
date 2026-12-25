@@ -57,6 +57,8 @@ class ReportsFrontend {
 		add_action( 'init', [ self::class, 'maybe_ensure_page' ] );
 		add_action( 'admin_post_sb_fe_close_period', [ self::class, 'handleClosePeriod' ] );
 		add_action( 'wp_ajax_sb_fe_close_period',    [ self::class, 'ajaxClosePeriod' ] );
+		add_action( 'admin_post_sb_fe_open_period', [ self::class, 'handleOpenPeriod' ] );
+		add_action( 'wp_ajax_sb_fe_open_period',    [ self::class, 'ajaxOpenPeriod' ] );
 		add_action( 'admin_post_sb_fe_record_expense', [ self::class, 'handleRecordExpense' ] );
 		add_action( 'wp_ajax_sb_fe_record_expense',    [ self::class, 'ajaxRecordExpense' ] );
 		add_action( 'admin_post_sb_fe_pay_payable', [ self::class, 'handlePayPayable' ] );
@@ -641,6 +643,11 @@ class ReportsFrontend {
 				<input type="date" name="period_end" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 			<button type="submit" style="padding:11px 18px;background:#2563eb;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Tutup Periode</button>
 		</form>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-confirm="Buka periode baru? Periode terakhir yang ditutup akan dibuka kembali." style="margin-top:12px;">
+			<input type="hidden" name="action" value="sb_fe_open_period">
+			<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_open_period' ) ); ?>">
+			<button type="submit" style="padding:11px 18px;background:#16a34a;color:#fff;border:none;border-radius:6px;font-weight:600;cursor:pointer;">Buka Periode Baru</button>
+		</form>
 		<?php
 		return ob_get_clean();
 	}
@@ -796,6 +803,9 @@ class ReportsFrontend {
 
 	// ── Handler AJAX (tanpa reload, Fase 3) ──────────────────────────────────
 
+	public static function processOpenPeriod(): array { $r=self::periods()->reopenLatest(get_current_user_id()); return ['message'=>'Periode baru dibuka. Periode s.d. '.$r['period_end'].' dibuka kembali.']; }
+	public static function handleOpenPeriod(): void { if(!current_user_can('sb_close_period')) wp_die('Akses ditolak.'); check_admin_referer('sb_open_period'); try{self::processOpenPeriod(); wp_safe_redirect(self::page_url().'?opened=1');}catch(\Throwable $e){wp_safe_redirect(self::page_url().'?close_error='.urlencode($e->getMessage()));} exit; }
+	public static function ajaxOpenPeriod(): void { SyncEngine::handle_ajax(Capabilities::CLOSE_PERIOD,'sb_open_period',static fn(): array => self::processOpenPeriod(),'accounting'); }
 	public static function ajaxClosePeriod(): void {
 		SyncEngine::handle_ajax( Capabilities::CLOSE_PERIOD, 'sb_close_period', static fn (): array => self::processClosePeriod( $_POST ), 'accounting' );
 	}

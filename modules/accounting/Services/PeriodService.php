@@ -132,6 +132,7 @@ class PeriodService {
 		return $val !== null ? (int) $val : 0;
 	}
 
+	public function reopenLatest(int $user_id): array { return Transaction::run($this->wpdb,function() use($user_id){ $close=$this->wpdb->get_row("SELECT * FROM {$this->t_closes} ORDER BY period_end DESC LIMIT 1 FOR UPDATE",ARRAY_A); if(!$close) throw new \RuntimeException('Belum ada periode ditutup.'); if(!empty($close['closing_journal_id'])){ $this->wpdb->query($this->wpdb->prepare("DELETE FROM {$this->t_lines} WHERE journal_id=%d",(int)$close['closing_journal_id'])); $this->wpdb->query($this->wpdb->prepare("DELETE FROM {$this->t_journals} WHERE id=%d",(int)$close['closing_journal_id'])); } $this->wpdb->query($this->wpdb->prepare("DELETE FROM {$this->t_closes} WHERE id=%d",(int)$close['id'])); AuditLogger::log('period_reopen','period_close',(string)$close['period_end'],null,['by'=>$user_id]); ChangeLog::note('accounting','Periode s.d. '.$close['period_end'].' dibuka kembali.'); DataVersion::bump('accounting'); return $close; }); }
 	// ── Penutupan ────────────────────────────────────────────────────────────
 
 	/**
