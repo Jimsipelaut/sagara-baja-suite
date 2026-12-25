@@ -204,7 +204,7 @@ class SalesFrontend {
 			return self::render_login_view();
 		}
 		if ( ! current_user_can( 'sb_view_sales' ) ) {
-			return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Akun Anda tidak memiliki wewenang melihat penjualan.</p><p><a href="' . esc_url( wp_logout_url( home_url() ) ) . '">Keluar (Logout)</a></p></div>';
+			return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Akun Anda tidak memiliki wewenang melihat penjualan.</p><p><a href="' . esc_url( AppShell::logout_url() ) . '">Keluar (Logout)</a></p></div>';
 		}
 
 		SyncEngine::enqueue();

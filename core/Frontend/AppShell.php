@@ -56,6 +56,21 @@ class AppShell {
 	}
 
 	/**
+	 * URL Keluar: sesudah logout mendarat di halaman login
+	 * (wp-login.php), BUKAN beranda company profile. Login berikutnya
+	 * kembali ke Dashboard lewat redirect_to.
+	 */
+	public static function logout_url(): string {
+		if ( ! function_exists( 'wp_logout_url' ) ) {
+			return '';
+		}
+		$login = function_exists( 'wp_login_url' )
+			? wp_login_url( home_url( '/dashboard/' ) )
+			: home_url( '/wp-login.php' );
+		return wp_logout_url( $login );
+	}
+
+	/**
 	 * Bar atas bermerek. Kosong bila sakelar mati atau user belum login.
 	 */
 	public static function bar( string $current_key ): string {
@@ -65,7 +80,7 @@ class AppShell {
 		$settings = SettingsRepository::get_all();
 		$user     = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
 		$name     = $user && ! empty( $user->display_name ) ? (string) $user->display_name : '';
-		$logout   = function_exists( 'wp_logout_url' ) ? wp_logout_url( home_url( '/' ) ) : '';
+		$logout   = self::logout_url();
 		$notif    = self::notif_bell();
 		$experience = RoleExperience::current_experience();
 		$role_style = '--sb-role-accent:' . $experience['accent']

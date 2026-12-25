@@ -184,7 +184,7 @@ if ( ! function_exists( 'sb_header_render' ) ) {
 					</nav>
 					<div class="sbh-user">
 						<span><?php echo esc_html( wp_get_current_user()->display_name ); ?></span>
-						<a href="<?php echo esc_url( wp_logout_url( home_url( '/' ) ) ); ?>">Keluar</a>
+						<a href="<?php echo esc_url( wp_logout_url( wp_login_url( home_url( '/dashboard/' ) ) ) ); ?>">Keluar</a>
 					</div>
 				<?php else : ?>
 					<div class="sbh-user">

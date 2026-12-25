@@ -80,6 +80,7 @@ require_once __DIR__ . '/Sales/MarketingKasirFlowTest.php';
 // Kelompok C: modul Retur + T8/S4/S5/S8
 require_once __DIR__ . '/Sales/ReturModuleCTest.php';
 require_once __DIR__ . '/Frontend/PosModern0180Test.php';
+require_once __DIR__ . '/Frontend/LogoutLogin0181Test.php';
 // 0.17.94 perbaikan 5 bug UAT 25 Des
 require_once __DIR__ . '/Sales/Uat25DesFixTest.php';
 // 0.17.96 perbaikan audit K1+K2+T2+T3+T4

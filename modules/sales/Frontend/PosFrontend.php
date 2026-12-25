@@ -10,6 +10,7 @@ use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
@@ -170,7 +171,7 @@ class PosFrontend {
 		// gerbang checkout di ajaxCheckout().
 		$can_pos = current_user_can( 'sb_access_pos' ) || current_user_can( 'sb_process_sale' ) || current_user_can( 'sb_create_sales' ) || current_user_can( 'manage_options' );
 		if ( ! $can_pos ) {
-			return '<div class="sb-pos-gate sb-pos-gate--shift" style="max-width:500px;margin:100px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center;color:#ef4444;border:1px solid #ef4444;"><h3>Akses Ditolak</h3><p style="margin-top:10px;color:#cbd5e1;">Akun Anda tidak memiliki wewenang untuk membuka Terminal Kasir POS.</p><p style="margin-top:20px;"><a href="' . esc_url( wp_logout_url( home_url() ) ) . '" style="color:#38bdf8;">Keluar (Logout)</a></p></div>';
+			return '<div class="sb-pos-gate sb-pos-gate--shift" style="max-width:500px;margin:100px auto;background:#1e293b;padding:30px;border-radius:12px;text-align:center;color:#ef4444;border:1px solid #ef4444;"><h3>Akses Ditolak</h3><p style="margin-top:10px;color:#cbd5e1;">Akun Anda tidak memiliki wewenang untuk membuka Terminal Kasir POS.</p><p style="margin-top:20px;"><a href="' . esc_url( AppShell::logout_url() ) . '" style="color:#38bdf8;">Keluar (Logout)</a></p></div>';
 		}
 
 		global $wpdb;
@@ -287,7 +288,7 @@ class PosFrontend {
 
 					<button type="submit" id="btn-open-shift" style="width:100%;padding:14px;background:#10b981;color:#fff;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;">Buka Shift & Masuk Kasir</button>
 				</form>
-				<p style="margin-top:20px;text-align:center;"><a href="<?php echo esc_url( wp_logout_url( home_url() ) ); ?>" style="color:#64748b;font-size:13px;text-decoration:none;">Keluar Akun</a></p>
+				<p style="margin-top:20px;text-align:center;"><a href="<?php echo esc_url( AppShell::logout_url() ); ?>" style="color:#64748b;font-size:13px;text-decoration:none;">Keluar Akun</a></p>
 			</div>
 		</div>
 
@@ -451,7 +452,7 @@ class PosFrontend {
 						<a href="<?php echo esc_url( admin_url( 'admin.php?page=sagara-baja' ) ); ?>" target="_blank" style="color:#94a3b8;font-size:12px;text-decoration:none;border:1px solid #334155;padding:7px 12px;border-radius:6px;">Dashboard Admin ↗</a>
 					<?php endif; ?>
 
-					<a href="<?php echo esc_url( wp_logout_url( home_url() ) ); ?>" style="color:#ef4444;font-size:12px;text-decoration:none;">Keluar</a>
+					<a href="<?php echo esc_url( AppShell::logout_url() ); ?>" style="color:#ef4444;font-size:12px;text-decoration:none;">Keluar</a>
 				</div>
 			</header>
 
