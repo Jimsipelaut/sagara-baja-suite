@@ -16,23 +16,23 @@ use SagaraBaja\Modules\Sales\Services\SaleService;
 /**
  * Gelombang 3 (0.17.11) — Retur / nota kredit (S10).
  *
- * Aturan yang dibuktikan di sini:
- * - Retur sebagian item baik → stok kembali + jurnal balik penjualan
- *   (Dr 4101 / Cr 1103) + HPP dibalik (Dr 1104 / Cr 5101); penjualan
- *   tetap 'terbit' dengan sisa yang disesuaikan.
- * - Kondisi rusak → stok TIDAK kembali, tapi nilai penjualan tetap
- *   dibalik; HPP tidak dibalik (barang tidak kembali ke persediaan).
- * - Refund: penjualan lunas → uang keluar Kas 1101 / Bank 1102;
- *   penjualan belum lunas → mengurangi piutang 1103 tanpa uang
- *   keluar; dibayar sebagian → piutang dulu sampai habis, sisanya
- *   refund tunai/transfer.
- * - Qty retur kumulatif per baris tidak boleh melebihi qty terjual
- *   (retur kedua atas sisa yang sama ditolak).
- * - Retur penuh → penjualan berstatus 'diretur' (grand_total 0) dan
- *   tidak bisa di-void lagi; void retur memulihkan semuanya.
+ * Aturan yang dibuktikan di sini (dimigrasikan ke T1/S3: penjualan
+ * lunas hanya tukar barang, uang tidak kembali; retur piutang-saja
+ * hanya penjualan lama stok-sudah-keluar yang belum lunas):
+ * - Tukar sebagian item baik → stok asal kembali, pengganti keluar,
+ *   HPP dibalik (Dr 1104 / Cr 5101) + HPP pengganti; penjualan
+ *   lunas utuh, tanpa jurnal refund Kas/Bank.
+ * - Kondisi rusak → stok asal TIDAK kembali dan HPP asal tidak
+ *   dibalik; pengganti tetap keluar senilai retur.
+ * - Penjualan lama belum lunas (stok sudah keluar) → retur
+ *   mengurangi piutang 1103 (Dr 4101 / Cr 1103) tanpa uang keluar,
+ *   walau pembayaran asal transfer.
+ * - Qty retur kumulatif per baris tidak boleh melebihi qty terjual.
+ * - Tukar penuh → penjualan tetap 'lunas' utuh dan tidak bisa
+ *   di-void; void retur tukar memulihkan stok/jurnal dua arah.
  * - Retur atas penjualan batal/draft ditolak; kunci idempotensi
  *   mencegah retur ganda; cetakan nota retur memuat nomor, kondisi,
- *   jumlah, dan blok tanda tangan.
+ *   jumlah, label tukar, dan blok tanda tangan.
  */
 class Gelombang3Test {
 	private SaleService $svc;
@@ -65,6 +65,8 @@ class Gelombang3Test {
 			'name'         => 'Besi Beton Polos 8mm',
 			'base_unit_id' => 1,
 			'cost_price'   => 40000,
+			'sell_price_retail' => 50000,
+			'is_active'    => 1,
 			'status'       => 'active',
 		] );
 		$wpdb->insert( $wpdb->prefix . 'sb_products', [
@@ -73,6 +75,8 @@ class Gelombang3Test {
 			'name'         => 'Besi Beton Polos 10mm',
 			'base_unit_id' => 1,
 			'cost_price'   => 60000,
+			'sell_price_retail' => 70000,
+			'is_active'    => 1,
 			'status'       => 'active',
 		] );
 
@@ -91,13 +95,13 @@ class Gelombang3Test {
 
 		$this->test_retur_sebagian_baik_stok_kembali_dan_jurnal();
 		$this->test_retur_rusak_tidak_kembali_ke_stok();
-		$this->test_retur_lunas_refund_tunai_kas_berkurang();
-		$this->test_retur_lunas_refund_transfer_bank();
+		$this->test_retur_lunas_tukar_uang_tidak_keluar();
+		$this->test_retur_piutang_transfer_tanpa_uang_keluar();
 		$this->test_retur_piutang_kasbon_tanpa_uang_keluar();
 		$this->test_retur_bayar_sebagian_campur_piutang_dan_refund();
 		$this->test_qty_melebihi_terjual_ditolak();
 		$this->test_retur_kedua_kumulatif_ditolak();
-		$this->test_retur_penuh_status_diretur();
+		$this->test_retur_penuh_tukar_status_lunas();
 		$this->test_retur_penjualan_batal_dan_draft_ditolak();
 		$this->test_void_retur_memulihkan_semua();
 		$this->test_idempotensi_kunci_sama();
@@ -129,10 +133,14 @@ class Gelombang3Test {
 		return (int) $items[0]['id'];
 	}
 
+	private function today(): string {
+		return ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d' );
+	}
+
 	private function retur_data( int $sale_id, array $items, string $method = 'tunai', ?string $idem = null ): array {
 		$data = [
 			'sale_id'       => $sale_id,
-			'return_date'   => date( 'Y-m-d' ),
+			'return_date'   => $this->today(),
 			'created_by'    => 1,
 			'refund_method' => $method,
 			'reason'        => 'Barang cacat',
@@ -141,6 +149,14 @@ class Gelombang3Test {
 		if ( $idem !== null ) {
 			$data['idempotency_key'] = $idem;
 		}
+		return $data;
+	}
+
+	/** Retur tukar T1: pengganti produk 1 @Rp50.000 sebanyak $repl_qty. */
+	private function tukar_data( int $sale_id, array $items, float $repl_qty, ?string $idem = null ): array {
+		$data = $this->retur_data( $sale_id, $items, 'tunai', $idem );
+		unset( $data['refund_method'] );
+		$data['replacements'] = [ [ 'product_id' => 1, 'qty' => $repl_qty ] ];
 		return $data;
 	}
 
@@ -162,99 +178,130 @@ class Gelombang3Test {
 		return count( $this->returns->listBySale( $sale_id ) );
 	}
 
-	/** 1) Retur sebagian item baik → stok kembali + jurnal balik + HPP dibalik. */
+	/** 1) Tukar sebagian item baik → stok asal kembali, pengganti keluar, jurnal HPP dua arah. */
 	private function test_retur_sebagian_baik_stok_kembali_dan_jurnal(): void {
 		$id = $this->sale_100k();
 		assert( $this->stock->get_balance( 1, 1 ) === 98.0, 'Stok harus 98 setelah penjualan 2 batang.' );
-		$rid = $this->returns->create( $this->retur_data( $id, [
+		$rid = $this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
-		] ) );
+		], 1 ) );
 		$retur = $this->returns->find( $rid );
 		assert( str_starts_with( (string) $retur['doc_number'], 'RT-SB/' ), "Nomor retur harus berawalan RT-SB/. Dapat: {$retur['doc_number']}." );
 		assert( $retur['status'] === 'selesai', "Retur baru harus 'selesai'. Dapat: {$retur['status']}." );
 		assert( (int) $retur['total_amount'] === 50000, 'Nilai retur 1 batang harus 50000.' );
-		// 0.17.91: penjualan lunas tunai — retur refund tunai,
-		// bukan pengurangan piutang (piutang kasbon tidak lagi
-		// mengeluarkan barang).
-		assert( (int) $retur['refund_receivable_amount'] === 0, 'Penjualan lunas tidak punya piutang untuk dikurangi.' );
-		assert( (int) $retur['refund_cash_amount'] === 50000, 'Refund tunai harus 50000.' );
+		assert( (int) $retur['refund_receivable_amount'] === 0, 'Tukar tidak mengurangi piutang.' );
+		assert( (int) $retur['refund_cash_amount'] === 0, 'T1: refund tunai harus 0, uang tidak kembali.' );
 		assert( (int) $retur['cogs_amount'] === 40000, 'HPP retur 1 batang baik harus 40000 (avg cost).' );
-		assert( $this->stock->get_balance( 1, 1 ) === 99.0, 'Stok harus kembali 99 setelah retur 1 batang baik.' );
+		// Stok neto tetap 98: asal kembali +1, pengganti keluar -1.
+		assert( $this->stock->get_balance( 1, 1 ) === 98.0, 'Stok neto 98 sesudah tukar 1 dengan 1.' );
+		global $wpdb;
+		$moves = array_values( array_filter(
+			$wpdb->tables[ $wpdb->prefix . 'sb_stock_moves' ] ?? [],
+			static fn( $m ) => ( $m['ref_id'] ?? '' ) === $retur['doc_number']
+		) );
+		$by_type = [];
+		foreach ( $moves as $m ) {
+			$by_type[ $m['ref_type'] ] = ( $by_type[ $m['ref_type'] ] ?? 0.0 ) + (float) $m['qty_change'];
+		}
+		assert( ( $by_type['sale_return'] ?? 0.0 ) === 1.0, 'Kartu stok: retur masuk +1.' );
+		assert( ( $by_type['sale_exchange'] ?? 0.0 ) === -1.0, 'Kartu stok: pengganti keluar -1.' );
 
-		$j = $this->journal->findByRef( 'sale_return', $rid );
-		assert( $j !== null, 'Retur harus membuat jurnal balik penjualan.' );
-		$dr = $this->lineFor( $j, '4101' );
-		$cr = $this->lineFor( $j, '1101' );
-		assert( $dr !== null && (int) $dr['debit'] === 50000, 'Jurnal retur harus Dr Penjualan 4101 sebesar 50000.' );
-		assert( $cr !== null && (int) $cr['credit'] === 50000, 'Jurnal retur harus Cr Kas 1101 sebesar 50000.' );
-		assert( $this->lineFor( $j, '1103' ) === null, 'Jurnal retur atas penjualan lunas tidak boleh menyentuh Piutang 1103.' );
-
+		assert( $this->journal->findByRef( 'sale_return', $rid ) === null, 'T1: tidak ada jurnal refund penjualan/Kas.' );
 		$cogs = $this->journal->findByRef( 'sale_return_cogs', $rid );
 		assert( $cogs !== null, 'Retur item baik harus membuat jurnal balik HPP.' );
 		$dr_cogs = $this->lineFor( $cogs, '1104' );
 		$cr_cogs = $this->lineFor( $cogs, '5101' );
 		assert( $dr_cogs !== null && (int) $dr_cogs['debit'] === 40000, 'Jurnal balik HPP harus Dr Persediaan 1104 sebesar 40000.' );
 		assert( $cr_cogs !== null && (int) $cr_cogs['credit'] === 40000, 'Jurnal balik HPP harus Cr HPP 5101 sebesar 40000.' );
+		$repl_cogs = $this->journal->findByRef( 'sale_exchange_cogs', $rid );
+		assert( $repl_cogs !== null && (int) $this->lineFor( $repl_cogs, '5101' )['debit'] === 40000, 'Jurnal HPP pengganti Dr 5101 40000.' );
+		assert( (int) $this->lineFor( $repl_cogs, '1104' )['credit'] === 40000, 'Jurnal HPP pengganti Cr 1104 40000.' );
 
 		$sale = $this->svc->find( $id );
-		assert( $sale['status'] === 'lunas', "Penjualan diretur sebagian harus tetap 'lunas'. Dapat: {$sale['status']}." );
-		assert( (int) $sale['grand_total'] === 50000, 'Grand total penjualan harus disesuaikan jadi 50000.' );
-		assert( (int) $sale['paid_amount'] === 50000, 'Paid amount penjualan lunas harus disesuaikan jadi 50000.' );
+		assert( $sale['status'] === 'lunas', "Penjualan ditukar sebagian harus tetap 'lunas'. Dapat: {$sale['status']}." );
+		assert( (int) $sale['grand_total'] === 100000 && (int) $sale['paid_amount'] === 100000, 'Grand/paid asal utuh 100000 sesudah tukar.' );
 		echo "  [PASS] test_retur_sebagian_baik_stok_kembali_dan_jurnal\n";
 	}
 
-	/** 2) Kondisi rusak → stok TIDAK kembali, nilai tetap dibalik, HPP tidak dibalik. */
+	/** 2) Kondisi rusak → stok asal TIDAK kembali, HPP asal tidak dibalik, pengganti keluar. */
 	private function test_retur_rusak_tidak_kembali_ke_stok(): void {
 		$stock_before = $this->stock->get_balance( 1, 1 );
 		$id = $this->sale_100k();
 		$stock_after_sale = $this->stock->get_balance( 1, 1 );
 		assert( $stock_after_sale === $stock_before - 2.0, 'Stok harus berkurang 2 setelah penjualan.' );
-		$rid = $this->returns->create( $this->retur_data( $id, [
+		$rid = $this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'rusak' ],
-		] ) );
+		], 1 ) );
 		$retur = $this->returns->find( $rid );
 		assert( (int) $retur['total_amount'] === 50000, 'Nilai retur rusak tetap 50000.' );
 		assert( (int) $retur['cogs_amount'] === 0, 'Item rusak tidak boleh membalik HPP (cogs_amount harus 0).' );
-		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale, 'Stok harus TETAP — barang rusak tidak kembali ke stok jual.' );
-		$j = $this->journal->findByRef( 'sale_return', $rid );
-		assert( $j !== null, 'Retur rusak tetap harus membuat jurnal balik penjualan.' );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale - 1.0, 'Stok turun 1: rusak tidak masuk, pengganti keluar.' );
+		assert( $this->journal->findByRef( 'sale_return', $rid ) === null, 'T1: tidak ada jurnal refund.' );
 		assert( $this->journal->findByRef( 'sale_return_cogs', $rid ) === null, 'Retur rusak TIDAK boleh membuat jurnal balik HPP.' );
+		assert( $this->journal->findByRef( 'sale_exchange_cogs', $rid ) !== null, 'HPP pengganti tetap dijurnal.' );
 		$sale = $this->svc->find( $id );
-		assert( (int) $sale['grand_total'] === 50000, 'Grand total harus disesuaikan jadi 50000 walau barang rusak.' );
+		assert( (int) $sale['grand_total'] === 100000, 'Grand total asal utuh walau barang rusak ditukar.' );
 		echo "  [PASS] test_retur_rusak_tidak_kembali_ke_stok\n";
 	}
 
-	/** 3) Penjualan lunas + refund tunai → Kas 1101 berkurang. */
-	private function test_retur_lunas_refund_tunai_kas_berkurang(): void {
+	/** 3) Penjualan lunas: refund tunai ditolak, tukar jalan, Kas utuh. */
+	private function test_retur_lunas_tukar_uang_tidak_keluar(): void {
 		$id = $this->sale_100k();
 		assert( $this->svc->find( $id )['status'] === 'lunas', 'Penjualan harus lunas sebelum diretur.' );
-		$rid = $this->returns->create( $this->retur_data( $id, [
+		$thrown = null;
+		try {
+			$this->returns->create( $this->retur_data( $id, [
+				[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
+			], 'tunai' ) );
+		} catch ( \RuntimeException $e ) {
+			$thrown = $e;
+		}
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'uang tidak kembali' ), 'T1: refund tunai penjualan lunas harus ditolak.' );
+		$rid = $this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
-		], 'tunai' ) );
+		], 1 ) );
 		$retur = $this->returns->find( $rid );
 		assert( (int) $retur['refund_receivable_amount'] === 0, 'Penjualan lunas tidak punya piutang untuk dikurangi.' );
-		assert( (int) $retur['refund_cash_amount'] === 50000, 'Refund tunai harus 50000.' );
-		$j = $this->journal->findByRef( 'sale_return', $rid );
-		$cr_kas = $this->lineFor( $j, '1101' );
-		assert( $cr_kas !== null && (int) $cr_kas['credit'] === 50000, 'Jurnal refund tunai harus Cr Kas 1101 sebesar 50000.' );
-		assert( $this->lineFor( $j, '1103' ) === null, 'Jurnal refund tunai atas penjualan lunas tidak boleh menyentuh Piutang 1103.' );
+		assert( (int) $retur['refund_cash_amount'] === 0, 'Refund tunai harus 0.' );
+		assert( $this->journal->findByRef( 'sale_return', $rid ) === null, 'Tidak ada jurnal Cr Kas 1101.' );
 		$sale = $this->svc->find( $id );
-		assert( $sale['status'] === 'lunas', "Penjualan diretur sebagian harus tetap 'lunas'. Dapat: {$sale['status']}." );
-		assert( (int) $sale['grand_total'] === 50000 && (int) $sale['paid_amount'] === 50000, 'Grand total dan paid harus sama-sama disesuaikan jadi 50000.' );
-		echo "  [PASS] test_retur_lunas_refund_tunai_kas_berkurang\n";
+		assert( $sale['status'] === 'lunas', "Penjualan ditukar sebagian harus tetap 'lunas'. Dapat: {$sale['status']}." );
+		assert( (int) $sale['grand_total'] === 100000 && (int) $sale['paid_amount'] === 100000, 'Grand total dan paid asal utuh 100000.' );
+		echo "  [PASS] test_retur_lunas_tukar_uang_tidak_keluar\n";
 	}
 
-	/** 4) Penjualan lunas + refund transfer → Bank 1102 berkurang. */
-	private function test_retur_lunas_refund_transfer_bank(): void {
-		$id = $this->sale_100k();
+	/** 4) Penjualan lama belum lunas (stok keluar, bayar transfer sebagian) → piutang-saja. */
+	private function test_retur_piutang_transfer_tanpa_uang_keluar(): void {
+		$id = $this->svc->createDraft( [
+			'invoice_type'    => 'non_resmi',
+			'sale_date'       => date( 'Y-m-d' ),
+			'warehouse_id'    => 1,
+			'cashier_user_id' => 1,
+			'customer_id'     => 1,
+			'items'           => [
+				[ 'product_id' => 1, 'unit_id' => 1, 'qty' => 2, 'unit_price' => 50000, 'discount_amount' => 0 ],
+			],
+		] );
+		$this->svc->publish( $id );
+		$this->svc->addPayment( $id, [ 'method' => 'transfer', 'amount' => 40000, 'created_by' => 1 ] );
+		// Penjualan lama: stok sudah keluar walau piutang tersisa.
+		$this->svc->releaseStock( $id, 1 );
+		$stock_before = $this->stock->get_balance( 1, 1 );
 		$rid = $this->returns->create( $this->retur_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
 		], 'transfer' ) );
+		$retur = $this->returns->find( $rid );
+		assert( (int) $retur['refund_receivable_amount'] === 50000, 'Retur mengurangi piutang 50000.' );
+		assert( (int) $retur['refund_cash_amount'] === 0, 'Uang tidak keluar walau pembayaran asal transfer.' );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_before + 1.0, 'Barang baik kembali ke stok.' );
 		$j = $this->journal->findByRef( 'sale_return', $rid );
-		$cr_bank = $this->lineFor( $j, '1102' );
-		assert( $cr_bank !== null && (int) $cr_bank['credit'] === 50000, 'Jurnal refund transfer harus Cr Bank 1102 sebesar 50000.' );
-		assert( $this->lineFor( $j, '1101' ) === null, 'Jurnal refund transfer tidak boleh menyentuh Kas 1101.' );
-		echo "  [PASS] test_retur_lunas_refund_transfer_bank\n";
+		assert( $j !== null, 'Jurnal retur piutang ada.' );
+		assert( (int) $this->lineFor( $j, '4101' )['debit'] === 50000, 'Jurnal Dr 4101 50000.' );
+		assert( (int) $this->lineFor( $j, '1103' )['credit'] === 50000, 'Jurnal Cr Piutang 1103 50000.' );
+		assert( $this->lineFor( $j, '1102' ) === null && $this->lineFor( $j, '1101' ) === null, 'Jurnal tidak menyentuh Bank 1102/Kas 1101.' );
+		$sale = $this->svc->find( $id );
+		assert( (int) $sale['grand_total'] === 50000 && (int) $sale['paid_amount'] === 40000 && $sale['status'] === 'terbit', 'Sisa grand 50000, paid 40000, terbit.' );
+		echo "  [PASS] test_retur_piutang_transfer_tanpa_uang_keluar\n";
 	}
 
 	/** 5) Retur atas piutang kasbon ditolak — barang belum keluar. */
@@ -275,8 +322,6 @@ class Gelombang3Test {
 		$sale = $this->svc->find( $id );
 		assert( $sale['status'] === 'terbit' && (int) $sale['paid_amount'] === 0, 'Kasbon penuh harus tetap terbit dengan paid 0.' );
 		assert( ! empty( $sale['stock_pending'] ), 'Kasbon tidak mengeluarkan stok (masih antrean kasir).' );
-		// 0.17.91: retur atas barang yang belum keluar ditolak —
-		// koreksinya void nota/invoice, bukan retur.
 		$thrown = null;
 		try {
 			$this->returns->create( $this->retur_data( $id, [
@@ -292,7 +337,7 @@ class Gelombang3Test {
 		echo "  [PASS] test_retur_piutang_kasbon_tanpa_uang_keluar\n";
 	}
 
-	/** 6) Bayar sebagian tidak mengeluarkan stok; sesudah lunas retur tunai jalan. */
+	/** 6) Bayar sebagian tidak mengeluarkan stok; sesudah lunas hanya tukar. */
 	private function test_retur_bayar_sebagian_campur_piutang_dan_refund(): void {
 		$id = $this->svc->createDraft( [
 			'invoice_type'    => 'non_resmi',
@@ -316,21 +361,27 @@ class Gelombang3Test {
 			$thrown = $e;
 		}
 		assert( $thrown !== null, 'Retur sebelum lunas (stok belum keluar) harus ditolak.' );
-		// Lunasi sisa, barang keluar, retur 1 batang refund tunai penuh.
+		// Lunasi sisa, barang keluar; refund ditolak, tukar jalan.
 		$this->svc->addPayment( $id, [ 'method' => 'tunai', 'amount' => 40000, 'created_by' => 1 ] );
 		assert( $this->svc->find( $id )['status'] === 'lunas', 'Penjualan harus lunas sesudah sisa dibayar.' );
-		$rid = $this->returns->create( $this->retur_data( $id, [
+		$thrown = null;
+		try {
+			$this->returns->create( $this->retur_data( $id, [
+				[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
+			], 'tunai' ) );
+		} catch ( \RuntimeException $e ) {
+			$thrown = $e;
+		}
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'uang tidak kembali' ), 'T1: refund sesudah lunas ditolak.' );
+		$rid = $this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
-		], 'tunai' ) );
+		], 1 ) );
 		$retur = $this->returns->find( $rid );
-		assert( (int) $retur['refund_receivable_amount'] === 0, 'Penjualan lunas tidak punya piutang untuk dikurangi.' );
-		assert( (int) $retur['refund_cash_amount'] === 50000, 'Refund tunai harus 50000.' );
-		$j = $this->journal->findByRef( 'sale_return', $rid );
-		$cr_kas = $this->lineFor( $j, '1101' );
-		assert( $cr_kas !== null && (int) $cr_kas['credit'] === 50000, 'Jurnal refund tunai harus Cr Kas 1101 sebesar 50000.' );
+		assert( (int) $retur['refund_receivable_amount'] === 0 && (int) $retur['refund_cash_amount'] === 0, 'Tukar: piutang/refund 0.' );
+		assert( $this->journal->findByRef( 'sale_return', $rid ) === null, 'Tidak ada jurnal Cr Kas.' );
 		$sale = $this->svc->find( $id );
-		assert( (int) $sale['grand_total'] === 50000 && (int) $sale['paid_amount'] === 50000, 'Grand total dan paid harus sama-sama 50000 setelah retur.' );
-		assert( $sale['status'] === 'lunas', "Penjualan harus 'lunas' setelah retur. Dapat: {$sale['status']}." );
+		assert( (int) $sale['grand_total'] === 100000 && (int) $sale['paid_amount'] === 100000, 'Grand total dan paid asal utuh 100000.' );
+		assert( $sale['status'] === 'lunas', "Penjualan harus 'lunas' setelah tukar. Dapat: {$sale['status']}." );
 		echo "  [PASS] test_retur_bayar_sebagian_campur_piutang_dan_refund\n";
 	}
 
@@ -341,9 +392,9 @@ class Gelombang3Test {
 		$before_returns = $this->returns_count();
 		$thrown = false;
 		try {
-			$this->returns->create( $this->retur_data( $id, [
+			$this->returns->createExchange( $this->tukar_data( $id, [
 				[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 3, 'condition' => 'baik' ],
-			] ) );
+			], 3 ) );
 		} catch ( \InvalidArgumentException $e ) {
 			$thrown = true;
 		}
@@ -355,55 +406,54 @@ class Gelombang3Test {
 		echo "  [PASS] test_qty_melebihi_terjual_ditolak\n";
 	}
 
-	/** 8) Retur kedua kumulatif: 1 + 1 diterima (pas 2 terjual), retur ke-3 ditolak. */
+	/** 8) Tukar kedua kumulatif: 1 + 1 diterima (pas 2 terjual), tukar ke-3 ditolak. */
 	private function test_retur_kedua_kumulatif_ditolak(): void {
 		$id = $this->sale_100k();
 		$stock_after_sale = $this->stock->get_balance( 1, 1 );
 		$item_id = $this->first_item_id( $id );
-		$this->returns->create( $this->retur_data( $id, [
+		$this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ],
-		] ) );
-		$this->returns->create( $this->retur_data( $id, [
+		], 1 ) );
+		$this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ],
-		] ) );
-		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale + 2.0, 'Stok harus kembali penuh setelah retur 1 + 1.' );
+		], 1 ) );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale, 'Stok neto tetap: 2 kembali, 2 pengganti keluar.' );
 		$thrown = false;
 		try {
-			$this->returns->create( $this->retur_data( $id, [
+			$this->returns->createExchange( $this->tukar_data( $id, [
 				[ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ],
-			] ) );
-		} catch ( \RuntimeException $e ) {
+			], 1 ) );
+		} catch ( \Throwable $e ) {
 			$thrown = true;
 		}
-		assert( $thrown, 'Retur ketiga (kumulatif 3 atas terjual 2) harus ditolak.' );
+		assert( $thrown, 'Tukar ketiga (kumulatif 3 atas terjual 2) harus ditolak.' );
 		assert( $this->returns_count( $id ) === 2, 'Hanya 2 retur yang boleh tercatat untuk penjualan ini.' );
 		echo "  [PASS] test_retur_kedua_kumulatif_ditolak\n";
 	}
 
-	/** 9) Retur penuh → status 'diretur', grand_total 0; void penjualan ditolak. */
-	private function test_retur_penuh_status_diretur(): void {
+	/** 9) Tukar penuh → penjualan tetap lunas utuh; void penjualan ditolak. */
+	private function test_retur_penuh_tukar_status_lunas(): void {
 		$id = $this->sale_100k();
 		$stock_after_sale = $this->stock->get_balance( 1, 1 );
-		$this->returns->create( $this->retur_data( $id, [
+		$this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 2, 'condition' => 'baik' ],
-		], 'tunai' ) );
+		], 2 ) );
 		$sale = $this->svc->find( $id );
-		assert( $sale['status'] === 'diretur', "Retur penuh harus membuat penjualan 'diretur'. Dapat: {$sale['status']}." );
-		assert( (int) $sale['grand_total'] === 0 && (int) $sale['paid_amount'] === 0, 'Retur penuh harus membuat grand_total dan paid_amount 0.' );
-		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale + 2.0, 'Stok harus kembali penuh setelah retur penuh.' );
+		assert( $sale['status'] === 'lunas', "Tukar penuh harus tetap 'lunas'. Dapat: {$sale['status']}." );
+		assert( (int) $sale['grand_total'] === 100000 && (int) $sale['paid_amount'] === 100000, 'Grand/paid asal utuh 100000.' );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale, 'Stok neto tetap sesudah tukar penuh 2 dengan 2.' );
 		$thrown = false;
 		try {
 			$this->svc->void( $id, 'Batal saja', 1 );
 		} catch ( \RuntimeException $e ) {
-			$thrown = str_contains( $e->getMessage(), 'diretur' );
+			$thrown = str_contains( $e->getMessage(), 'lunas' ) || str_contains( $e->getMessage(), 'nota retur' );
 		}
-		assert( $thrown, 'Void penjualan yang sudah diretur penuh harus ditolak dengan pesan soal diretur.' );
-		echo "  [PASS] test_retur_penuh_status_diretur\n";
+		assert( $thrown, 'Void penjualan lunas ber-retur tukar harus ditolak.' );
+		echo "  [PASS] test_retur_penuh_tukar_status_lunas\n";
 	}
 
 	/** 10) Retur atas penjualan batal dan draft ditolak. */
 	private function test_retur_penjualan_batal_dan_draft_ditolak(): void {
-		// Draft (belum terbit).
 		$draft_id = $this->svc->createDraft( [
 			'invoice_type'    => 'non_resmi',
 			'sale_date'       => date( 'Y-m-d' ),
@@ -416,16 +466,14 @@ class Gelombang3Test {
 		] );
 		$thrown = false;
 		try {
-			$this->returns->create( $this->retur_data( $draft_id, [
+			$this->returns->createExchange( $this->tukar_data( $draft_id, [
 				[ 'sale_item_id' => $this->first_item_id( $draft_id ), 'qty' => 1, 'condition' => 'baik' ],
-			] ) );
+			], 1 ) );
 		} catch ( \RuntimeException $e ) {
 			$thrown = true;
 		}
 		assert( $thrown, 'Retur atas draft harus ditolak.' );
 
-		// Batal (terbit antrean kasir lalu di-void — penjualan
-		// lunas tidak bisa di-void, koreksinya retur).
 		$id = $this->svc->createDraft( [
 			'invoice_type'    => 'non_resmi',
 			'sale_date'       => date( 'Y-m-d' ),
@@ -441,9 +489,9 @@ class Gelombang3Test {
 		assert( $this->svc->find( $id )['status'] === 'batal', 'Penjualan harus batal setelah void.' );
 		$thrown = false;
 		try {
-			$this->returns->create( $this->retur_data( $id, [
+			$this->returns->createExchange( $this->tukar_data( $id, [
 				[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
-			] ) );
+			], 1 ) );
 		} catch ( \RuntimeException $e ) {
 			$thrown = true;
 		}
@@ -452,25 +500,36 @@ class Gelombang3Test {
 		echo "  [PASS] test_retur_penjualan_batal_dan_draft_ditolak\n";
 	}
 
-	/** 11) Void retur → stok, jurnal, dan penjualan asal pulih seperti semula. */
+	/** 11) Void retur tukar → stok dan jurnal HPP dua arah pulih. */
 	private function test_void_retur_memulihkan_semua(): void {
 		$id = $this->sale_100k();
 		$stock_after_sale = $this->stock->get_balance( 1, 1 );
-		$rid = $this->returns->create( $this->retur_data( $id, [
+		$rid = $this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
-		], 'tunai' ) );
-		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale + 1.0, 'Stok harus bertambah 1 setelah retur.' );
+		], 1 ) );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale, 'Stok neto tetap sesudah tukar 1 dengan 1.' );
 		$this->returns->void( $rid, 'Retur salah catat', 1 );
 		$retur = $this->returns->find( $rid );
 		assert( $retur['status'] === 'batal', "Retur yang di-void harus 'batal'. Dapat: {$retur['status']}." );
-		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale, 'Stok harus kembali seperti setelah penjualan, setelah void retur.' );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_after_sale, 'Stok kembali seperti setelah penjualan, setelah void retur.' );
+		global $wpdb;
+		$void_moves = array_values( array_filter(
+			$wpdb->tables[ $wpdb->prefix . 'sb_stock_moves' ] ?? [],
+			static fn( $m ) => str_contains( (string) ( $m['ref_id'] ?? '' ), '/VOID' )
+		) );
+		$by_type = [];
+		foreach ( $void_moves as $m ) {
+			$by_type[ $m['ref_type'] ] = ( $by_type[ $m['ref_type'] ] ?? 0.0 ) + (float) $m['qty_change'];
+		}
+		assert( ( $by_type['sale_return_void'] ?? 0.0 ) === -1.0, 'Void: stok asal ditarik lagi -1.' );
+		assert( ( $by_type['sale_exchange_void'] ?? 0.0 ) === 1.0, 'Void: pengganti kembali +1.' );
 		$sale = $this->svc->find( $id );
-		assert( $sale['status'] === 'lunas', "Penjualan asal harus kembali 'lunas'. Dapat: {$sale['status']}." );
-		assert( (int) $sale['grand_total'] === 100000 && (int) $sale['paid_amount'] === 100000, 'Total dan paid penjualan asal harus pulih ke 100000.' );
-		$orig_journal = $this->journal->findByRef( 'sale_return', $rid );
-		assert( $orig_journal !== null && $this->journal->findReversalOf( (int) $orig_journal['id'] ) !== null, 'Jurnal retur harus punya jurnal pembalik setelah void.' );
+		assert( $sale['status'] === 'lunas', "Penjualan asal harus tetap 'lunas'. Dapat: {$sale['status']}." );
+		assert( (int) $sale['grand_total'] === 100000 && (int) $sale['paid_amount'] === 100000, 'Total dan paid penjualan asal utuh 100000.' );
 		$orig_cogs = $this->journal->findByRef( 'sale_return_cogs', $rid );
 		assert( $orig_cogs !== null && $this->journal->findReversalOf( (int) $orig_cogs['id'] ) !== null, 'Jurnal HPP retur harus punya jurnal pembalik setelah void.' );
+		$repl_cogs = $this->journal->findByRef( 'sale_exchange_cogs', $rid );
+		assert( $repl_cogs !== null && $this->journal->findReversalOf( (int) $repl_cogs['id'] ) !== null, 'Jurnal HPP pengganti harus punya jurnal pembalik setelah void.' );
 		$thrown = false;
 		try {
 			$this->returns->void( $rid, 'Void kedua', 1 );
@@ -481,28 +540,29 @@ class Gelombang3Test {
 		echo "  [PASS] test_void_retur_memulihkan_semua\n";
 	}
 
-	/** 12) Kunci idempotensi sama → retur lama dikembalikan, tanpa duplikat. */
+	/** 12) Kunci idempotensi sama → retur tukar lama dikembalikan, tanpa duplikat. */
 	private function test_idempotensi_kunci_sama(): void {
 		$id = $this->sale_100k();
 		$before_stock = $this->stock->get_balance( 1, 1 );
-		$rid1 = $this->returns->create( $this->retur_data( $id, [
+		$rid1 = $this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
-		], 'tunai', 'RT-KEY-1' ) );
-		$rid2 = $this->returns->create( $this->retur_data( $id, [
+		], 1, 'RT-KEY-1' ) );
+		$rid2 = $this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'baik' ],
-		], 'tunai', 'RT-KEY-1' ) );
+		], 1, 'RT-KEY-1' ) );
 		assert( $rid1 === $rid2, 'Pengiriman ulang dengan kunci sama harus mengembalikan ID retur yang sama.' );
+		assert( $this->returns->wasLastCreateReplay() === true, 'Replay ditandai replay.' );
 		assert( $this->returns_count( $id ) === 1, 'Hanya 1 retur yang boleh tercatat untuk kunci yang sama.' );
-		assert( $this->stock->get_balance( 1, 1 ) === $before_stock + 1.0, 'Stok hanya boleh bertambah 1 batang (tanpa duplikat).' );
+		assert( $this->stock->get_balance( 1, 1 ) === $before_stock, 'Stok neto tetap (tukar sekali, tanpa duplikat).' );
 		echo "  [PASS] test_idempotensi_kunci_sama\n";
 	}
 
-	/** 13) Cetakan nota retur memuat nomor, kondisi, jumlah, dan tanda tangan. */
+	/** 13) Cetakan nota retur tukar memuat nomor, kondisi, jumlah, label tukar, tanda tangan. */
 	private function test_cetak_nota_retur(): void {
 		$id = $this->sale_100k();
-		$rid = $this->returns->create( $this->retur_data( $id, [
+		$rid = $this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => $this->first_item_id( $id ), 'qty' => 1, 'condition' => 'rusak' ],
-		] ) );
+		], 1 ) );
 		$retur    = $this->returns->find( $rid );
 		$sale     = $this->svc->find( $id );
 		$items    = $this->returns->getItems( $rid );
@@ -514,15 +574,14 @@ class Gelombang3Test {
 		assert( str_contains( $html, $sale['doc_number'] ), 'Cetakan harus memuat nomor penjualan asal.' );
 		assert( str_contains( $html, 'Rusak' ), 'Cetakan harus memuat kondisi Rusak.' );
 		assert( str_contains( $html, 'Rp 50.000' ), 'Cetakan harus memuat nilai retur Rp 50.000.' );
-		// 0.17.91: penjualan lunas tunai — cetakan memuat refund
-		// tunai, bukan pengurangan piutang.
-		assert( str_contains( $html, 'Refund Tunai' ), 'Cetakan harus memuat rincian refund tunai.' );
+		assert( str_contains( $html, 'Tukar' ) && str_contains( $html, 'uang tidak kembali' ), 'Cetakan harus memuat label tukar uang tidak kembali.' );
+		assert( ! str_contains( $html, 'Refund Tunai' ), 'Cetakan tukar tidak boleh memuat refund tunai.' );
 		assert( str_contains( $html, 'Penerima' ) && str_contains( $html, 'Petugas' ), 'Cetakan harus memuat blok tanda tangan Penerima dan Petugas.' );
 		assert( str_contains( $html, 'Owner Sagara' ), 'Cetakan harus memuat nama terang petugas.' );
 		echo "  [PASS] test_cetak_nota_retur\n";
 	}
 
-	/** 14) Nilai retur proporsional terhadap diskon baris. */
+	/** 14) Nilai tukar proporsional terhadap diskon baris. */
 	private function test_retur_nilai_proporsional_diskon_baris(): void {
 		$id = $this->svc->createDraft( [
 			'invoice_type'    => 'non_resmi',
@@ -540,13 +599,16 @@ class Gelombang3Test {
 		$sale = $this->svc->find( $id );
 		assert( (int) $sale['grand_total'] === 150000, 'Grand total harus 150000 (80000 + 70000).' );
 		$items = $this->svc->getItems( $id );
-		$rid = $this->returns->create( $this->retur_data( $id, [
+		// Nilai bersih retur 40000 ditukar 0,8 batang produk 1 @50000.
+		$rid = $this->returns->createExchange( $this->tukar_data( $id, [
 			[ 'sale_item_id' => (int) $items[0]['id'], 'qty' => 1, 'condition' => 'baik' ],
-		] ) );
+		], 0.8 ) );
 		$retur = $this->returns->find( $rid );
 		assert( (int) $retur['total_amount'] === 40000, 'Retur 1 dari 2 batang (line 80000) harus bernilai 40000, bukan 50000.' );
+		$snapshot = json_decode( (string) $retur['replacement_json'], true );
+		assert( (int) $snapshot[0]['line_total'] === 40000, 'Pengganti senilai bersih 40000.' );
 		$sale = $this->svc->find( $id );
-		assert( (int) $sale['grand_total'] === 110000, 'Grand total harus disesuaikan jadi 110000.' );
+		assert( (int) $sale['grand_total'] === 150000, 'Grand total asal utuh 150000 sesudah tukar.' );
 		echo "  [PASS] test_retur_nilai_proporsional_diskon_baris\n";
 	}
 }

@@ -60,24 +60,24 @@ class RoleExperienceTest {
 	private function test_each_role_has_distinct_simple_dashboard(): void {
 		$owner = $this->experience( Roles::ROLE_OWNER );
 		assert( $owner['title'] === 'Ringkasan Owner' );
-		assert( $this->tile_keys( $owner ) === [ 'persetujuan-po', 'persetujuan-kasbon', 'laporan', 'target-marketing', 'penggajian', 'kendaraan', 'opname', 'peta-alur', 'pengaturan', 'audit-log' ], 'Tile Owner harus fokus persetujuan/laporan/target/penggajian/pengaturan/audit. Dapat: ' . implode( ',', $this->tile_keys( $owner ) ) );
+		assert( $this->tile_keys( $owner ) === [ 'persetujuan-po', 'persetujuan-kasbon', 'retur', 'laporan', 'target-marketing', 'penggajian', 'kendaraan', 'opname', 'peta-alur', 'pengaturan', 'audit-log' ], 'Tile Owner harus fokus persetujuan/laporan/target/penggajian/pengaturan/audit. Dapat: ' . implode( ',', $this->tile_keys( $owner ) ) );
 
 		$admin = $this->experience( Roles::ROLE_ADMIN );
 		assert( $admin['title'] === 'Operasional Admin' );
-		assert( $this->tile_keys( $admin ) === [ 'karyawan', 'absensi-admin', 'stok', 'opname', 'kendaraan', 'pembelian', 'bayar-supplier', 'kas-jurnal', 'penjualan', 'peta-alur' ], 'Tile Admin harus operasional harian. Dapat: ' . implode( ',', $this->tile_keys( $admin ) ) );
+		assert( $this->tile_keys( $admin ) === [ 'karyawan', 'absensi-admin', 'stok', 'opname', 'kendaraan', 'pembelian', 'bayar-supplier', 'kas-jurnal', 'penjualan', 'retur', 'peta-alur' ], 'Tile Admin harus operasional harian. Dapat: ' . implode( ',', $this->tile_keys( $admin ) ) );
 		assert( ! in_array( 'pengaturan', $this->tile_keys( $admin ), true ) );
 		assert( ! in_array( 'penggajian', $this->tile_keys( $admin ), true ) );
 
 		$marketing = $this->experience( Roles::ROLE_MARKETING );
 		assert( $marketing['title'] === 'Ruang Marketing' );
-		assert( $this->tile_keys( $marketing ) === [ 'buat-po', 'pembelian', 'pos', 'penjualan', 'stok', 'pelanggan', 'target-saya', 'scan' ], 'Tile Marketing harus PO/penjualan/stok/pelanggan/target/absensi. Dapat: ' . implode( ',', $this->tile_keys( $marketing ) ) );
+		assert( $this->tile_keys( $marketing ) === [ 'buat-po', 'pembelian', 'pos', 'penjualan', 'retur', 'stok', 'pelanggan', 'target-saya', 'scan' ], 'Tile Marketing harus PO/penjualan/stok/pelanggan/target/absensi. Dapat: ' . implode( ',', $this->tile_keys( $marketing ) ) );
 		$marketing_labels = array_column( $marketing['tiles'], 'label' );
 		assert( in_array( 'PO Saya', $marketing_labels, true ) && in_array( 'Buat Penjualan', $marketing_labels, true ) && in_array( 'Target Saya', $marketing_labels, true ) );
 
 		$kasir = $this->experience( Roles::ROLE_CASHIER );
 		assert( $kasir['title'] === 'Meja Kasir' );
 		// 0.17.89: kasir tidak lagi memakai POS/shift — meja kasir dulu.
-		assert( $this->tile_keys( $kasir ) === [ 'meja-kasir', 'terima-uang', 'penjualan', 'laba', 'persetujuan-sementara', 'scan-qr', 'scan' ], 'Tile Kasir harus Meja Kasir dulu. Dapat: ' . implode( ',', $this->tile_keys( $kasir ) ) );
+		assert( $this->tile_keys( $kasir ) === [ 'meja-kasir', 'terima-uang', 'retur', 'penjualan', 'laba', 'persetujuan-sementara', 'scan-qr', 'scan' ], 'Tile Kasir harus Meja Kasir dulu. Dapat: ' . implode( ',', $this->tile_keys( $kasir ) ) );
 		assert( $kasir['tiles'][0]['primary'] === true, 'POS wajib aksi utama Kasir.' );
 
 		$karyawan = RoleExperience::experience_for(
@@ -100,7 +100,7 @@ class RoleExperienceTest {
 
 	private function test_nav_follows_role_tiles(): void {
 		$marketing_nav = array_column( RoleExperience::nav_items_for( $this->experience( Roles::ROLE_MARKETING ) ), 'key' );
-		assert( $marketing_nav === [ 'dashboard', 'buat-po', 'pembelian', 'pos', 'penjualan', 'stok', 'pelanggan', 'target-saya', 'scan', 'katalog' ], 'Nav Marketing tidak boleh memuat modul Admin/Owner. Dapat: ' . implode( ',', $marketing_nav ) );
+		assert( $marketing_nav === [ 'dashboard', 'buat-po', 'pembelian', 'pos', 'penjualan', 'retur', 'stok', 'pelanggan', 'target-saya', 'scan', 'katalog' ], 'Nav Marketing tidak boleh memuat modul Admin/Owner. Dapat: ' . implode( ',', $marketing_nav ) );
 
 		$karyawan_nav = array_column( RoleExperience::nav_items_for( $this->experience( Roles::ROLE_EMPLOYEE ) ), 'key' );
 		assert( $karyawan_nav === [ 'dashboard', 'scan', 'riwayat-izin', 'profil-saya' ], 'Nav Karyawan harus sederhana. Dapat: ' . implode( ',', $karyawan_nav ) );

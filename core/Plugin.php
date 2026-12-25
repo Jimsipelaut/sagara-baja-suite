@@ -44,6 +44,7 @@ class Plugin {
             UserRolesAdmin::register_guards();
             add_action( 'admin_notices', [ self::class, 'schema_guard_notice' ] );
             add_action( 'admin_notices', [ self::class, 'version_mismatch_notice' ] );
+            add_action( 'admin_notices', [ self::class, 'roles_caps_notice' ] );
             add_action( 'admin_enqueue_scripts', function() {
                 wp_enqueue_script( 'sb-confirm', SB_PLUGIN_URL . 'assets/js/sb-confirm.js', [], SB_VERSION, true );
                 wp_enqueue_style( 'sb-confirm', SB_PLUGIN_URL . 'assets/css/sb-confirm.css', [], SB_VERSION );
@@ -58,11 +59,16 @@ class Plugin {
         \SagaraBaja\Core\Frontend\FrontendAssets::register();
         \SagaraBaja\Core\Frontend\AppCanvas::register();
         self::maybe_purge_cache_on_version_change();
+        // S5: capability peran disinkronkan otomatis sesudah
+        // update ZIP tanpa reaktivasi manual; banner di bawah
+        // tampil hanya bila sinkronisasi belum berhasil.
+        Roles::maybe_sync_roles();
         \SagaraBaja\Core\Auth\AccessControl::register();
         // Audit B: banner skema juga tampil di frontend khusus
         // Owner (Ramdan jarang membuka wp-admin), bukan hanya
         // admin_notices.
         add_action( 'wp_footer', [ self::class, 'schema_guard_frontend_notice' ] );
+        add_action( 'wp_footer', [ self::class, 'roles_caps_frontend_notice' ] );
         \SagaraBaja\Core\Frontend\SyncEngine::register();
 
         // Retensi kunci idempotensi (RENDAH Batch C, 0.17.40):
@@ -227,6 +233,41 @@ class Plugin {
             . 'Core versi ' . esc_html( (string) SB_VERSION ) . ', tetapi plugin peran berikut beda versi: <code>'
             . esc_html( implode( ', ', $parts ) ) . '</code>. '
             . 'Pasang ZIP keenam plugin dari rilis yang sama agar permukaan dan aturan bisnis tidak campur versi.</p></div>';
+    }
+
+    /**
+     * Banner S5: hanya tampil bila capability peran tersimpan
+     * belum sama dengan definisi plugin sesudah usaha sinkronisasi
+     * otomatis di init(). Pengelola melihatnya di wp-admin;
+     * Ramdan juga melihatnya di frontend.
+     */
+    public static function roles_caps_notice(): void {
+        if ( ! function_exists( 'current_user_can' )
+            || ( ! current_user_can( 'activate_plugins' ) && ! current_user_can( 'manage_options' )
+                && ! current_user_can( 'sb_manage_settings' ) ) ) {
+            return;
+        }
+        if ( Roles::maybe_sync_roles() ) {
+            return;
+        }
+        echo '<div class="notice notice-error"><p><strong>Sagara Baja: hak akses peran belum tersinkron.</strong> '
+            . 'Sistem sudah mencoba menyinkronkan capability kasir/Admin/Marketing/Ramdan otomatis sesudah update, tetapi peran tersimpan belum sama dengan definisi plugin. '
+            . 'Menu atau tombol peran bisa belum muncul. Periksa izin database/option WordPress, lalu muat ulang halaman ini; bila tetap tampil, nonaktifkan lalu aktifkan lagi Sagara Baja Core sebagai jalan terakhir.</p></div>';
+    }
+
+    public static function roles_caps_frontend_notice(): void {
+        if ( function_exists( 'is_admin' ) && is_admin() ) {
+            return;
+        }
+        if ( ! function_exists( 'current_user_can' )
+            || ( ! current_user_can( 'sb_manage_sales_target' ) && ! current_user_can( 'manage_options' ) ) ) {
+            return;
+        }
+        if ( Roles::maybe_sync_roles() ) {
+            return;
+        }
+        echo '<div class="sb-schema-guard" role="alert" style="margin:16px;padding:14px 16px;border:1px solid #fecaca;border-radius:8px;background:#fef2f2;color:#7f1d1d;font-size:14px;"><strong>Sagara Baja: hak akses peran belum tersinkron.</strong> '
+            . 'Sinkronisasi otomatis capability sesudah update belum berhasil, jadi menu/tombol peran bisa belum muncul. Muat ulang halaman ini; bila tetap tampil, minta pengelola situs memeriksa wp-admin.</div>';
     }
 
     /**

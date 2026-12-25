@@ -20,8 +20,10 @@ use SagaraBaja\Modules\Sales\Services\ShiftService;
  *
  * - B1: kasbon ber-uang-muka — uang muka uang nyata tunai (paid_amount
  *   naik, jurnal Kas, piutang sisa), janji kasbon hanya sisanya.
- * - B2: refund retur tanpa metode eksplisit mengikuti kantong
- *   pembayaran asal (transfer/QRIS → Bank, tunai → Kas).
+ * - B2: kantong pembayaran asal (transfer/QRIS → Bank, tunai →
+ *   Kas) tetap terdeteksi suggestedRefundMethod, tetapi sejak
+ *   aturan T1 retur penjualan lunas hanya tukar barang — uang
+ *   TIDAK keluar dari Kas/Bank walau pembayaran asal transfer.
  * - B7: laba rugi — HPP sekali; beban operasional di luar HPP dan
  *   laba bersih = laba kotor − beban operasional.
  */
@@ -42,7 +44,8 @@ class BugStagingB1B2B7Test {
 		] );
 		$wpdb->insert( $wpdb->prefix . 'sb_products', [
 			'id' => 1, 'sku' => 'BJA-001', 'name' => 'Besi Beton Polos 8mm',
-			'base_unit_id' => 1, 'cost_price' => 40000, 'status' => 'active',
+			'base_unit_id' => 1, 'cost_price' => 40000, 'sell_price_retail' => 50000,
+			'is_active' => 1, 'status' => 'active',
 		] );
 
 		( new Migration_008_Accounting( $wpdb, $wpdb->prefix . 'sb_' ) )->up();
@@ -135,42 +138,54 @@ class BugStagingB1B2B7Test {
 		$GLOBALS['_mock_caps'] = [];
 	}
 
-	/** B2: retur penjualan transfer tanpa metode → refund dari Bank. */
+	/** B2/T1: lunas transfer → refund tunai ditolak, tukar saja, Bank/Kas utuh. */
 	private function test_b2_refund_mengikuti_pembayaran_asal(): void {
 		$id = $this->svc->createDraft( $this->base_data() );
 		$this->svc->publish( $id );
 		$this->svc->addPayment( $id, [ 'method' => 'transfer', 'amount' => 100000, 'created_by' => 1 ] );
 		$item_id = (int) $this->svc->getItems( $id )[0]['id'];
+		$today = ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d' );
 
-		$return_id = $this->returns->create( [
-			'sale_id'     => $id,
-			'return_date' => date( 'Y-m-d' ),
-			'created_by'  => 1,
-			'reason'      => 'Uji B2',
-			// refund_method sengaja tidak diisi.
-			'items'       => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ],
+		// Jalur refund lama atas penjualan lunas harus ditolak.
+		$thrown = null;
+		try {
+			$this->returns->create( [
+				'sale_id' => $id, 'return_date' => $today, 'created_by' => 1,
+				'reason' => 'Uji B2',
+				'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ],
+			] );
+		} catch ( \RuntimeException $e ) {
+			$thrown = $e;
+		}
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'uang tidak kembali' ), 'B2/T1: refund penjualan lunas transfer harus ditolak.' );
+
+		$return_id = $this->returns->createExchange( [
+			'sale_id'      => $id,
+			'return_date'  => $today,
+			'created_by'   => 1,
+			'reason'       => 'Uji B2 tukar',
+			'items'        => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ],
+			'replacements' => [ [ 'product_id' => 1, 'qty' => 1 ] ],
 		] );
 		$retur = $this->returns->find( $return_id );
-		assert( $retur['refund_method'] === 'transfer', 'B2: refund penjualan transfer harus transfer. Dapat: ' . $retur['refund_method'] . '.' );
-		assert( (int) $retur['refund_cash_amount'] === 50000, 'B2: refund Rp50.000.' );
+		assert( (int) $retur['total_amount'] === 50000, 'B2: nilai tukar Rp50.000.' );
+		assert( (int) $retur['refund_cash_amount'] === 0 && (int) $retur['refund_receivable_amount'] === 0, 'B2/T1: tidak ada refund/piutang pada tukar.' );
+		assert( $this->journal->findByRef( 'sale_return', $return_id ) === null, 'B2/T1: tidak ada jurnal refund penjualan.' );
 
-		$journal = $this->journal->findByRef( 'sale_return', $return_id );
-		assert( $journal !== null, 'B2: jurnal retur ada.' );
+		// Jurnal HPP tukar tidak boleh menyentuh Kas 1101 / Bank 1102.
 		$bank = $this->journal->getAccountByCode( '1102' );
 		$kas  = $this->journal->getAccountByCode( '1101' );
-		$bank_credit = 0;
-		$kas_credit  = 0;
-		foreach ( $journal['lines'] as $line ) {
-			if ( (int) $line['account_id'] === (int) $bank['id'] ) {
-				$bank_credit += (int) $line['credit'];
-			}
-			if ( (int) $line['account_id'] === (int) $kas['id'] ) {
-				$kas_credit += (int) $line['credit'];
+		foreach ( [ 'sale_return_cogs', 'sale_exchange_cogs' ] as $ref ) {
+			$journal = $this->journal->findByRef( $ref, $return_id );
+			assert( $journal !== null, "B2: jurnal {$ref} ada." );
+			foreach ( $journal['lines'] as $line ) {
+				assert( (int) $line['account_id'] !== (int) $bank['id'] && (int) $line['account_id'] !== (int) $kas['id'], 'B2/T1: uang tidak keluar Bank/Kas.' );
 			}
 		}
-		assert( $bank_credit === 50000 && $kas_credit === 0, 'B2: refund keluar Bank, bukan Kas.' );
+		$sale = $this->svc->find( $id );
+		assert( $sale['status'] === 'lunas' && (int) $sale['grand_total'] === 100000 && (int) $sale['paid_amount'] === 100000, 'B2/T1: penjualan lunas utuh sesudah tukar.' );
 
-		// Penentu kantong: QRIS → transfer, tunai terbesar → tunai.
+		// Penentu kantong asal tetap: QRIS → transfer, tunai terbesar → tunai.
 		assert( SaleReturnService::suggestedRefundMethod( [ [ 'method' => 'qris', 'amount' => 10 ] ] ) === 'transfer', 'B2: QRIS → Bank.' );
 		assert( SaleReturnService::suggestedRefundMethod( [
 			[ 'method' => 'tunai', 'amount' => 70000 ],

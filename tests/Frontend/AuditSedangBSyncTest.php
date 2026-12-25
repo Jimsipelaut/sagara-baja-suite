@@ -369,7 +369,8 @@ class AuditSedangBSyncTest {
 		$wpdb->insert( $wpdb->prefix . 'sb_warehouses', [ 'id' => 1, 'code' => 'GDG-UTAMA', 'name' => 'Gudang Utama' ] );
 		$wpdb->insert( $wpdb->prefix . 'sb_products', [
 			'id' => 1, 'sku' => 'BJA-001', 'name' => 'Besi Beton Polos 8mm',
-			'base_unit_id' => 1, 'cost_price' => 40000, 'status' => 'active',
+			'base_unit_id' => 1, 'cost_price' => 40000, 'sell_price_retail' => 50000,
+			'is_active' => 1, 'status' => 'active',
 		] );
 		$wpdb->insert( $wpdb->prefix . 'sb_products', [
 			'id' => 2, 'sku' => 'SMN-001', 'name' => 'Semen Tiga Roda 50kg',
@@ -458,23 +459,25 @@ class AuditSedangBSyncTest {
 		$svc['sales']->addPayment( $sale_id, $payment );
 		assert( DataVersion::get( 'sales' ) === 1 && DataVersion::get( 'accounting' ) === 1 && DataVersion::get( 'stock' ) === 1, 'Replay pembayaran tidak boleh bump.' );
 
-		// Retur + replay idempoten: sales + stock + accounting +1.
+		// Retur tukar (T1: lunas tukar saja) + replay idempoten:
+		// sales + stock + accounting +1.
 		$item_id = (int) $svc['sales']->getItems( $sale_id )[0]['id'];
 		$this->clearSync();
+		$today = ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d' );
 		$return_data = [
 			'sale_id'         => $sale_id,
-			'return_date'     => date( 'Y-m-d' ),
+			'return_date'     => $today,
 			'created_by'      => 1,
-			'refund_method'   => 'tunai',
 			'reason'          => 'Barang cacat',
 			'idempotency_key' => 'sync-ret-001',
 			'items'           => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ],
+			'replacements'    => [ [ 'product_id' => 1, 'qty' => 1 ] ],
 		];
-		$svc['returns']->create( $return_data );
+		$svc['returns']->createExchange( $return_data );
 		assert( DataVersion::get( 'sales' ) === 1, 'Retur harus menaikkan sales tepat sekali.' );
 		assert( DataVersion::get( 'stock' ) === 1, 'Retur barang baik harus menaikkan stock tepat sekali (hilir).' );
 		assert( DataVersion::get( 'accounting' ) === 1, 'Retur harus menaikkan accounting tepat sekali (hilir jurnal).' );
-		$svc['returns']->create( $return_data );
+		$svc['returns']->createExchange( $return_data );
 		assert( DataVersion::get( 'sales' ) === 1 && DataVersion::get( 'stock' ) === 1 && DataVersion::get( 'accounting' ) === 1, 'Replay retur tidak boleh bump.' );
 
 		// Void penjualan terbit lain: sales + stock + accounting +1

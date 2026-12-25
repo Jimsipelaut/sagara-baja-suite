@@ -61,6 +61,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *    Retur atas barang yang sudah terkirim tetap boleh dicatat di
  *    SaleReturnService; yang dijaga di sini adalah SJ berikutnya
  *    tidak melebihi sisa bersih itu.
+ * 9. (Kelompok B audit retur, T5) Barang PENGGANTI retur tukar
+ *    'selesai' adalah hak kirim tersendiri: SJ pengganti bisa
+ *    terbit walau sisa barang asal 0 (mis. SJ asal sudah terbit
+ *    penuh sebelum retur). Baris pengganti di SJ memakai
+ *    sale_item_id 0 (bukan baris penjualan asal) dengan
+ *    product_id/unit_id pengganti; qty pengganti terkirim
+ *    kumulatif SJ aktif tidak boleh melebihi qty pengganti
+ *    retur tukar selesai. Cetak ulang SJ aktif menampilkan qty
+ *    bersih sesudah retur (printItems), SJ void tetap arsip apa
+ *    adanya bercap DIBATALKAN.
  */
 class DeliveryNoteService {
 
@@ -156,7 +166,7 @@ class DeliveryNoteService {
 			foreach ( $this->getSaleItems( $sale_id ) as $row ) {
 				$sale_items[ (int) $row['id'] ] = $row;
 			}
-			$lines = $this->resolveLines( $data['items'] ?? null, $sale_items, $sale );
+			$lines = $this->resolveLines( $data, $sale_items, $sale );
 
 			// 0.17.5: validasi ulang referensi (port dari implementasi
 			// alternatif Fase C) — tolak karyawan bukan Driver /
@@ -218,6 +228,7 @@ class DeliveryNoteService {
 					'recipient_name'  => self::cleanText( $data['recipient_name'] ?? null ),
 					'recipient_phone' => self::cleanText( $data['recipient_phone'] ?? null ),
 					'item_count'      => count( $lines ),
+					'replacement_item_count' => count( array_filter( $lines, static fn( $l ) => (int) $l['sale_item_id'] <= 0 ) ),
 				]
 			);
 
@@ -422,6 +433,9 @@ class DeliveryNoteService {
 			}
 			foreach ( $this->getItems( (int) $note['id'] ) as $line ) {
 				$key = (int) $line['sale_item_id'];
+				if ( $key <= 0 ) {
+					continue; // Baris pengganti retur tukar (T5).
+				}
 				$out[ $key ] = round( ( $out[ $key ] ?? 0.0 ) + (float) $line['qty'], 4 );
 			}
 		}
@@ -488,6 +502,184 @@ class DeliveryNoteService {
 	}
 
 	/**
+	 * Sisa barang PENGGANTI retur tukar yang belum terkirim SJ
+	 * aktif (T5), diagregasi per produk+satuan. Hak kirim =
+	 * pengganti retur tukar 'selesai'; terkirim = baris SJ aktif
+	 * sale_item_id 0 produk+satuan sama.
+	 *
+	 * @return array<string,array{product_id:int,unit_id:int,qty:float,product_name:?string,unit_name:?string,return_docs:string[]}>
+	 *         kunci "product_id|unit_id"
+	 */
+	public function replacementRemaining( int $sale_id ): array {
+		$entitled = [];
+		foreach ( ReturnDocumentItems::returnsForSale( $this->wpdb, $sale_id ) as $retur ) {
+			if ( ! ReturnDocumentItems::isExchange( $retur ) ) {
+				continue;
+			}
+			foreach ( (array) ( $retur['replacements'] ?? [] ) as $repl ) {
+				$key = (int) $repl['product_id'] . '|' . (int) $repl['unit_id'];
+				if ( ! isset( $entitled[ $key ] ) ) {
+					$entitled[ $key ] = [
+						'product_id'   => (int) $repl['product_id'],
+						'unit_id'      => (int) $repl['unit_id'],
+						'qty'          => 0.0,
+						'product_name' => $repl['product_name'] ?? null,
+						'unit_name'    => $repl['unit_name'] ?? null,
+						'return_docs'  => [],
+					];
+				}
+				$entitled[ $key ]['qty'] = round( $entitled[ $key ]['qty'] + (float) $repl['qty'], 4 );
+				$doc = (string) ( $retur['doc_number'] ?? '' );
+				if ( $doc !== '' && ! in_array( $doc, $entitled[ $key ]['return_docs'], true ) ) {
+					$entitled[ $key ]['return_docs'][] = $doc;
+				}
+			}
+		}
+		foreach ( $this->listBySale( $sale_id ) as $note ) {
+			if ( ( $note['status'] ?? '' ) !== 'issued' ) {
+				continue;
+			}
+			foreach ( $this->getItems( (int) $note['id'] ) as $line ) {
+				if ( (int) ( $line['sale_item_id'] ?? 0 ) > 0 ) {
+					continue;
+				}
+				$key = (int) $line['product_id'] . '|' . (int) $line['unit_id'];
+				if ( isset( $entitled[ $key ] ) ) {
+					$entitled[ $key ]['qty'] = round( $entitled[ $key ]['qty'] - (float) $line['qty'], 4 );
+				}
+			}
+		}
+		return array_filter( $entitled, static fn( $r ) => $r['qty'] > 0 );
+	}
+
+	/**
+	 * Ringkasan sisa kirim untuk UI (T5): sisa 0 TIDAK otomatis
+	 * berarti semua terkirim — bila qty yang belum terkirim sudah
+	 * diretur, labelnya harus menyebut retur, bukan terkirim.
+	 *
+	 * @return array{remaining:array<int,float>,replacements:array,shipped:array<int,float>,returned:array<int,float>,remaining_total:float,replacement_remaining_total:float,all_shipped:bool,zero_due_to_return:bool}
+	 */
+	public function deliveryStatusSummary( int $sale_id ): array {
+		$shipped   = $this->shippedQtyBySaleItem( $sale_id );
+		$returned  = $this->returnedQtyBySaleItem( $sale_id );
+		$remaining = $this->remainingQtyBySaleItem( $sale_id );
+		$replacements = $this->replacementRemaining( $sale_id );
+		$repl_total = 0.0;
+		foreach ( $replacements as $r ) {
+			$repl_total += (float) $r['qty'];
+		}
+		$all_shipped = $repl_total <= 0;
+		foreach ( $this->getSaleItems( $sale_id ) as $row ) {
+			if ( ( $shipped[ (int) $row['id'] ] ?? 0.0 ) + 0.0001 < (float) $row['qty'] ) {
+				$all_shipped = false;
+				break;
+			}
+		}
+		$remaining_total = round( array_sum( $remaining ) + $repl_total, 4 );
+		return [
+			'remaining'                   => $remaining,
+			'replacements'                => $replacements,
+			'shipped'                     => $shipped,
+			'returned'                    => $returned,
+			'remaining_total'             => $remaining_total,
+			'replacement_remaining_total' => round( $repl_total, 4 ),
+			'all_shipped'                 => $all_shipped && $remaining_total <= 0,
+			'zero_due_to_return'          => $remaining_total <= 0 && ! $all_shipped && array_sum( $returned ) > 0,
+		];
+	}
+
+	/**
+	 * Baris SJ untuk CETAK ULANG dengan qty bersih (T5): qty baris
+	 * asal dikurangi retur 'selesai' atas baris itu. Retur
+	 * dialokasikan ke SJ aktif terbaru dulu (pembalikan pengiriman
+	 * terakhir) supaya jumlah qty bersih semua SJ aktif =
+	 * terkirim − diretur, tidak dobel kurang di tiap SJ. Baris
+	 * pengganti (sale_item_id 0) tampil apa adanya berpenanda
+	 * pengganti. SJ void = arsip: baris apa adanya (cetakan
+	 * bercap DIBATALKAN), tidak di-net-kan.
+	 */
+	public function printItems( array $note ): array {
+		$sale_id = (int) ( $note['sale_id'] ?? 0 );
+		$lines_for = function ( array $n ) use ( $sale_id ): array {
+			$items = $this->getItems( (int) $n['id'] );
+			if ( $items === [] ) {
+				// SJ lama tanpa baris: seluruh baris penjualan.
+				$items = $this->getSaleItems( $sale_id );
+				foreach ( $items as &$item ) {
+					$item['sale_item_id'] = (int) $item['id'];
+				}
+				unset( $item );
+			}
+			return $items;
+		};
+		$own = $lines_for( $note );
+		if ( ( $note['status'] ?? '' ) !== 'issued' ) {
+			return $own;
+		}
+		$returned = [];
+		$return_docs = [];
+		foreach ( ReturnDocumentItems::returnsForSale( $this->wpdb, $sale_id ) as $retur ) {
+			foreach ( (array) ( $retur['items'] ?? [] ) as $line ) {
+				$key = (int) $line['sale_item_id'];
+				$returned[ $key ] = round( ( $returned[ $key ] ?? 0.0 ) + (float) $line['qty'], 4 );
+				$doc = (string) ( $retur['doc_number'] ?? '' );
+				if ( $doc !== '' && ! in_array( $doc, $return_docs[ $key ] ?? [], true ) ) {
+					$return_docs[ $key ][] = $doc;
+				}
+			}
+		}
+		if ( $returned === [] ) {
+			foreach ( $own as &$line ) {
+				if ( (int) ( $line['sale_item_id'] ?? 0 ) <= 0 ) {
+					$line['return_marker'] = 'barang pengganti retur tukar';
+				}
+			}
+			unset( $line );
+			return $own;
+		}
+		// Alokasi retur ke SJ aktif terbaru dulu.
+		$issued = array_values( array_filter(
+			$this->listBySale( $sale_id ),
+			static fn( $n ) => ( $n['status'] ?? '' ) === 'issued'
+		) );
+		usort( $issued, static fn( $a, $b ) => (int) $b['id'] <=> (int) $a['id'] );
+		$left = $returned;
+		$deduction = []; // note_id => line index => qty dikurangkan
+		foreach ( $issued as $n ) {
+			$lines = $lines_for( $n );
+			for ( $i = count( $lines ) - 1; $i >= 0; $i-- ) {
+				$key = (int) ( $lines[ $i ]['sale_item_id'] ?? 0 );
+				if ( $key <= 0 || ( $left[ $key ] ?? 0.0 ) <= 0 ) {
+					continue;
+				}
+				$cut = min( (float) $lines[ $i ]['qty'], $left[ $key ] );
+				if ( $cut > 0 ) {
+					$deduction[ (int) $n['id'] ][ $i ] = $cut;
+					$left[ $key ] = round( $left[ $key ] - $cut, 4 );
+				}
+			}
+		}
+		foreach ( $own as $i => &$line ) {
+			$key = (int) ( $line['sale_item_id'] ?? 0 );
+			if ( $key <= 0 ) {
+				$line['return_marker'] = 'barang pengganti retur tukar';
+				continue;
+			}
+			$cut = $deduction[ (int) $note['id'] ][ $i ] ?? 0.0;
+			if ( $cut > 0 ) {
+				$line['qty'] = round( max( 0.0, (float) $line['qty'] - $cut ), 4 );
+				$unit = trim( (string) ( $line['unit_name'] ?? '' ) );
+				$line['return_marker'] = 'qty bersih sesudah retur '
+					. \SagaraBaja\Core\Helpers\MoneyFormat::qty( $cut )
+					. ( $unit !== '' ? ' ' . $unit : '' )
+					. ( ! empty( $return_docs[ $key ] ) ? ' — ' . implode( ', ', $return_docs[ $key ] ) : '' );
+			}
+		}
+		unset( $line );
+		return $own;
+	}
+
+	/**
 	 * Parse isian item dari form (POST) menjadi daftar baris SJ.
 	 * Form mengirim items[<sale_item_id>][qty]; baris dengan qty 0
 	 * / kosong diabaikan (tidak dikirim SJ ini). Bila form tidak
@@ -517,6 +709,36 @@ class DeliveryNoteService {
 				continue;
 			}
 			$out[] = [ 'sale_item_id' => $sale_item_id, 'qty' => $qty ];
+		}
+		return $out;
+	}
+
+	/**
+	 * Parse isian barang pengganti dari form SJ (POST):
+	 * replacement_items[][product_id|unit_id|qty]. Null bila form
+	 * tidak mengirimnya sama sekali; baris qty 0 diabaikan.
+	 *
+	 * @param mixed $raw $_POST['replacement_items'] atau sejenisnya.
+	 * @return array<array{product_id:int,unit_id:int,qty:float}>|null
+	 */
+	public static function parseReplacementItemsInput( $raw ): ?array {
+		if ( $raw === null ) {
+			return null;
+		}
+		if ( ! is_array( $raw ) ) {
+			return [];
+		}
+		$out = [];
+		foreach ( $raw as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$product_id = (int) ( $row['product_id'] ?? 0 );
+			$qty = (float) ( $row['qty'] ?? 0 );
+			if ( $product_id <= 0 || $qty <= 0 ) {
+				continue;
+			}
+			$out[] = [ 'product_id' => $product_id, 'unit_id' => (int) ( $row['unit_id'] ?? 0 ), 'qty' => $qty ];
 		}
 		return $out;
 	}
@@ -552,21 +774,23 @@ class DeliveryNoteService {
 	 *   digabung dulu supaya cek kumulatif tidak bisa diakali dengan
 	 *   dua baris yang sama.
 	 *
-	 * @param array|null $requested items dari $data['items'].
+	 * @param array $data items/replacement_items dari pemanggil.
 	 * @param array<int, array> $sale_items baris penjualan asal, kunci sale_item_id.
 	 * @return array<array{sale_item_id:int, product_id:int, unit_id:int, qty:float}>
 	 * @throws \InvalidArgumentException bila items kosong / baris tidak dikenal / qty tidak sah / melebihi sisa.
 	 */
-	private function resolveLines( ?array $requested, array $sale_items, array $sale ): array {
-		// items null (tidak diisi) → seluruh SISA BERSIH penjualan
-		// (T5, 0.17.15: terjual − terkirim − diretur per baris).
-		// Dulu qty penuh baris asal, yang sesudah pengiriman
-		// sebagian / retur sebagian selalu ditolak cek kumulatif;
-		// kini SJ tanpa items mengirim tepat sisa yang masih boleh
-		// dikirim. Tetap lewat cek kumulatif yang sama di bawah.
-		if ( $requested === null ) {
+	private function resolveLines( array $data, array $sale_items, array $sale ): array {
+		// Tanpa items DAN tanpa replacement_items → seluruh SISA
+		// BERSIH penjualan (terjual − terkirim − diretur per baris)
+		// PLUS sisa barang pengganti retur tukar (T5). Bila salah
+		// satu diisi form, yang lain dianggap tidak ikut SJ ini
+		// (pengiriman sebagian pilihan kasir).
+		$has_items = isset( $data['items'] ) && is_array( $data['items'] );
+		$has_repl  = isset( $data['replacement_items'] ) && is_array( $data['replacement_items'] );
+		$requested = $has_items ? $data['items'] : [];
+		$repl_requested = $has_repl ? $data['replacement_items'] : [];
+		if ( ! $has_items && ! $has_repl ) {
 			$remaining_net = $this->remainingQtyBySaleItem( (int) $sale['id'] );
-			$requested = [];
 			foreach ( $sale_items as $origin ) {
 				$qty = $remaining_net[ (int) $origin['id'] ] ?? 0.0;
 				if ( $qty <= 0 ) {
@@ -577,13 +801,16 @@ class DeliveryNoteService {
 					'qty'          => $qty,
 				];
 			}
-			if ( count( $requested ) === 0 ) {
-				throw new \InvalidArgumentException( 'Tidak ada sisa barang yang bisa dikirim untuk penjualan ini — semua qty sudah terkirim atau diretur.' );
+			foreach ( $this->replacementRemaining( (int) $sale['id'] ) as $repl ) {
+				$repl_requested[] = [
+					'product_id' => $repl['product_id'],
+					'unit_id'    => $repl['unit_id'],
+					'qty'        => $repl['qty'],
+				];
 			}
-		}
-
-		if ( count( $requested ) === 0 ) {
-			throw new \InvalidArgumentException( 'Surat jalan harus memuat minimal 1 baris barang — isi qty yang dikirim.' );
+			if ( count( $requested ) === 0 && count( $repl_requested ) === 0 ) {
+				throw new \InvalidArgumentException( 'Tidak ada sisa barang yang bisa dikirim untuk penjualan ini — semua qty sudah terkirim atau diretur, dan tidak ada barang pengganti retur tukar yang belum terkirim.' );
+			}
 		}
 
 		// Gabung duplikat sale_item_id (jumlahkan qty-nya).
@@ -629,6 +856,45 @@ class DeliveryNoteService {
 				'unit_id'      => (int) $origin['unit_id'],
 				'qty'          => $qty,
 			];
+		}
+		// Barang pengganti retur tukar (T5): hanya produk+satuan
+		// yang memang hak kirimnya, qty kumulatif tidak melebihi
+		// sisa pengganti belum terkirim.
+		if ( $repl_requested !== [] ) {
+			$repl_remaining = $this->replacementRemaining( (int) $sale['id'] );
+			$repl_merged = [];
+			foreach ( $repl_requested as $i => $row ) {
+				$line = $i + 1;
+				$product_id = (int) ( $row['product_id'] ?? 0 );
+				$unit_id    = (int) ( $row['unit_id'] ?? 0 );
+				$qty        = (float) ( $row['qty'] ?? 0 );
+				if ( $product_id <= 0 || $qty <= 0 ) {
+					throw new \InvalidArgumentException( "Baris pengganti {$line}: barang pengganti dan qty lebih dari nol wajib diisi." );
+				}
+				$key = $product_id . '|' . $unit_id;
+				$repl_merged[ $key ] = round( ( $repl_merged[ $key ] ?? 0.0 ) + $qty, 4 );
+			}
+			foreach ( $repl_merged as $key => $qty ) {
+				$entitled = $repl_remaining[ $key ] ?? null;
+				if ( $entitled === null ) {
+					throw new \InvalidArgumentException( 'Barang pengganti itu bukan hak kirim penjualan ini — tidak ada retur tukar selesai dengan pengganti tersebut yang belum terkirim.' );
+				}
+				if ( $qty > (float) $entitled['qty'] ) {
+					throw new \InvalidArgumentException(
+						"Qty kirim pengganti melebihi sisa untuk '" . ( $entitled['product_name'] ?? "Produk #{$entitled['product_id']}" ) . "' — sisa pengganti belum terkirim "
+						. \SagaraBaja\Core\Helpers\MoneyFormat::qty( (float) $entitled['qty'] ) . '.'
+					);
+				}
+				$lines[] = [
+					'sale_item_id' => 0,
+					'product_id'   => (int) $entitled['product_id'],
+					'unit_id'      => (int) $entitled['unit_id'],
+					'qty'          => $qty,
+				];
+			}
+		}
+		if ( $lines === [] ) {
+			throw new \InvalidArgumentException( 'Surat jalan harus memuat minimal 1 baris barang — isi qty yang dikirim.' );
 		}
 		return $lines;
 	}

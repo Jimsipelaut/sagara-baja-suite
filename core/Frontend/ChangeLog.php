@@ -59,6 +59,9 @@ class ChangeLog {
 	/** @var array<string,array<int,array{message:string,audience_user_ids:int[],audience_caps:string[]}>> Pesan spesifik menunggu bump (per request). */
 	private static array $pending = [];
 
+	/** @var array<string,array{owner_id:int,processed_by:int}|null> Cache pemilik/pemroses retur per nomor dokumen (S4). */
+	private static array $return_audience_cache = [];
+
 	/** @var array<string,bool> Modul yang sudah punya peristiwa pada request ini. */
 	private static array $recorded = [];
 
@@ -429,6 +432,14 @@ class ChangeLog {
 			// target/bonus ke semua pemegang cap penjualan —
 			// hanya Ramdan sampai peristiwa lama terputar keluar.
 			$message = (string) ( $event['message'] ?? '' );
+			// S4: peristiwa retur lama dan baru dari service inti
+			// belum membawa audience tersimpan. Jangan bocorkan ke
+			// Marketing lain: hanya Marketing pemilik penjualan,
+			// kasir/pemroses, Admin/Ramdan pemegang cap retur.
+			if ( (string) ( $event['module'] ?? '' ) === 'sales'
+				&& preg_match( '/^Retur(?: tukar(?: barang)?)?\s+(\S+)\s/', $message, $matches ) ) {
+				return self::return_event_visible( $event, (string) $matches[1] );
+			}
 			if ( str_starts_with( $message, 'Target penjualan Marketing periode' ) ) {
 				return function_exists( 'current_user_can' ) && current_user_can( 'sb_manage_sales_target' );
 			}
@@ -446,6 +457,68 @@ class ChangeLog {
 			}
 		}
 		return false;
+	}
+
+
+	/**
+	 * Audience peristiwa retur tanpa audience tersimpan (S4).
+	 * Pemilik penjualan dan pemroses dikenali dari dokumen retur;
+	 * kasir/Admin/Ramdan dikenali dari capability retur/proses.
+	 * Bila dokumen tidak ditemukan, gagal tertutup untuk Marketing.
+	 *
+	 * @param array<string,mixed> $event
+	 */
+	private static function return_event_visible( array $event, string $doc_number ): bool {
+		if ( function_exists( 'current_user_can' ) ) {
+			foreach ( [ 'sb_create_sale_return', 'sb_process_sale', 'sb_manage_cost_price', 'manage_options' ] as $cap ) {
+				if ( current_user_can( $cap ) ) {
+					return true;
+				}
+			}
+		}
+		$uid = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
+		if ( $uid <= 0 ) {
+			return false;
+		}
+		if ( $uid === (int) ( $event['actor_id'] ?? 0 ) ) {
+			return true;
+		}
+		$audience = self::return_audience( $doc_number );
+		return $audience !== null
+			&& ( $uid === $audience['owner_id'] || $uid === $audience['processed_by'] );
+	}
+
+	/** @return array{owner_id:int,processed_by:int}|null */
+	private static function return_audience( string $doc_number ): ?array {
+		if ( array_key_exists( $doc_number, self::$return_audience_cache ) ) {
+			return self::$return_audience_cache[ $doc_number ];
+		}
+		$result = null;
+		global $wpdb;
+		if ( isset( $wpdb ) && is_object( $wpdb ) && method_exists( $wpdb, 'get_results' ) ) {
+			$prefix = (string) ( $wpdb->prefix ?? 'wp_' );
+			$returns = (array) $wpdb->get_results( "SELECT * FROM {$prefix}sb_sale_returns ORDER BY id ASC", ARRAY_A );
+			foreach ( $returns as $retur ) {
+				if ( (string) ( $retur['doc_number'] ?? '' ) !== $doc_number ) {
+					continue;
+				}
+				$owner_id = 0;
+				$sales = (array) $wpdb->get_results( "SELECT * FROM {$prefix}sb_sales ORDER BY id ASC", ARRAY_A );
+				foreach ( $sales as $sale ) {
+					if ( (int) ( $sale['id'] ?? 0 ) === (int) ( $retur['sale_id'] ?? 0 ) ) {
+						$owner_id = (int) ( $sale['created_by'] ?? 0 ) ?: (int) ( $sale['cashier_user_id'] ?? 0 );
+						break;
+					}
+				}
+				$result = [
+					'owner_id'     => $owner_id,
+					'processed_by' => (int) ( $retur['created_by'] ?? 0 ),
+				];
+				break;
+			}
+		}
+		self::$return_audience_cache[ $doc_number ] = $result;
+		return $result;
 	}
 
 	/**

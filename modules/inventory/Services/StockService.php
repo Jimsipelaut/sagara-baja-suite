@@ -137,6 +137,78 @@ class StockService {
     }
 
     /**
+     * Jejak barang retur RUSAK (audit retur S7): barang fisik
+     * diterima tetapi TIDAK masuk stok jual. Kartu stok diberi
+     * baris qty_change=0 agar rekonsiliasi qty/nilai tidak
+     * berubah, sedangkan qty rusak, alasan, dan status tinjauan
+     * Ramdan tercatat di notes/ref. Pemanggil multi-item wajib
+     * mengunci saldo kanonis lebih dulu (lockBalancesCanonical).
+     */
+    public function record_damaged_trace(
+        int $product_id,
+        int $warehouse_id,
+        float $qty,
+        ?string $ref_id,
+        ?int $unit_id,
+        ?string $notes,
+        ?int $user_id,
+        bool $void = false
+    ): array {
+        if ( $qty <= 0 ) {
+            throw new \InvalidArgumentException( "Kuantitas rusak harus lebih besar dari 0." );
+        }
+        WarehouseGuard::assertWarehouse( $this->wpdb, $warehouse_id, false );
+        $base_unit_id = $this->get_product_base_unit( $product_id );
+        $unit_id = $unit_id ?: $base_unit_id;
+        $base_qty = $this->conversion_service->convert( $qty, $unit_id, $base_unit_id, $product_id );
+        Transaction::begin( $this->wpdb );
+        try {
+            $balance = $this->lock_balance( $product_id, $warehouse_id );
+            $prev = $this->wpdb->get_row( $this->wpdb->prepare(
+                "SELECT balance_after, balance_value_after FROM `{$this->table_moves}` WHERE product_id = %d AND warehouse_id = %d ORDER BY id DESC LIMIT 1",
+                $product_id, $warehouse_id
+            ), \ARRAY_A );
+            $balance_value = ( $prev && isset( $prev['balance_value_after'] ) && $prev['balance_value_after'] !== null && $prev['balance_value_after'] !== '' )
+                ? (int) $prev['balance_value_after'] : null;
+            $trace_notes = trim( 'Barang rusak retur: ' . self::fmt_qty( (float) $qty ) . ' satuan terpilih (' . self::fmt_qty( (float) $base_qty ) . ' satuan dasar), tidak masuk stok jual. ' . (string) $notes );
+            WriteGuard::mustSucceed( $this->wpdb->insert(
+                $this->table_moves,
+                [
+                    'move_date' => current_time( 'mysql', true ),
+                    'ref_type' => $void ? 'sale_return_damaged_void' : 'sale_return_damaged',
+                    'ref_id' => $ref_id,
+                    'product_id' => $product_id,
+                    'warehouse_id' => $warehouse_id,
+                    'qty_change' => 0,
+                    'unit_id' => $unit_id,
+                    'unit_cost' => 0,
+                    'balance_after' => $balance,
+                    'value_change' => 0,
+                    'balance_value_after' => $balance_value,
+                    'notes' => $trace_notes,
+                    'user_id' => $user_id ?? get_current_user_id(),
+                    'created_at' => current_time( 'mysql', true ),
+                ],
+                [ '%s', '%s', '%s', '%d', '%d', '%f', '%d', '%d', '%f', '%d', '%d', '%s', '%d', '%s' ]
+            ), $this->wpdb, 'Gagal mencatat jejak barang rusak retur' );
+            $move_id = (int) $this->wpdb->insert_id;
+            AuditLogger::log(
+                $void ? 'stock_damaged_return_void' : 'stock_damaged_return',
+                'stock',
+                "PROD-{$product_id}-WH-{$warehouse_id}",
+                [ 'qty' => $balance ],
+                [ 'qty' => $balance, 'damaged_qty' => $base_qty, 'ref_id' => $ref_id, 'notes' => $trace_notes ]
+            );
+            DataVersion::bump( 'stock' );
+            Transaction::commit( $this->wpdb );
+            return [ 'success' => true, 'move_id' => $move_id, 'qty_damaged_base' => $base_qty, 'balance_after' => $balance ];
+        } catch ( \Throwable $e ) {
+            Transaction::rollback( $this->wpdb );
+            throw $e;
+        }
+    }
+
+    /**
      * Kurangi stok keluar (Penjualan POS, Invoice, Retur Pembelian, Penyesuaian Negatif).
      * Menerapkan row lock dan tolak stok negatif secara mutlak (kecuali allow_negative disetel eksplisit).
      */

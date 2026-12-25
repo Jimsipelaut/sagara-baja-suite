@@ -328,10 +328,10 @@ class MarketingPoPrintTest {
 		// Scan Absensi ikut tampil lewat sb_record_attendance, sama
 		// seperti peran karyawan lain (absensi diri sendiri, bukan
 		// kelola karyawan).
-		assert( $keys === [ 'buat-po', 'pembelian', 'pos', 'penjualan', 'stok', 'pelanggan', 'target-saya', 'scan' ], 'Tile Marketing 0.17.73: Buat PO, PO Saya, Buat Penjualan, Penjualan Saya, Lihat Stok, Pelanggan, Target Saya, Absensi Saya. Dapat: ' . implode( ',', $keys ) );
+		assert( $keys === [ 'buat-po', 'pembelian', 'pos', 'penjualan', 'retur', 'stok', 'pelanggan', 'target-saya', 'scan' ], 'Tile Marketing: Buat PO, PO Saya, Buat Penjualan, Penjualan Saya, Retur Penjualan Saya, Lihat Stok, Pelanggan, Target Saya, Absensi Saya. Dapat: ' . implode( ',', $keys ) );
 
 		$nav_keys = array_column( AppShell::nav_items(), 'key' );
-		assert( $nav_keys === [ 'dashboard', 'buat-po', 'pembelian', 'pos', 'penjualan', 'stok', 'pelanggan', 'target-saya', 'scan', 'katalog' ], 'Nav AppShell Marketing mengikuti tile + Katalog sekunder. Dapat: ' . implode( ',', $nav_keys ) );
+		assert( $nav_keys === [ 'dashboard', 'buat-po', 'pembelian', 'pos', 'penjualan', 'retur', 'stok', 'pelanggan', 'target-saya', 'scan', 'katalog' ], 'Nav AppShell Marketing mengikuti tile + Katalog sekunder. Dapat: ' . implode( ',', $nav_keys ) );
 
 		$html = DashboardFrontend::render_shortcode();
 		assert( str_contains( $html, 'Penjualan Saya' ) && str_contains( $html, 'PO Saya' ), 'Dashboard Marketing harus menampilkan Penjualan Saya + PO Saya.' );

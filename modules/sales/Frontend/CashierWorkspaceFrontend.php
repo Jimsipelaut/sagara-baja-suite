@@ -159,7 +159,13 @@ class CashierWorkspaceFrontend {
 		ob_start();
 		echo AppShell::head( 'Meja Kasir', self::page_url() );
 		echo self::render_tabs( $tab );
-		if ( $sale_id > 0 ) {
+		if ( $tab === 'retur' ) {
+			echo SaleReturnFrontend::render( $params, [
+				'base_url' => self::page_url(),
+				'fixed_params' => [ 'tab' => 'retur' ],
+				'role' => 'kasir',
+			] );
+		} elseif ( $sale_id > 0 ) {
 			echo self::render_detail_inner( $sale_id );
 		} elseif ( $tab === 'dokumen' ) {
 			echo self::render_documents_inner( max( 1, (int) ( $params['halaman'] ?? 1 ) ) );
@@ -176,7 +182,7 @@ class CashierWorkspaceFrontend {
 	/** @return array<string,mixed> */
 	private static function current_params(): array {
 		$tab = sanitize_text_field( wp_unslash( $_GET['tab'] ?? 'antrean' ) );
-		if ( ! in_array( $tab, [ 'antrean', 'dokumen', 'laba', 'absensi' ], true ) ) {
+		if ( ! in_array( $tab, [ 'antrean', 'dokumen', 'retur', 'laba', 'absensi' ], true ) ) {
 			$tab = 'antrean';
 		}
 		return [
@@ -184,6 +190,12 @@ class CashierWorkspaceFrontend {
 			'sale_id' => (int) ( $_GET['sale_id'] ?? 0 ),
 			'tanggal' => sanitize_text_field( wp_unslash( $_GET['tanggal'] ?? '' ) ),
 			'halaman' => max( 1, (int) ( $_GET['halaman'] ?? 1 ) ),
+			'return_id' => (int) ( $_GET['return_id'] ?? 0 ),
+			'retur_dari' => sanitize_text_field( wp_unslash( $_GET['retur_dari'] ?? '' ) ),
+			'retur_sampai' => sanitize_text_field( wp_unslash( $_GET['retur_sampai'] ?? '' ) ),
+			'retur_status' => sanitize_text_field( wp_unslash( $_GET['retur_status'] ?? '' ) ),
+			'retur_cari' => sanitize_text_field( wp_unslash( $_GET['retur_cari'] ?? '' ) ),
+			'retur_halaman' => max( 1, (int) ( $_GET['retur_halaman'] ?? 1 ) ),
 		];
 	}
 
@@ -191,6 +203,7 @@ class CashierWorkspaceFrontend {
 		$tabs = [
 			'antrean' => 'Antrean Tagihan',
 			'dokumen' => 'Dokumen',
+			'retur'   => 'Retur',
 			'laba'    => 'Laba Harian',
 			'absensi' => 'Absensi',
 		];
@@ -333,10 +346,17 @@ class CashierWorkspaceFrontend {
 			<?php if ( $active ) : ?>
 				<?php $sj_print = admin_url( 'admin-post.php?action=sb_fe_print_delivery_note&id=' . $active['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_sj_' . $active['id'] ) ); ?>
 				<p style="margin:0 0 12px;">Surat jalan aktif: <strong><?php echo esc_html( $active['doc_number'] ); ?></strong> — <a href="<?php echo esc_url( $sj_print ); ?>" target="_blank">Cetak</a></p>
-			<?php elseif ( $sale['status'] === 'lunas' ) : ?>
-				<?php $sj_remaining = self::notes()->remainingQtyBySaleItem( $sale_id ); ?>
-				<?php if ( array_sum( $sj_remaining ) <= 0 ) : ?>
-					<p style="margin:0;color:#166534;">Semua barang penjualan ini sudah terkirim.</p>
+			<?php endif; ?>
+			<?php // T5: SJ pengganti retur tukar tetap bisa terbit walau
+			// SJ asal aktif/sisa barang asal 0. ?>
+			<?php if ( $sale['status'] === 'lunas' ) : ?>
+				<?php $sj_summary = self::notes()->deliveryStatusSummary( $sale_id ); $sj_remaining = $sj_summary['remaining']; ?>
+				<?php if ( $sj_summary['remaining_total'] <= 0 ) : ?>
+					<?php if ( $sj_summary['zero_due_to_return'] ) : ?>
+						<p style="margin:0;color:#92400e;">Sisa kirim 0 — qty yang belum terkirim sudah diretur, bukan terkirim. Tidak ada barang pengganti retur tukar yang belum terkirim.</p>
+					<?php elseif ( ! $active ) : ?>
+						<p style="margin:0;color:#166534;">Semua barang penjualan ini sudah terkirim.</p>
+					<?php endif; ?>
 				<?php else : ?>
 					<?php $dn_vehicles = ( new VehicleRepository() )->listActive(); $dn_drivers = ( new EmployeeRepository() )->listDrivers(); ?>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;max-width:520px;">
@@ -366,11 +386,15 @@ class CashierWorkspaceFrontend {
 									<label style="font-size:13px;"><?php echo esc_html( ( $sj_item['product_name'] ?? ( 'Produk #' . $sj_item['product_id'] ) ) . ' — sisa ' . MoneyFormat::qty( $sj_left ) ); ?><br><input type="number" name="items[<?php echo (int) $sj_item['id']; ?>][qty]" value="<?php echo esc_attr( (string) $sj_left ); ?>" min="0" max="<?php echo esc_attr( (string) $sj_left ); ?>" step="any" style="width:120px;"></label>
 								<?php endif; ?>
 							<?php endforeach; ?>
+							<?php // T5: barang pengganti retur tukar belum terkirim. ?>
+							<?php $sj_repl_i = 0; foreach ( $sj_summary['replacements'] as $sj_repl ) : ?>
+								<label style="font-size:13px;"><?php echo esc_html( ( $sj_repl['product_name'] ?? ( 'Produk #' . $sj_repl['product_id'] ) ) . ' — barang pengganti retur tukar' . ( ! empty( $sj_repl['return_docs'] ) ? ' ' . implode( ', ', $sj_repl['return_docs'] ) : '' ) . ', sisa belum terkirim ' . MoneyFormat::qty( (float) $sj_repl['qty'] ) . ' ' . ( $sj_repl['unit_name'] ?? '' ) ); ?><br><input type="hidden" name="replacement_items[<?php echo $sj_repl_i; ?>][product_id]" value="<?php echo esc_attr( (string) $sj_repl['product_id'] ); ?>"><input type="hidden" name="replacement_items[<?php echo $sj_repl_i; ?>][unit_id]" value="<?php echo esc_attr( (string) $sj_repl['unit_id'] ); ?>"><input type="number" name="replacement_items[<?php echo $sj_repl_i; ?>][qty]" value="<?php echo esc_attr( (string) $sj_repl['qty'] ); ?>" min="0" max="<?php echo esc_attr( (string) $sj_repl['qty'] ); ?>" step="any" style="width:120px;"></label>
+							<?php $sj_repl_i++; endforeach; ?>
 						</fieldset>
 						<button type="submit" class="sb-btn sb-btn-primary">Terbitkan &amp; Cetak Surat Jalan</button>
 					</form>
 				<?php endif; ?>
-			<?php else : ?>
+			<?php elseif ( ! $active ) : ?>
 				<p style="margin:0;color:#92400e;">Surat jalan ditahan — diterbitkan kasir di sini sesudah penjualan lunas.</p>
 			<?php endif; ?>
 		</div>
@@ -456,7 +480,7 @@ class CashierWorkspaceFrontend {
 			<tbody>
 			<?php foreach ( $returns as $row ) : ?>
 				<?php $r = $row['return']; $rt_print = admin_url( 'admin-post.php?action=sb_fe_print_sale_return&id=' . (int) $r['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_rt_' . (int) $r['id'] ) ); ?>
-				<tr><td><strong><?php echo esc_html( (string) ( $r['doc_number'] ?? ( '#' . $r['id'] ) ) ); ?></strong></td><td><?php echo esc_html( $row['sale']['doc_number'] ); ?></td><td><?php echo esc_html( (string) ( $r['return_date'] ?? $r['created_at'] ?? '' ) ); ?></td><td><?php echo esc_html( StatusLabel::label( (string) ( $r['status'] ?? '' ) ) ); ?></td><td><a href="<?php echo esc_url( $rt_print ); ?>" target="_blank">Cetak</a></td></tr>
+				<tr><td><strong><?php echo esc_html( (string) ( $r['doc_number'] ?? ( '#' . $r['id'] ) ) ); ?></strong></td><td><?php echo esc_html( $row['sale']['doc_number'] ); ?></td><td><?php echo esc_html( (string) ( $r['return_date'] ?? $r['created_at'] ?? '' ) ); ?></td><td><?php echo esc_html( StatusLabel::label( (string) ( $r['status'] ?? '' ) ) ); ?></td><td><a href="<?php echo esc_url( add_query_arg( [ 'tab' => 'retur', 'return_id' => (int) $r['id'] ], self::page_url() ) ); ?>">Lihat Barang</a> · <a href="<?php echo esc_url( $rt_print ); ?>" target="_blank">Cetak Ulang</a></td></tr>
 			<?php endforeach; ?>
 			<?php if ( ! $returns ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada retur.</td></tr><?php endif; ?>
 			</tbody>
@@ -483,7 +507,7 @@ class CashierWorkspaceFrontend {
 		$labels = [ 'tunai' => 'Tunai', 'transfer' => 'Transfer', 'qris' => 'QRIS' ];
 		ob_start();
 		?>
-		<p style="font-size:13px;color:#475569;">Rekap harian saja — angka hari yang dipilih, total saja, tanpa harga modal per barang. Kasbon dan retur tampil terpisah, tidak masuk laba.</p>
+		<p style="font-size:13px;color:#475569;">Rekap harian saja — angka hari yang dipilih, total saja, tanpa harga modal per barang. Kasbon tampil terpisah; penyesuaian laba retur diakui pada tanggal retur (tukar: selisih HPP pengganti vs barang kembali).</p>
 		<form method="get" class="sb-filterbar" style="margin-bottom:14px;">
 			<input type="hidden" name="tab" value="laba">
 			<label style="font-size:13px;">Tanggal <input type="date" name="tanggal" value="<?php echo esc_attr( $date ); ?>"></label>
@@ -494,6 +518,7 @@ class CashierWorkspaceFrontend {
 				<tr><td>Tanggal</td><td><strong><?php echo esc_html( $recap['date'] ); ?></strong></td></tr>
 				<tr><td>Penjualan lunas hari ini</td><td><strong><?php echo (int) $recap['lunas_count']; ?> dokumen — Rp <?php echo esc_html( number_format( (int) $recap['revenue'], 0, ',', '.' ) ); ?></strong></td></tr>
 				<tr><td>Harga pokok penjualan (HPP)</td><td>Rp <?php echo esc_html( number_format( (int) $recap['cogs'], 0, ',', '.' ) ); ?></td></tr>
+				<?php if ( (int) ( $recap['return_profit_adjustment'] ?? 0 ) !== 0 ) : ?><tr><td>Termasuk penyesuaian laba retur hari ini</td><td>Rp <?php echo esc_html( number_format( (int) $recap['return_profit_adjustment'], 0, ',', '.' ) ); ?></td></tr><?php endif; ?>
 				<tr><td><strong>Laba kotor hari ini</strong></td><td><strong>Rp <?php echo esc_html( number_format( (int) $recap['gross_profit'], 0, ',', '.' ) ); ?></strong></td></tr>
 			</tbody>
 		</table></div>
@@ -507,7 +532,7 @@ class CashierWorkspaceFrontend {
 				<tr style="border-top:2px solid #e2e8f0;"><td><strong>Total uang masuk</strong></td><td class="sb-num"><strong>Rp <?php echo esc_html( number_format( (int) $recap['total_received'], 0, ',', '.' ) ); ?></strong></td></tr>
 			</tbody>
 		</table></div>
-		<h3 style="margin:0 0 10px;">Terpisah (bukan uang masuk / bukan laba)</h3>
+		<h3 style="margin:0 0 10px;">Terpisah (bukan uang masuk)</h3>
 		<div class="sb-table-wrap sb-section"><table>
 			<tbody>
 				<tr><td>Kasbon tercatat hari ini</td><td><?php echo (int) $recap['kasbon_count']; ?> janji bayar — Rp <?php echo esc_html( number_format( (int) $recap['kasbon_recorded'], 0, ',', '.' ) ); ?></td></tr>

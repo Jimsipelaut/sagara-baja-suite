@@ -9,6 +9,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Pengelola pendaftaran Peran (Roles) dan Hak Akses (Capabilities).
  */
 class Roles {
+    public const CAPS_HASH_OPTION = 'sb_roles_caps_hash';
     public const ROLE_OWNER     = 'sb_owner';
     public const ROLE_ADMIN     = 'sb_admin';
     public const ROLE_CASHIER   = 'sb_cashier';
@@ -52,6 +53,88 @@ class Roles {
                 $admin_role->add_cap( $cap );
             }
         }
+        if ( function_exists( 'update_option' ) && self::roles_caps_synced() ) {
+            update_option( self::CAPS_HASH_OPTION, self::definitions_hash(), false );
+        }
+    }
+
+    /**
+     * Sidik jari definisi capability peran saat ini (S5). Berubah
+     * bila definisi peran, daftar semua cap, atau cap khusus Owner
+     * berubah pada update plugin.
+     */
+    public static function definitions_hash(): string {
+        $payload = [
+            'definitions' => self::get_role_definitions(),
+            'all_caps' => self::get_all_capabilities(),
+            'owner_only' => self::owner_only_capabilities(),
+        ];
+        return hash( 'sha256', (string) json_encode( $payload ) );
+    }
+
+    /**
+     * Apakah peran tersimpan sudah sama dengan definisi saat ini?
+     * Diperiksa dari peran nyata, bukan hanya option hash, agar
+     * cap yang hilang manual juga terdeteksi.
+     */
+    public static function roles_caps_synced(): bool {
+        if ( ! function_exists( 'get_role' ) ) {
+            return false;
+        }
+        foreach ( self::get_role_definitions() as $role_key => $data ) {
+            $role = get_role( $role_key );
+            if ( ! $role ) {
+                return false;
+            }
+            $caps = (array) ( $role->capabilities ?? [] );
+            foreach ( $data['caps'] as $cap => $grant ) {
+                if ( $grant && empty( $caps[ $cap ] ) ) {
+                    return false;
+                }
+            }
+            foreach ( array_keys( $caps ) as $cap ) {
+                if ( str_starts_with( (string) $cap, 'sb_' ) && empty( $data['caps'][ $cap ] ) ) {
+                    return false;
+                }
+            }
+        }
+        $admin_role = get_role( 'administrator' );
+        if ( $admin_role ) {
+            $caps = (array) ( $admin_role->capabilities ?? [] );
+            foreach ( self::get_all_capabilities() as $cap ) {
+                if ( in_array( $cap, self::owner_only_capabilities(), true ) ) {
+                    if ( ! empty( $caps[ $cap ] ) ) {
+                        return false;
+                    }
+                } elseif ( empty( $caps[ $cap ] ) ) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * S5: sinkronkan capability peran sesudah update file/ZIP
+     * tanpa menunggu deaktivasi-aktivasi manual. Tidak menulis
+     * apa pun bila hash dan peran tersimpan sudah sama. Mengembalikan
+     * true bila sesudah usaha ini peran benar-benar tersinkron.
+     */
+    public static function maybe_sync_roles(): bool {
+        if ( ! function_exists( 'get_option' ) || ! function_exists( 'update_option' ) ) {
+            return self::roles_caps_synced();
+        }
+        $hash = self::definitions_hash();
+        if ( (string) get_option( self::CAPS_HASH_OPTION, '' ) === $hash
+            && self::roles_caps_synced() ) {
+            return true;
+        }
+        self::register_roles();
+        if ( ! self::roles_caps_synced() ) {
+            return false;
+        }
+        update_option( self::CAPS_HASH_OPTION, $hash, false );
+        return true;
     }
 
     /**

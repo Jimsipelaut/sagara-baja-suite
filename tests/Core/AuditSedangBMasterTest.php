@@ -336,10 +336,13 @@ class AuditSedangBMasterTest {
 		// Retur: tetap rata-rata saat retur (avg 40.000), dibaca terkunci.
 		$wpdb->queries = [];
 		$item_id = (int) $sales->getItems( $sale_id )[0]['id'];
-		$return_id = $returns->create( [
-			'sale_id' => $sale_id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 1,
-			'refund_method' => 'tunai', 'reason' => 'Cacat',
+		// T1: penjualan lunas hanya tukar barang.
+		$today = ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d' );
+		$return_id = $returns->createExchange( [
+			'sale_id' => $sale_id, 'return_date' => $today, 'created_by' => 1,
+			'reason' => 'Cacat',
 			'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ],
+			'replacements' => [ [ 'product_id' => 1, 'qty' => 1 ] ],
 		] );
 		assert( $cogs_locked_queries() >= 1, 'Retur harus membaca harga pokok FOR UPDATE.' );
 		assert( (int) $returns->find( $return_id )['cogs_amount'] === 40000, 'HPP retur tetap rata-rata saat retur: 1 × 40.000.' );

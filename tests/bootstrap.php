@@ -3,8 +3,8 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.17.98' );
-define( 'SB_CORE_VERSION', '0.17.98' );
+define( 'SB_VERSION', '0.17.99' );
+define( 'SB_CORE_VERSION', '0.17.99' );
 define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
@@ -3099,14 +3099,14 @@ class MockWPDB extends wpdb {
         // Laba per barang (ReportService::productProfit 0.17.97):
         // baris item penjualan LUNAS saja pada rentang tanggal +
         // subtotal/diskon dokumen; agregasi dilakukan service di PHP.
-        if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? i\\s+INNER JOIN [`]?wp_sb_sales[`]? s ON s\\.id = i\\.sale_id\\s+INNER JOIN [`]?wp_sb_products[`]? p ON p\\.id = i\\.product_id WHERE s\\.status = 'lunas' AND s\\.sale_date >= '([0-9-]+)' AND s\\.sale_date <= '([0-9-]+)'/i", $query, $m ) ) {
+        if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? i\\s+INNER JOIN [`]?wp_sb_sales[`]? s ON s\\.id = i\\.sale_id\\s+INNER JOIN [`]?wp_sb_products[`]? p ON p\\.id = i\\.product_id WHERE s\\.status IN \\('lunas', 'diretur'\\) AND s\\.sale_date >= '([0-9-]+)' AND s\\.sale_date <= '([0-9-]+)'/i", $query, $m ) ) {
             $rows = [];
             foreach ( $this->tables['wp_sb_sale_items'] ?? [] as $item ) {
                 $sale = null;
                 foreach ( $this->tables['wp_sb_sales'] ?? [] as $candidate ) {
                     if ( (int) ( $candidate['id'] ?? 0 ) === (int) ( $item['sale_id'] ?? 0 ) ) { $sale = $candidate; break; }
                 }
-                if ( $sale === null || ( $sale['status'] ?? '' ) !== 'lunas' ) { continue; }
+                if ( $sale === null || ! in_array( $sale['status'] ?? '', [ 'lunas', 'diretur' ], true ) ) { continue; }
                 $sale_date = substr( (string) ( $sale['sale_date'] ?? '' ), 0, 10 );
                 if ( $sale_date < $m[1] || $sale_date > $m[2] ) { continue; }
                 $product = null;
@@ -3122,6 +3122,16 @@ class MockWPDB extends wpdb {
                     'sale_id'      => $sale['id'],
                     'doc_subtotal' => $sale['subtotal'] ?? 0,
                     'doc_discount' => $sale['discount_amount'] ?? 0,
+                    'doc_grand'    => $sale['grand_total'] ?? 0,
+                    'doc_tax'      => $sale['tax_amount'] ?? 0,
+                    'refund_total' => array_sum( array_map(
+                        static fn( $r ) => ( ( $r['status'] ?? '' ) === 'selesai' && ( $r['return_type'] ?? 'refund' ) !== 'tukar' && (int) ( $r['sale_id'] ?? 0 ) === (int) $sale['id'] ) ? (int) ( $r['total_amount'] ?? 0 ) : 0,
+                        $this->tables['wp_sb_sale_returns'] ?? []
+                    ) ),
+                    'full_line_sum' => array_sum( array_map(
+                        static fn( $i2 ) => (int) ( $i2['sale_id'] ?? 0 ) === (int) $sale['id'] ? (int) ( $i2['line_total'] ?? 0 ) : 0,
+                        $this->tables['wp_sb_sale_items'] ?? []
+                    ) ),
                     'product_id'   => $product['id'],
                     'name'         => $product['name'] ?? '',
                     'sku'          => $product['sku'] ?? '',
@@ -3136,9 +3146,10 @@ class MockWPDB extends wpdb {
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
-        // Laba per barang: baris retur selesai atas penjualan
-        // lunas (ReportService::productProfit, audit sisa).
-        if ( preg_match( "/FROM [`]?wp_sb_sale_return_items[`]? ri\\s+INNER JOIN [`]?wp_sb_sale_returns[`]? r ON r\\.id = ri\\.return_id\\s+INNER JOIN [`]?wp_sb_sales[`]? s ON s\\.id = r\\.sale_id\\s+INNER JOIN [`]?wp_sb_products[`]? p ON p\\.id = ri\\.product_id WHERE r\\.status = 'selesai' AND s\\.status = 'lunas' AND s\\.sale_date >= '([0-9-]+)' AND s\\.sale_date <= '([0-9-]+)'/i", $query, $m ) ) {
+        // Laba per barang: baris retur selesai diakui tanggal
+        // retur (ReportService::productProfit, S10); filter grade
+        // dinilai service per barang/pengganti (S9).
+        if ( preg_match( "/FROM [`]?wp_sb_sale_return_items[`]? ri\\s+INNER JOIN [`]?wp_sb_sale_returns[`]? r ON r\\.id = ri\\.return_id\\s+INNER JOIN [`]?wp_sb_sales[`]? s ON s\\.id = r\\.sale_id\\s+INNER JOIN [`]?wp_sb_products[`]? p ON p\\.id = ri\\.product_id WHERE r\\.status = 'selesai' AND s\\.status IN \\('lunas', 'diretur'\\) AND r\\.return_date >= '([0-9-]+)' AND r\\.return_date <= '([0-9-]+)'/i", $query, $m ) ) {
             $rows = [];
             foreach ( $this->tables['wp_sb_sale_return_items'] ?? [] as $item ) {
                 $retur = null;
@@ -3150,9 +3161,9 @@ class MockWPDB extends wpdb {
                 foreach ( $this->tables['wp_sb_sales'] ?? [] as $candidate ) {
                     if ( (int) ( $candidate['id'] ?? 0 ) === (int) ( $retur['sale_id'] ?? 0 ) ) { $sale = $candidate; break; }
                 }
-                if ( $sale === null || ( $sale['status'] ?? '' ) !== 'lunas' ) { continue; }
-                $sale_date = substr( (string) ( $sale['sale_date'] ?? '' ), 0, 10 );
-                if ( $sale_date < $m[1] || $sale_date > $m[2] ) { continue; }
+                if ( $sale === null || ! in_array( $sale['status'] ?? '', [ 'lunas', 'diretur' ], true ) ) { continue; }
+                $return_date = substr( (string) ( $retur['return_date'] ?? '' ), 0, 10 );
+                if ( $return_date < $m[1] || $return_date > $m[2] ) { continue; }
                 $product = null;
                 foreach ( $this->tables['wp_sb_products'] ?? [] as $candidate ) {
                     if ( (int) ( $candidate['id'] ?? 0 ) === (int) ( $item['product_id'] ?? 0 ) ) { $product = $candidate; break; }
@@ -3166,6 +3177,7 @@ class MockWPDB extends wpdb {
                     'return_id'        => $retur['id'],
                     'return_type'      => $retur['return_type'] ?? 'refund',
                     'replacement_json' => $retur['replacement_json'] ?? null,
+                    'return_date'      => $retur['return_date'] ?? null,
                     'product_id'       => $product['id'],
                     'name'             => $product['name'] ?? '',
                     'sku'              => $product['sku'] ?? '',

@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Sales\Frontend;
 use SagaraBaja\Modules\Sales\Services\SaleService;
 use SagaraBaja\Modules\Sales\Services\ShiftService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
+use SagaraBaja\Modules\Sales\Services\ReturnDocumentItems;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
@@ -1854,7 +1855,8 @@ class PosFrontend {
 
 		$cashier_name = PdfInvoiceService::cashierNameForSale( $sale, $wpdb );
 
-		echo $pdf->render( $sale, $items, $payments, $store, $customer, $cashier_name );
+		$returns = ReturnDocumentItems::returnsForSale( $wpdb, $sale_id );
+		echo $pdf->render( $sale, $items, $payments, $store, $customer, $cashier_name, $returns );
 		exit;
 	}
 }

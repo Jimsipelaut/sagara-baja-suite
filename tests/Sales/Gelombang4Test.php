@@ -32,7 +32,7 @@ use SagaraBaja\Modules\Sales\Services\SaleService;
  * - Void penjualan → semua SJ aktif ikut batal dengan alasan sama.
  * - FKP penjualan batal menampilkan cap BATAL (nota sudah begitu).
  * - Handler cetak SJ menolak SJ 'issued' atas penjualan batal.
- * - Retur penuh TIDAK membatalkan SJ (pengiriman itu benar terjadi;
+ * - Retur tukar penuh (T1: lunas tukar saja) TIDAK membatalkan SJ (pengiriman itu benar terjadi;
  *   retur adalah koreksi tersendiri — lihat PROGRESS.md Gel.4).
  */
 class Gelombang4Test {
@@ -75,6 +75,8 @@ class Gelombang4Test {
 			'name'         => 'Besi Beton Polos 8mm',
 			'base_unit_id' => 1,
 			'cost_price'   => 40000,
+			'sell_price_retail' => 50000,
+			'is_active'    => 1,
 			'status'       => 'active',
 		] );
 		$wpdb->insert( $wpdb->prefix . 'sb_products', [
@@ -465,27 +467,36 @@ class Gelombang4Test {
 		echo "  [PASS] test_cetak_sj_penjualan_batal_ditolak\n";
 	}
 
-	/** 15) Retur penuh TIDAK membatalkan SJ (keputusan Gel.4). */
+	/** 15) Retur tukar penuh TIDAK membatalkan SJ (keputusan Gel.4 + T1). */
 	private function test_retur_penuh_tidak_membatalkan_sj(): void {
 		$sale_id = $this->sale_2baris();
 		$this->lunas_penuh( $sale_id );
 		[ $item_a, $item_b ] = $this->item_ids( $sale_id );
 		$note = $this->notes->create( $sale_id, $this->note_data(), 1 );
+		$stock_a = $this->stock->get_balance( 1, 1 );
+		$stock_b = $this->stock->get_balance( 2, 1 );
 
-		$return_id = $this->returns->create( [
+		// Nilai retur penuh Rp600.000 ditukar 12 batang produk 1
+		// (harga master Rp50.000) — uang tidak kembali.
+		$today = ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d' );
+		$return_id = $this->returns->createExchange( [
 			'sale_id'       => $sale_id,
-			'return_date'   => date( 'Y-m-d' ),
+			'return_date'   => $today,
 			'created_by'    => 1,
-			'refund_method' => 'tunai',
-			'reason'        => 'Barang dikembalikan semua',
+			'reason'        => 'Barang dikembalikan semua, tukar',
 			'items'         => [
 				[ 'sale_item_id' => $item_a, 'qty' => 10, 'condition' => 'baik' ],
 				[ 'sale_item_id' => $item_b, 'qty' => 5, 'condition' => 'baik' ],
 			],
+			'replacements'  => [ [ 'product_id' => 1, 'qty' => 12 ] ],
 		] );
-		assert( $return_id > 0, 'Retur penuh harus tercatat.' );
-		assert( $this->svc->find( $sale_id )['status'] === 'diretur', "Penjualan harus 'diretur' setelah retur penuh." );
-		assert( $this->notes->find( (int) $note['id'] )['status'] === 'issued', 'SJ TIDAK ikut batal saat penjualan diretur penuh — pengiriman itu benar terjadi.' );
+		assert( $return_id > 0, 'Retur tukar penuh harus tercatat.' );
+		$retur = $this->returns->find( $return_id );
+		assert( (int) $retur['total_amount'] === 600000 && (int) $retur['refund_cash_amount'] === 0, 'Nilai tukar penuh 600000, refund 0.' );
+		assert( $this->svc->find( $sale_id )['status'] === 'lunas', "Penjualan tetap 'lunas' sesudah tukar penuh (bukan diretur)." );
+		assert( $this->stock->get_balance( 1, 1 ) === $stock_a + 10.0 - 12.0, 'Stok A: kembali 10, pengganti keluar 12.' );
+		assert( $this->stock->get_balance( 2, 1 ) === $stock_b + 5.0, 'Stok B kembali 5.' );
+		assert( $this->notes->find( (int) $note['id'] )['status'] === 'issued', 'SJ TIDAK ikut batal saat penjualan diretur tukar penuh — pengiriman itu benar terjadi.' );
 		echo "  [PASS] test_retur_penuh_tidak_membatalkan_sj\n";
 	}
 }

@@ -84,7 +84,7 @@ class RoleExperience {
 				'accent_soft' => '#dbeafe',
 				'primary'     => 'persetujuan-po',
 				'landing'     => 'dashboard',
-				'tiles'       => [ 'persetujuan-po', 'persetujuan-kasbon', 'laporan', 'target-marketing', 'penggajian', 'kendaraan', 'opname', 'peta-alur', 'pengaturan', 'audit-log' ],
+				'tiles'       => [ 'persetujuan-po', 'persetujuan-kasbon', 'retur', 'laporan', 'target-marketing', 'penggajian', 'kendaraan', 'opname', 'peta-alur', 'pengaturan', 'audit-log' ],
 				'admin_menus' => [ 'sagara-baja', 'sb-settings', 'sb-audit-log', 'sb-uji-otomatis', 'sb-sales', 'sb-pos', 'sb-customers', 'sb-suppliers', 'sb-shifts', 'sb-delivery-notes', 'sb-sale-returns', 'sb-purchasing', 'sb-receipts', 'sb-supplier-payments', 'sb-cash-bank', 'sb-accounts', 'sb-journals', 'sb-reports', 'sb-products', 'sb-import-products', 'sb-stock-moves', 'sb-vehicles', 'sb-stock-opname', 'sb-employees', 'sb-positions', 'sb-attendance', 'sb-scan-absensi', 'sb-payroll', 'sb-payroll-components', 'sb-sales-targets', 'sb-flow-map' ],
 			],
 			self::ADMIN => [
@@ -97,7 +97,7 @@ class RoleExperience {
 				'accent_soft' => '#dbeafe',
 				'primary'     => 'karyawan',
 				'landing'     => 'dashboard',
-				'tiles'       => [ 'karyawan', 'absensi-admin', 'stok', 'opname', 'kendaraan', 'pembelian', 'bayar-supplier', 'kas-jurnal', 'penjualan', 'peta-alur' ],
+				'tiles'       => [ 'karyawan', 'absensi-admin', 'stok', 'opname', 'kendaraan', 'pembelian', 'bayar-supplier', 'kas-jurnal', 'penjualan', 'retur', 'peta-alur' ],
 				'admin_menus' => [ 'sagara-baja', 'sb-audit-log', 'sb-uji-otomatis', 'sb-sales', 'sb-pos', 'sb-customers', 'sb-suppliers', 'sb-shifts', 'sb-delivery-notes', 'sb-sale-returns', 'sb-purchasing', 'sb-receipts', 'sb-supplier-payments', 'sb-cash-bank', 'sb-accounts', 'sb-journals', 'sb-products', 'sb-import-products', 'sb-stock-moves', 'sb-vehicles', 'sb-stock-opname', 'sb-employees', 'sb-attendance', 'sb-scan-absensi', 'sb-flow-map' ],
 			],
 			self::MARKETING => [
@@ -110,7 +110,7 @@ class RoleExperience {
 				'accent_soft' => '#ccfbf1',
 				'primary'     => 'buat-po',
 				'landing'     => 'dashboard',
-				'tiles'       => [ 'buat-po', 'pembelian', 'pos', 'penjualan', 'stok', 'pelanggan', 'target-saya', 'scan' ],
+				'tiles'       => [ 'buat-po', 'pembelian', 'pos', 'penjualan', 'retur', 'stok', 'pelanggan', 'target-saya', 'scan' ],
 				'admin_menus' => [ 'sagara-baja', 'sb-sales', 'sb-suppliers', 'sb-delivery-notes', 'sb-sale-returns', 'sb-purchasing', 'sb-attendance', 'sb-scan-absensi' ],
 			],
 			self::KASIR => [
@@ -123,7 +123,7 @@ class RoleExperience {
 				'accent_soft' => '#dcfce7',
 				'primary'     => 'meja-kasir',
 				'landing'     => 'kasir',
-				'tiles'       => [ 'meja-kasir', 'terima-uang', 'penjualan', 'laba', 'persetujuan-sementara', 'scan-qr', 'scan' ],
+				'tiles'       => [ 'meja-kasir', 'terima-uang', 'retur', 'penjualan', 'laba', 'persetujuan-sementara', 'scan-qr', 'scan' ],
 				'admin_menus' => [ 'sagara-baja', 'sb-sales', 'sb-pos', 'sb-customers', 'sb-suppliers', 'sb-shifts', 'sb-delivery-notes', 'sb-sale-returns', 'sb-purchasing', 'sb-attendance', 'sb-scan-absensi' ],
 			],
 			self::KARYAWAN => [
@@ -261,6 +261,12 @@ class RoleExperience {
 				'caps' => [ Capabilities::VIEW_SALES ], 'component' => 'sales_frontend', 'plugin_role' => self::ADMIN,
 				'url' => $sales,
 			],
+			'retur' => [
+				'label' => 'Retur Tukar Barang', 'icon' => '↩',
+				'desc' => 'Barang kembali, pengganti, stok masuk/keluar, dan cetak ulang nota',
+				'caps' => [ Capabilities::CREATE_SALE_RETURN, Capabilities::VIEW_SALES ], 'component' => 'sales_frontend', 'plugin_role' => self::ADMIN,
+				'url' => add_query_arg( 'view', 'retur', $sales ),
+			],
 			'buat-po' => [
 				'label' => 'Buat PO', 'icon' => '+',
 				'desc' => 'Pesan barang ke supplier untuk disetujui Owner',
@@ -395,6 +401,7 @@ class RoleExperience {
 				'laporan' => [ 'label' => 'Laporan Toko' ],
 				'pos' => [ 'plugin_role' => self::OWNER ],
 				'penjualan' => [ 'plugin_role' => self::OWNER ],
+				'retur' => [ 'label' => 'Retur Tukar Barang', 'desc' => 'Semua retur: barang kembali, pengganti, stok, dan kasir pemroses', 'plugin_role' => self::OWNER ],
 				'stok' => [ 'plugin_role' => self::OWNER ],
 				'katalog' => [ 'plugin_role' => self::OWNER ],
 				'opname' => [ 'plugin_role' => self::OWNER ],
@@ -409,6 +416,7 @@ class RoleExperience {
 				'scan' => [ 'label' => 'Scan QR Karyawan', 'desc' => 'Catat masuk/pulang karyawan dari QR mereka', 'plugin_role' => self::ADMIN ],
 				'pembelian' => [ 'label' => 'Pembelian & Penerimaan' ],
 				'penjualan' => [ 'label' => 'Penjualan', 'desc' => 'Pantau penjualan, invoice, dan surat jalan' ],
+				'retur' => [ 'label' => 'Retur Tukar Barang', 'desc' => 'Pantau barang kembali, pengganti, dan mutasi stok retur' ],
 				'peta-alur' => [ 'plugin_role' => self::ADMIN ],
 				// Audit B: Admin mendeklarasikan self_test_frontend
 				// sendiri — tile Uji tidak boleh menunggu plugin Owner.
@@ -418,6 +426,7 @@ class RoleExperience {
 				'pembelian' => [ 'label' => 'PO Saya', 'desc' => 'PO yang Anda buat dan status persetujuannya', 'plugin_role' => self::MARKETING ],
 				'pos'       => [ 'label' => 'Buat Penjualan', 'desc' => 'Buat nota/invoice — pembayaran diterima Kasir', 'plugin_role' => self::MARKETING ],
 				'penjualan' => [ 'label' => 'Penjualan Saya', 'desc' => 'Penjualan yang Anda buat', 'plugin_role' => self::MARKETING ],
+				'retur' => [ 'label' => 'Retur Penjualan Saya', 'desc' => 'Retur atas penjualan Anda yang diproses kasir', 'plugin_role' => self::MARKETING ],
 				'stok'      => [ 'label' => 'Lihat Stok', 'desc' => 'Jumlah stok barang, tanpa harga modal', 'plugin_role' => self::MARKETING ],
 				'scan'      => [ 'plugin_role' => self::MARKETING ],
 				'katalog'   => [ 'plugin_role' => self::MARKETING ],
@@ -426,6 +435,7 @@ class RoleExperience {
 				// 0.17.89: kasir tidak lagi memakai POS; tile penjualan
 				// mengarah ke dokumen meja kasir.
 				'penjualan' => [ 'label' => 'Dokumen & Riwayat', 'desc' => 'Invoice, surat jalan, bukti bayar, dan retur', 'url' => add_query_arg( 'tab', 'dokumen', CashierWorkspaceFrontend::page_url() ), 'plugin_role' => self::KASIR ],
+				'retur' => [ 'label' => 'Retur Tukar Barang', 'desc' => 'Proses dan lacak barang kembali serta penggantinya', 'url' => add_query_arg( 'tab', 'retur', CashierWorkspaceFrontend::page_url() ), 'component' => 'cashier_workspace_frontend', 'plugin_role' => self::KASIR ],
 				'scan'      => [ 'plugin_role' => self::KASIR ],
 				'katalog'   => [ 'plugin_role' => self::KASIR ],
 			],

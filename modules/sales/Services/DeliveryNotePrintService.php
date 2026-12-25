@@ -176,6 +176,10 @@ class DeliveryNotePrintService {
 				}
 			}
 
+			// T5: penanda retur/pengganti pada cetak ulang qty bersih.
+			if ( ! empty( $item['return_marker'] ) ) {
+				$desc .= "<br><span style='color:#92400e;font-size:11px'>(" . esc_html( $item['return_marker'] ) . ')</span>';
+			}
 			$unit_name = esc_html( $item['unit_name'] ?? "Sat.#{$item['unit_id']}" );
 			$qty_val   = (float) $item['qty'];
 			$total_qty += $qty_val;

@@ -20,6 +20,7 @@ use SagaraBaja\Modules\Sales\Services\SaleReturnPrintService;
 use SagaraBaja\Modules\Sales\Services\SaleReturnService;
 use SagaraBaja\Modules\Sales\Services\DeliveryNotePrintService;
 use SagaraBaja\Modules\Sales\Services\PdfInvoiceService;
+use SagaraBaja\Modules\Sales\Services\ReturnDocumentItems;
 use SagaraBaja\Modules\Sales\Repositories\CustomerRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
@@ -245,12 +246,18 @@ class SalesFrontend {
 	 */
 	private static function current_params(): array {
 		return [
-			'view'          => sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ) === 'customers' ? 'customers' : '',
+			'view'          => in_array( sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ), [ 'customers', 'retur' ], true ) ? sanitize_text_field( wp_unslash( $_GET['view'] ?? '' ) ) : '',
 			'sale_id'       => (int) ( $_GET['sale_id'] ?? 0 ),
 			'customer_edit' => (int) ( $_GET['customer_edit'] ?? 0 ),
 			's'             => sanitize_text_field( wp_unslash( $_GET['s'] ?? '' ) ),
 			'antrean'       => ! empty( $_GET['antrean'] ) ? 1 : 0,
 			'grade'         => sanitize_text_field( wp_unslash( $_GET['grade'] ?? '' ) ),
+			'return_id'     => (int) ( $_GET['return_id'] ?? 0 ),
+			'retur_dari'    => sanitize_text_field( wp_unslash( $_GET['retur_dari'] ?? '' ) ),
+			'retur_sampai'  => sanitize_text_field( wp_unslash( $_GET['retur_sampai'] ?? '' ) ),
+			'retur_status'  => sanitize_text_field( wp_unslash( $_GET['retur_status'] ?? '' ) ),
+			'retur_cari'    => sanitize_text_field( wp_unslash( $_GET['retur_cari'] ?? '' ) ),
+			'retur_halaman' => max( 1, (int) ( $_GET['retur_halaman'] ?? 1 ) ),
 		];
 	}
 
@@ -265,6 +272,16 @@ class SalesFrontend {
 		}
 		if ( ! current_user_can( 'sb_view_sales' ) ) {
 			return '<div class="sb-app sb-denied-card" style="max-width:520px;margin:60px auto;background:#fff;padding:30px;border-radius:12px;text-align:center;color:#b91c1c;border:1px solid #fecaca;font-family:sans-serif;"><h3>Akses Ditolak</h3><p style="color:#475569;">Akun Anda tidak memiliki wewenang melihat penjualan.</p></div>';
+		}
+		if ( ( $params['view'] ?? '' ) === 'retur' ) {
+			$role = self::is_marketing_scope() ? 'marketing'
+				: ( current_user_can( Capabilities::MANAGE_COST_PRICE ) ? 'owner'
+					: ( current_user_can( Capabilities::PROCESS_SALE ) && ! current_user_can( Capabilities::CREATE_SALES ) ? 'kasir' : 'admin' ) );
+			return SaleReturnFrontend::render( $params, [
+				'base_url' => self::page_url(),
+				'fixed_params' => [ 'view' => 'retur' ],
+				'role' => $role,
+			] );
 		}
 		if ( ( $params['view'] ?? '' ) === 'customers' ) {
 			// SEDANG Tema 6 (0.17.34): master pelanggan (telepon,
@@ -304,7 +321,7 @@ class SalesFrontend {
 		echo AppShell::head( $unpaid_queue ? 'Terima Uang — Antrean Belum Bayar' : ( self::is_marketing_scope() ? 'Penjualan Saya' : 'Riwayat Transaksi' ), self::page_url() );
 		?>
 		<?php if ( current_user_can( 'sb_process_sale' ) || self::is_marketing_scope() ) : ?>
-			<p class="sb-actions" style="margin-bottom:14px;"><a class="sb-btn sb-btn-secondary" href="<?php echo esc_url( add_query_arg( 'view', 'customers', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => 0 ] ); ?>><?php echo self::is_marketing_scope() ? 'Tambah Pelanggan' : 'Master Pelanggan'; ?></a></p>
+			<p class="sb-actions" style="margin-bottom:14px;"><a class="sb-btn sb-btn-secondary" href="<?php echo esc_url( add_query_arg( 'view', 'customers', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'customers', 'sale_id' => 0, 'customer_edit' => 0 ] ); ?>><?php echo self::is_marketing_scope() ? 'Tambah Pelanggan' : 'Master Pelanggan'; ?></a> <a class="sb-btn sb-btn-secondary" href="<?php echo esc_url( add_query_arg( 'view', 'retur', self::page_url() ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => 'retur', 'sale_id' => 0, 'return_id' => 0 ] ); ?>><?php echo self::is_marketing_scope() ? 'Retur Penjualan Saya' : 'Modul Retur'; ?></a></p>
 		<?php endif; ?>
 		<?php if ( isset( $_GET['sj_created'] ) ) : ?><div class="sb-notice sb-notice-success">Surat jalan berhasil diterbitkan.</div><?php endif; ?>
 		<?php if ( isset( $_GET['sj_voided'] ) ) : ?><div class="sb-notice" style="background:#fff7ed;border:1px solid #fed7aa;">Surat jalan berhasil dibatalkan (void).</div><?php endif; ?>
@@ -518,19 +535,52 @@ class SalesFrontend {
 			<h3>Riwayat Retur</h3>
 			<div class="sb-card sb-section" style="max-width:640px;">
 				<?php foreach ( $sale_returns as $rt ) : ?>
-					<p style="margin:0 0 8px;font-size:14px;"><strong><?php echo esc_html( (string) $rt['doc_number'] ); ?></strong> — <?php echo esc_html( (string) $rt['return_date'] ); ?> · <?php echo esc_html( (string) $rt['status'] ); ?> · <a href="<?php echo esc_url( admin_url( 'admin-post.php?action=sb_fe_print_sale_return&id=' . (int) $rt['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_rt_' . (int) $rt['id'] ) ) ); ?>" target="_blank">Cetak Retur</a></p>
+					<p style="margin:0 0 8px;font-size:14px;"><strong><?php echo esc_html( (string) $rt['doc_number'] ); ?></strong> — <?php echo esc_html( (string) $rt['return_date'] ); ?> · <?php echo esc_html( (string) $rt['status'] ); ?> · <a href="<?php echo esc_url( add_query_arg( [ 'view' => 'retur', 'return_id' => (int) $rt['id'] ], self::page_url() ) ); ?>">Lihat Barang Diretur</a> · <a href="<?php echo esc_url( admin_url( 'admin-post.php?action=sb_fe_print_sale_return&id=' . (int) $rt['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_rt_' . (int) $rt['id'] ) ) ); ?>" target="_blank">Cetak Ulang Retur</a></p>
 				<?php endforeach; ?>
 			</div>
 		<?php endif; ?>
 
 		<?php if ( current_user_can( Capabilities::CREATE_SALE_RETURN ) && ! self::is_marketing_scope() && $sale['status'] === 'lunas' ) : ?>
-			<h3>Retur Tukar Barang</h3>
-			<div class="sb-card sb-section" style="max-width:640px;">
-				<p style="margin:0 0 10px;font-size:14px;">Uang <strong>tidak kembali</strong>. Nilai retur = <strong>total harga barang yang diretur</strong>, ditukar barang lain apa saja (boleh beberapa barang) yang total harganya sama persis. Barang retur yang kondisinya baik <strong>masuk lagi ke stok</strong>, stok barang pengganti berkurang.</p>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-retur-form style="display:grid;gap:10px;">
+			<?php
+			$rt_list = new \SagaraBaja\Modules\Sales\Services\SaleReturnListService( $wpdb );
+			$rt_remaining = $rt_list->remainingQtyBySaleItem( $sale_id, $items );
+			$repl_products = $rt_list->replacementOptions( (int) $sale['warehouse_id'] );
+			$repl_by_id = [];
+			foreach ( $repl_products as $rp ) {
+				$repl_by_id[ (int) $rp['id'] ] = $rp;
+			}
+			$rt_preserved = self::preservedReturnForm( $sale_id );
+			$rt_old_items = [];
+			foreach ( (array) ( $rt_preserved['post']['items'] ?? [] ) as $old_item ) {
+				if ( is_array( $old_item ) && ! empty( $old_item['sale_item_id'] ) ) {
+					$rt_old_items[ (int) $old_item['sale_item_id'] ] = $old_item;
+				}
+			}
+			$rt_old_replacements = array_values( array_filter(
+				(array) ( $rt_preserved['post']['replacements'] ?? [] ),
+				'is_array'
+			) );
+			if ( $rt_old_replacements === [] ) {
+				$rt_old_replacements = [ [ 'product_id' => 0, 'unit_id' => 0, 'qty' => 1 ] ];
+			}
+			$rt_units_json = str_replace(
+				'</',
+				'<\\/',
+				(string) wp_json_encode( array_map(
+					static fn( array $rp ): array => [ 'id' => (int) $rp['id'], 'units' => $rp['units'] ],
+					$repl_products
+				) )
+			);
+			?>
+			<h3 id="sb-sale-retur">Retur Tukar Barang</h3>
+			<div class="sb-card sb-section" style="max-width:760px;">
+				<p style="margin:0 0 10px;font-size:14px;">Uang <strong>tidak kembali</strong>. Isi qty <strong>baik</strong> dan <strong>rusak</strong> secara terpisah. Barang baik masuk lagi ke stok; barang rusak tidak masuk stok jual dan alasannya wajib diisi. Nilai retur ditukar barang pengganti apa saja yang totalnya sama persis.</p>
+				<?php if ( isset( $_GET['returned'] ) ) : ?><div class="sb-notice sb-notice-success">Retur tukar barang berhasil dicatat. Lihat barangnya di <a href="<?php echo esc_url( add_query_arg( 'view', 'retur', self::page_url() ) ); ?>">Modul Retur</a>.</div><?php endif; ?>
+				<?php if ( ! empty( $rt_preserved['error'] ) ) : ?><div class="sb-notice sb-notice-error">Retur belum tercatat: <?php echo esc_html( (string) $rt_preserved['error'] ); ?> Isian Anda tetap dipertahankan di bawah — perbaiki lalu kirim lagi.</div><?php endif; ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form data-sb-retur-form style="display:grid;gap:12px;">
 					<input type="hidden" name="action" value="sb_fe_sale_return_exchange">
 					<input type="hidden" name="_wpnonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_sale_return_exchange' ) ); ?>">
-					<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( wp_generate_uuid4() ); ?>">
+					<input type="hidden" name="idempotency_key" value="<?php echo esc_attr( (string) ( $rt_preserved['post']['idempotency_key'] ?? wp_generate_uuid4() ) ); ?>">
 					<input type="hidden" name="sale_id" value="<?php echo esc_attr( $sale_id ); ?>">
 					<?php
 					// Nilai bersih per satuan sesudah alokasi diskon
@@ -539,35 +589,68 @@ class SalesFrontend {
 					$rt_factor = 1 - min( 1, max( 0, (int) $sale['discount_amount'] ) / $rt_subtotal );
 					foreach ( $items as $ri => $rit ) :
 						$rt_unit_net = (float) $rit['qty'] > 0 ? ( (int) $rit['line_total'] / (float) $rit['qty'] ) * $rt_factor : 0;
+						$rt_left = (float) ( $rt_remaining[ (int) $rit['id'] ] ?? 0 );
+						$rt_already = max( 0.0, (float) $rit['qty'] - $rt_left );
+						$rt_old = $rt_old_items[ (int) $rit['id'] ] ?? [];
+						$rt_old_good = $rt_old['qty_good'] ?? ( ( $rt_old['condition'] ?? 'baik' ) === 'baik' ? ( $rt_old['qty'] ?? 0 ) : 0 );
+						$rt_old_damaged = $rt_old['qty_damaged'] ?? ( ( $rt_old['condition'] ?? '' ) === 'rusak' ? ( $rt_old['qty'] ?? 0 ) : 0 );
 					?>
-						<label style="font-size:13px;"><?php echo esc_html( ( $rit['product_name'] ?? ( '#' . $rit['product_id'] ) ) . ' — terjual ' . MoneyFormat::qty( (float) $rit['qty'] ) . ' × Rp ' . number_format( (int) round( $rt_unit_net ), 0, ',', '.' ) ); ?>, qty diretur<br>
-						<input type="hidden" name="items[<?php echo (int) $ri; ?>][sale_item_id]" value="<?php echo esc_attr( (int) $rit['id'] ); ?>">
-						<input type="number" name="items[<?php echo (int) $ri; ?>][qty]" value="0" min="0" step="any" data-sb-retur-qty data-unit-net="<?php echo esc_attr( (string) $rt_unit_net ); ?>" style="width:120px;">
-						<select name="items[<?php echo (int) $ri; ?>][condition]"><option value="baik">Kondisi baik (masuk stok lagi)</option><option value="rusak">Kondisi rusak (tidak masuk stok)</option></select></label>
+						<fieldset data-sb-retur-item data-remaining="<?php echo esc_attr( (string) $rt_left ); ?>" style="border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;display:grid;gap:8px;">
+							<legend style="font-size:13px;"><strong><?php echo esc_html( (string) ( $rit['product_name'] ?? ( 'Barang #' . $rit['product_id'] ) ) ); ?></strong></legend>
+							<p style="margin:0;font-size:13px;color:#475569;">Terjual <?php echo esc_html( MoneyFormat::qty( (float) $rit['qty'] ) . ' ' . (string) ( $rit['unit_name'] ?? 'satuan' ) ); ?> × <?php echo esc_html( MoneyFormat::rupiah( (int) round( $rt_unit_net ) ) ); ?> · sudah diretur <?php echo esc_html( MoneyFormat::qty( $rt_already ) . ' ' . (string) ( $rit['unit_name'] ?? 'satuan' ) ); ?> · <strong>sisa bisa diretur <?php echo esc_html( MoneyFormat::qty( $rt_left ) . ' ' . (string) ( $rit['unit_name'] ?? 'satuan' ) ); ?></strong></p>
+							<input type="hidden" name="items[<?php echo (int) $ri; ?>][sale_item_id]" value="<?php echo esc_attr( (int) $rit['id'] ); ?>">
+							<div style="display:flex;gap:12px;flex-wrap:wrap;">
+								<label style="font-size:13px;">Qty baik (masuk stok lagi)<br>
+									<input type="number" name="items[<?php echo (int) $ri; ?>][qty_good]" value="<?php echo esc_attr( (string) $rt_old_good ); ?>" min="0" max="<?php echo esc_attr( (string) $rt_left ); ?>" step="any" data-sb-retur-qty data-sb-retur-good data-unit-net="<?php echo esc_attr( (string) $rt_unit_net ); ?>" style="width:140px;"> <?php echo esc_html( (string) ( $rit['unit_name'] ?? '' ) ); ?></label>
+								<label style="font-size:13px;">Qty rusak (tidak masuk stok)<br>
+									<input type="number" name="items[<?php echo (int) $ri; ?>][qty_damaged]" value="<?php echo esc_attr( (string) $rt_old_damaged ); ?>" min="0" max="<?php echo esc_attr( (string) $rt_left ); ?>" step="any" data-sb-retur-qty data-sb-retur-damaged data-unit-net="<?php echo esc_attr( (string) $rt_unit_net ); ?>" style="width:140px;"> <?php echo esc_html( (string) ( $rit['unit_name'] ?? '' ) ); ?></label>
+							</div>
+							<label style="font-size:13px;">Alasan rusak <span data-sb-damaged-required style="color:#b91c1c;">(wajib bila qty rusak diisi)</span><br>
+								<input type="text" name="items[<?php echo (int) $ri; ?>][damaged_reason]" value="<?php echo esc_attr( (string) ( $rt_old['damaged_reason'] ?? '' ) ); ?>" data-sb-damaged-reason placeholder="Contoh: retak, pecah, penyok, kemasan bocor" style="width:100%;"></label>
+							<p data-sb-retur-item-error style="margin:0;font-size:13px;color:#b91c1c;" hidden></p>
+						</fieldset>
 					<?php endforeach; ?>
 					<p style="margin:0;font-size:15px;">Nilai retur: <strong data-sb-retur-total>Rp 0</strong></p>
-					<?php
-					global $wpdb;
-					$repl_products = (array) $wpdb->get_results( $wpdb->prepare( "SELECT p.id, p.name, p.sell_price_retail, COALESCE(b.qty,0) AS stok FROM {$wpdb->prefix}sb_products p LEFT JOIN {$wpdb->prefix}sb_stock_balances b ON b.product_id = p.id AND b.warehouse_id = %d WHERE p.is_active = 1 ORDER BY p.name ASC LIMIT 500", (int) $sale['warehouse_id'] ), ARRAY_A );
-					?>
 					<div data-sb-repl-rows style="display:grid;gap:10px;">
-						<div data-sb-repl-row style="display:grid;gap:6px;">
-							<label style="font-size:13px;">Barang pengganti (semua barang boleh)<br>
-								<select name="replacements[0][product_id]" data-sb-repl-product style="width:100%;"><option value="0" data-price="0">— Pilih barang pengganti —</option>
-								<?php foreach ( $repl_products as $rp ) : ?><option value="<?php echo esc_attr( (int) $rp['id'] ); ?>" data-price="<?php echo esc_attr( (int) $rp['sell_price_retail'] ); ?>"><?php echo esc_html( $rp['name'] . ' — Rp ' . number_format( (int) $rp['sell_price_retail'], 0, ',', '.' ) . ' · stok ' . MoneyFormat::qty( (float) $rp['stok'] ) ); ?></option><?php endforeach; ?>
-								</select></label>
-							<label style="font-size:13px;">Qty pengganti<br><input type="number" name="replacements[0][qty]" value="1" min="0" step="any" data-sb-repl-qty style="width:120px;"></label>
-						</div>
+						<?php foreach ( $rt_old_replacements as $rpi => $old_repl ) : ?>
+							<?php
+							$old_product_id = (int) ( $old_repl['product_id'] ?? 0 );
+							$old_product = $repl_by_id[ $old_product_id ] ?? null;
+							$old_unit_id = (int) ( $old_repl['unit_id'] ?? 0 );
+							?>
+							<div data-sb-repl-row style="display:grid;gap:6px;border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;">
+								<label style="font-size:13px;">Barang pengganti (semua barang aktif boleh)<br>
+									<select name="replacements[<?php echo (int) $rpi; ?>][product_id]" data-sb-repl-product style="width:100%;"><option value="0">— Pilih barang pengganti —</option>
+									<?php foreach ( $repl_products as $rp ) : ?>
+										<option value="<?php echo esc_attr( (int) $rp['id'] ); ?>"<?php echo (int) $rp['id'] === $old_product_id ? ' selected' : ''; ?>><?php echo esc_html( $rp['name'] . ' — ' . MoneyFormat::rupiah( (int) $rp['sell_price_retail'] ) . '/' . $rp['base_unit_name'] . ' · stok tersedia ' . MoneyFormat::qty( (float) $rp['available_qty'] ) . ' ' . $rp['base_unit_name'] . ( (float) $rp['reserved_qty'] > 0 ? ' (gudang ' . MoneyFormat::qty( (float) $rp['physical_qty'] ) . ', ter-reservasi antrean kasir ' . MoneyFormat::qty( (float) $rp['reserved_qty'] ) . ')' : '' ) ); ?></option>
+									<?php endforeach; ?>
+									</select></label>
+								<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:end;">
+									<label style="font-size:13px;">Satuan pengganti<br>
+										<select name="replacements[<?php echo (int) $rpi; ?>][unit_id]" data-sb-repl-unit style="min-width:220px;">
+											<?php if ( $old_product !== null ) : ?>
+												<?php foreach ( $old_product['units'] as $unit_option ) : ?>
+													<option value="<?php echo esc_attr( (int) $unit_option['unit_id'] ); ?>" data-price="<?php echo esc_attr( (int) $unit_option['price'] ); ?>" data-available="<?php echo esc_attr( (string) $unit_option['available_qty'] ); ?>"<?php echo (int) $unit_option['unit_id'] === $old_unit_id ? ' selected' : ''; ?>><?php echo esc_html( $unit_option['unit_name'] . ' — ' . MoneyFormat::rupiah( (int) $unit_option['price'] ) . ' · tersedia ' . MoneyFormat::qty( (float) $unit_option['available_qty'] ) . ' ' . $unit_option['unit_name'] ); ?></option>
+												<?php endforeach; ?>
+											<?php else : ?>
+												<option value="0" data-price="0" data-available="0">Pilih barang dulu</option>
+											<?php endif; ?>
+										</select></label>
+									<label style="font-size:13px;">Qty pengganti<br><input type="number" name="replacements[<?php echo (int) $rpi; ?>][qty]" value="<?php echo esc_attr( (string) ( $old_repl['qty'] ?? 1 ) ); ?>" min="0" step="any" data-sb-repl-qty style="width:140px;"></label>
+								</div>
+								<p data-sb-repl-stock style="margin:0;font-size:13px;color:#475569;"></p>
+							</div>
+						<?php endforeach; ?>
 					</div>
 					<button type="button" class="sb-btn" data-sb-repl-add>+ Tambah Barang Pengganti</button>
 					<p style="margin:0;font-size:15px;">Total pengganti: <strong data-sb-repl-total>Rp 0</strong><br><span data-sb-retur-sisa>Sisa nilai retur yang belum terpakai: <strong>Rp 0</strong></span></p>
-					<label style="font-size:13px;">Alasan<br><input type="text" name="reason" style="width:100%;"></label>
-					<button type="submit" class="sb-btn">Catat Retur Tukar Barang</button>
+					<label style="font-size:13px;">Alasan retur<br><input type="text" name="reason" value="<?php echo esc_attr( (string) ( $rt_preserved['post']['reason'] ?? '' ) ); ?>" style="width:100%;"></label>
+					<button type="submit" class="sb-btn sb-btn-primary">Catat Retur Tukar Barang</button>
 				</form>
-				<script>(function(){var f=document.querySelector("form[data-sb-retur-form]");if(!f){return;}function rp(n){return "Rp "+Math.round(n).toLocaleString("id-ID");}function num(v){var n=parseFloat(String(v||"0").replace(",","."));return isNaN(n)?0:n;}function hitung(){var retur=0;f.querySelectorAll("[data-sb-retur-qty]").forEach(function(i){retur+=num(i.value)*num(i.getAttribute("data-unit-net"));});var ganti=0;f.querySelectorAll("[data-sb-repl-row]").forEach(function(r){var sel=r.querySelector("[data-sb-repl-product]"),qty=r.querySelector("[data-sb-repl-qty]"),opt=sel.options[sel.selectedIndex];ganti+=num(qty.value)*num(opt?opt.getAttribute("data-price"):0);});f.querySelector("[data-sb-retur-total]").textContent=rp(retur);f.querySelector("[data-sb-repl-total]").textContent=rp(ganti);var sisa=Math.round(retur)-Math.round(ganti);f.querySelector("[data-sb-retur-sisa]").innerHTML=sisa===0?"<strong style=\"color:#166534;\">Pas — total pengganti sama dengan nilai retur.</strong>":(sisa>0?"Sisa nilai retur yang belum terpakai: <strong>"+rp(sisa)+"</strong>":"Pengganti kelebihan: <strong>"+rp(-sisa)+"</strong> — kurangi barang penggantinya.");}f.addEventListener("input",hitung);f.addEventListener("change",hitung);var idx=1;f.querySelector("[data-sb-repl-add]").addEventListener("click",function(){var rows=f.querySelector("[data-sb-repl-rows]"),clone=rows.querySelector("[data-sb-repl-row]").cloneNode(true);clone.querySelector("[data-sb-repl-product]").name="replacements["+idx+"][product_id]";clone.querySelector("[data-sb-repl-product]").selectedIndex=0;var q=clone.querySelector("[data-sb-repl-qty]");q.name="replacements["+idx+"][qty]";q.value="1";idx++;rows.appendChild(clone);hitung();});hitung();})();</script>
+				<script type="application/json" data-sb-repl-units><?php echo $rt_units_json; // phpcs:ignore -- JSON opsi satuan, </ sudah di-escape. ?></script>
+				<script>(function(){var f=document.querySelector("form[data-sb-retur-form]");if(!f){return;}var catalog={};try{JSON.parse(document.querySelector("[data-sb-repl-units]").textContent).forEach(function(p){catalog[String(p.id)]=p.units||[];});}catch(e){}function rp(n){return "Rp "+Math.round(n).toLocaleString("id-ID");}function num(v){var n=parseFloat(String(v||"0").replace(",","."));return isNaN(n)?0:n;}function qtyFmt(n){return Number(n).toLocaleString("id-ID",{maximumFractionDigits:4});}function fillUnits(row,keep){var product=row.querySelector("[data-sb-repl-product]"),unit=row.querySelector("[data-sb-repl-unit]"),old=keep?unit.value:"",units=catalog[product.value]||[];unit.innerHTML="";if(!units.length){var o=document.createElement("option");o.value="0";o.textContent="Pilih barang dulu";o.setAttribute("data-price","0");o.setAttribute("data-available","0");unit.appendChild(o);return;}units.forEach(function(u){var o=document.createElement("option");o.value=String(u.unit_id);o.textContent=u.unit_name+" — "+rp(u.price)+" · tersedia "+qtyFmt(u.available_qty)+" "+u.unit_name;o.setAttribute("data-price",String(u.price));o.setAttribute("data-available",String(u.available_qty));if(String(u.unit_id)===old){o.selected=true;}unit.appendChild(o);});}function hitung(){var retur=0;f.querySelectorAll("[data-sb-retur-item]").forEach(function(box){var good=box.querySelector("[data-sb-retur-good]"),damaged=box.querySelector("[data-sb-retur-damaged]"),reason=box.querySelector("[data-sb-damaged-reason]"),error=box.querySelector("[data-sb-retur-item-error]"),remaining=num(box.getAttribute("data-remaining")),total=num(good.value)+num(damaged.value);retur+=total*num(good.getAttribute("data-unit-net"));reason.required=num(damaged.value)>0;reason.setAttribute("aria-required",reason.required?"true":"false");var msg="";if(total>remaining+0.00005){msg="Qty baik + rusak melebihi sisa bisa diretur ("+qtyFmt(remaining)+").";}else if(num(damaged.value)>0&&!reason.value.trim()){msg="Alasan rusak wajib diisi.";}error.textContent=msg;error.hidden=!msg;good.setCustomValidity(total>remaining+0.00005?msg:"");damaged.setCustomValidity(msg);reason.setCustomValidity(num(damaged.value)>0&&!reason.value.trim()?"Alasan rusak wajib diisi.":"");});var ganti=0;f.querySelectorAll("[data-sb-repl-row]").forEach(function(row){var unit=row.querySelector("[data-sb-repl-unit]"),qty=row.querySelector("[data-sb-repl-qty]"),stock=row.querySelector("[data-sb-repl-stock]"),opt=unit.options[unit.selectedIndex],price=opt?num(opt.getAttribute("data-price")):0,available=opt?num(opt.getAttribute("data-available")):0;ganti+=num(qty.value)*price;if(opt&&Number(opt.value)>0){stock.textContent="Stok tersedia sesudah reservasi antrean kasir: "+qtyFmt(available)+" "+opt.textContent.split(" — ")[0]+(num(qty.value)>available?" — qty melebihi stok tersedia saat ini; barang baik yang kembali bisa menambah stok sebelum pengganti keluar, server memeriksa ulang.":"");stock.style.color=num(qty.value)>available?"#b45309":"#475569";}else{stock.textContent="";}});f.querySelector("[data-sb-retur-total]").textContent=rp(retur);f.querySelector("[data-sb-repl-total]").textContent=rp(ganti);var sisa=Math.round(retur)-Math.round(ganti);f.querySelector("[data-sb-retur-sisa]").innerHTML=sisa===0?"<strong style=\"color:#166534;\">Pas — total pengganti sama dengan nilai retur.</strong>":(sisa>0?"Sisa nilai retur yang belum terpakai: <strong>"+rp(sisa)+"</strong>":"Pengganti kelebihan: <strong>"+rp(-sisa)+"</strong> — kurangi barang penggantinya.");}f.addEventListener("input",hitung);f.addEventListener("change",function(e){if(e.target.hasAttribute("data-sb-repl-product")){fillUnits(e.target.closest("[data-sb-repl-row]"),false);}hitung();});var idx=f.querySelectorAll("[data-sb-repl-row]").length;f.querySelector("[data-sb-repl-add]").addEventListener("click",function(){var rows=f.querySelector("[data-sb-repl-rows]"),clone=rows.querySelector("[data-sb-repl-row]").cloneNode(true);var product=clone.querySelector("[data-sb-repl-product]"),unit=clone.querySelector("[data-sb-repl-unit]"),qty=clone.querySelector("[data-sb-repl-qty]");product.name="replacements["+idx+"][product_id]";product.selectedIndex=0;unit.name="replacements["+idx+"][unit_id]";qty.name="replacements["+idx+"][qty]";qty.value="1";idx++;rows.appendChild(clone);fillUnits(clone,false);hitung();});f.querySelectorAll("[data-sb-repl-row]").forEach(function(row){if(row.querySelector("[data-sb-repl-product]").value!=="0"&&row.querySelector("[data-sb-repl-unit]").options.length<=1){fillUnits(row,true);}});hitung();})();</script>
 			</div>
 		<?php endif; ?>
-
 		<h3>Void Penjualan</h3>
 		<?php if ( $sale['status'] === 'lunas' ) : ?>
 			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah <strong>lunas</strong>, jadi tidak bisa di-void langsung. Bila barang kembali, kasir memproses <strong>retur tukar barang</strong> di Meja Kasir/Dokumen — uang tidak kembali, diganti barang sejenis/nilai sama.</p></div>
@@ -608,9 +691,13 @@ class SalesFrontend {
 			<?php // 0.17.89: surat jalan HANYA dari penjualan lunas —
 			// ditahan kasir sampai uang diterima penuh.
 			if ( $sale['status'] === 'lunas' ) : ?>
-				<?php $sj_remaining = $notes->remainingQtyBySaleItem( $sale_id ); ?>
-				<?php if ( array_sum( $sj_remaining ) <= 0 ) : ?>
-					<p style="margin:0;color:#166534;">Semua barang penjualan ini sudah terkirim.</p>
+				<?php $sj_summary = $notes->deliveryStatusSummary( $sale_id ); $sj_remaining = $sj_summary['remaining']; ?>
+				<?php if ( $sj_summary['remaining_total'] <= 0 ) : ?>
+					<?php if ( $sj_summary['zero_due_to_return'] ) : ?>
+						<p style="margin:0;color:#92400e;">Sisa kirim 0 — qty yang belum terkirim sudah diretur, bukan terkirim. Tidak ada barang pengganti retur tukar yang belum terkirim.</p>
+					<?php else : ?>
+						<p style="margin:0;color:#166534;">Semua barang penjualan ini sudah terkirim.</p>
+					<?php endif; ?>
 				<?php elseif ( $can_process ) : ?>
 					<?php $dn_vehicles = ( new VehicleRepository() )->listActive(); $dn_drivers = ( new EmployeeRepository() )->listDrivers(); ?>
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:grid;gap:10px;max-width:520px;">
@@ -643,9 +730,13 @@ class SalesFrontend {
 							<?php foreach ( $items as $sj_item ) : ?>
 								<?php $sj_left = (float) ( $sj_remaining[ (int) $sj_item['id'] ] ?? 0 ); ?>
 								<?php if ( $sj_left > 0 ) : ?>
-									<label style="font-size:13px;"><?php echo esc_html( ( $sj_item['product_name'] ?? ( 'Produk #' . $sj_item['product_id'] ) ) . ' — terjual ' . MoneyFormat::qty( (float) $sj_item['qty'] ) . ' ' . ( $sj_item['unit_name'] ?? '' ) . ', sudah terkirim ' . MoneyFormat::qty( (float) $sj_item['qty'] - $sj_left ) . ', sisa ' . MoneyFormat::qty( $sj_left ) ); ?><br><input type="number" name="items[<?php echo (int) $sj_item['id']; ?>][qty]" value="<?php echo esc_attr( (string) $sj_left ); ?>" min="0" max="<?php echo esc_attr( (string) $sj_left ); ?>" step="any" style="width:120px;"></label>
+									<label style="font-size:13px;"><?php $sj_shipped = (float) ( $sj_summary['shipped'][ (int) $sj_item['id'] ] ?? 0 ); $sj_returned = (float) ( $sj_summary['returned'][ (int) $sj_item['id'] ] ?? 0 ); echo esc_html( ( $sj_item['product_name'] ?? ( 'Produk #' . $sj_item['product_id'] ) ) . ' — terjual ' . MoneyFormat::qty( (float) $sj_item['qty'] ) . ' ' . ( $sj_item['unit_name'] ?? '' ) . ', sudah terkirim ' . MoneyFormat::qty( $sj_shipped ) . ( $sj_returned > 0 ? ', sudah diretur ' . MoneyFormat::qty( $sj_returned ) : '' ) . ', sisa ' . MoneyFormat::qty( $sj_left ) ); ?><br><input type="number" name="items[<?php echo (int) $sj_item['id']; ?>][qty]" value="<?php echo esc_attr( (string) $sj_left ); ?>" min="0" max="<?php echo esc_attr( (string) $sj_left ); ?>" step="any" style="width:120px;"></label>
 								<?php endif; ?>
 							<?php endforeach; ?>
+							<?php // T5: barang pengganti retur tukar belum terkirim. ?>
+							<?php $sj_repl_i = 0; foreach ( $sj_summary['replacements'] as $sj_repl ) : ?>
+								<label style="font-size:13px;"><?php echo esc_html( ( $sj_repl['product_name'] ?? ( 'Produk #' . $sj_repl['product_id'] ) ) . ' — barang pengganti retur tukar' . ( ! empty( $sj_repl['return_docs'] ) ? ' ' . implode( ', ', $sj_repl['return_docs'] ) : '' ) . ', sisa belum terkirim ' . MoneyFormat::qty( (float) $sj_repl['qty'] ) . ' ' . ( $sj_repl['unit_name'] ?? '' ) ); ?><br><input type="hidden" name="replacement_items[<?php echo $sj_repl_i; ?>][product_id]" value="<?php echo esc_attr( (string) $sj_repl['product_id'] ); ?>"><input type="hidden" name="replacement_items[<?php echo $sj_repl_i; ?>][unit_id]" value="<?php echo esc_attr( (string) $sj_repl['unit_id'] ); ?>"><input type="number" name="replacement_items[<?php echo $sj_repl_i; ?>][qty]" value="<?php echo esc_attr( (string) $sj_repl['qty'] ); ?>" min="0" max="<?php echo esc_attr( (string) $sj_repl['qty'] ); ?>" step="any" style="width:120px;"></label>
+							<?php $sj_repl_i++; endforeach; ?>
 						</fieldset>
 						<button type="submit" class="sb-btn">Terbitkan Surat Jalan</button>
 					</form>
@@ -825,7 +916,8 @@ class SalesFrontend {
 
 		$cashier_name = PdfInvoiceService::cashierNameForSale( $sale, $GLOBALS['wpdb'] );
 
-		echo ( new PdfInvoiceService() )->render( $sale, $items, $payments, $store, $customer, $cashier_name );
+		$returns = ReturnDocumentItems::returnsForSale( $GLOBALS['wpdb'], $id );
+		echo ( new PdfInvoiceService() )->render( $sale, $items, $payments, $store, $customer, $cashier_name, $returns );
 		exit;
 	}
 
@@ -858,12 +950,8 @@ class SalesFrontend {
 			wp_die( 'Surat jalan ditahan sampai penjualan lunas — belum bisa dicetak.' );
 		}
 
-		// Baris SJ ini saja (Gel.4); SJ lama tanpa baris memakai
-		// seluruh baris penjualan seperti sebelumnya.
-		$items = $notes->getItems( (int) $note['id'] );
-		if ( $items === [] ) {
-			$items = $sales->getItems( (int) $note['sale_id'] );
-		}
+		// Cetak ulang qty bersih sesudah retur (T5).
+		$items = $notes->printItems( $note );
 		$store    = ( new SettingsRepository( $GLOBALS['wpdb'] ) )->all();
 		$customer = $sale['customer_id'] ? self::customers()->find( (int) $sale['customer_id'] ) : null;
 
@@ -893,7 +981,8 @@ class SalesFrontend {
 		$customer = $sale['customer_id'] ? self::customers()->find( (int) $sale['customer_id'] ) : null;
 		$issuer_name = SaleReturnPrintService::issuerNameForReturn( $retur, $wpdb );
 
-		echo ( new SaleReturnPrintService() )->render( $retur, $sale, $items, $store, $customer, $issuer_name );
+		$replacements = ReturnDocumentItems::replacementsForReturn( $retur, $wpdb );
+		echo ( new SaleReturnPrintService() )->render( $retur, $sale, $items, $store, $customer, $issuer_name, $replacements, $wpdb );
 		exit;
 	}
 
@@ -919,6 +1008,10 @@ class SalesFrontend {
 		$items = DeliveryNoteService::parseItemsInput( $post['items'] ?? null );
 		if ( $items !== null ) {
 			$data['items'] = $items;
+		}
+		$replacement_items = DeliveryNoteService::parseReplacementItemsInput( $post['replacement_items'] ?? null );
+		if ( $replacement_items !== null ) {
+			$data['replacement_items'] = $replacement_items;
 		}
 		$data['idempotency_key'] = sanitize_text_field( $post['idempotency_key'] ?? '' ) ?: null;
 		self::notes()->create( (int) ( $post['sale_id'] ?? 0 ), $data, get_current_user_id() );
@@ -1161,6 +1254,68 @@ class SalesFrontend {
 	 * @param array<string,mixed> $post
 	 * @return array{message:string}
 	 */
+
+	private static function preservedReturnFormKey( int $sale_id ): string {
+		return 'sb_retur_form_' . get_current_user_id() . '_' . $sale_id;
+	}
+
+	/** @return array{error?:string,post?:array<string,mixed>} */
+	private static function preservedReturnForm( int $sale_id ): array {
+		if ( ! isset( $_GET['retur_error'] ) ) {
+			return [];
+		}
+		$stored = get_transient( self::preservedReturnFormKey( $sale_id ) );
+		return is_array( $stored ) ? $stored : [];
+	}
+
+	/**
+	 * Simpan hanya isian form retur yang dibutuhkan untuk tampil
+	 * lagi sesudah error fallback non-JS. Tidak ada data di URL.
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array<string,mixed>
+	 */
+	private static function sanitizedReturnFormInput( array $post ): array {
+		$items = [];
+		foreach ( (array) ( $post['items'] ?? [] ) as $item ) {
+			if ( ! is_array( $item ) ) {
+				continue;
+			}
+			$items[] = [
+				'sale_item_id'   => (int) ( $item['sale_item_id'] ?? 0 ),
+				'qty'            => sanitize_text_field( (string) ( $item['qty'] ?? '' ) ),
+				'qty_good'       => sanitize_text_field( (string) ( $item['qty_good'] ?? '' ) ),
+				'qty_damaged'    => sanitize_text_field( (string) ( $item['qty_damaged'] ?? '' ) ),
+				'condition'      => sanitize_text_field( (string) ( $item['condition'] ?? 'baik' ) ),
+				'damaged_reason' => sanitize_text_field( (string) ( $item['damaged_reason'] ?? '' ) ),
+			];
+		}
+		$replacements = [];
+		foreach ( (array) ( $post['replacements'] ?? [] ) as $replacement ) {
+			if ( ! is_array( $replacement ) ) {
+				continue;
+			}
+			$replacements[] = [
+				'product_id' => (int) ( $replacement['product_id'] ?? 0 ),
+				'unit_id'    => (int) ( $replacement['unit_id'] ?? 0 ),
+				'qty'        => sanitize_text_field( (string) ( $replacement['qty'] ?? '' ) ),
+			];
+		}
+		if ( $replacements === [] && ! empty( $post['replacement_product_id'] ) ) {
+			$replacements[] = [
+				'product_id' => (int) $post['replacement_product_id'],
+				'unit_id'    => (int) ( $post['replacement_unit_id'] ?? 0 ),
+				'qty'        => sanitize_text_field( (string) ( $post['replacement_qty'] ?? '' ) ),
+			];
+		}
+		return [
+			'items'           => $items,
+			'replacements'    => $replacements,
+			'reason'          => sanitize_text_field( (string) ( $post['reason'] ?? '' ) ),
+			'idempotency_key' => sanitize_text_field( (string) ( $post['idempotency_key'] ?? '' ) ),
+		];
+	}
+
 	public static function processSaleReturnExchange( array $post ): array {
 		if ( self::is_marketing_scope() || ! current_user_can( Capabilities::CREATE_SALE_RETURN ) ) {
 			throw new \RuntimeException( 'Retur diproses kasir (atau Admin/Ramdan) di meja kasir — Marketing hanya melihat riwayat retur penjualan miliknya.' );
@@ -1173,16 +1328,56 @@ class SalesFrontend {
 		if ( $sale['status'] !== 'lunas' ) {
 			throw new \RuntimeException( 'Retur tukar hanya untuk penjualan yang sudah lunas. Penjualan ini belum lunas — selesaikan pembayaran di kasir dulu, atau void nota/invoice-nya bila batal.' );
 		}
+		$sale_items_by_id = [];
+		foreach ( self::sales()->getItems( $sale_id ) as $sale_item ) {
+			$sale_items_by_id[ (int) $sale_item['id'] ] = $sale_item;
+		}
 		$items = [];
+		$damaged_reasons = [];
 		foreach ( (array) ( $post['items'] ?? [] ) as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+			$sale_item_id = (int) ( $row['sale_item_id'] ?? 0 );
+			$has_split = array_key_exists( 'qty_good', $row ) || array_key_exists( 'qty_damaged', $row );
+			if ( $has_split ) {
+				$qty_good = MoneyFormat::parse_post_decimal( $row['qty_good'] ?? 0 );
+				$qty_damaged = MoneyFormat::parse_post_decimal( $row['qty_damaged'] ?? 0 );
+				if ( $qty_good < 0 || $qty_damaged < 0 ) {
+					throw new \InvalidArgumentException( 'Qty baik dan qty rusak tidak boleh negatif.' );
+				}
+				if ( $qty_damaged > 0 ) {
+					$damaged_reason = trim( sanitize_text_field( (string) ( $row['damaged_reason'] ?? '' ) ) );
+					if ( $damaged_reason === '' ) {
+						$product_name = (string) ( $sale_items_by_id[ $sale_item_id ]['product_name'] ?? 'barang tersebut' );
+						throw new \InvalidArgumentException( 'Alasan rusak wajib diisi untuk ' . $product_name . '.' );
+					}
+					$damaged_reasons[] = (string) ( $sale_items_by_id[ $sale_item_id ]['product_name'] ?? ( 'Barang #' . ( $sale_items_by_id[ $sale_item_id ]['product_id'] ?? $sale_item_id ) ) ) . ': ' . $damaged_reason;
+				}
+				if ( $qty_good > 0 ) {
+					$items[] = [ 'sale_item_id' => $sale_item_id, 'qty' => $qty_good, 'condition' => 'baik' ];
+				}
+				if ( $qty_damaged > 0 ) {
+					$items[] = [ 'sale_item_id' => $sale_item_id, 'qty' => $qty_damaged, 'condition' => 'rusak' ];
+				}
+				continue;
+			}
 			$qty = MoneyFormat::parse_post_decimal( $row['qty'] ?? 0 );
 			if ( $qty <= 0 ) {
 				continue;
 			}
+			$condition = sanitize_text_field( (string) ( $row['condition'] ?? 'baik' ) );
+			if ( $condition === 'rusak' ) {
+				$damaged_reason = trim( sanitize_text_field( (string) ( $row['damaged_reason'] ?? '' ) ) );
+				if ( $damaged_reason === '' ) {
+					throw new \InvalidArgumentException( 'Alasan rusak wajib diisi bila ada barang rusak.' );
+				}
+				$damaged_reasons[] = $damaged_reason;
+			}
 			$items[] = [
-				'sale_item_id' => (int) ( $row['sale_item_id'] ?? 0 ),
+				'sale_item_id' => $sale_item_id,
 				'qty' => $qty,
-				'condition' => sanitize_text_field( $row['condition'] ?? 'baik' ),
+				'condition' => $condition,
 			];
 		}
 		// 0.17.97: pengganti boleh BANYAK baris, semua barang,
@@ -1194,14 +1389,24 @@ class SalesFrontend {
 			if ( (int) ( $row['product_id'] ?? 0 ) <= 0 || $qty <= 0 ) {
 				continue;
 			}
-			$replacements[] = [ 'product_id' => (int) $row['product_id'], 'qty' => $qty ];
+			$replacements[] = [ 'product_id' => (int) $row['product_id'], 'qty' => $qty, 'unit_id' => (int) ( $row['unit_id'] ?? 0 ) ];
 		}
 		if ( ! $replacements && (int) ( $post['replacement_product_id'] ?? 0 ) > 0 ) {
 			$replacements[] = [
 				'product_id' => (int) $post['replacement_product_id'],
 				'qty' => MoneyFormat::parse_post_decimal( $post['replacement_qty'] ?? 0 ),
+				'unit_id' => (int) ( $post['replacement_unit_id'] ?? 0 ),
 			];
 		}
+		$reason_parts = [];
+		$general_reason = trim( sanitize_textarea_field( (string) ( $post['reason'] ?? '' ) ) );
+		if ( $general_reason !== '' ) {
+			$reason_parts[] = 'Alasan retur: ' . $general_reason;
+		}
+		foreach ( $damaged_reasons as $damaged_reason ) {
+			$reason_parts[] = 'Alasan rusak: ' . $damaged_reason;
+		}
+		$reason = implode( ' | ', $reason_parts );
 		global $wpdb;
 		$numbering = new NumberingService( $wpdb );
 		$service = new SaleReturnService( $wpdb, $numbering, new StockService( $wpdb ), self::sales(), new JournalService( $wpdb, $numbering ) );
@@ -1209,12 +1414,15 @@ class SalesFrontend {
 			'sale_id' => $sale_id,
 			'return_date' => sanitize_text_field( $post['return_date'] ?? SbTime::today() ),
 			'created_by' => get_current_user_id(),
-			'reason' => sanitize_textarea_field( $post['reason'] ?? '' ),
+			'reason' => $reason,
 			'idempotency_key' => sanitize_text_field( $post['idempotency_key'] ?? '' ),
 			'items' => $items,
 			'replacements' => $replacements,
 		] );
-		AuditLogger::log( 'sale_return_exchange', 'sb_sale_returns', (string) $return_id, null, [ 'sale_id' => $sale_id, 'processed_by' => get_current_user_id(), 'sale_owner_id' => self::sale_owner_id( $sale ) ] );
+		// S2: replay persis tidak menulis audit palsu baru.
+		if ( ! $service->wasLastCreateReplay() ) {
+			AuditLogger::log( 'sale_return_exchange', 'sb_sale_returns', (string) $return_id, null, [ 'sale_id' => $sale_id, 'processed_by' => get_current_user_id(), 'sale_owner_id' => self::sale_owner_id( $sale ) ] );
+		}
 		return [ 'message' => 'Retur tukar barang berhasil dicatat. Uang tidak kembali.' ];
 	}
 
@@ -1445,9 +1653,14 @@ class SalesFrontend {
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {
 			self::processSaleReturnExchange( $_POST );
-			wp_safe_redirect( self::detail_url( $sale_id ) . '&returned=1' );
+			delete_transient( self::preservedReturnFormKey( $sale_id ) );
+			wp_safe_redirect( self::detail_url( $sale_id ) . '&returned=1#sb-sale-retur' );
 		} catch ( \Throwable $e ) {
-			wp_die( esc_html( 'Gagal mencatat retur tukar: ' . $e->getMessage() ) );
+			set_transient( self::preservedReturnFormKey( $sale_id ), [
+				'error' => $e->getMessage(),
+				'post'  => self::sanitizedReturnFormInput( $_POST ),
+			], 10 * MINUTE_IN_SECONDS );
+			wp_safe_redirect( add_query_arg( 'retur_error', '1', self::detail_url( $sale_id ) ) . '#sb-sale-retur' );
 		}
 		exit;
 	}

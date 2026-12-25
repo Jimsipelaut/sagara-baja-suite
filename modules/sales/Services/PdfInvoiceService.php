@@ -37,9 +37,17 @@ class PdfInvoiceService {
 	 * @param array|null $customer Baris dari sb_customers (null = umum / tanpa nama).
 	 * @param string|null $cashier_name Nama terang kasir penerbit (untuk blok Hormat Kami
 	 *                                  di faktur resmi; null = garis kosong).
+	 * @param array $returns Retur 'selesai' penjualan ini lengkap
+	 *        baris+pengganti (ReturnDocumentItems::returnsForSale).
+	 *        Bila ada, cetak ulang menampilkan qty BERSIH sesudah
+	 *        retur + penanda retur/pengganti dan baris yang
+	 *        konsisten dengan subtotal (T6); kosong = cetakan asal.
 	 * @return string HTML siap tampil.
 	 */
-	public function render( array $sale, array $items, array $payments, array $store, ?array $customer = null, ?string $cashier_name = null ): string {
+	public function render( array $sale, array $items, array $payments, array $store, ?array $customer = null, ?string $cashier_name = null, array $returns = [] ): string {
+		if ( $returns !== [] ) {
+			[ $sale, $items ] = ReturnDocumentItems::netInvoice( $sale, $items, $returns );
+		}
 		if ( ( $sale['invoice_type'] ?? '' ) === 'resmi' ) {
 			return $this->renderFakturPenjualan( $sale, $items, $payments, $store, $customer, $cashier_name );
 		}
@@ -180,6 +188,9 @@ class PdfInvoiceService {
 				}
 			}
 
+			if ( ! empty( $item['return_marker'] ) ) {
+				$desc .= "<br><span style='color:#92400e;font-size:11px'>(" . esc_html( $item['return_marker'] ) . ')</span>';
+			}
 			$unit_name = esc_html( $item['unit_name'] ?? "Sat.#{$item['unit_id']}" );
 			$qty       = MoneyFormat::qty( (float) $item['qty'] );
 			$price     = 'Rp ' . number_format( (int) $item['unit_price'], 0, ',', '.' );
@@ -225,7 +236,10 @@ class PdfInvoiceService {
 			if ( (int) ( $sale['special_discount_amount'] ?? 0 ) > 0 ) {
 				$special_note = ' <span style="font-weight:normal;color:#475569">(termasuk diskon pelanggan mitra ' . 'Rp ' . number_format( (int) $sale['special_discount_amount'], 0, ',', '.' ) . ')</span>';
 			}
-			$discount_row = "<tr><td class='label'>Diskon{$special_note}</td><td style='text-align:right'>- {$discount}</td></tr>";
+			// T6: diskon barang DAN diskon dokumen sama-sama tampil
+			// (dulu baris dokumen menimpa baris barang sehingga
+			// subtotal tidak bisa ditelusur ke total).
+			$discount_row .= "<tr><td class='label'>Diskon{$special_note}</td><td style='text-align:right'>- {$discount}</td></tr>";
 		}
 
 		// Cap status besar: hijau bila LUNAS, merah bila masih ada sisa.
@@ -387,6 +401,9 @@ class PdfInvoiceService {
 		$no = 1;
 		foreach ( $items as $item ) {
 			$product_name = esc_html( $item['product_name'] ?? "Produk #{$item['product_id']}" );
+			if ( ! empty( $item['return_marker'] ) ) {
+				$product_name .= "<br><span style='color:#92400e;font-size:11px'>(" . esc_html( $item['return_marker'] ) . ')</span>';
+			}
 			$unit_name    = esc_html( $item['unit_name']    ?? "Sat.#{$item['unit_id']}" );
 			$qty          = MoneyFormat::qty( (float) $item['qty'] );
 			$price        = 'Rp ' . number_format( (int) $item['unit_price'], 0, ',', '.' );

@@ -77,12 +77,16 @@ require_once __DIR__ . '/Sales/PosBaseUnitNewProductTest.php';
 require_once __DIR__ . '/Sales/ReUatTerbitkanShiftPosTest.php';
 // 0.17.61 alur Marketing -> Kasir, Ramdan approve PO/kasbon
 require_once __DIR__ . '/Sales/MarketingKasirFlowTest.php';
+// Kelompok C: modul Retur + T8/S4/S5/S8
+require_once __DIR__ . '/Sales/ReturModuleCTest.php';
 // 0.17.94 perbaikan 5 bug UAT 25 Des
 require_once __DIR__ . '/Sales/Uat25DesFixTest.php';
 // 0.17.96 perbaikan audit K1+K2+T2+T3+T4
 require_once __DIR__ . '/Sales/AuditK1T4Test.php';
 // Audit sisa kelompok A penjualan/uang (T1/T5/retur/HPP/cetak)
 require_once __DIR__ . '/Sales/AuditFixATest.php';
+// Kelompok B audit retur: dokumen/laporan T4-T7 + S9/S10
+require_once __DIR__ . '/Sales/ReturDokumenLabaBTest.php';
 // Audit kelompok B: split/Core sendiri/PageManager/admin-finance/shift/impor/target/banner/sync
 require_once __DIR__ . '/Core/AuditPlatformBTest.php';
 // 0.17.89 meja kasir terpisah dari POS (SJ ditahan, bukti BB-SB, rekap harian)
@@ -117,6 +121,8 @@ require_once __DIR__ . '/Sales/Gelombang4Test.php';
 
 // 0.17.12 Perbaikan K1+K2 audit logika (retur vs diskon header, void ber-retur)
 require_once __DIR__ . '/Sales/ReturDiskonVoidTest.php';
+// Audit retur kelompok A T1/T2/T3/S1/S2/S3/S7/S11
+require_once __DIR__ . '/Sales/ReturAuditKelompokATest.php';
 
 // 0.17.13 Perbaikan T3+K4 audit logika (gerbang shift admin, cap Mitra, void sendiri, audit diskon)
 require_once __DIR__ . '/Sales/OtorisasiT3K4Test.php';
@@ -290,9 +296,11 @@ $tests = [
     'PosBaseUnitNewProduct' => new \SagaraBaja\Tests\Sales\PosBaseUnitNewProductTest(),
     'ReUatTerbitkanShiftPos' => new \SagaraBaja\Tests\Sales\ReUatTerbitkanShiftPosTest(),
     'MarketingKasirFlow'   => new \SagaraBaja\Tests\Sales\MarketingKasirFlowTest(),
+    'ReturModuleC'         => new \SagaraBaja\Tests\Sales\ReturModuleCTest(),
     'Uat25DesFix'          => new \SagaraBaja\Tests\Sales\Uat25DesFixTest(),
     'AuditK1T4'            => new \SagaraBaja\Tests\Sales\AuditK1T4Test(),
     'AuditFixA'            => new \SagaraBaja\Tests\Sales\AuditFixATest(),
+    'ReturDokumenLabaB'    => new \SagaraBaja\Tests\Sales\ReturDokumenLabaBTest(),
     'AuditPlatformB'       => new \SagaraBaja\Tests\Core\AuditPlatformBTest(),
     'CashierWorkspace'     => new \SagaraBaja\Tests\Sales\CashierWorkspaceTest(),
     'TargetKasbonScanPayroll' => new \SagaraBaja\Tests\Sales\TargetKasbonScanPayrollTest(),
@@ -310,6 +318,7 @@ $tests = [
     'Gelombang3SaleReturns' => new \SagaraBaja\Tests\Sales\Gelombang3Test(),
     'Gelombang4Delivery' => new \SagaraBaja\Tests\Sales\Gelombang4Test(),
     'ReturDiskonVoidK1K2' => new \SagaraBaja\Tests\Sales\ReturDiskonVoidTest(),
+    'ReturAuditKelompokA' => new \SagaraBaja\Tests\Sales\ReturAuditKelompokATest(),
     'OtorisasiT3K4' => new \SagaraBaja\Tests\Sales\OtorisasiT3K4Test(),
     'IdempotensiReturSjK5K3T5' => new \SagaraBaja\Tests\Sales\IdempotensiReturSjTest(),
     'AuditT4T6T8T9' => new \SagaraBaja\Tests\Core\AuditT4T6T8T9Test(),

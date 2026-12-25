@@ -15,10 +15,12 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * cetak / simpan ke PDF via browser print, tanpa library eksternal.
  *
  * Isi: kop toko → judul NOTA RETUR + nomor + tanggal → penjualan
- * asal + pelanggan → tabel barang (nama, qty, satuan, kondisi,
- * jumlah) → total retur + rincian pengembalian (kurangi piutang /
- * refund tunai/transfer) → keterangan → tanda tangan Penerima /
- * Petugas (nama terang pembuat retur) / Hormat Kami (nama toko).
+ * asal + pelanggan → tabel barang diretur (nama, qty, satuan,
+ * kondisi, jumlah) → untuk retur tukar: tabel barang PENGGANTI
+ * (nama, qty, satuan, harga satuan, nilai) + label tukar yang
+ * benar (uang tidak kembali, bukan Rp0 / bukan kurangi piutang,
+ * T4) → total retur + rincian penyelesaian → keterangan → tanda
+ * tangan Penerima / Petugas / Hormat Kami (nama toko).
  */
 class SaleReturnPrintService {
 
@@ -51,8 +53,13 @@ class SaleReturnPrintService {
 	 * @param array $store    Profil toko dari sb_settings.
 	 * @param array|null $customer Baris dari sb_customers (null = umum).
 	 * @param string|null $issuer_name Nama terang petugas pembuat retur.
+	 * @param array|null $replacements Baris pengganti ter-enrich
+	 *        (ReturnDocumentItems); null = dibaca dari
+	 *        replacement_json retur ini (toleran format lama,
+	 *        snapshot menang, fallback master bila $wpdb ada).
+	 * @param \wpdb|null $wpdb Untuk fallback master pengganti.
 	 */
-	public function render( array $retur, array $sale, array $items, array $store, ?array $customer = null, ?string $issuer_name = null ): string {
+	public function render( array $retur, array $sale, array $items, array $store, ?array $customer = null, ?string $issuer_name = null, ?array $replacements = null, ?\wpdb $wpdb = null ): string {
 		$doc_no = esc_html( $retur['doc_number'] );
 		$date   = esc_html( date( 'd/m/Y', strtotime( (string) ( $retur['return_date'] ?? 'now' ) ) ) );
 
@@ -108,20 +115,64 @@ class SaleReturnPrintService {
 		}
 		$total_qty_fmt = MoneyFormat::qty( $total_qty );
 
-		// ── Rincian Pengembalian ─────────────────────────────────────────
-		$total_amount      = (int) ( $retur['total_amount'] ?? 0 );
-		$refund_receivable = (int) ( $retur['refund_receivable_amount'] ?? 0 );
-		$refund_cash       = (int) ( $retur['refund_cash_amount'] ?? 0 );
-		$refund_method     = ( $retur['refund_method'] ?? 'tunai' ) === 'transfer' ? 'Transfer' : 'Tunai';
-		$detail_html = '';
-		if ( $refund_receivable > 0 ) {
-			$detail_html .= "<p style='margin:2px 0'>Mengurangi piutang: <strong>" . MoneyFormat::rupiah( $refund_receivable ) . "</strong></p>";
+		// ── Rincian Penyelesaian (T4) ────────────────────────────────────
+		$total_amount = (int) ( $retur['total_amount'] ?? 0 );
+		$is_exchange  = ReturnDocumentItems::isExchange( $retur );
+		$detail_html  = "<p style='margin:2px 0'><strong>" . esc_html( ReturnDocumentItems::settlementLabel( $retur ) ) . "</strong></p>";
+		if ( $is_exchange ) {
+			$detail_html .= "<p style='margin:2px 0'>Jenis retur: <strong>Tukar barang</strong> — barang pengganti di bawah senilai total barang yang diretur.</p>";
 		}
-		if ( $refund_cash > 0 ) {
-			$detail_html .= "<p style='margin:2px 0'>Refund {$refund_method}: <strong>" . MoneyFormat::rupiah( $refund_cash ) . "</strong></p>";
-		}
-		if ( $detail_html === '' ) {
-			$detail_html = "<p style='margin:2px 0'>Tidak ada pengembalian uang — nilai retur Rp 0.</p>";
+
+		// ── Barang Pengganti (retur tukar, T4) ───────────────────────────
+		$replacement_html = '';
+		if ( $is_exchange ) {
+			$repl_rows = $replacements !== null
+				? ReturnDocumentItems::enrichReplacements( ReturnDocumentItems::parseReplacements( $replacements ), $wpdb ?? ( $GLOBALS['wpdb'] ?? null ) )
+				: ReturnDocumentItems::replacementsForReturn( $retur, $wpdb ?? ( $GLOBALS['wpdb'] ?? null ) );
+			$repl_body = '';
+			$repl_total = 0;
+			$repl_no = 1;
+			foreach ( $repl_rows as $repl ) {
+				$desc = esc_html( $repl['product_name'] ?? "Produk #{$repl['product_id']}" );
+				$thickness = $repl['product_thickness_mm'] ?? null;
+				if ( $thickness !== null && (float) $thickness > 0 ) {
+					$desc .= ' — Tebal ' . number_format( (float) $thickness, 1, ',', '' ) . ' mm';
+				}
+				$unit_name = esc_html( $repl['unit_name'] ?? ( $repl['unit_id'] ? "Sat.#{$repl['unit_id']}" : '' ) );
+				$repl_total += (int) $repl['line_total'];
+				$repl_body .= "
+			<tr>
+				<td>{$repl_no}</td>
+				<td>{$desc}</td>
+				<td style='text-align:right'>" . MoneyFormat::qty( (float) $repl['qty'] ) . " {$unit_name}</td>
+				<td style='text-align:right'>" . MoneyFormat::rupiah( (int) $repl['unit_price'] ) . "</td>
+				<td style='text-align:right'>" . MoneyFormat::rupiah( (int) $repl['line_total'] ) . "</td>
+			</tr>";
+				$repl_no++;
+			}
+			if ( $repl_body === '' ) {
+				$repl_body = "<tr><td colspan='5'>Data barang pengganti tidak terbaca dari dokumen retur — periksa retur ini di aplikasi.</td></tr>";
+			}
+			$replacement_html = "
+<h3 style='margin:18px 0 0'>Barang Pengganti</h3>
+<table>
+  <thead>
+    <tr>
+      <th style='width:30px'>No</th>
+      <th>Nama &amp; Ukuran Barang Pengganti</th>
+      <th style='width:130px'>Jumlah</th>
+      <th style='width:130px'>Harga Satuan</th>
+      <th style='width:140px'>Nilai</th>
+    </tr>
+  </thead>
+  <tbody>
+    {$repl_body}
+    <tr>
+      <td colspan='4' style='text-align:right'><strong>Total Pengganti</strong></td>
+      <td style='text-align:right'><strong>" . MoneyFormat::rupiah( $repl_total ) . "</strong></td>
+    </tr>
+  </tbody>
+</table>";
 		}
 
 		// ── Keterangan ───────────────────────────────────────────────────
@@ -163,6 +214,9 @@ class SaleReturnPrintService {
 			</div>";
 
 		$sale_doc = esc_html( $sale['doc_number'] ?? '' );
+		$exchange_label_html = $is_exchange
+			? "<p style='margin:2px 0'><strong>Tukar Barang (uang tidak kembali)</strong></p>"
+			: '';
 
 		return "<!DOCTYPE html>
 <html lang='id'>
@@ -193,6 +247,7 @@ class SaleReturnPrintService {
 "  </div>
   <div style='text-align:right'>
     <h2>NOTA RETUR</h2>
+    {$exchange_label_html}
     <p style='margin:2px 0'><strong>{$doc_no}</strong></p>
     <p style='margin:2px 0'>Tanggal: {$date}</p>
     <p style='margin:2px 0'>Dari penjualan: {$sale_doc}</p>
@@ -225,6 +280,8 @@ class SaleReturnPrintService {
     </tr>
   </tbody>
 </table>
+
+{$replacement_html}
 
 <div style='margin-top:12px'>{$detail_html}</div>
 

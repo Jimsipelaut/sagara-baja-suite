@@ -127,9 +127,14 @@ class ReportService {
 
 	/**
 	 * 0.17.81: laba per barang (qty, penjualan, HPP, laba) dari baris
-	 * penjualan lunas pada rentang tanggal, revenue bersih diskon
-	 * dokumen dan retur dikurangkan (audit sisa), opsional disaring
-	 * grade/ketebalan (thickness_mm produk; 'none' = tanpa ketebalan).
+	 * penjualan lunas pada rentang tanggal jual, revenue bersih
+	 * diskon dokumen; retur 'selesai' diakui pada TANGGAL RETUR
+	 * (S10, konsisten jurnal/rekap kasir) — penjualan asal tetap
+	 * tampil utuh pada tanggal jualnya (termasuk penjualan yang
+	 * kini 'diretur' penuh), pengurangannya tampil pada tanggal
+	 * retur. Filter grade dinilai per barang: barang diretur dan
+	 * barang pengganti yang beda grade masing-masing ikut/tidak
+	 * menurut grade-nya sendiri (S9).
 	 * HPP memakai modal produk saat ini (satu modal per barang
 	 * 0.17.90: cost_price, cadangan avg_cost data lama — sama
 	 * seperti unitCostForCogs) karena HPP historis per baris
@@ -143,26 +148,34 @@ class ReportService {
 		$where = ''; $args = [ $from, $to ];
 		if ( $grade === 'none' ) { $where = ' AND p.thickness_mm IS NULL'; }
 		elseif ( $grade !== null && $grade !== '' ) { $where = ' AND p.thickness_mm = %f'; $args[] = round( (float) $grade, 1 ); }
-		// Audit sisa HPP per barang:
-		// - hanya penjualan LUNAS (antrean terbit/kasbon belum
-		//   uang masuk tidak dihitung laba),
-		// - revenue sesudah alokasi diskon dokumen (proporsional
-		//   eksak per penjualan, bukan line_total mentah),
-		// - retur selesai atas penjualan lunas itu dikurangkan
+		// Audit sisa HPP per barang + S9/S10 kelompok B:
+		// - hanya penjualan LUNAS/DIRETUR (antrean terbit/kasbon
+		//   belum uang masuk tidak dihitung laba; diretur penuh
+		//   dulu lunas sehingga penjualan asalnya tetap diakui),
+		// - revenue sesudah alokasi diskon dokumen ASAL
+		//   (proporsional eksak per penjualan; diskon asal
+		//   direkonstruksi dari grand kini + refund selesai,
+		//   karena header menyusut sesudah refund),
+		// - retur selesai dikurangkan pada tanggal retur
 		//   (qty/revenue; HPP hanya berkurang untuk barang baik
 		//   yang kembali ke stok), pengganti retur tukar
-		//   ditambahkan sebagai penjualan barang pengganti.
+		//   ditambahkan sebagai penjualan barang pengganti pada
+		//   tanggal retur yang sama.
 		// K2 (0.17.95): HPP satuan non-dasar dikonversi ke satuan
 		// dasar dulu (1 ikat 25 batang = 25x modal batang).
 		$rows = (array) $this->wpdb->get_results( $this->wpdb->prepare(
 			"SELECT s.id AS sale_id, s.subtotal AS doc_subtotal, s.discount_amount AS doc_discount, "
+			. "s.grand_total AS doc_grand, COALESCE(s.tax_amount, 0) AS doc_tax, "
+			. "(SELECT COALESCE(SUM(r.total_amount), 0) FROM {$this->wpdb->prefix}sb_sale_returns r "
+			. "WHERE r.sale_id = s.id AND r.status = 'selesai' AND COALESCE(r.return_type, 'refund') <> 'tukar') AS refund_total, "
+			. "(SELECT COALESCE(SUM(i2.line_total), 0) FROM {$this->wpdb->prefix}sb_sale_items i2 WHERE i2.sale_id = s.id) AS full_line_sum, "
 			. "p.id AS product_id, p.name AS name, p.sku AS sku, p.thickness_mm AS thickness_mm, "
 			. "p.base_unit_id AS base_unit_id, i.unit_id AS unit_id, i.qty AS qty, i.line_total AS revenue, "
 			. "COALESCE(NULLIF(p.cost_price, 0), p.avg_cost, p.last_purchase_cost, 0) AS unit_cost "
 			. "FROM {$this->wpdb->prefix}sb_sale_items i "
 			. "INNER JOIN {$this->wpdb->prefix}sb_sales s ON s.id = i.sale_id "
 			. "INNER JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id "
-			. "WHERE s.status = 'lunas' AND s.sale_date >= %s AND s.sale_date <= %s{$where}",
+			. "WHERE s.status IN ('lunas', 'diretur') AND s.sale_date >= %s AND s.sale_date <= %s{$where}",
 			...$args ), ARRAY_A );
 		$conversion = new \SagaraBaja\Modules\Inventory\Services\UnitConversionService( $this->wpdb );
 		$base_qty_of = static function ( float $qty, int $unit_id, int $base_id, int $pid ) use ( $conversion ): float {
@@ -191,17 +204,25 @@ class ReportService {
 				$line_sum += max( 0, (int) round( (float) $rows[ $idx ]['revenue'] ) );
 			}
 			$basis = $line_sum > 0 ? $line_sum : $subtotal;
-			// Header dokumen menyusut sesudah retur sebagian
-			// (subtotal + diskon ikut berkurang), jadi diskon
-			// efektif untuk baris asal adalah RASIO diskon/
-			// subtotal dokumen saat ini — bukan nominalnya,
-			// kalau tidak retur terhitung dua kali. Rasio yang
-			// sama juga benar saat filter grade menyisakan
-			// sebagian baris saja.
-			$doc_disc = max( 0, (int) ( $first['doc_discount'] ?? 0 ) );
-			$disc = $subtotal > 0
-				? min( max( 0, $basis ), (int) round( $basis * $doc_disc / $subtotal ) )
-				: min( $doc_disc, max( 0, $basis ) );
+			// Diskon dokumen ASAL (S10): header menyusut sesudah
+			// refund (subtotal + diskon + grand berkurang), jadi
+			// nominal kini bukan diskon asal — apalagi retur penuh
+			// membuat header nol dan rasio hilang. Rekonstruksi:
+			// grand asal = grand kini + refund selesai; diskon
+			// asal = jumlah line_total asal + pajak − grand asal.
+			// Filter grade: jatah diskon proporsional terhadap
+			// basis baris yang tersaring.
+			$full_basis = (int) ( $first['full_line_sum'] ?? 0 );
+			if ( $full_basis > 0 && isset( $first['doc_grand'] ) ) {
+				$original_grand = (int) $first['doc_grand'] + (int) ( $first['refund_total'] ?? 0 );
+				$original_disc = max( 0, min( $full_basis, $full_basis + (int) ( $first['doc_tax'] ?? 0 ) - $original_grand ) );
+				$disc = min( max( 0, $basis ), (int) round( $basis * $original_disc / $full_basis ) );
+			} else {
+				$doc_disc = max( 0, (int) ( $first['doc_discount'] ?? 0 ) );
+				$disc = $subtotal > 0
+					? min( max( 0, $basis ), (int) round( $basis * $doc_disc / $subtotal ) )
+					: min( $doc_disc, max( 0, $basis ) );
+			}
 			$shares = [];
 			$allocated = 0;
 			$remainders = [];
@@ -247,9 +268,13 @@ class ReportService {
 			$base_qty = $base_qty_of( (float) $r['qty'], (int) ( $r['unit_id'] ?? 0 ), (int) ( $r['base_unit_id'] ?? 0 ), (int) $r['product_id'] );
 			$add( $r, $base_qty, $net_revenue[ $idx ] ?? (int) round( (float) $r['revenue'] ), 1 );
 		}
-		// Retur selesai atas penjualan lunas pada rentang yang sama.
+		// Retur selesai diakui pada TANGGAL RETUR (S10), bukan
+		// tanggal jual. Tanpa filter grade di SQL (S9): grade
+		// barang diretur dan grade pengganti dinilai terpisah di
+		// PHP, jadi pengganti beda grade tetap ikut filternya.
+		$return_args = [ $from, $to ];
 		$return_rows = (array) $this->wpdb->get_results( $this->wpdb->prepare(
-			"SELECT r.id AS return_id, r.return_type AS return_type, r.replacement_json AS replacement_json, "
+			"SELECT r.id AS return_id, r.return_type AS return_type, r.replacement_json AS replacement_json, r.return_date AS return_date, "
 			. "p.id AS product_id, p.name AS name, p.sku AS sku, p.thickness_mm AS thickness_mm, "
 			. "p.base_unit_id AS base_unit_id, ri.unit_id AS unit_id, ri.qty AS qty, ri.line_total AS revenue, "
 			. "ri.condition AS condition, "
@@ -258,61 +283,65 @@ class ReportService {
 			. "INNER JOIN {$this->wpdb->prefix}sb_sale_returns r ON r.id = ri.return_id "
 			. "INNER JOIN {$this->wpdb->prefix}sb_sales s ON s.id = r.sale_id "
 			. "INNER JOIN {$this->wpdb->prefix}sb_products p ON p.id = ri.product_id "
-			. "WHERE r.status = 'selesai' AND s.status = 'lunas' AND s.sale_date >= %s AND s.sale_date <= %s{$where}",
-			...$args ), ARRAY_A );
+			. "WHERE r.status = 'selesai' AND s.status IN ('lunas', 'diretur') AND r.return_date >= %s AND r.return_date <= %s",
+			...$return_args ), ARRAY_A );
+		$grade_matches = static function ( $thickness ) use ( $grade ): bool {
+			if ( $grade === null || $grade === '' ) {
+				return true;
+			}
+			if ( $grade === 'none' ) {
+				return $thickness === null || $thickness === '';
+			}
+			return $thickness !== null && $thickness !== ''
+				&& abs( (float) $thickness - round( (float) $grade, 1 ) ) <= 0.001;
+		};
 		$seen_exchange = [];
 		foreach ( $return_rows as $r ) {
-			$base_qty = $base_qty_of( (float) $r['qty'], (int) ( $r['unit_id'] ?? 0 ), (int) ( $r['base_unit_id'] ?? 0 ), (int) $r['product_id'] );
-			// Qty + revenue selalu berkurang; HPP hanya berkurang
-			// bila barang baik kembali ke stok (rusak tetap beban).
-			$pid = (int) $r['product_id'];
-			if ( ! isset( $grouped[ $pid ] ) ) {
-				$add( $r, 0.0, 0, 1 );
-			}
-			$grouped[ $pid ]['qty'] -= $base_qty;
-			$grouped[ $pid ]['revenue'] -= (int) round( (float) $r['revenue'] );
-			if ( ( $r['condition'] ?? 'baik' ) === 'baik' ) {
-				$grouped[ $pid ]['cogs'] -= (int) round( $base_qty * (float) ( $r['unit_cost'] ?? 0 ) );
+			// S9: barang diretur hanya mengurangi baris grade-nya
+			// sendiri; pengganti di bawah dinilai terpisah.
+			if ( $grade_matches( $r['thickness_mm'] ?? null ) ) {
+				$base_qty = $base_qty_of( (float) $r['qty'], (int) ( $r['unit_id'] ?? 0 ), (int) ( $r['base_unit_id'] ?? 0 ), (int) $r['product_id'] );
+				// Qty + revenue selalu berkurang; HPP hanya berkurang
+				// bila barang baik kembali ke stok (rusak tetap beban).
+				$pid = (int) $r['product_id'];
+				if ( ! isset( $grouped[ $pid ] ) ) {
+					$add( $r, 0.0, 0, 1 );
+				}
+				$grouped[ $pid ]['qty'] -= $base_qty;
+				$grouped[ $pid ]['revenue'] -= (int) round( (float) $r['revenue'] );
+				if ( ( $r['condition'] ?? 'baik' ) === 'baik' ) {
+					$grouped[ $pid ]['cogs'] -= (int) round( $base_qty * (float) ( $r['unit_cost'] ?? 0 ) );
+				}
 			}
 			// Pengganti retur tukar: barang pengganti terjual
-			// senilai line_total penggantinya (sekali per retur).
+			// senilai line_total penggantinya (sekali per retur),
+			// dibaca toleran format lama + snapshot, fallback
+			// master; grade pengganti dinilai sendiri (S9).
 			$return_id = (int) ( $r['return_id'] ?? 0 );
 			if ( ( $r['return_type'] ?? '' ) === 'tukar' && $return_id > 0 && ! isset( $seen_exchange[ $return_id ] ) ) {
 				$seen_exchange[ $return_id ] = true;
-				foreach ( (array) json_decode( (string) ( $r['replacement_json'] ?? '[]' ), true ) as $repl ) {
-					$repl_pid = (int) ( $repl['product_id'] ?? 0 );
-					if ( $repl_pid <= 0 ) {
-						continue;
-					}
-					$product = $this->wpdb->get_row(
-						$this->wpdb->prepare( "SELECT * FROM {$this->wpdb->prefix}sb_products WHERE id = %d", $repl_pid ),
-						ARRAY_A
-					);
-					if ( ! $product ) {
-						continue;
-					}
-					if ( $grade === 'none' && ( $product['thickness_mm'] ?? null ) !== null ) {
-						continue;
-					}
-					if ( $grade !== null && $grade !== '' && $grade !== 'none'
-						&& abs( (float) ( $product['thickness_mm'] ?? -1 ) - round( (float) $grade, 1 ) ) > 0.001 ) {
+				$replacements = \SagaraBaja\Modules\Sales\Services\ReturnDocumentItems::replacementsForReturn(
+					[ 'replacement_json' => $r['replacement_json'] ?? null ],
+					$this->wpdb
+				);
+				foreach ( $replacements as $repl ) {
+					if ( ! $grade_matches( $repl['product_thickness_mm'] ?? null ) ) {
 						continue;
 					}
 					$repl_row = [
-						'product_id' => $repl_pid,
-						'name' => (string) ( $product['name'] ?? '' ),
-						'sku' => (string) ( $product['sku'] ?? '' ),
-						'thickness_mm' => $product['thickness_mm'] ?? null,
-						'unit_cost' => ! empty( $product['cost_price'] ) ? (float) $product['cost_price']
-							: (float) ( $product['avg_cost'] ?? $product['last_purchase_cost'] ?? 0 ),
+						'product_id' => (int) $repl['product_id'],
+						'name' => (string) ( $repl['product_name'] ?? ( 'Produk #' . (int) $repl['product_id'] ) ),
+						'sku' => (string) ( $repl['product_sku'] ?? '' ),
+						'thickness_mm' => $repl['product_thickness_mm'] ?? null,
+						'unit_cost' => (float) ( $repl['cost_price'] ?? 0 ),
 					];
 					$repl_base_qty = $base_qty_of(
-						(float) ( $repl['qty'] ?? 0 ),
-						(int) ( $repl['unit_id'] ?? 0 ),
-						(int) ( $product['base_unit_id'] ?? 0 ),
-						$repl_pid
+						(float) $repl['qty'],
+						(int) $repl['unit_id'],
+						(int) $repl['base_unit_id'],
+						(int) $repl['product_id']
 					);
-					$add( $repl_row, $repl_base_qty, (int) ( $repl['line_total'] ?? 0 ), 1 );
+					$add( $repl_row, $repl_base_qty, (int) $repl['line_total'], 1 );
 				}
 			}
 		}

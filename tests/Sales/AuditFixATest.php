@@ -75,6 +75,10 @@ class AuditFixATest {
 			'id' => 4, 'sku' => 'KCL-1', 'name' => 'Barang Kecil', 'base_unit_id' => 1, 'category_id' => 0, 'is_active' => 1,
 			'cost_price' => 67, 'sell_price_retail' => 100, 'sell_price_wholesale' => 100, 'sell_price_project' => 100,
 		] );
+		$wpdb->insert( $wpdb->prefix . 'sb_products', [
+			'id' => 5, 'sku' => 'GNB-1', 'name' => 'Barang Pengganti 45rb', 'base_unit_id' => 1, 'category_id' => 0, 'is_active' => 1,
+			'cost_price' => 36000, 'sell_price_retail' => 45000, 'sell_price_wholesale' => 45000, 'sell_price_project' => 45000,
+		] );
 		$numbering = new NumberingService( $wpdb );
 		$this->stock = new StockService( $wpdb );
 		$journal = new JournalService( $wpdb, $numbering );
@@ -83,6 +87,7 @@ class AuditFixATest {
 		$this->stock->add_stock( 1, 1, 100.0, 'initial_stock', 'SEED/A', 1, 40000, 'Stok awal' );
 		$this->stock->add_stock( 2, 1, 100.0, 'initial_stock', 'SEED/A2', 1, 0, 'Stok awal' );
 		$this->stock->add_stock( 4, 1, 100.0, 'initial_stock', 'SEED/A4', 1, 67, 'Stok awal' );
+		$this->stock->add_stock( 5, 1, 100.0, 'initial_stock', 'SEED/A5', 1, 36000, 'Stok awal' );
 		( new UnitConversionService( $wpdb ) )->register_conversion( 2, 1, 25.0, 1 );
 	}
 
@@ -283,9 +288,14 @@ class AuditFixATest {
 		$this->caps( [ Capabilities::PROCESS_SALE, Capabilities::VIEW_SALES ], 3 );
 		SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 90000, 'method' => 'tunai' ] );
 		$item = (int) $this->svc->getItems( $id )[0]['id'];
-		$this->returns->create( [
-			'sale_id' => $id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 2, 'reason' => 'uji',
+		// T1: lunas hanya tukar; pengganti produk 5 senilai bersih
+		// retur Rp45.000 agar delta barang 1 tetap bersih seperti
+		// refund lama, dan delta pengganti dibuktikan terpisah.
+		$today = ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d' );
+		$this->returns->createExchange( [
+			'sale_id' => $id, 'return_date' => $today, 'created_by' => 2, 'reason' => 'uji',
 			'items' => [ [ 'sale_item_id' => $item, 'qty' => 1, 'condition' => 'baik' ] ],
+			'replacements' => [ [ 'product_id' => 5, 'qty' => 1 ] ],
 		] );
 		$numbering = new NumberingService( $wpdb );
 		$journal = new JournalService( $wpdb, $numbering );
@@ -306,6 +316,13 @@ class AuditFixATest {
 		assert( abs( ( $row['qty'] - $b_qty ) - 1.0 ) < 0.0001, 'HPP: qty delta harus 1. Dapat ' . ( $row['qty'] - $b_qty ) );
 		assert( $row['revenue'] - $b_rev === 45000, 'HPP: revenue delta harus 45000. Dapat ' . ( $row['revenue'] - $b_rev ) );
 		assert( $row['cogs'] - $b_cogs === 40000, 'HPP: cogs delta harus 40000. Dapat ' . ( $row['cogs'] - $b_cogs ) );
+		$repl = null;
+		foreach ( $rows as $r ) {
+			if ( $r['product_id'] === 5 ) {
+				$repl = $r;
+			}
+		}
+		assert( $repl !== null && $repl['qty'] === 1.0 && $repl['revenue'] === 45000 && $repl['cogs'] === 36000, 'HPP: pengganti diakui qty1/revenue45000/cogs36000.' );
 		echo "  [PASS] test_hpp_per_barang_bersih_lunas_retur\n";
 	}
 
@@ -395,9 +412,11 @@ class AuditFixATest {
 		$this->ownerCaps();
 		$id = $this->svc->checkout( $this->data(), [ 'method' => 'tunai', 'amount' => 100000, 'created_by' => 1 ] );
 		$item = (int) $this->svc->getItems( $id )[0]['id'];
-		$rid = $this->returns->create( [
-			'sale_id' => $id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 2, 'reason' => 'uji',
+		$today = ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d' );
+		$rid = $this->returns->createExchange( [
+			'sale_id' => $id, 'return_date' => $today, 'created_by' => 2, 'reason' => 'uji',
 			'items' => [ [ 'sale_item_id' => $item, 'qty' => 1, 'condition' => 'baik' ] ],
+			'replacements' => [ [ 'product_id' => 1, 'qty' => 1 ] ],
 		] );
 		$this->expectThrow(
 			fn() => $this->returns->void( $rid, 'Salah', 3, false ),

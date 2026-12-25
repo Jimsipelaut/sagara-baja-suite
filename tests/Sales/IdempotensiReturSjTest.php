@@ -24,14 +24,17 @@ use SagaraBaja\Modules\Sales\Services\ShiftService;
  * Kunci beda = transaksi beda = dua dokumen. Draft wp-admin dengan
  * kunci formulir yang sama juga satu draft.
  *
- * K3: baris duplikat sale_item_id dalam satu retur digabung sebelum
- * validasi sisa; dua baris qty penuh ditolak, stok kembali tepat
- * sekali. Kondisi berbeda (baik + rusak) tetap dijaga kumulatif.
+ * K3: baris duplikat sale_item_id dalam satu retur tukar (T1:
+ * lunas tukar saja) digabung sebelum validasi sisa; dua baris qty
+ * penuh ditolak, stok kembali tepat sekali dan pengganti keluar
+ * tepat sekali. Kondisi berbeda (baik + rusak) tetap dijaga
+ * kumulatif.
  *
  * T5: qty surat jalan adalah sisa bersih terjual − terkirim −
- * diretur (jual 10, retur 4 → SJ 10 ditolak, SJ 6 lolos; SJ tanpa
- * items mengirim sisa bersih). Void retur atas penjualan yang
- * sudah batal ditolak — penjualan batal tidak hidup lagi.
+ * diretur (jual 10, retur tukar 4 → SJ asal 10 ditolak, SJ asal 6
+ * lolos; SJ tanpa items mengirim sisa bersih asal + pengganti).
+ * Void retur atas penjualan yang sudah batal ditolak — penjualan
+ * batal tidak hidup lagi.
  */
 class IdempotensiReturSjTest {
 	private SaleService $svc;
@@ -65,6 +68,18 @@ class IdempotensiReturSjTest {
 			'name'         => 'Besi Beton Polos 8mm',
 			'base_unit_id' => 1,
 			'cost_price'   => 40000,
+			'sell_price_retail' => 50000,
+			'is_active'    => 1,
+			'status'       => 'active',
+		] );
+		$wpdb->insert( $wpdb->prefix . 'sb_products', [
+			'id'           => 2,
+			'sku'          => 'BJA-002',
+			'name'         => 'Besi Beton Polos 10mm',
+			'base_unit_id' => 1,
+			'cost_price'   => 40000,
+			'sell_price_retail' => 50000,
+			'is_active'    => 1,
 			'status'       => 'active',
 		] );
 
@@ -84,6 +99,7 @@ class IdempotensiReturSjTest {
 		$this->notes     = new DeliveryNoteService( $wpdb, $this->numbering );
 
 		$this->stock->add_stock( 1, 1, 1000.0, 'initial_stock', 'SEED/001', 1, 40000, 'Stok Awal Testing' );
+		$this->stock->add_stock( 2, 1, 1000.0, 'initial_stock', 'SEED/002', 1, 40000, 'Stok Awal Testing' );
 
 		$this->test_k5_checkout_kunci_sama_satu_dokumen();
 		$this->test_k5_kunci_beda_dua_dokumen();
@@ -133,6 +149,17 @@ class IdempotensiReturSjTest {
 			] );
 		}
 		return $id;
+	}
+
+	/** Retur tukar T1: pengganti produk 2 senilai qty retur × Rp50.000. */
+	private function tukar( int $sale_id, array $items, float $repl_qty ): int {
+		$today = ( new \DateTimeImmutable( 'now', new \DateTimeZone( 'Asia/Jakarta' ) ) )->format( 'Y-m-d' );
+		return $this->returns->createExchange( [
+			'sale_id' => $sale_id, 'return_date' => $today, 'created_by' => 1,
+			'reason' => 'Uji tukar',
+			'items' => $items,
+			'replacements' => [ [ 'product_id' => 2, 'qty' => $repl_qty ] ],
+		] );
 	}
 
 	private function first_item_id( int $sale_id ): int {
@@ -215,14 +242,10 @@ class IdempotensiReturSjTest {
 
 		$thrown = null;
 		try {
-			$this->returns->create( [
-				'sale_id' => $id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 1,
-				'refund_method' => 'tunai', 'reason' => 'Uji duplikat',
-				'items' => [
-					[ 'sale_item_id' => $item_id, 'qty' => 2, 'condition' => 'baik' ],
-					[ 'sale_item_id' => $item_id, 'qty' => 2, 'condition' => 'baik' ],
-				],
-			] );
+			$this->tukar( $id, [
+				[ 'sale_item_id' => $item_id, 'qty' => 2, 'condition' => 'baik' ],
+				[ 'sale_item_id' => $item_id, 'qty' => 2, 'condition' => 'baik' ],
+			], 4 );
 		} catch ( \InvalidArgumentException $e ) {
 			$thrown = $e;
 		}
@@ -238,18 +261,16 @@ class IdempotensiReturSjTest {
 		$item_id = $this->first_item_id( $id );
 		$stock_before = $this->stock->get_balance( 1, 1 );
 
-		$rid = $this->returns->create( [
-			'sale_id' => $id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 1,
-			'refund_method' => 'tunai', 'reason' => 'Uji gabung',
-			'items' => [
-				[ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ],
-				[ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ],
-			],
-		] );
+		$stock2_before = $this->stock->get_balance( 2, 1 );
+		$rid = $this->tukar( $id, [
+			[ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ],
+			[ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ],
+		], 2 );
 		$lines = $this->returns->getItems( $rid );
 		assert( count( $lines ) === 1, 'Duplikat harus digabung menjadi satu baris retur. Dapat: ' . count( $lines ) );
 		assert( (float) $lines[0]['qty'] === 2.0, 'Qty gabungan harus 2.' );
 		assert( $this->stock->get_balance( 1, 1 ) === $stock_before + 2.0, 'Stok kembali tepat 2, bukan berlipat.' );
+		assert( $this->stock->get_balance( 2, 1 ) === $stock2_before - 2.0, 'Pengganti keluar tepat 2, bukan berlipat.' );
 		echo "  [PASS] test_k3_duplikat_digabung_stok_sekali\n";
 	}
 
@@ -261,14 +282,10 @@ class IdempotensiReturSjTest {
 
 		$thrown = null;
 		try {
-			$this->returns->create( [
-				'sale_id' => $id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 1,
-				'refund_method' => 'tunai', 'reason' => 'Uji baik rusak',
-				'items' => [
-					[ 'sale_item_id' => $item_id, 'qty' => 2, 'condition' => 'baik' ],
-					[ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'rusak' ],
-				],
-			] );
+			$this->tukar( $id, [
+				[ 'sale_item_id' => $item_id, 'qty' => 2, 'condition' => 'baik' ],
+				[ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'rusak' ],
+			], 3 );
 		} catch ( \InvalidArgumentException $e ) {
 			$thrown = $e;
 		}
@@ -281,11 +298,7 @@ class IdempotensiReturSjTest {
 	private function test_t5_sj_memperhitungkan_retur(): void {
 		$id = $this->published_sale( 10 );
 		$item_id = $this->first_item_id( $id );
-		$this->returns->create( [
-			'sale_id' => $id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 1,
-			'refund_method' => 'tunai', 'reason' => 'Sebagian kembali',
-			'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 4, 'condition' => 'baik' ] ],
-		] );
+		$this->tukar( $id, [ [ 'sale_item_id' => $item_id, 'qty' => 4, 'condition' => 'baik' ] ], 4 );
 
 		$remaining = $this->notes->remainingQtyBySaleItem( $id );
 		assert( ( $remaining[ $item_id ] ?? null ) === 6.0, 'Sisa bersih kirim harus 6 (10 − 0 terkirim − 4 diretur). Dapat: ' . var_export( $remaining[ $item_id ] ?? null, true ) );
@@ -310,15 +323,14 @@ class IdempotensiReturSjTest {
 	private function test_t5_sj_tanpa_items_kirim_sisa_bersih(): void {
 		$id = $this->published_sale( 10 );
 		$item_id = $this->first_item_id( $id );
-		$this->returns->create( [
-			'sale_id' => $id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 1,
-			'refund_method' => 'tunai', 'reason' => 'Sebagian kembali',
-			'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 4, 'condition' => 'baik' ] ],
-		] );
+		$this->tukar( $id, [ [ 'sale_item_id' => $item_id, 'qty' => 4, 'condition' => 'baik' ] ], 4 );
 
 		$note = $this->notes->create( $id, [], 1 );
 		$lines = $this->notes->getItems( (int) $note['id'] );
-		assert( count( $lines ) === 1 && (float) $lines[0]['qty'] === 6.0, 'SJ tanpa items harus memuat sisa bersih 6.' );
+		$origin = array_values( array_filter( $lines, static fn( $l ) => (int) $l['sale_item_id'] > 0 ) );
+		$repl = array_values( array_filter( $lines, static fn( $l ) => (int) $l['sale_item_id'] === 0 ) );
+		assert( count( $origin ) === 1 && (float) $origin[0]['qty'] === 6.0, 'SJ tanpa items harus memuat sisa bersih asal 6.' );
+		assert( count( $repl ) === 1 && (int) $repl[0]['product_id'] === 2 && (float) $repl[0]['qty'] === 4.0, 'SJ tanpa items harus memuat pengganti tukar 4.' );
 
 		$thrown = null;
 		try {
@@ -337,11 +349,7 @@ class IdempotensiReturSjTest {
 		// 0.17.91: hanya lunas tunai yang mengeluarkan stok.
 		$this->svc->addPayment( $id, [ 'method' => 'tunai', 'amount' => 100000, 'created_by' => 1 ] );
 		$item_id = $this->first_item_id( $id );
-		$rid = $this->returns->create( [
-			'sale_id' => $id, 'return_date' => date( 'Y-m-d' ), 'created_by' => 1,
-			'refund_method' => 'tunai', 'reason' => 'Sebagian kembali',
-			'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ],
-		] );
+		$rid = $this->tukar( $id, [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ], 1 );
 		$stock_before = $this->stock->get_balance( 1, 1 );
 
 		// Simulasikan keadaan lama: penjualan asal sudah batal
