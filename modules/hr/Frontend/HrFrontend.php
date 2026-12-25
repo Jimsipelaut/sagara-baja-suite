@@ -3,6 +3,7 @@ namespace SagaraBaja\Modules\Hr\Frontend;
 
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
+use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
@@ -20,6 +21,7 @@ use SagaraBaja\Modules\Hr\Admin\HrAdmin;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeDocumentRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeHistoryRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
+use SagaraBaja\Modules\Hr\Services\EmployeeAccountProvisioning;
 use SagaraBaja\Modules\Hr\Services\OrgChart;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -560,7 +562,31 @@ class HrFrontend {
 					</select></label>
 				<label style="font-size:13px;">Agama<br><input type="text" name="religion" value="<?php echo esc_attr( (string) ( $e['religion'] ?? '' ) ); ?>" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				<label style="font-size:13px;">Telepon<br><input type="text" name="phone" value="<?php echo esc_attr( (string) ( $e['phone'] ?? '' ) ); ?>" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-				<label style="font-size:13px;">ID Akun Login WP (user_id)<br><input type="number" name="user_id" value="<?php echo esc_attr( (string) ( $e['user_id'] ?? '' ) ); ?>" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+				<label style="font-size:13px;">Akun Login (WordPress)<br>
+					<select name="user_id" <?php echo $can_manage ? '' : 'disabled'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;">
+						<option value="0">— Tidak ditautkan —</option>
+						<?php foreach ( HrAdmin::employee_login_users( (int) ( $e['user_id'] ?? 0 ) ) as $u ) : ?>
+							<option value="<?php echo esc_attr( (int) $u->ID ); ?>" <?php echo (int) ( $e['user_id'] ?? 0 ) === (int) $u->ID ? 'selected' : ''; ?>><?php echo esc_html( HrAdmin::login_user_option_label( $u ) ); ?></option>
+						<?php endforeach; ?>
+					</select>
+					<?php if ( ! $can_manage ) : ?><input type="hidden" name="user_id" value="<?php echo esc_attr( (string) ( $e['user_id'] ?? 0 ) ); ?>"><?php endif; ?>
+					<span style="color:#64748b;">Akun dipakai scan absensi; satu akun satu karyawan.</span></label>
+				<?php $actor = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null; $actor_roles = $actor ? (array) ( $actor->roles ?? [] ) : []; ?>
+				<?php if ( $can_manage && empty( $e['id'] ) && EmployeeAccountProvisioning::can_provision( $actor_roles ) ) : ?>
+				<div style="grid-column:1/-1;border:1px solid #e2e8f0;border-radius:8px;padding:12px;">
+					<label style="font-size:14px;"><input type="checkbox" id="sb-fe-create-account" name="create_account" value="1"> <strong>Buat akun login sekalian</strong></label>
+					<p style="margin:6px 0;color:#64748b;font-size:13px;">Akun dibuatkan sistem, langsung tertaut, kata sandi awal tampil sekali sesudah simpan. Kosongkan Akun Login di atas bila memakai opsi ini.</p>
+					<div id="sb-fe-account-fields" style="display:none;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+						<label style="font-size:13px;">Username<br><input type="text" name="account_username" autocomplete="off" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<label style="font-size:13px;">Email<br><input type="email" name="account_email" autocomplete="off" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+						<div style="font-size:13px;">Peran Sagara (boleh lebih dari satu):<br>
+						<?php foreach ( EmployeeAccountProvisioning::allowed_roles_for( $actor_roles, Roles::assignable_role_keys() ) as $role_key ) : ?>
+							<label style="display:inline-block;margin:4px 12px 4px 0;"><input type="checkbox" name="account_roles[]" value="<?php echo esc_attr( $role_key ); ?>"> <?php echo esc_html( Roles::role_label( $role_key ) ); ?></label>
+						<?php endforeach; ?></div>
+					</div>
+					<script>(function(){var c=document.getElementById('sb-fe-create-account'),f=document.getElementById('sb-fe-account-fields');if(c&&f){c.addEventListener('change',function(){f.style.display=c.checked?'grid':'none';});}})();</script>
+				</div>
+				<?php endif; ?>
 				<label style="font-size:13px;grid-column:1/-1;">Alamat<br><textarea name="address" rows="2" <?php echo $can_manage ? '' : 'readonly'; ?> style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"><?php echo esc_textarea( (string) ( $e['address'] ?? '' ) ); ?></textarea></label>
 			</div>
 			<?php if ( $can_manage ) : ?>
@@ -748,6 +774,49 @@ class HrFrontend {
 		$employee_id = (int) ( $post['employee_id'] ?? 0 );
 		$data        = self::employee_data_from_post( $post );
 		$repo        = new EmployeeRepository();
+		$new_account = null;
+		$account_input = null;
+		// 0.18.8 samakan backend: buat akun login sekalian hanya
+		// karyawan baru + Owner/administrator (can_provision).
+		if ( $employee_id === 0 && ! empty( $post['create_account'] ) ) {
+			$actor       = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+			$actor_roles = $actor ? (array) ( $actor->roles ?? [] ) : [];
+			if ( ! EmployeeAccountProvisioning::can_provision( $actor_roles ) ) {
+				throw new \InvalidArgumentException( 'Hanya Owner yang boleh membuatkan akun login dan memberi peran dari form karyawan.' );
+			}
+			if ( (int) ( $data['user_id'] ?? 0 ) > 0 ) {
+				throw new \InvalidArgumentException( 'Pilih salah satu: tautkan akun yang sudah ada, atau buat akun login baru — bukan keduanya.' );
+			}
+			if ( trim( (string) $data['name'] ) === '' ) {
+				throw new \InvalidArgumentException( 'Nama karyawan wajib diisi.' );
+			}
+			if ( ! empty( $data['nik'] ) && $repo->findByNik( (string) $data['nik'] ) ) {
+				throw new \InvalidArgumentException( 'NIK sudah terdaftar untuk karyawan lain.' );
+			}
+			$account_input = [
+				'account_username' => sanitize_text_field( wp_unslash( $post['account_username'] ?? '' ) ),
+				'account_email'    => sanitize_email( wp_unslash( $post['account_email'] ?? '' ) ),
+				'account_roles'    => isset( $post['account_roles'] ) && is_array( $post['account_roles'] ) ? array_map( 'sanitize_text_field', wp_unslash( $post['account_roles'] ) ) : [],
+			];
+			$account_error = EmployeeAccountProvisioning::validate_new_account(
+				$account_input['account_username'],
+				$account_input['account_email'],
+				$account_input['account_roles'],
+				EmployeeAccountProvisioning::allowed_roles_for( $actor_roles, Roles::assignable_role_keys() ),
+				function_exists( 'username_exists' ) && (bool) username_exists( EmployeeAccountProvisioning::normalize_username( $account_input['account_username'] ) ),
+				function_exists( 'email_exists' ) && (bool) email_exists( $account_input['account_email'] )
+			);
+			if ( $account_error !== null ) {
+				throw new \InvalidArgumentException( $account_error );
+			}
+			$created_account = EmployeeAccountProvisioning::create_account( $account_input['account_username'], $account_input['account_email'], (string) $data['name'], $account_input['account_roles'] );
+			if ( is_string( $created_account ) ) {
+				throw new \InvalidArgumentException( $created_account );
+			}
+			$new_account    = $created_account;
+			$data['user_id'] = $new_account['user_id'];
+		}
+		try {
 		if ( $employee_id > 0 ) {
 			$repo->update( $employee_id, $data );
 			$message = 'Data karyawan berhasil diubah.';
@@ -759,6 +828,17 @@ class HrFrontend {
 			}
 			$id      = $repo->create( $data );
 			$message = 'Karyawan baru berhasil ditambahkan.';
+			if ( $new_account !== null ) {
+				$created = $repo->find( $id );
+				AuditLogger::log( 'create_employee_account', 'employee', (string) ( $created['employee_code'] ?? $id ), null, [ 'username' => EmployeeAccountProvisioning::normalize_username( $account_input['account_username'] ), 'roles' => array_values( $account_input['account_roles'] ) ] );
+				$message .= ' Akun login ' . EmployeeAccountProvisioning::normalize_username( $account_input['account_username'] ) . ' dibuat, kata sandi awal: ' . $new_account['password'] . ' — catat sekarang, hanya tampil sekali.';
+			}
+		}
+		} catch ( \Throwable $e ) {
+			if ( $new_account !== null ) {
+				EmployeeAccountProvisioning::delete_account( (int) $new_account['user_id'] );
+			}
+			throw $e;
 		}
 		return [
 			'message'     => $message,
