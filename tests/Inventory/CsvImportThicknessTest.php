@@ -55,7 +55,7 @@ class CsvImportThicknessTest {
         $p = $repo->find_by_sku( 'IMP-T15' );
         assert( $p !== null, 'Produk 1,5mm harus terimpor.' );
         assert( abs( (float) $p['thickness_mm'] - 1.5 ) < 0.001, 'thickness_mm harus 1.5.' );
-        assert( ( $p['thickness_color'] ?? null ) === null, '1,5mm bukan grade (0.18.5).' );
+        assert( ( $p['thickness_color'] ?? null ) === null, '1,5mm bukan grade (0.18.6).' );
         echo "  [PASS] test_import_thickness_normalized\n";
 
         $p2 = $repo->find_by_sku( 'IMP-TNONE' );

@@ -552,7 +552,7 @@ class CashierWorkspaceFrontend {
 		<div class="sb-card sb-section" style="max-width:640px;">
 			<p style="margin:0 0 10px;font-size:14px;">Absensi wajib untuk <strong>semua peran kecuali Admin</strong> — kasir, Marketing, karyawan, Driver, Kenek, Gudang, dan Keuangan. Scan QR/barcode tetap seperti biasa.</p>
 			<p style="margin:0 0 14px;"><a class="sb-btn sb-btn-primary" href="<?php echo esc_url( $scan_url ); ?>">Buka Scan Absensi</a> <a class="sb-btn" href="<?php echo esc_url( add_query_arg( 'mode', 'self', $scan_url ) ); ?>">Absen Diri Sendiri</a></p>
-			<p style="margin:0;font-size:13px;color:#64748b;">Kasir juga bisa men-scan QR karyawan lain dari halaman scan (mode admin/kasir).</p>
+			<p style="margin:0;font-size:13px;color:#64748b;">Setiap karyawan punya QR absensi sendiri — kasir men-scan QR karyawan itu untuk catat masuk/pulang.</p>
 		</div>
 		<?php
 		return (string) ob_get_clean();

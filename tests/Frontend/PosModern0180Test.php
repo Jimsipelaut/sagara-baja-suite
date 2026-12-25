@@ -7,7 +7,7 @@ assert( str_contains( $pos, 'sb-pos-modern.css' ), 'POS memuat CSS modern' );
 assert( str_contains( $pos, 'sb-grade-dot' ), 'pill grade titik warna' );
 assert( ! str_contains( $pos, '🛒' ) && ! str_contains( $pos, '💵' ), 'tanpa emoji slop' );
 assert( ! str_contains( $css, 'linear-gradient' ) && ! str_contains( $css, 'box-shadow:0 0' ), 'tanpa gradien/glow' );
-assert( str_contains( $css, '#pos-right-panel{display:flex!important' ), 'panel keranjang flex terlihat penuh (0.18.5, bukan sticky menutup)' );
+assert( str_contains( $css, '#pos-right-panel{display:flex!important' ), 'panel keranjang flex terlihat penuh (0.18.6, bukan sticky menutup)' );
 assert( str_contains( $stock, 'grade_select_html' ), 'filter grade stok' );
 use SagaraBaja\Modules\Inventory\Services\ThicknessColorService;
 assert( ThicknessColorService::color_name( 0.8 ) === 'kuning' );

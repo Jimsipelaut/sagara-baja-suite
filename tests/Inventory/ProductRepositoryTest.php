@@ -122,7 +122,7 @@ class ProductRepositoryTest {
         ] );
         $product = $this->repo->find_by_sku( 'SB-TBL-15' );
         assert( (float) $product['thickness_mm'] === 1.5, "thickness_mm 1,5 harus tersimpan sebagai 1.5." );
-        assert( $product['thickness_color'] === null, "Ketebalan 1,5 mm bukan grade (0.18.5)." );
+        assert( $product['thickness_color'] === null, "Ketebalan 1,5 mm bukan grade (0.18.6)." );
         assert( $product['thickness_color_hex'] === null, "Hex 1,5 mm null, bukan grade." );
 
         // find_by_id dan all() juga menyertakan warna (atau null).
