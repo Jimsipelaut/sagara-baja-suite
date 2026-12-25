@@ -98,7 +98,8 @@ class TargetKasbonScanPayrollTest {
 		$hollow_before = (float) $this->stock->get_balance( 1, 1 );
 		$pipa_before   = (float) $this->stock->get_balance( 2, 1 );
 		// Beda barang, nilai sama: 2 Hollow (100rb) -> 1 Pipa (100rb).
-		$this->loginCaps( $this->roleCaps( Roles::ROLE_MARKETING ) );
+		// 0.17.98: diproses kasir, bukan marketing pemilik penjualan.
+		$this->loginCaps( $this->roleCaps( Roles::ROLE_CASHIER ) );
 		SalesFrontend::processSaleReturnExchange( [
 			'sale_id' => $id,
 			'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 2, 'condition' => 'baik' ] ],

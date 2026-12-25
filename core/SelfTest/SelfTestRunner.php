@@ -258,13 +258,13 @@ class SelfTestRunner {
 
 	private function check_retur_tukar( \stdClass $ctx ): string {
 		$defs = Roles::get_role_definitions();
-		$this->assert( ! empty( $defs[ Roles::ROLE_MARKETING ]['caps'][ Capabilities::CREATE_SALE_RETURN ] ), 'Marketing tidak memegang hak mencatat retur.' );
-		$this->assert( empty( $defs[ Roles::ROLE_CASHIER ]['caps'][ Capabilities::CREATE_SALE_RETURN ] ), 'Kasir bisa mencatat retur.' );
+		$this->assert( empty( $defs[ Roles::ROLE_MARKETING ]['caps'][ Capabilities::CREATE_SALE_RETURN ] ), 'Marketing bisa memproses retur (seharusnya kasir).' );
+		$this->assert( ! empty( $defs[ Roles::ROLE_CASHIER ]['caps'][ Capabilities::CREATE_SALE_RETURN ] ), 'Kasir tidak memegang hak memproses retur.' );
 
 		$item_id = (int) $ctx->sales->getItems( (int) $ctx->sale_id )[0]['id'];
-		// Retur dicatat Marketing/Ramdan (sb_create_sale_return);
-		// Admin yang menjalankan uji tidak memegang cap itu, jadi
-		// handler dijalankan dengan simulasi hak Ramdan (Owner).
+		// 0.17.98: retur diproses kasir (sb_create_sale_return);
+		// handler dijalankan dengan simulasi hak Ramdan (Owner)
+		// yang juga boleh memproses semua retur.
 		$this->with_role_caps( Roles::ROLE_OWNER, function () use ( $ctx, $item_id ): void {
 			SalesFrontend::processSaleReturnExchange( [
 				'sale_id'                => $ctx->sale_id,

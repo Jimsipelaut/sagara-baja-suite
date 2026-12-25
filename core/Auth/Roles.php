@@ -37,9 +37,11 @@ class Roles {
         $admin_role = get_role( 'administrator' );
         if ( $admin_role ) {
             foreach ( self::get_all_capabilities() as $cap ) {
-                // 0.17.61: harga modal hanya Ramdan (Owner) dan
-                // retur hanya Marketing/Owner — administrator WP
-                // bawaan tidak ikut menerima dua cap ini.
+                // 0.17.61: harga modal hanya Ramdan (Owner) —
+                // administrator WP bawaan tidak ikut menerima cap
+                // ini. 0.17.98: retur diproses kasir (keputusan
+                // user 25 Des 2026), administrator ikut menerima
+                // cap retur operasional tanpa modal.
                 // 0.17.62: target/bonus Marketing + penggajian
                 // hanya Ramdan — administrator WP tidak menerima
                 // cap target dan cap penggajian.
@@ -53,7 +55,7 @@ class Roles {
     }
 
     /**
-     * Capability khusus Ramdan (sb_owner): modal, retur, target,
+     * Capability khusus Ramdan (sb_owner): modal, target,
      * penggajian, dan pengaturan toko. Administrator WordPress
      * TIDAK menerimanya (audit B — dulu sb_manage_settings ikut
      * diberikan sehingga administrator bisa membuka Pengaturan,
@@ -67,7 +69,6 @@ class Roles {
         return [
             Capabilities::MANAGE_SETTINGS,
             Capabilities::MANAGE_COST_PRICE,
-            Capabilities::CREATE_SALE_RETURN,
             Capabilities::MANAGE_SALES_TARGET,
             Capabilities::VIEW_PAYROLL,
             Capabilities::PROCESS_PAYROLL,
@@ -184,6 +185,9 @@ class Roles {
                     Capabilities::PROCESS_SALE           => true,
                     Capabilities::MANAGE_SHIFTS          => true,
                     Capabilities::CREATE_SALES           => true,
+                    // 0.17.98: Admin memproses retur operasional
+                    // (tanpa modal — modal tetap hanya Ramdan).
+                    Capabilities::CREATE_SALE_RETURN     => true,
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
                     Capabilities::MANAGE_SPECIAL_CUSTOMERS => true,
@@ -223,6 +227,11 @@ class Roles {
                     Capabilities::VIEW_PROFIT            => true,
                     // 0.17.61: batalkan penjualan hanya Ramdan + kasir.
                     Capabilities::VOID_TRANSACTION       => true,
+                    // 0.17.98 (keputusan user 25 Des 2026): retur
+                    // diproses KASIR — barang fisik kembali di meja
+                    // kasir. Marketing hanya melihat riwayat retur
+                    // penjualan miliknya.
+                    Capabilities::CREATE_SALE_RETURN     => true,
                     // 0.17.62: kasir men-scan QR absensi karyawan.
                     Capabilities::SCAN_EMPLOYEE_QR       => true,
                     // 0.17.62: Ramdan tidak di tempat — kasir boleh
@@ -313,7 +322,6 @@ class Roles {
                     Capabilities::CREATE_SALES           => true,
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
-                    Capabilities::CREATE_SALE_RETURN     => true,
                     Capabilities::VIEW_INVENTORY         => true,
                     Capabilities::VIEW_PURCHASING        => true,
                     Capabilities::VIEW_PURCHASE_PRICE    => true,

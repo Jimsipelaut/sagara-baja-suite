@@ -1192,8 +1192,8 @@ class SalesAdmin {
 	// ── Handler Retur (0.17.11 Gel.3, S10) ───────────────────────────────────
 
 	public function handleSaleReturnCreate(): void {
-		// 0.17.61: retur dicatat Marketing/Ramdan, bukan kasir.
-		if ( ! current_user_can( \SagaraBaja\Core\Auth\Capabilities::CREATE_SALE_RETURN ) ) wp_die( 'Akses ditolak. Retur dicatat Marketing/Ramdan.' );
+		// 0.17.98: retur diproses kasir/Admin/Ramdan, bukan Marketing.
+		if ( ! current_user_can( \SagaraBaja\Core\Auth\Capabilities::CREATE_SALE_RETURN ) ) wp_die( 'Akses ditolak. Retur diproses kasir/Admin/Ramdan.' );
 		check_admin_referer( 'sb_sale_return_create' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		// C-13: pengiriman ulang (klik ganda) langsung kembali tanpa

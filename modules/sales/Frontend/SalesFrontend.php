@@ -102,7 +102,7 @@ class SalesFrontend {
 		return PageManager::page_url( self::PAGE_OPTION, self::PAGE_SLUG );
 	}
 
-	private static function detail_url( int $sale_id ): string {
+	public static function detail_url( int $sale_id ): string {
 		return add_query_arg( 'sale_id', $sale_id, self::page_url() );
 	}
 
@@ -523,7 +523,7 @@ class SalesFrontend {
 			</div>
 		<?php endif; ?>
 
-		<?php if ( current_user_can( Capabilities::CREATE_SALE_RETURN ) && in_array( $sale['status'], [ 'terbit', 'lunas' ], true ) ) : ?>
+		<?php if ( current_user_can( Capabilities::CREATE_SALE_RETURN ) && ! self::is_marketing_scope() && $sale['status'] === 'lunas' ) : ?>
 			<h3>Retur Tukar Barang</h3>
 			<div class="sb-card sb-section" style="max-width:640px;">
 				<p style="margin:0 0 10px;font-size:14px;">Uang <strong>tidak kembali</strong>. Nilai retur = <strong>total harga barang yang diretur</strong>, ditukar barang lain apa saja (boleh beberapa barang) yang total harganya sama persis. Barang retur yang kondisinya baik <strong>masuk lagi ke stok</strong>, stok barang pengganti berkurang.</p>
@@ -570,7 +570,7 @@ class SalesFrontend {
 
 		<h3>Void Penjualan</h3>
 		<?php if ( $sale['status'] === 'lunas' ) : ?>
-			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah <strong>lunas</strong>, jadi tidak bisa di-void langsung. Bila barang kembali, Marketing mencatat <strong>retur tukar barang</strong> di bawah — uang tidak kembali, diganti barang sejenis/nilai sama.</p></div>
+			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah <strong>lunas</strong>, jadi tidak bisa di-void langsung. Bila barang kembali, kasir memproses <strong>retur tukar barang</strong> di Meja Kasir/Dokumen — uang tidak kembali, diganti barang sejenis/nilai sama.</p></div>
 		<?php elseif ( $sale['status'] === 'batal' ) : ?>
 			<div class="sb-card sb-section" style="max-width:560px;"><p style="margin:0;font-size:14px;">Penjualan ini sudah dibatalkan (void)<?php echo ! empty( $sale['void_reason'] ) ? ' — alasan: ' . esc_html( $sale['void_reason'] ) : ''; ?>.</p></div>
 		<?php elseif ( $sale['status'] === 'diretur' ) : ?>
@@ -1152,20 +1152,26 @@ class SalesFrontend {
 	}
 
 	/**
-	 * 0.17.61: retur tukar barang dicatat Marketing (penjualan
-	 * sendiri) / Owner — uang tidak kembali.
+	 * 0.17.98 (keputusan user 25 Des 2026): retur tukar barang
+	 * diproses KASIR (barang fisik kembali di meja kasir) untuk
+	 * penjualan lunas siapa pun; Admin operasional dan Ramdan
+	 * (Owner) juga boleh. Marketing TIDAK memproses — hanya
+	 * melihat riwayat retur penjualan miliknya. Uang tidak kembali.
 	 *
 	 * @param array<string,mixed> $post
 	 * @return array{message:string}
 	 */
 	public static function processSaleReturnExchange( array $post ): array {
-		if ( ! current_user_can( Capabilities::CREATE_SALE_RETURN ) ) {
-			throw new \RuntimeException( 'Retur dicatat Marketing (atau Ramdan) — kasir tidak mencatat retur.' );
+		if ( self::is_marketing_scope() || ! current_user_can( Capabilities::CREATE_SALE_RETURN ) ) {
+			throw new \RuntimeException( 'Retur diproses kasir (atau Admin/Ramdan) di meja kasir — Marketing hanya melihat riwayat retur penjualan miliknya.' );
 		}
 		$sale_id = (int) ( $post['sale_id'] ?? 0 );
 		$sale = self::sales()->find( $sale_id );
-		if ( ! $sale || ! self::can_view_sale( $sale ) ) {
+		if ( ! $sale ) {
 			throw new \RuntimeException( 'Dokumen penjualan tidak ditemukan.' );
+		}
+		if ( $sale['status'] !== 'lunas' ) {
+			throw new \RuntimeException( 'Retur tukar hanya untuk penjualan yang sudah lunas. Penjualan ini belum lunas — selesaikan pembayaran di kasir dulu, atau void nota/invoice-nya bila batal.' );
 		}
 		$items = [];
 		foreach ( (array) ( $post['items'] ?? [] ) as $row ) {
@@ -1208,7 +1214,7 @@ class SalesFrontend {
 			'items' => $items,
 			'replacements' => $replacements,
 		] );
-		AuditLogger::log( 'sale_return_exchange', 'sb_sale_returns', (string) $return_id, null, [ 'sale_id' => $sale_id ] );
+		AuditLogger::log( 'sale_return_exchange', 'sb_sale_returns', (string) $return_id, null, [ 'sale_id' => $sale_id, 'processed_by' => get_current_user_id(), 'sale_owner_id' => self::sale_owner_id( $sale ) ] );
 		return [ 'message' => 'Retur tukar barang berhasil dicatat. Uang tidak kembali.' ];
 	}
 
@@ -1434,7 +1440,7 @@ class SalesFrontend {
 	}
 
 	public static function handleSaleReturnExchange(): void {
-		if ( ! current_user_can( Capabilities::CREATE_SALE_RETURN ) ) wp_die( 'Akses ditolak. Retur dicatat Marketing/Ramdan.' );
+		if ( ! current_user_can( Capabilities::CREATE_SALE_RETURN ) ) wp_die( 'Akses ditolak. Retur diproses kasir/Admin/Ramdan.' );
 		check_admin_referer( 'sb_sale_return_exchange' );
 		$sale_id = (int) ( $_POST['sale_id'] ?? 0 );
 		try {

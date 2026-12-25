@@ -45,6 +45,7 @@ class MarketingKasirFlowTest {
 		$this->test_kasir_must_lunas();
 		$this->test_return_exchange_no_refund();
 		$this->test_return_exchange_total_multi_replacement();
+		$this->test_retur_kasir_belum_lunas_dan_riwayat_marketing();
 		$this->test_marketing_add_customer_and_stock_no_cost();
 		$this->test_antrean_reservasi_dan_void_pending();
 		$this->test_cost_price_only_ramdan();
@@ -98,7 +99,7 @@ class MarketingKasirFlowTest {
 		$k = $defs[ Roles::ROLE_CASHIER ]['caps'];
 		assert( ! empty( $m[ Capabilities::CREATE_SALES ] ) && empty( $m[ Capabilities::PROCESS_SALE ] ), 'Marketing buat penjualan tanpa terima uang.' );
 		assert( empty( $m[ Capabilities::VIEW_PROFIT ] ) && empty( $m[ Capabilities::APPROVE_PO ] ) && empty( $m[ Capabilities::APPROVE_KASBON ] ) && empty( $m[ Capabilities::VOID_TRANSACTION ] ), 'Marketing tanpa laba/approve/void.' );
-		assert( ! empty( $m[ Capabilities::CREATE_SALE_RETURN ] ) && empty( $k[ Capabilities::CREATE_SALE_RETURN ] ), 'Retur marketing, bukan kasir.' );
+		assert( empty( $m[ Capabilities::CREATE_SALE_RETURN ] ) && ! empty( $k[ Capabilities::CREATE_SALE_RETURN ] ) && ! empty( $defs[ Roles::ROLE_ADMIN ]['caps'][ Capabilities::CREATE_SALE_RETURN ] ), '0.17.98: retur diproses kasir/Admin, bukan marketing.' );
 		assert( empty( $m[ Capabilities::MANAGE_COST_PRICE ] ) && empty( $defs[ Roles::ROLE_ADMIN ]['caps'][ Capabilities::MANAGE_COST_PRICE ] ) && ! empty( $defs[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_COST_PRICE ] ), 'Modal hanya Ramdan.' );
 		assert( ! empty( $m[ Capabilities::VIEW_INVENTORY ] ) && empty( $m[ Capabilities::VIEW_STOCK_VALUE ] ), 'Marketing lihat jumlah stok tanpa nilai modal.' );
 		assert( ! empty( $k[ Capabilities::VIEW_PROFIT ] ) && ! empty( $k[ Capabilities::VOID_TRANSACTION ] ) && ! empty( $k[ Capabilities::PROCESS_SALE ] ), 'Kasir laba+void+terima uang.' );
@@ -301,13 +302,15 @@ class MarketingKasirFlowTest {
 		SalesFrontend::processSalePayment( [ 'sale_id' => $id, 'amount' => 100000, 'method' => 'transfer' ] );
 		$item_id = (int) $this->svc->getItems( $id )[0]['id'];
 		$stock_before = $this->stock->get_balance( 1, 1 );
-		// Kasir tidak bisa retur.
+		// 0.17.98: Marketing TIDAK memproses retur (server-side),
+		// walau penjualan miliknya sendiri.
+		$this->loginCaps( $this->marketingCaps() );
 		$thrown = null;
 		try { SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 1 ] ], 'replacement_product_id' => 1, 'replacement_qty' => 1 ] ); }
 		catch ( \Throwable $e ) { $thrown = $e; }
-		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'kasir tidak mencatat retur' ), 'Kasir tidak mencatat retur.' );
-		// Marketing: nilai pengganti tidak sama ditolak.
-		$this->loginCaps( $this->marketingCaps() );
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'Retur diproses kasir' ), 'Marketing ditolak memproses retur.' );
+		// Kasir: nilai pengganti tidak sama ditolak.
+		$this->loginCaps( [ Capabilities::PROCESS_SALE, Capabilities::VIEW_SALES, Capabilities::CREATE_SALE_RETURN ] );
 		$thrown = null;
 		try { SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ], 'replacement_product_id' => 1, 'replacement_qty' => 2 ] ); }
 		catch ( \Throwable $e ) { $thrown = $e; }
@@ -345,7 +348,8 @@ class MarketingKasirFlowTest {
 		$stok1 = $this->stock->get_balance( 1, 1 );
 		$stok2 = $this->stock->get_balance( 12, 1 );
 		$stok3 = $this->stock->get_balance( 13, 1 );
-		$this->loginCaps( $this->marketingCaps() );
+		// 0.17.98: kasir memproses retur penjualan marketing.
+		$this->loginCaps( [ Capabilities::PROCESS_SALE, Capabilities::VIEW_SALES, Capabilities::CREATE_SALE_RETURN ] );
 		$items3 = [ [ 'sale_item_id' => $item_id, 'qty' => 3, 'condition' => 'baik' ] ];
 		// Total pengganti kurang (Rp100rb < Rp150rb) ditolak.
 		$thrown = null;
@@ -375,6 +379,30 @@ class MarketingKasirFlowTest {
 		SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => $items1, 'replacements' => [ [ 'product_id' => 14, 'qty' => 2 ] ], 'reason' => 'Owner tukar' ] );
 		assert( $this->stock->get_balance( 14, 1 ) === 8.0, 'Owner boleh tukar pengganti di bawah modal.' );
 		echo "  [PASS] test_return_exchange_total_multi_replacement\n";
+	}
+
+	// 0.17.98: kasir retur penjualan BELUM lunas ditolak;
+	// marketing hanya melihat riwayat retur penjualan miliknya.
+	private function test_retur_kasir_belum_lunas_dan_riwayat_marketing(): void {
+		global $wpdb;
+		$id = $this->checkoutMarketing(); // terbit, belum bayar
+		$item_id = (int) $this->svc->getItems( $id )[0]['id'];
+		$this->loginCaps( [ Capabilities::PROCESS_SALE, Capabilities::VIEW_SALES, Capabilities::CREATE_SALE_RETURN ] );
+		$thrown = null;
+		try { SalesFrontend::processSaleReturnExchange( [ 'sale_id' => $id, 'items' => [ [ 'sale_item_id' => $item_id, 'qty' => 1, 'condition' => 'baik' ] ], 'replacement_product_id' => 1, 'replacement_qty' => 1 ] ); }
+		catch ( \Throwable $e ) { $thrown = $e; }
+		assert( $thrown !== null && str_contains( $thrown->getMessage(), 'sudah lunas' ), 'Kasir retur penjualan belum lunas ditolak.' );
+		// Marketing pemilik melihat penjualannya (riwayat retur di
+		// detailnya); marketing lain tidak melihat penjualan itu.
+		$this->loginCaps( $this->marketingCaps() );
+		$GLOBALS['_mock_current_user_id'] = 1;
+		$ids = array_map( static fn( $r ) => (int) $r['id'], SalesFrontend::list_sales() );
+		assert( in_array( $id, $ids, true ), 'Marketing pemilik melihat penjualan + riwayat returnya.' );
+		$GLOBALS['_mock_current_user_id'] = 2;
+		$ids2 = array_map( static fn( $r ) => (int) $r['id'], SalesFrontend::list_sales() );
+		assert( ! in_array( $id, $ids2, true ), 'Marketing lain tidak melihat penjualan/riwayat retur bukan miliknya.' );
+		$GLOBALS['_mock_current_user_id'] = 1;
+		echo "  [PASS] test_retur_kasir_belum_lunas_dan_riwayat_marketing\n";
 	}
 
 	private function test_marketing_add_customer_and_stock_no_cost(): void {
