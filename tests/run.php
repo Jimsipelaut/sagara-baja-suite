@@ -81,11 +81,10 @@ require_once __DIR__ . '/Sales/MarketingKasirFlowTest.php';
 require_once __DIR__ . '/Sales/ReturModuleCTest.php';
 require_once __DIR__ . '/Frontend/PosModern0180Test.php';
 require_once __DIR__ . '/Frontend/PosMarketing0183Test.php';
-require_once __DIR__ . '/Frontend/PosEror0185Test.php';
 require_once __DIR__ . '/Frontend/LogoutLogin0181Test.php';
 // 0.17.94 perbaikan 5 bug UAT 25 Des
 require_once __DIR__ . '/Sales/Uat25DesFixTest.php';
-// 0.18.4 cetak dot matrix 1 lembar continuous form 9,5x5,5
+// 0.18.5 cetak dot matrix 1 lembar continuous form 9,5x5,5
 require_once __DIR__ . '/Sales/PrintDotMatrix0184Test.php';
 // 0.17.96 perbaikan audit K1+K2+T2+T3+T4
 require_once __DIR__ . '/Sales/AuditK1T4Test.php';

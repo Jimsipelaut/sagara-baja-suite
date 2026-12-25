@@ -130,7 +130,7 @@ class FlowMapTest {
 			assert( in_array( $edge['route'], [ 'elbow', 'top1', 'top2', 'bottom' ], true ), 'Rute pipa tidak dikenal.' );
 		}
 		$pos = (string) file_get_contents( dirname( __DIR__, 2 ) . '/modules/sales/Frontend/PosFrontend.php' );
-		assert( str_contains( $pos, 'max-width:none;margin:0;background:#f4f6f8' ), 'POS lebar penuh terang (0.18.5, user: sempit menyulitkan).' );
+		assert( str_contains( $pos, 'max-width:1600px;margin:0 auto' ), 'POS lebar 1600px.' );
 		assert( str_contains( $css, '0.17.68 Label pipa' ), 'CSS 0.17.68 harus ada.' );
 		$this->loginCaps( $this->roleCaps( Roles::ROLE_CASHIER ), 4 );
 		$denied = FlowMapFrontend::render_fragment( [] );

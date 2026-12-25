@@ -230,7 +230,7 @@ class SaleReturnPrintService {
   table { width: 100%; border-collapse: collapse; margin-top: 6px; }
   th, td { padding: 3px 5px; border: 1px solid #ccc; vertical-align: top; }
   th { background: #f4f4f4; }
-  /* 0.18.4 dot matrix: continuous form 9,5x11 inci
+  /* 0.18.5 dot matrix: continuous form 9,5x11 inci
      (foto cetakan user 25 Des; Paper size browser hanya Letter/A4
      sehingga ukuran ini harus dideklarasikan lewat @page) — faktur/nota/SJ/retur harus
      muat 1 lembar, tidak melebar ke lembar berikutnya. */

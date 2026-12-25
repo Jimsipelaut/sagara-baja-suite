@@ -94,7 +94,7 @@ class PosFrontend {
 			<?php wp_head(); ?>
 			<style>
 				* { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-				body { background: #f4f6f8; color: #17202b; min-height: 100dvh; overflow-x: hidden; overflow-y: auto; } /* 0.17.81: bisa scroll, tidak kepotong */
+				body { background: #eef2f6; color: #17202b; min-height: 100dvh; overflow-x: hidden; overflow-y: auto; } /* 0.17.81: bisa scroll, tidak kepotong */
 				#wpadminbar { display: none !important; }
 				html { margin-top: 0 !important; }
 				/* 0.17.87: gerbang login/shift POS tidak memakai .sb-app,
@@ -195,27 +195,21 @@ class PosFrontend {
 
 	// ── 1. Tampilan Login Kasir ──────────────────────────────────────────────
 
-	/**
-	 * 0.18.5: satuan tampil barang POS. Impor lama semua 'btg';
-	 * barang yang namanya jelas kg/pcs/lembar/roll/liter/set/meter
-	 * ditampilkan satuan itu, bukan Batang. (0.18.3 closure-nya
-	 * salah taruh di render_login_view sehingga grid POS fatal
-	 * "eror serius" di kartu pertama dan CSS modern sesudah grid
-	 * tidak pernah termuat — POS tampil gelap sempit.)
-	 */
-	private static function unit_label( array $prod ): string {
-		$unit = trim( (string) ( $prod['unit_name'] ?? '' ) );
-		if ( '' !== $unit && ! in_array( strtolower( $unit ), array( 'btg', 'batang' ), true ) ) { return $unit; }
-		$name = strtoupper( (string) ( $prod['name'] ?? '' ) );
-		foreach ( array( 'KG' => 'kg', 'PCS' => 'pcs', 'LEMBAR' => 'lembar', 'ROLL' => 'roll', 'LITER' => 'liter', 'METER' => 'meter', 'PASANG' => 'pasang', 'SET' => 'set', 'DUS' => 'dus', 'PAK' => 'pak' ) as $kw => $label ) {
-			if ( preg_match( '/\\b' . $kw . '\\b/', $name ) ) { return $label; }
-		}
-		return '' !== $unit ? $unit : 'btg';
-	}
-
 	private static function render_login_view(): string {
 		$store     = SettingsRepository::get_all();
 		$login_url = wp_login_url( home_url( '/pos/' ) );
+		// 0.18.3: satuan tampil — impor lama semua 'btg'; barang
+		// yang namanya jelas kg/pcs/lembar/roll/liter/set/meter
+		// ditampilkan satuan itu, bukan Batang.
+		$unit_label = static function ( $prod ) {
+			$unit = trim( (string) ( $prod['unit_name'] ?? '' ) );
+			if ( '' !== $unit && ! in_array( strtolower( $unit ), array( 'btg', 'batang' ), true ) ) { return $unit; }
+			$name = strtoupper( (string) $prod['name'] );
+			foreach ( array( 'KG' => 'kg', 'PCS' => 'pcs', 'LEMBAR' => 'lembar', 'ROLL' => 'roll', 'LITER' => 'liter', 'METER' => 'meter', 'PASANG' => 'pasang', 'SET' => 'set', 'DUS' => 'dus', 'PAK' => 'pak' ) as $kw => $label ) {
+				if ( preg_match( '/\\b' . $kw . '\\b/', $name ) ) { return $label; }
+			}
+			return '' !== $unit ? $unit : 'btg';
+		};
 
 		ob_start();
 		?>
@@ -384,6 +378,13 @@ class PosFrontend {
 		$store = SettingsRepository::get_all();
 
 		$warehouse_id = (int) $shift['warehouse_id'];
+		$unit_label = static function ( $prod ) {
+			$unit = trim( (string) ( $prod['unit_name'] ?? '' ) );
+			if ( '' !== $unit && ! in_array( strtolower( $unit ), array( 'btg', 'batang' ), true ) ) { return $unit; }
+			$name = strtoupper( (string) $prod['name'] );
+			foreach ( array( 'KG' => 'kg', 'PCS' => 'pcs', 'LEMBAR' => 'lembar', 'ROLL' => 'roll', 'LITER' => 'liter', 'METER' => 'meter', 'PASANG' => 'pasang', 'SET' => 'set', 'DUS' => 'dus', 'PAK' => 'pak' ) as $kw => $label ) { if ( preg_match( '/\b' . $kw . '\b/', $name ) ) { return $label; } }
+			return '' !== $unit ? $unit : 'btg';
+		};
 
 		// Ambil Produk aktif & Stok di gudang shift ini
 		$products = $wpdb->get_results(
@@ -432,33 +433,13 @@ class PosFrontend {
 		$seen_cat = array();
 		foreach ( (array) $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}sb_categories ORDER BY name ASC", ARRAY_A ) as $cat ) {
 			$name = trim( (string) $cat['name'] );
-			if ( ! isset( $cat_counts[ (int) $cat['id'] ] ) || mb_strlen( $name ) < 3 || stripos( $name, 'kategori uji' ) === 0 ) { continue; }
+			if ( ! isset( $cat_counts[ (int) $cat['id'] ] ) || strlen( $name ) < 3 || stripos( $name, 'kategori uji' ) === 0 ) { continue; }
 			$key = preg_replace( '/[^a-z0-9]/', '', strtolower( $name ) );
 			$key = str_replace( array( 'meterran', 'expanda', 'silen' ), array( 'meteran', 'expand', 'silent' ), $key );
 			if ( isset( $seen_cat[ $key ] ) ) { $categories[ $seen_cat[ $key ] ]['ids'][] = (int) $cat['id']; continue; }
 			$seen_cat[ $key ] = count( $categories );
 			$categories[] = array( 'id' => (int) $cat['id'], 'ids' => array( (int) $cat['id'] ), 'name' => $name );
 		}
-
-		// 0.18.5: dropdown kategori ringkas — kategori berisi
-		// >=5 barang tampil sendiri urut terbanyak (dengan jumlah),
-		// sisanya digabung satu pilihan "Kategori lain" agar
-		// puluhan label satu kata hasil impor tidak menyulitkan.
-		foreach ( $categories as $i => $cat ) {
-			$count = 0;
-			foreach ( $cat['ids'] as $cid ) { $count += (int) ( $cat_counts[ $cid ] ?? 0 ); }
-			$categories[ $i ]['count'] = $count;
-		}
-		usort( $categories, static fn( $a, $b ) => $b['count'] <=> $a['count'] );
-		$main_cats = array();
-		$other_ids = array();
-		$other_count = 0;
-		foreach ( $categories as $cat ) {
-			if ( $cat['count'] >= 5 ) { $cat['name'] .= ' (' . $cat['count'] . ')'; $main_cats[] = $cat; }
-			else { $other_ids = array_merge( $other_ids, $cat['ids'] ); $other_count += $cat['count']; }
-		}
-		if ( $other_ids ) { $main_cats[] = array( 'id' => $other_ids[0], 'ids' => $other_ids, 'name' => 'Kategori lain (' . $other_count . ')', 'count' => $other_count ); }
-		$categories = $main_cats;
 
 		$grades = array();
 		foreach ( (array) $products as $prod ) { if ( isset($prod['thickness_mm']) && ThicknessColorService::is_grade( $prod['thickness_mm'] ) ) { $g = ThicknessColorService::normalize( $prod['thickness_mm'] ); $grades[(string)$g] = $g; } }
@@ -474,8 +455,7 @@ class PosFrontend {
 
 		ob_start();
 		?>
-		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-pos-modern.css?ver=' . SB_VERSION ); ?>">
-		<div id="sb-pos-app" class="sb-app sb-pos-app" style="display:flex;flex-direction:column;height:100dvh;width:100%;max-width:none;margin:0;background:#f4f6f8;">
+		<div id="sb-pos-app" class="sb-app sb-pos-app" style="display:flex;flex-direction:column;height:100dvh;width:100%;max-width:1600px;margin:0 auto;background:#f4f6f8;color:#17202b;">
 			<!-- Header Atas -->
 			<header class="sb-pos-header" style="background:#131c2e;border-bottom:1px solid #1e293b;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0;">
 				<div style="display:flex;align-items:center;gap:12px;">
@@ -551,7 +531,7 @@ class PosFrontend {
 							     data-retail="<?php echo esc_attr( $prod['sell_price_retail'] ); ?>"
 							     data-wholesale="<?php echo esc_attr( $prod['sell_price_wholesale'] ); ?>"
 							     data-project="<?php echo esc_attr( $prod['sell_price_project'] ); ?>"
-							     data-unit="<?php echo esc_attr( self::unit_label( $prod ) ); ?>"
+							     data-unit="<?php echo esc_attr( $unit_label( $prod ) ); ?>"
 							     data-unit-id="<?php echo esc_attr( $prod['base_unit_id'] ); ?>"
 							     data-stock="<?php echo esc_attr( max( 0.0, (float) $prod['stock_qty'] - (float) ( $prod['reserved_qty'] ?? 0 ) ) ); ?>"
 							     data-grade="<?php echo esc_attr( isset($prod['thickness_mm']) && ThicknessColorService::is_grade( $prod['thickness_mm'] ) ? (string) ThicknessColorService::normalize( $prod['thickness_mm'] ) : '' ); ?>"
@@ -565,7 +545,7 @@ class PosFrontend {
 										<?php // 0.17.94: tampilkan stok TERSEDIA (fisik − reservasi antrean kasir) agar sama dengan validasi server. ?>
 										<?php $sb_available = max( 0.0, (float) $prod['stock_qty'] - (float) ( $prod['reserved_qty'] ?? 0 ) ); ?>
 										<span style="font-size:11px;padding:2px 8px;border-radius:10px;background:<?php echo $sb_available > 0 ? '#064e3b' : '#7f1d1d'; ?>;color:<?php echo $sb_available > 0 ? '#34d399' : '#f87171'; ?>;">
-											Tersedia: <?php echo esc_html( MoneyFormat::qty( $sb_available ) ); ?> <?php echo esc_html( self::unit_label( $prod ) ); ?><?php if ( (float) ( $prod['reserved_qty'] ?? 0 ) > 0 ) : ?> (gudang <?php echo esc_html( MoneyFormat::qty( (float) $prod['stock_qty'] ) ); ?>)<?php endif; ?>
+											Tersedia: <?php echo esc_html( MoneyFormat::qty( $sb_available ) ); ?> <?php echo esc_html( $unit_label( $prod ) ); ?><?php if ( (float) ( $prod['reserved_qty'] ?? 0 ) > 0 ) : ?> (gudang <?php echo esc_html( MoneyFormat::qty( (float) $prod['stock_qty'] ) ); ?>)<?php endif; ?>
 										</span>
 									</div>
 									<h4 style="font-size:14px;color:#f8fafc;font-weight:600;line-height:1.3;margin-bottom:6px;"><?php echo esc_html( $prod['name'] ); ?></h4>
@@ -768,6 +748,7 @@ class PosFrontend {
 			</div>
 		</div>
 
+		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-pos-modern.css?ver=' . SB_VERSION ); ?>">
 		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-confirm.css' ); ?>">
 		<script src="<?php echo esc_url( SB_PLUGIN_URL . 'assets/js/sb-confirm.js' ); ?>"></script>
 		<link rel="stylesheet" href="<?php echo esc_url( SB_PLUGIN_URL . 'assets/css/sb-notify.css?ver=' . SB_VERSION ); ?>">
