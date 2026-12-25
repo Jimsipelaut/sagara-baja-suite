@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Attendance\Admin;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\ProtectedUpload;
+use SagaraBaja\Core\Helpers\StatusLabel;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
 use SagaraBaja\Modules\Attendance\Services\BarcodeService;
 use SagaraBaja\Modules\Attendance\Services\EmployeeQrService;
@@ -32,6 +33,14 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * nama karyawan lain) dan — khusus pengajuan izin/cuti — pemegang
  * sb_approve_leave; ekspor CSV absensi memakai sb_view_employees
  * (hanya Owner/Admin).
+ *
+ * Rekap/daftar absensi + izin: karyawan biasa hanya melihat
+ * baris miliknya sendiri; yang boleh melihat semua adalah
+ * pemegang VIEW_EMPLOYEES / MANAGE_EMPLOYEES / APPROVE_LEAVE
+ * (Owner/Admin). Kasir tetap bisa memindai QR karyawan, tetapi
+ * itu tidak memberinya rekap semua orang. Ini membalik
+ * keputusan lama F4 (rekap terlihat semua peran) sesuai
+ * instruksi audit 25 Des 2026.
  *
  * SEDANG Tema 1 (0.17.29): barcode toko hanya Owner
  * (sb_manage_settings) — tab Barcode tidak tampil dan handler
@@ -221,6 +230,59 @@ class AttendanceAdmin {
 		return $linked !== null && (int) $linked['id'] === $employee_id;
 	}
 
+	/**
+	 * Boleh melihat rekap/daftar absensi + izin SEMUA karyawan?
+	 * Hanya pihak berhak (Owner/Admin); kasir pemindai QR dan
+	 * karyawan biasa tidak termasuk.
+	 */
+	public static function can_view_all_attendance(): bool {
+		return current_user_can( Capabilities::VIEW_EMPLOYEES )
+			|| current_user_can( Capabilities::MANAGE_EMPLOYEES )
+			|| current_user_can( Capabilities::APPROVE_LEAVE );
+	}
+
+	/**
+	 * employee_id yang boleh dilihat pengguna saat ini:
+	 * null = semua (pihak berhak), 0 = tidak tertaut (tidak
+	 * melihat siapa pun), >0 = hanya dirinya sendiri.
+	 */
+	public static function visible_employee_id(): ?int {
+		if ( self::can_view_all_attendance() ) {
+			return null;
+		}
+		$linked = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
+		return $linked ? (int) $linked['id'] : 0;
+	}
+
+	/**
+	 * Saring baris (absensi/izin/rekap) ke karyawan yang boleh
+	 * dilihat pengguna saat ini.
+	 *
+	 * @param array<int,array<string,mixed>> $rows
+	 * @return array<int,array<string,mixed>>
+	 */
+	public static function filter_rows_own( array $rows, string $key = 'employee_id' ): array {
+		$visible = self::visible_employee_id();
+		if ( $visible === null ) {
+			return $rows;
+		}
+		return array_values( array_filter(
+			$rows,
+			static fn( array $row ): bool => (int) ( $row[ $key ] ?? 0 ) === $visible
+		) );
+	}
+
+	/**
+	 * Saring daftar karyawan (dropdown/tabel) ke yang boleh
+	 * dilihat pengguna saat ini.
+	 *
+	 * @param array<int,array<string,mixed>> $employees
+	 * @return array<int,array<string,mixed>>
+	 */
+	public static function filter_employees_own( array $employees ): array {
+		return self::filter_rows_own( $employees, 'id' );
+	}
+
 	private static function leave_attachment_url( int $attendance_id ): string {
 		return wp_nonce_url(
 			add_query_arg( [ 'action' => 'sb_leave_attachment_download', 'attendance_id' => $attendance_id ], admin_url( 'admin-post.php' ) ),
@@ -327,15 +389,25 @@ class AttendanceAdmin {
 		// boleh scan atas nama karyawan lain (cabang wp-admin).
 		// redirect_to tetap dipakai hanya sebagai tujuan redirect.
 		$frontend_url = self::validated_frontend_redirect();
+		$linked       = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
 		if ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
 			$employee_id = isset( $_POST['employee_id'] ) ? (int) $_POST['employee_id'] : 0;
 		} else {
-			$linked = ( new EmployeeRepository() )->findByUserId( get_current_user_id() );
 			if ( ! $linked ) {
 				self::redirect_scan_outcome( 'error', __( 'Akun Anda belum ditautkan ke data karyawan. Minta admin menautkannya di halaman Karyawan.', 'sagara-baja-suite' ), [], 'sb-scan-absensi', $frontend_url );
 			}
 			$employee_id = (int) $linked['id'];
 		}
+		// Manajer memindai ATAS NAMA karyawan lain adalah alur sah
+		// (seperti kasir memindai banyak QR): perangkat manajer
+		// TIDAK diperiksa/dikat ke karyawan itu dan cookie
+		// perangkat tidak diterbitkan/diperpanjang untuknya —
+		// kalau tidak, karyawan terkunci ke HP/browser manajer dan
+		// HP-nya sendiri ditolak. Scan untuk diri sendiri tetap
+		// mengikat perangkat seperti biasa.
+		$for_other   = current_user_can( Capabilities::MANAGE_EMPLOYEES )
+			&& ( ! $linked || $employee_id !== (int) $linked['id'] );
+		$bind_device = ! $for_other;
 
 		$barcode_value = isset( $_POST['barcode_value'] ) ? sanitize_text_field( wp_unslash( $_POST['barcode_value'] ) ) : '';
 
@@ -343,26 +415,33 @@ class AttendanceAdmin {
 		if ( $token === '' ) {
 			$token = ScanService::newDeviceToken();
 		}
-		// RENDAH Batch A (0.17.38): cookie token perangkat aman —
-		// HttpOnly (tidak ada JS yang membacanya; hanya handler ini),
-		// SameSite=Lax (form scan same-site), Secure bila situs
-		// HTTPS. Diterbitkan ulang tiap scan dengan token yang sama
-		// supaya cookie lama tanpa flag ikut naik kelas dan masa
-		// berlakunya diperpanjang selama perangkat aktif dipakai.
-		setcookie( ScanService::COOKIE_NAME, $token, [
-			'expires'  => time() + ( defined( 'YEAR_IN_SECONDS' ) ? YEAR_IN_SECONDS : 31536000 ),
-			'path'     => defined( 'COOKIEPATH' ) ? COOKIEPATH : '/',
-			'secure'   => function_exists( 'is_ssl' ) ? is_ssl() : false,
-			'httponly' => true,
-			'samesite' => 'Lax',
-		] );
-		$_COOKIE[ ScanService::COOKIE_NAME ] = $token;
 
 		$service = new ScanService();
 		try {
-			$result = $service->scanCheckIn( $employee_id, $barcode_value, $token );
+			$result = $service->scanCheckIn( $employee_id, $barcode_value, $token, null, $bind_device );
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
+			// Scan gagal TIDAK menerbitkan/memperpanjang cookie
+			// token perangkat (sebelumnya setcookie jalan sebelum
+			// validasi, jadi scan gagal pun mengikat browser).
 			self::redirect_scan_outcome( 'error', $e->getMessage(), [ 'employee_id' => $employee_id ], 'sb-scan-absensi', $frontend_url );
+		}
+
+		if ( $bind_device ) {
+			// RENDAH Batch A (0.17.38): cookie token perangkat aman —
+			// HttpOnly (tidak ada JS yang membacanya; hanya handler
+			// ini), SameSite=Lax (form scan same-site), Secure bila
+			// situs HTTPS. Diterbitkan HANYA sesudah scan berhasil
+			// divalidasi + dicatat, dengan token yang sama supaya
+			// cookie lama tanpa flag ikut naik kelas dan masa
+			// berlakunya diperpanjang selama perangkat aktif dipakai.
+			setcookie( ScanService::COOKIE_NAME, $token, [
+				'expires'  => time() + ( defined( 'YEAR_IN_SECONDS' ) ? YEAR_IN_SECONDS : 31536000 ),
+				'path'     => defined( 'COOKIEPATH' ) ? COOKIEPATH : '/',
+				'secure'   => function_exists( 'is_ssl' ) ? is_ssl() : false,
+				'httponly' => true,
+				'samesite' => 'Lax',
+			] );
+			$_COOKIE[ ScanService::COOKIE_NAME ] = $token;
 		}
 
 		$employee = ( new EmployeeRepository() )->find( $employee_id );
@@ -459,10 +538,10 @@ class AttendanceAdmin {
 		try {
 			if ( $id > 0 ) {
 				$service->update( $id, [ 'name' => $name, 'value' => $value ] );
-				AuditLogger::log( 'barcode_update', 'barcode', (string) $id, null, [ 'name' => $name, 'value' => $value ] );
+				AuditLogger::log( 'barcode_update', 'barcode', (string) $id, null, [ 'name' => $name ] ); // Nilai barcode rahasia: jangan masuk audit log.
 			} else {
 				$new_id = $service->create( $name, $value );
-				AuditLogger::log( 'barcode_create', 'barcode', (string) $new_id, null, [ 'name' => $name, 'value' => $value ] );
+				AuditLogger::log( 'barcode_create', 'barcode', (string) $new_id, null, [ 'name' => $name ] ); // Nilai barcode rahasia: jangan masuk audit log.
 			}
 		} catch ( \InvalidArgumentException | \RuntimeException $e ) {
 			self::redirect_with_error( $e->getMessage(), [ 'view' => 'barcode' ] );
@@ -508,7 +587,7 @@ class AttendanceAdmin {
 		$barcodes    = self::barcode_names( array_column( $rows, 'barcode_id' ) );
 
 		header( 'Content-Type: text/csv; charset=utf-8' );
-		header( 'Content-Disposition: attachment; filename="sb-absensi-' . gmdate( 'Ymd-His' ) . '.csv"' );
+		header( 'Content-Disposition: attachment; filename="sb-absensi-' . SbTime::format( 'Ymd-His' ) . '.csv"' );
 		$out = fopen( 'php://output', 'w' );
 		fwrite( $out, "\xEF\xBB\xBF" );
 		fputcsv( $out, [ 'Tanggal', 'Kode', 'Nama', 'Masuk', 'Pulang', 'Status', 'Metode', 'Barcode', 'Keterangan' ] );
@@ -520,7 +599,7 @@ class AttendanceAdmin {
 				! empty( $row['check_in'] ) ? substr( (string) $row['check_in'], 11 ) : '',
 				! empty( $row['check_out'] ) ? substr( (string) $row['check_out'], 11 ) : '',
 				self::status_label( (string) ( $row['status'] ?? '' ) ),
-				(string) $row['method'],
+				StatusLabel::label( (string) $row['method'] ),
 				$barcodes[ (int) ( $row['barcode_id'] ?? 0 ) ] ?? '',
 				(string) ( $row['note'] ?? $row['notes'] ?? '' ),
 			] );
@@ -537,8 +616,18 @@ class AttendanceAdmin {
 		$service     = new AttendanceService();
 		$scan        = new ScanService();
 		$repo        = new EmployeeRepository();
-		$employees   = $repo->list( '', 1000, 0 );
+		// Karyawan biasa hanya melihat/memilih dirinya; dropdown
+		// + status karyawan lain hanya untuk manajer. Kasir yang
+		// memindai QR banyak karyawan memakai alur scan QR
+		// front-end, bukan halaman ini.
+		$employees   = current_user_can( Capabilities::MANAGE_EMPLOYEES )
+			? $repo->list( '', 1000, 0 )
+			: self::filter_employees_own( $repo->list( '', 1000, 0 ) );
 		$employee_id = isset( $_GET['employee_id'] ) ? (int) $_GET['employee_id'] : 0;
+		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+			$visible     = self::visible_employee_id();
+			$employee_id = $visible !== null && $visible > 0 ? $visible : 0;
+		}
 		$notice      = isset( $_GET['notice'] ) ? sanitize_text_field( wp_unslash( $_GET['notice'] ) ) : '';
 		$error       = isset( $_GET['error'] ) ? sanitize_text_field( wp_unslash( $_GET['error'] ) ) : '';
 		$scan_status = isset( $_GET['scan_status'] ) ? sanitize_text_field( wp_unslash( $_GET['scan_status'] ) ) : '';
@@ -557,7 +646,7 @@ class AttendanceAdmin {
 			<?php endif; ?>
 
 			<p><?php echo esc_html( sprintf( __( 'Mesin absen buka pukul %s; masuk setelah %s dihitung terlambat. Scan kedua di hari yang sama tercatat sebagai pulang (jeda minimum 5 menit sesudah masuk).', 'sagara-baja-suite' ), $scan->openTime(), $service->startTime() ) ); ?></p>
-			<p class="description"><?php esc_html_e( 'Scan barcode toko untuk karyawan yang dipilih. Perangkat ini diikat ke karyawan tersebut pada scan pertama (anti titip absen). Bila karyawan ganti HP, admin melepas ikatan dari halaman Karyawan.', 'sagara-baja-suite' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Scan barcode toko untuk diri sendiri: perangkat ini diikat ke akun Anda pada scan pertama yang berhasil (satu perangkat satu karyawan, anti titip absen). Manajer yang memindai atas nama karyawan lain tidak mengikat perangkatnya. Bila ganti HP, admin melepas ikatan dari halaman Karyawan.', 'sagara-baja-suite' ); ?></p>
 
 			<?php if ( $employee_id > 0 ) : ?>
 				<p><strong><?php esc_html_e( 'Status hari ini:', 'sagara-baja-suite' ); ?></strong>
@@ -670,9 +759,9 @@ class AttendanceAdmin {
 		}
 
 		$repo      = new EmployeeRepository();
-		$employees = $repo->list( '', 1000, 0 );
+		$employees = self::filter_employees_own( $repo->list( '', 1000, 0 ) );
 		$by_id     = [];
-		foreach ( $service->listDay( $date ) as $att ) {
+		foreach ( self::filter_rows_own( $service->listDay( $date ) ) as $att ) {
 			$by_id[ (int) $att['employee_id'] ] = $att;
 		}
 		$now_local = SbTime::format( 'Y-m-d\TH:i' );
@@ -690,7 +779,7 @@ class AttendanceAdmin {
 
 		<p><?php echo esc_html( sprintf( __( 'Mesin absen buka pukul %s; terlambat = masuk setelah %s.', 'sagara-baja-suite' ), ( new ScanService() )->openTime(), $service->startTime() ) ); ?></p>
 
-		<?php $summary = $service->dailySummary( $date ); ?>
+		<?php if ( self::can_view_all_attendance() ) : $summary = $service->dailySummary( $date ); ?>
 		<p><strong><?php esc_html_e( 'Ringkasan:', 'sagara-baja-suite' ); ?></strong>
 			<?php echo esc_html( sprintf(
 				__( 'Hadir %1$d (terlambat %2$d) · Izin/Cuti/Sakit %3$d · Belum Absen %4$d · Total Karyawan Aktif %5$d', 'sagara-baja-suite' ),
@@ -701,6 +790,7 @@ class AttendanceAdmin {
 				$summary['total']
 			) ); ?>
 		</p>
+		<?php endif; ?>
 
 		<table class="wp-list-table widefat fixed striped table-view-list" style="margin-top:15px;">
 			<thead>
@@ -725,7 +815,7 @@ class AttendanceAdmin {
 							<td><?php echo esc_html( $emp['name'] ); ?></td>
 							<td><?php echo $att && ! empty( $att['check_in'] ) ? esc_html( substr( (string) $att['check_in'], 11 ) ) : '-'; ?></td>
 							<td><?php echo $att && ! empty( $att['check_out'] ) ? esc_html( substr( (string) $att['check_out'], 11 ) ) : '-'; ?></td>
-							<td><?php echo $att ? esc_html( (string) $att['method'] ) : '-'; ?></td>
+							<td><?php echo $att ? esc_html( StatusLabel::label( (string) $att['method'] ) ) : '-'; ?></td>
 							<td><?php echo esc_html( $att ? self::status_label( (string) ( $att['status'] ?? '' ) ) : __( 'Belum absen', 'sagara-baja-suite' ) ); ?></td>
 							<td>
 								<?php if ( ! $can_manual ) : ?>
@@ -784,8 +874,10 @@ class AttendanceAdmin {
 	private static function render_leaves_view(): void {
 		$service   = new AttendanceService();
 		$repo      = new EmployeeRepository();
-		$employees = $repo->list( '', 1000, 0 );
-		$leaves    = $service->listLeaves();
+		$employees = ( current_user_can( Capabilities::MANAGE_EMPLOYEES ) || current_user_can( Capabilities::APPROVE_LEAVE ) )
+			? $repo->list( '', 1000, 0 )
+			: self::filter_employees_own( $repo->list( '', 1000, 0 ) );
+		$leaves    = self::filter_rows_own( $service->listLeaves() );
 		$names     = self::employee_names( array_column( $leaves, 'employee_id' ) );
 		$can_decide = current_user_can( Capabilities::APPROVE_LEAVE );
 		// SEDANG Tema 2 (0.17.30): lampiran dirujuk per baris
@@ -870,12 +962,12 @@ class AttendanceAdmin {
 					<?php foreach ( $leaves as $leave ) : ?>
 						<tr>
 							<td><?php echo esc_html( $names[ (int) $leave['employee_id'] ] ?? ( '#' . (int) $leave['employee_id'] ) ); ?></td>
-							<td><?php echo esc_html( (string) $leave['type'] ); ?></td>
+							<td><?php echo esc_html( StatusLabel::label( (string) $leave['type'] ) ); ?></td>
 							<td><?php echo esc_html( (string) $leave['start_date'] . ' s.d. ' . (string) $leave['end_date'] ); ?></td>
 							<?php $can_details = self::can_view_leave_details( (int) $leave['employee_id'] ); ?>
 							<td><?php echo $can_details ? esc_html( (string) ( $leave['reason'] ?? '-' ) ) : '—'; ?></td>
 							<td><?php echo $can_details && ! empty( $leave_attachments[ (int) $leave['id'] ] ) ? '<a href="' . esc_url( self::leave_attachment_url( $leave_attachments[ (int) $leave['id'] ] ) ) . '" target="_blank">' . esc_html__( 'Lihat', 'sagara-baja-suite' ) . '</a>' : '-'; ?></td>
-							<td><?php echo esc_html( (string) $leave['status'] ); ?></td>
+							<td><?php echo esc_html( StatusLabel::label( (string) $leave['status'] ) ); ?></td>
 							<td>
 								<?php if ( $leave['status'] === 'diajukan' && $can_decide ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
@@ -915,7 +1007,7 @@ class AttendanceAdmin {
 			$year = (int) SbTime::format( 'Y' );
 		}
 		$months = [ 1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April', 5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus', 9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember' ];
-		$rows   = $service->monthlyRecap( $year, $month );
+		$rows   = self::filter_rows_own( $service->monthlyRecap( $year, $month ) );
 		?>
 		<form method="get" style="margin-top: 15px;">
 			<input type="hidden" name="page" value="sb-attendance">
@@ -977,6 +1069,9 @@ class AttendanceAdmin {
 		$can_manage = true;
 		$edit_id    = isset( $_GET['barcode_id'] ) ? (int) $_GET['barcode_id'] : 0;
 		$edit       = $edit_id > 0 ? $service->find( $edit_id ) : null;
+		// Barcode baru: nilai acak aman disediakan sistem supaya
+		// Owner tidak memakai kata/nomor yang mudah ditebak.
+		$prefill    = $edit ? (string) $edit['value'] : BarcodeService::generateValue();
 		?>
 		<h2 style="margin-top:15px;"><?php echo $edit ? esc_html__( 'Ubah Barcode', 'sagara-baja-suite' ) : esc_html__( 'Tambah Barcode', 'sagara-baja-suite' ); ?></h2>
 		<?php if ( $can_manage ) : ?>
@@ -991,7 +1086,8 @@ class AttendanceAdmin {
 				</tr>
 				<tr>
 					<th scope="row"><label for="sb-barcode-value"><?php esc_html_e( 'Nilai Barcode', 'sagara-baja-suite' ); ?></label></th>
-					<td><input type="text" id="sb-barcode-value" name="value" value="<?php echo esc_attr( $edit ? (string) $edit['value'] : '' ); ?>" class="regular-text" required></td>
+					<td><input type="text" id="sb-barcode-value" name="value" value="<?php echo esc_attr( $prefill ); ?>" class="regular-text" required>
+						<p class="description"><?php esc_html_e( 'Nilai acak dari sistem — jangan diganti kata/nomor yang mudah ditebak. Nilai ini rahasia: cetak sebagai barcode fisik di toko, jangan dibagikan ke staf.', 'sagara-baja-suite' ); ?></p></td>
 				</tr>
 			</table>
 			<p class="submit"><button type="submit" class="button button-primary"><?php esc_html_e( 'Simpan Barcode', 'sagara-baja-suite' ); ?></button></p>
@@ -1040,11 +1136,15 @@ class AttendanceAdmin {
 	private static function render_report_view(): void {
 		$service   = new AttendanceService();
 		$repo      = new EmployeeRepository();
-		$employees = $repo->list( '', 1000, 0 );
+		$employees = self::filter_employees_own( $repo->list( '', 1000, 0 ) );
 		$input     = array_merge( $_GET, [ 'mode' => isset( $_GET['mode'] ) ? sanitize_text_field( wp_unslash( $_GET['mode'] ) ) : 'tanggal' ] );
 		$range     = self::report_range( $input );
 		$employee_id = isset( $_GET['employee_id'] ) ? (int) $_GET['employee_id'] : 0;
-		$rows      = $service->listReport( [ 'from' => $range['from'], 'to' => $range['to'], 'employee_id' => $employee_id ] );
+		$visible     = self::visible_employee_id();
+		if ( $visible !== null ) {
+			$employee_id = $visible;
+		}
+		$rows      = self::filter_rows_own( $service->listReport( [ 'from' => $range['from'], 'to' => $range['to'], 'employee_id' => $employee_id ] ) );
 		$names     = self::employee_names( array_column( $rows, 'employee_id' ) );
 		$barcodes  = self::barcode_names( array_column( $rows, 'barcode_id' ) );
 		$mode      = $range['mode'];
@@ -1078,6 +1178,7 @@ class AttendanceAdmin {
 			<button type="submit" class="button"><?php esc_html_e( 'Tampilkan', 'sagara-baja-suite' ); ?></button>
 		</form>
 
+		<?php if ( current_user_can( Capabilities::VIEW_EMPLOYEES ) ) : ?>
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top:10px;">
 			<input type="hidden" name="action" value="sb_attendance_export">
 			<?php wp_nonce_field( 'sb_attendance_export_action', 'sb_attendance_export_nonce' ); ?>
@@ -1088,6 +1189,7 @@ class AttendanceAdmin {
 			<input type="hidden" name="employee_id" value="<?php echo esc_attr( $employee_id ); ?>">
 			<button type="submit" class="button"><?php esc_html_e( 'Export CSV (hasil filter ini)', 'sagara-baja-suite' ); ?></button>
 		</form>
+		<?php endif; ?>
 
 		<p><?php echo esc_html( sprintf( __( 'Laporan %s s.d. %s — %d baris.', 'sagara-baja-suite' ), $range['from'], $range['to'], count( $rows ) ) ); ?></p>
 
@@ -1115,7 +1217,7 @@ class AttendanceAdmin {
 							<td><?php echo ! empty( $row['check_in'] ) ? esc_html( substr( (string) $row['check_in'], 11 ) ) : '-'; ?></td>
 							<td><?php echo ! empty( $row['check_out'] ) ? esc_html( substr( (string) $row['check_out'], 11 ) ) : '-'; ?></td>
 							<td><?php echo esc_html( self::status_label( (string) ( $row['status'] ?? '' ) ) ); ?></td>
-							<td><?php echo esc_html( (string) $row['method'] ); ?></td>
+							<td><?php echo esc_html( StatusLabel::label( (string) $row['method'] ) ); ?></td>
 							<td><?php echo esc_html( $barcodes[ (int) ( $row['barcode_id'] ?? 0 ) ] ?? '-' ); ?></td>
 							<?php $can_details = self::can_view_leave_details( (int) $row['employee_id'] ); ?>
 							<td><?php echo $can_details ? esc_html( (string) ( $row['note'] ?? $row['notes'] ?? '' ) ) : '—'; ?><?php echo $can_details && ! empty( $row['attachment'] ) ? ' <a href="' . esc_url( self::leave_attachment_url( (int) $row['id'] ) ) . '" target="_blank">' . esc_html__( 'Lampiran', 'sagara-baja-suite' ) . '</a>' : ''; ?></td>
@@ -1141,7 +1243,7 @@ class AttendanceAdmin {
 			'pending_excused' => 'Menunggu ACC (izin/cuti)',
 			'pending_sick'    => 'Menunggu ACC (sakit)',
 		];
-		return $labels[ $status ] ?? ( $status !== '' ? $status : '-' );
+		return $labels[ $status ] ?? StatusLabel::label( $status );
 	}
 
 	/**

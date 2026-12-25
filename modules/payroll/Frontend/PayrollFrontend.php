@@ -7,6 +7,8 @@ use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\SbTime;
+use SagaraBaja\Core\Helpers\StatusLabel;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Dashboard\Frontend\DashboardFrontend;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
@@ -39,7 +41,8 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Fase 3 memindahkan seluruh operasional penggajian ke halaman ini:
  * komponen gaji (CRUD — tetap khusus Super Admin sb_manage_settings,
  * sama seperti PayrollComponentAdmin), lembur, kasbon, penetapan gaji
- * pokok, dan ubah item draft. Semua form tersimpan via AJAX tanpa
+ * pokok (sb_process_payroll — hanya Ramdan/Owner, lebih ketat dari
+ * sb_manage_employees yang juga dipegang Admin), dan ubah item draft. Semua form tersimpan via AJAX tanpa
  * reload; fallback admin-post tetap bekerja.
  */
 class PayrollFrontend {
@@ -230,7 +233,7 @@ class PayrollFrontend {
 		<?php if ( $can_process ) : ?>
 			<form method="get" class="sb-card sb-section" data-sb-nav-form style="font-size:14px;display:flex;gap:12px;align-items:end;flex-wrap:wrap;">
 				<label>Periode Baru (pratinjau dulu, baru proses)<br>
-					<input type="month" name="period" value="<?php echo esc_attr( date( 'Y-m' ) ); ?>" required></label>
+					<input type="month" name="period" value="<?php echo esc_attr( SbTime::format( 'Y-m' ) ); ?>" required></label>
 				<button type="submit" class="sb-btn">Lihat Pratinjau</button>
 			</form>
 		<?php endif; ?>
@@ -242,7 +245,7 @@ class PayrollFrontend {
 				<?php foreach ( $periods as $p ) : ?>
 					<tr>
 						<td><a href="<?php echo esc_url( self::detail_url( (string) $p['period'] ) ); ?>"<?php echo SyncEngine::nav_attrs( [ 'view' => '', 'period' => (string) $p['period'], 'component_edit' => 0 ] ); ?>><strong><?php echo esc_html( PayslipService::periodLabel( (string) $p['period'] ) ); ?></strong></a></td>
-						<td><?php echo esc_html( (string) $p['status'] ); ?></td>
+						<td><?php echo esc_html( StatusLabel::label( (string) $p['status'] ) ); ?></td>
 						<td class="sb-num"><?php echo esc_html( self::rp( (int) ( $p['total_gross'] ?? 0 ) ) ); ?></td>
 						<td class="sb-num"><?php echo esc_html( self::rp( (int) ( $p['total_deductions'] ?? 0 ) ) ); ?></td>
 						<td class="sb-num"><strong><?php echo esc_html( self::rp( (int) ( $p['total_net'] ?? 0 ) ) ); ?></strong></td>
@@ -272,7 +275,7 @@ class PayrollFrontend {
 		$can_lock    = current_user_can( 'sb_lock_payroll' );
 
 		ob_start();
-		echo AppShell::head( 'Penggajian', self::page_url(), PayslipService::periodLabel( $period ) . ( $row ? ' — ' . (string) $row['status'] : ' — Pratinjau' ) );
+		echo AppShell::head( 'Penggajian', self::page_url(), PayslipService::periodLabel( $period ) . ( $row ? ' — ' . StatusLabel::label( (string) $row['status'] ) : ' — Pratinjau' ) );
 		echo self::render_view_pills( '' );
 		?>
 		<?php echo self::notices(); ?>
@@ -418,7 +421,7 @@ class PayrollFrontend {
 		$reports = new PayrollReportService();
 		$periods = self::list_periods();
 		if ( ! preg_match( '/^\d{4}-\d{2}$/', $period ) ) {
-			$period = $periods ? (string) $periods[0]['period'] : date( 'Y-m' );
+			$period = $periods ? (string) $periods[0]['period'] : SbTime::format( 'Y-m' );
 		}
 		$summary   = $reports->periodSummary( $period );
 		$advances  = $reports->outstandingAdvances();
@@ -436,7 +439,7 @@ class PayrollFrontend {
 			<label>Periode:
 				<select name="period" onchange="this.form.submit()">
 					<?php foreach ( $periods as $p ) : ?>
-						<option value="<?php echo esc_attr( (string) $p['period'] ); ?>" <?php echo $period === (string) $p['period'] ? 'selected' : ''; ?>><?php echo esc_html( PayslipService::periodLabel( (string) $p['period'] ) . ' — ' . (string) $p['status'] ); ?></option>
+						<option value="<?php echo esc_attr( (string) $p['period'] ); ?>" <?php echo $period === (string) $p['period'] ? 'selected' : ''; ?>><?php echo esc_html( PayslipService::periodLabel( (string) $p['period'] ) . ' — ' . StatusLabel::label( (string) $p['status'] ) ); ?></option>
 					<?php endforeach; ?>
 					<?php if ( ! $periods ) : ?><option value="<?php echo esc_attr( $period ); ?>"><?php echo esc_html( PayslipService::periodLabel( $period ) ); ?></option><?php endif; ?>
 				</select>
@@ -446,7 +449,7 @@ class PayrollFrontend {
 		<?php if ( $summary['status'] === null ) : ?>
 			<p style="font-size:14px;">Periode <?php echo esc_html( PayslipService::periodLabel( $period ) ); ?> belum diproses.</p>
 		<?php else : ?>
-			<p style="font-size:14px;"><?php echo esc_html( PayslipService::periodLabel( $period ) ); ?> — status <strong><?php echo esc_html( (string) $summary['status'] ); ?></strong>, <?php echo esc_html( (string) $summary['employee_count'] ); ?> karyawan. Total bruto <strong><?php echo esc_html( self::rp( (int) $summary['total_gross'] ) ); ?></strong>, total potongan <strong><?php echo esc_html( self::rp( (int) $summary['total_deductions'] ) ); ?></strong>, total neto <strong><?php echo esc_html( self::rp( (int) $summary['total_net'] ) ); ?></strong><?php echo $summary['journal_id'] ? ' · Jurnal gaji #' . esc_html( (string) $summary['journal_id'] ) : ''; ?>.</p>
+			<p style="font-size:14px;"><?php echo esc_html( PayslipService::periodLabel( $period ) ); ?> — status <strong><?php echo esc_html( StatusLabel::label( (string) $summary['status'] ) ); ?></strong>, <?php echo esc_html( (string) $summary['employee_count'] ); ?> karyawan. Total bruto <strong><?php echo esc_html( self::rp( (int) $summary['total_gross'] ) ); ?></strong>, total potongan <strong><?php echo esc_html( self::rp( (int) $summary['total_deductions'] ) ); ?></strong>, total neto <strong><?php echo esc_html( self::rp( (int) $summary['total_net'] ) ); ?></strong><?php echo $summary['journal_id'] ? ' · Jurnal gaji #' . esc_html( (string) $summary['journal_id'] ) : ''; ?>.</p>
 			<?php echo self::render_items_table( $summary['items'], true ); ?>
 		<?php endif; ?>
 
@@ -463,7 +466,7 @@ class PayrollFrontend {
 						<td><?php echo esc_html( self::rp( (int) ( $adv['amount'] ?? 0 ) ) ); ?></td>
 						<td><?php echo esc_html( self::rp( (int) ( $adv['deducted_amount'] ?? 0 ) ) ); ?></td>
 						<td><strong><?php echo esc_html( self::rp( (int) ( $adv['remaining'] ?? 0 ) ) ); ?></strong></td>
-						<td><?php echo esc_html( (string) ( $adv['status'] ?? '' ) ); ?></td>
+						<td><?php echo esc_html( StatusLabel::label( (string) ( $adv['status'] ?? '' ) ) ); ?></td>
 					</tr>
 				<?php endforeach; ?>
 				</tbody>
@@ -616,7 +619,7 @@ class PayrollFrontend {
 						<td><?php echo esc_html( (string) $r['work_date'] ); ?></td>
 						<td><?php echo esc_html( PayslipService::minutesLabel( (int) $r['minutes'] ) ); ?></td>
 						<td><?php echo esc_html( (string) ( $r['reason'] ?? '' ) ); ?></td>
-						<td><?php echo esc_html( (string) $r['status'] ); ?></td>
+						<td><?php echo esc_html( StatusLabel::label( (string) $r['status'] ) ); ?></td>
 						<td style="white-space:nowrap;">
 							<?php if ( $can_approve && (string) $r['status'] === 'diajukan' ) : ?>
 								<?php foreach ( [ 'disetujui' => 'Setujui', 'ditolak' => 'Tolak' ] as $decision => $label ) : ?>
@@ -667,7 +670,7 @@ class PayrollFrontend {
 							<?php foreach ( $employees as $emp ) : ?><option value="<?php echo esc_attr( (int) $emp['id'] ); ?>"><?php echo esc_html( $emp['name'] ); ?></option><?php endforeach; ?>
 						</select></label>
 					<label style="font-size:13px;">Jumlah (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="amount" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<label style="font-size:13px;">Tanggal Pengajuan<br><input type="date" name="request_date" value="<?php echo esc_attr( date( 'Y-m-d' ) ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
+					<label style="font-size:13px;">Tanggal Pengajuan<br><input type="date" name="request_date" value="<?php echo esc_attr( SbTime::today() ); ?>" required style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Alasan<br><input type="text" name="reason" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 				</div>
 				<p style="margin:12px 0 0;"><button type="submit" class="sb-btn">Kirim Pengajuan</button></p>
@@ -683,7 +686,7 @@ class PayrollFrontend {
 						<td><?php echo esc_html( (string) $r['request_date'] ); ?></td>
 						<td><?php echo esc_html( self::rp( (int) $r['amount'] ) ); ?></td>
 						<td><?php echo esc_html( (string) ( $r['reason'] ?? '' ) ); ?></td>
-						<td><?php echo esc_html( (string) $r['status'] ); ?></td>
+						<td><?php echo esc_html( StatusLabel::label( (string) $r['status'] ) ); ?></td>
 						<td style="white-space:nowrap;">
 							<?php if ( $can_process && (string) $r['status'] === 'diajukan' ) : ?>
 								<?php foreach ( [ 'disetujui' => 'Setujui', 'ditolak' => 'Tolak' ] as $decision => $label ) : ?>
@@ -710,7 +713,8 @@ class PayrollFrontend {
 
 	private static function render_salaries_inner(): string {
 		$employees   = ( new EmployeeRepository() )->list( '', 1000, 0 );
-		$can_manage  = current_user_can( Capabilities::MANAGE_EMPLOYEES );
+		// Gaji pokok hanya Ramdan: cap penggajian, bukan MANAGE_EMPLOYEES (Admin).
+		$can_manage  = current_user_can( Capabilities::PROCESS_PAYROLL );
 
 		ob_start();
 		echo self::section_header( 'Gaji Pokok Karyawan' );
@@ -877,6 +881,11 @@ class PayrollFrontend {
 	 * @return array{message:string}
 	 */
 	public static function processSetSalary( array $post ): array {
+		// Gerbang internal juga: pemanggil lain tidak boleh
+		// melewati handler. Hanya Ramdan (sb_process_payroll).
+		if ( ! current_user_can( Capabilities::PROCESS_PAYROLL ) ) {
+			throw new \RuntimeException( 'Hanya Ramdan (Owner) yang menetapkan gaji pokok.' );
+		}
 		( new PayrollService() )->setBaseSalary(
 			(int) ( $post['employee_id'] ?? 0 ),
 			MoneyFormat::parse_post_money( $post['base_salary'] ?? 0 )
@@ -1016,7 +1025,7 @@ class PayrollFrontend {
 	}
 
 	public static function handleSetSalary(): void {
-		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) wp_die( 'Akses ditolak.' );
+		if ( ! current_user_can( Capabilities::PROCESS_PAYROLL ) ) wp_die( 'Akses ditolak.' );
 		check_admin_referer( 'sb_fe_payroll_set_salary_action' );
 		try {
 			self::processSetSalary( $_POST );
@@ -1102,7 +1111,7 @@ class PayrollFrontend {
 	}
 
 	public static function ajaxSetSalary(): void {
-		SyncEngine::handle_ajax( Capabilities::MANAGE_EMPLOYEES, 'sb_fe_payroll_set_salary_action', static fn (): array => self::processSetSalary( $_POST ), 'payroll' );
+		SyncEngine::handle_ajax( Capabilities::PROCESS_PAYROLL, 'sb_fe_payroll_set_salary_action', static fn (): array => self::processSetSalary( $_POST ), 'payroll' );
 	}
 
 	public static function ajaxOvertimeSave(): void {

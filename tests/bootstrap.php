@@ -3,8 +3,8 @@
  * Test Bootstrap & WordPress Lightweight Test Doubles.
  */
 define( 'SB_TEST_SUITE', true );
-define( 'SB_VERSION', '0.17.95' );
-define( 'SB_CORE_VERSION', '0.17.95' );
+define( 'SB_VERSION', '0.17.96' );
+define( 'SB_CORE_VERSION', '0.17.96' );
 define( 'SB_CORE_API_VERSION', 1 );
 define( 'SB_PLUGIN_DIR', dirname( __DIR__ ) . '/' );
 define( 'SB_PLUGIN_URL', 'http://example.test/wp-content/plugins/sagara-baja-suite/' );
@@ -1200,6 +1200,13 @@ class MockWPDB extends wpdb {
     public function get_row( string $query, string $output = 'OBJECT' ) {
         $this->queries[] = $query;
 
+        // Halaman by ID (PageManager audit B: cek isi/status sebelum adopsi)
+        if ( preg_match( "/FROM [`]?wp_posts[`]? WHERE ID = (\d+)/i", $query, $m ) ) {
+            $post = $GLOBALS['_mock_posts'][ (int) $m[1] ] ?? null;
+            if ( $post === null ) { return null; }
+            return $output === 'ARRAY_A' ? $post : (object) $post;
+        }
+
         // Sequence lookup
         if ( preg_match( "/WHERE doc_type = '([^']+)'/i", $query, $m ) ) {
             return $this->tables['wp_sb_document_sequences'][ $m[1] ] ?? null;
@@ -1398,6 +1405,18 @@ class MockWPDB extends wpdb {
             return null;
         }
 
+        // Ikatan perangkat berdasarkan hash token
+        // (ScanService::findDeviceByHash: satu perangkat satu
+        // karyawan) — harus sebelum handler generik by-ID.
+        if ( preg_match( "/FROM [`]?wp_sb_employee_devices[`]? WHERE device_token_hash = '([^']+)'/i", $query, $m ) ) {
+            foreach ( $this->tables['wp_sb_employee_devices'] as $row ) {
+                if ( (string) ( $row['device_token_hash'] ?? '' ) === $m[1] ) {
+                    return $output === 'ARRAY_A' ? $row : (object) $row;
+                }
+            }
+            return null;
+        }
+
         // Perangkat terikat satu karyawan (ScanService::findDevice) —
         // harus sebelum handler generik by-ID: 'employee_id = N' ikut
         // terbaca sebagai pola 'id = N' oleh handler generik.
@@ -1430,7 +1449,16 @@ class MockWPDB extends wpdb {
         if ( preg_match( "/SELECT COUNT\(\*\) AS cnt.*FROM [`]?wp_sb_sales[`]? WHERE sale_date = '([^']+)'/is", $query, $m ) ) {
             $cnt   = 0;
             $total = 0;
+            // Filter milik sendiri (Marketing): COALESCE(created_by,
+            // cashier_user_id) = N pada query harus dihormati mock.
+            $own = null;
+            if ( preg_match( "/COALESCE\(created_by, cashier_user_id\) = (\d+)/i", $query, $om ) ) {
+                $own = (int) $om[1];
+            }
             foreach ( $this->tables['wp_sb_sales'] as $sale ) {
+                if ( $own !== null && (int) ( $sale['created_by'] ?? $sale['cashier_user_id'] ?? 0 ) !== $own ) {
+                    continue;
+                }
                 if ( (string) ( $sale['sale_date'] ?? '' ) === $m[1] && in_array( $sale['status'] ?? '', [ 'terbit', 'lunas' ], true ) ) {
                     $cnt++;
                     $total += (int) ( $sale['grand_total'] ?? 0 );
@@ -1999,6 +2027,17 @@ class MockWPDB extends wpdb {
     public function get_results( string $query, string $output = 'OBJECT' ): array {
         $this->queries[] = $query;
 
+        // Kandidat halaman by slug (PageManager audit B, termasuk trash)
+        if ( preg_match( "/FROM [`]?wp_posts[`]? WHERE post_name = '([^']+)' AND post_type = 'page'/i", $query, $m ) ) {
+            $rows = [];
+            foreach ( $GLOBALS['_mock_posts'] ?? [] as $post ) {
+                if ( ( $post['post_name'] ?? '' ) === $m[1] && ( $post['post_type'] ?? 'page' ) === 'page' ) {
+                    $rows[] = $output === 'ARRAY_A' ? $post : (object) $post;
+                }
+            }
+            return $rows;
+        }
+
         // Cek duplikat Migration_036 (unique baru): GROUP BY ... HAVING COUNT(*) > 1
         if ( str_contains( $query, 'AS dup_key' ) ) {
             $specs = [
@@ -2481,8 +2520,14 @@ class MockWPDB extends wpdb {
         if ( preg_match( "/FROM [`]?wp_sb_delivery_notes[`]? ORDER BY id DESC/i", $query, $m ) ) {
             $rows = array_values( $this->tables['wp_sb_delivery_notes'] );
             usort( $rows, fn( $a, $b ) => (int) $b['id'] <=> (int) $a['id'] );
+            $offset = 0;
+            if ( preg_match( "/OFFSET (\d+)/i", $query, $om ) ) {
+                $offset = (int) $om[1];
+            }
             if ( preg_match( "/LIMIT (\d+)/i", $query, $lm ) ) {
-                $rows = array_slice( $rows, 0, (int) $lm[1] );
+                $rows = array_slice( $rows, $offset, (int) $lm[1] );
+            } elseif ( $offset > 0 ) {
+                $rows = array_slice( $rows, $offset );
             }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
@@ -2611,6 +2656,15 @@ class MockWPDB extends wpdb {
             $rows = [];
             foreach ( $this->tables['wp_sb_sales'] as $sale ) {
                 if ( (int) ( $sale['shift_id'] ?? 0 ) === (int) $m[1] ) { $rows[] = $sale; }
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Penjualan meja kasir shift_id NULL (ShiftService audit B)
+        if ( preg_match( "/FROM [`]?wp_sb_sales[`]? WHERE shift_id IS NULL/i", $query ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_sales'] as $sale ) {
+                if ( ! isset( $sale['shift_id'] ) || $sale['shift_id'] === null ) { $rows[] = $sale; }
             }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
@@ -3042,17 +3096,17 @@ class MockWPDB extends wpdb {
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
         }
 
-        // Laba per barang (ReportService::productProfit 0.17.95):
-        // baris item penjualan terbit/lunas pada rentang tanggal,
-        // digabung data produk; agregasi dilakukan service di PHP.
-        if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? i\\s+INNER JOIN [`]?wp_sb_sales[`]? s ON s\\.id = i\\.sale_id\\s+INNER JOIN [`]?wp_sb_products[`]? p ON p\\.id = i\\.product_id WHERE s\\.status IN \\('terbit','lunas'\\) AND s\\.sale_date >= '([0-9-]+)' AND s\\.sale_date <= '([0-9-]+)'/i", $query, $m ) ) {
+        // Laba per barang (ReportService::productProfit 0.17.96):
+        // baris item penjualan LUNAS saja pada rentang tanggal +
+        // subtotal/diskon dokumen; agregasi dilakukan service di PHP.
+        if ( preg_match( "/FROM [`]?wp_sb_sale_items[`]? i\\s+INNER JOIN [`]?wp_sb_sales[`]? s ON s\\.id = i\\.sale_id\\s+INNER JOIN [`]?wp_sb_products[`]? p ON p\\.id = i\\.product_id WHERE s\\.status = 'lunas' AND s\\.sale_date >= '([0-9-]+)' AND s\\.sale_date <= '([0-9-]+)'/i", $query, $m ) ) {
             $rows = [];
             foreach ( $this->tables['wp_sb_sale_items'] ?? [] as $item ) {
                 $sale = null;
                 foreach ( $this->tables['wp_sb_sales'] ?? [] as $candidate ) {
                     if ( (int) ( $candidate['id'] ?? 0 ) === (int) ( $item['sale_id'] ?? 0 ) ) { $sale = $candidate; break; }
                 }
-                if ( $sale === null || ! in_array( $sale['status'] ?? '', [ 'terbit', 'lunas' ], true ) ) { continue; }
+                if ( $sale === null || ( $sale['status'] ?? '' ) !== 'lunas' ) { continue; }
                 $sale_date = substr( (string) ( $sale['sale_date'] ?? '' ), 0, 10 );
                 if ( $sale_date < $m[1] || $sale_date > $m[2] ) { continue; }
                 $product = null;
@@ -3065,6 +3119,9 @@ class MockWPDB extends wpdb {
                 $unit_cost = ! empty( $product['cost_price'] ) ? (float) $product['cost_price']
                     : (float) ( $product['avg_cost'] ?? $product['last_purchase_cost'] ?? 0 );
                 $rows[] = [
+                    'sale_id'      => $sale['id'],
+                    'doc_subtotal' => $sale['subtotal'] ?? 0,
+                    'doc_discount' => $sale['discount_amount'] ?? 0,
                     'product_id'   => $product['id'],
                     'name'         => $product['name'] ?? '',
                     'sku'          => $product['sku'] ?? '',
@@ -3074,6 +3131,51 @@ class MockWPDB extends wpdb {
                     'qty'          => $item['qty'] ?? 0,
                     'revenue'      => $item['line_total'] ?? 0,
                     'unit_cost'    => $unit_cost,
+                ];
+            }
+            return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );
+        }
+
+        // Laba per barang: baris retur selesai atas penjualan
+        // lunas (ReportService::productProfit, audit sisa).
+        if ( preg_match( "/FROM [`]?wp_sb_sale_return_items[`]? ri\\s+INNER JOIN [`]?wp_sb_sale_returns[`]? r ON r\\.id = ri\\.return_id\\s+INNER JOIN [`]?wp_sb_sales[`]? s ON s\\.id = r\\.sale_id\\s+INNER JOIN [`]?wp_sb_products[`]? p ON p\\.id = ri\\.product_id WHERE r\\.status = 'selesai' AND s\\.status = 'lunas' AND s\\.sale_date >= '([0-9-]+)' AND s\\.sale_date <= '([0-9-]+)'/i", $query, $m ) ) {
+            $rows = [];
+            foreach ( $this->tables['wp_sb_sale_return_items'] ?? [] as $item ) {
+                $retur = null;
+                foreach ( $this->tables['wp_sb_sale_returns'] ?? [] as $candidate ) {
+                    if ( (int) ( $candidate['id'] ?? 0 ) === (int) ( $item['return_id'] ?? 0 ) ) { $retur = $candidate; break; }
+                }
+                if ( $retur === null || ( $retur['status'] ?? '' ) !== 'selesai' ) { continue; }
+                $sale = null;
+                foreach ( $this->tables['wp_sb_sales'] ?? [] as $candidate ) {
+                    if ( (int) ( $candidate['id'] ?? 0 ) === (int) ( $retur['sale_id'] ?? 0 ) ) { $sale = $candidate; break; }
+                }
+                if ( $sale === null || ( $sale['status'] ?? '' ) !== 'lunas' ) { continue; }
+                $sale_date = substr( (string) ( $sale['sale_date'] ?? '' ), 0, 10 );
+                if ( $sale_date < $m[1] || $sale_date > $m[2] ) { continue; }
+                $product = null;
+                foreach ( $this->tables['wp_sb_products'] ?? [] as $candidate ) {
+                    if ( (int) ( $candidate['id'] ?? 0 ) === (int) ( $item['product_id'] ?? 0 ) ) { $product = $candidate; break; }
+                }
+                if ( $product === null ) { continue; }
+                if ( preg_match( "/p\\.thickness_mm IS NULL/i", $query ) && ( $product['thickness_mm'] ?? null ) !== null ) { continue; }
+                if ( preg_match( "/p\\.thickness_mm = ([0-9.]+)/i", $query, $g ) && abs( (float) ( $product['thickness_mm'] ?? -1 ) - (float) $g[1] ) > 0.001 ) { continue; }
+                $unit_cost = ! empty( $product['cost_price'] ) ? (float) $product['cost_price']
+                    : (float) ( $product['avg_cost'] ?? $product['last_purchase_cost'] ?? 0 );
+                $rows[] = [
+                    'return_id'        => $retur['id'],
+                    'return_type'      => $retur['return_type'] ?? 'refund',
+                    'replacement_json' => $retur['replacement_json'] ?? null,
+                    'product_id'       => $product['id'],
+                    'name'             => $product['name'] ?? '',
+                    'sku'              => $product['sku'] ?? '',
+                    'thickness_mm'     => $product['thickness_mm'] ?? null,
+                    'base_unit_id'     => $product['base_unit_id'] ?? 0,
+                    'unit_id'          => $item['unit_id'] ?? 0,
+                    'qty'              => $item['qty'] ?? 0,
+                    'revenue'          => $item['line_total'] ?? 0,
+                    'condition'        => $item['condition'] ?? 'baik',
+                    'unit_cost'        => $unit_cost,
                 ];
             }
             return array_map( fn( $r ) => $output === 'ARRAY_A' ? $r : (object) $r, $rows );

@@ -24,10 +24,19 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *
  * Urutan validasi scanCheckIn:
  *   1. barcode dikenal; 2. karyawan aktif;
- *   3. perangkat yang SUDAH terikat harus cocok (tanpa menulis);
+ *   3. perangkat yang SUDAH terikat harus cocok (tanpa menulis)
+ *      DAN token yang sama tidak boleh sudah terikat ke karyawan
+ *      LAIN (satu perangkat = satu karyawan pada scan mandiri);
  *   4. jam buka mesin; 5. satu absen masuk per hari.
  * Pengikatan perangkat BARU hanya ditulis sesudah semua validasi
  * di atas lulus — scan yang gagal tidak mengikat HP.
+ * Alur kasir/admin memindai QR banyak karyawan (adminScanQr)
+ * TIDAK memakai ikatan perangkat sama sekali, jadi aturan satu
+ * perangkat tidak mengganggu alur sah itu. Scan manajer atas
+ * nama karyawan lain lewat barcode toko juga tidak mengikat
+ * perangkat manajer ke karyawan tersebut ($bindDevice=false,
+ * hanya untuk pemanggil internal tepercaya yang sudah memeriksa
+ * capability — handler AttendanceAdmin).
  * Scan KEDUA di hari yang sama = pulang (check-out) — keputusan
  * koordinator, karena referensi tidak punya alur check-out.
  * Scan pulang lintas tengah malam: check-in hari D, scan lagi
@@ -87,23 +96,29 @@ class ScanService {
 	 * (ditegakkan handler); di sini barcode valid, karyawan aktif,
 	 * device binding, dan jam buka yang menentukan.
 	 *
+	 * @param bool $bindDevice false hanya untuk manajer yang
+	 *        memindai ATAS NAMA karyawan lain: perangkat manajer
+	 *        tidak diperiksa/dikat ke karyawan itu. Pemanggil
+	 *        wajib sudah menegakkan capability manajer.
 	 * @return array{action:string, row:array, status:string, barcode_id:int}
 	 * @throws \InvalidArgumentException
 	 * @throws \RuntimeException
 	 */
-	public function scanCheckIn( int $employeeId, string $barcodeValue, ?string $deviceToken, ?string $dateTime = null ): array {
+	public function scanCheckIn( int $employeeId, string $barcodeValue, ?string $deviceToken, ?string $dateTime = null, bool $bindDevice = true ): array {
 		$barcode = ( new BarcodeService( $this->wpdb ) )->findByValue( $barcodeValue );
 		if ( ! $barcode ) {
 			throw new \RuntimeException( 'Barcode tidak dikenal.' );
 		}
 
 		$this->requireActiveEmployee( $employeeId );
-		$this->assertDeviceAllowed( $employeeId, $deviceToken );
+		if ( $bindDevice ) {
+			$this->assertDeviceAllowed( $employeeId, $deviceToken );
+		}
 
 		$when = $this->normalizeDateTime( $dateTime );
-		$result = $this->recordScan( $employeeId, $when, function () use ( $employeeId, $deviceToken ) {
+		$result = $this->recordScan( $employeeId, $when, $bindDevice ? function () use ( $employeeId, $deviceToken ) {
 			$this->bindDevice( $employeeId, $deviceToken );
-		} );
+		} : null );
 		if ( $result['action'] === 'check_in' ) {
 			$this->wpdb->update( $this->attendances, [
 				'barcode_id' => (int) $barcode['id'],
@@ -232,6 +247,18 @@ class ScanService {
 		return $row ?: null;
 	}
 
+	/**
+	 * Ikatan perangkat berdasarkan hash token (satu perangkat
+	 * hanya boleh untuk satu karyawan pada scan mandiri).
+	 */
+	public function findDeviceByHash( string $deviceTokenHash ): ?array {
+		$row = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT * FROM {$this->devices} WHERE device_token_hash = %s", $deviceTokenHash ),
+			ARRAY_A
+		);
+		return $row ?: null;
+	}
+
 	public function hasDevice( int $employeeId ): bool {
 		return $this->findDevice( $employeeId ) !== null;
 	}
@@ -257,9 +284,19 @@ class ScanService {
 		if ( $deviceToken === null || trim( $deviceToken ) === '' ) {
 			throw new \InvalidArgumentException( 'Token perangkat wajib diisi.' );
 		}
+		$hash    = hash( 'sha256', trim( $deviceToken ) );
 		$current = $this->findDevice( $employeeId );
-		if ( $current && ! hash_equals( (string) $current['device_token_hash'], hash( 'sha256', trim( $deviceToken ) ) ) ) {
+		if ( $current && ! hash_equals( (string) $current['device_token_hash'], $hash ) ) {
 			throw new \RuntimeException( 'Akun Anda sudah terikat di perangkat lain. Dilarang titip absen!' );
+		}
+		// Satu perangkat satu karyawan: token/browser yang sama
+		// tidak boleh dipakai bergantian untuk karyawan lain
+		// (titip absen dari HP yang sama). Kasir/admin yang
+		// memindai QR banyak karyawan memakai adminScanQr() yang
+		// memang tanpa ikatan perangkat, jadi tidak terpengaruh.
+		$owner = $this->findDeviceByHash( $hash );
+		if ( $owner && (int) $owner['employee_id'] !== $employeeId ) {
+			throw new \RuntimeException( 'Perangkat ini sudah terikat untuk karyawan lain. Satu perangkat hanya untuk satu karyawan — dilarang titip absen! Bila ini perangkat bersama toko, minta kasir/admin memindai QR karyawan.' );
 		}
 	}
 
@@ -270,6 +307,12 @@ class ScanService {
 	 */
 	private function bindDevice( int $employeeId, ?string $deviceToken ): void {
 		$hash    = hash( 'sha256', trim( (string) $deviceToken ) );
+		// Periksa ulang tepat sebelum menulis (balapan dua scan
+		// bersamaan dari perangkat yang sama untuk karyawan beda).
+		$owner = $this->findDeviceByHash( $hash );
+		if ( $owner && (int) $owner['employee_id'] !== $employeeId ) {
+			throw new \RuntimeException( 'Perangkat ini sudah terikat untuk karyawan lain. Satu perangkat hanya untuk satu karyawan — dilarang titip absen!' );
+		}
 		$current = $this->findDevice( $employeeId );
 		$now     = $this->now();
 		if ( ! $current ) {

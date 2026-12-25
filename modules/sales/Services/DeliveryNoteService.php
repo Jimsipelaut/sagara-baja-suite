@@ -379,9 +379,9 @@ class DeliveryNoteService {
 	/**
 	 * Daftar surat jalan terbaru dulu (untuk halaman daftar admin).
 	 */
-	public function list( int $limit = 100 ): array {
+	public function list( int $limit = 100, int $offset = 0 ): array {
 		return (array) $this->wpdb->get_results(
-			$this->wpdb->prepare( "SELECT * FROM {$this->t_notes} ORDER BY id DESC LIMIT %d", $limit ),
+			$this->wpdb->prepare( "SELECT * FROM {$this->t_notes} ORDER BY id DESC LIMIT %d OFFSET %d", max( 1, $limit ), max( 0, $offset ) ),
 			ARRAY_A
 		);
 	}

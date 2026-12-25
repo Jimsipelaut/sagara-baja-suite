@@ -144,7 +144,28 @@ class PoPrintService {
 	public function render( array $po, array $items, ?array $supplier, array $store, ?string $marketing_name = null ): string {
 		$doc_no = esc_html( $po['doc_number'] );
 		$date   = esc_html( date( 'd/m/Y', strtotime( (string) $po['po_date'] ) ) );
-		$status = esc_html( (string) ( $po['status'] ?? '' ) );
+		$status_raw = (string) ( $po['status'] ?? '' );
+		$status_labels = [
+			'draft' => 'Draf — belum disetujui',
+			'disetujui' => 'Disetujui',
+			'diterima_sebagian' => 'Diterima sebagian',
+			'diterima' => 'Diterima',
+			'batal' => 'Batal',
+		];
+		$status = esc_html( $status_labels[ $status_raw ] ?? $status_raw );
+		// Audit sisa: cap besar DRAF/BATAL agar cetakan PO yang
+		// belum disetujui / sudah batal tidak terlihat sah.
+		$stamp_html = '';
+		if ( $status_raw === 'draft' ) {
+			$stamp_html = "<div style='display:inline-block;padding:6px 22px;border:3px double #b45309;border-radius:6px;font-size:26px;font-weight:bold;letter-spacing:4px;color:#b45309;margin:14px 0 4px'>DRAF</div>"
+				. "<p style='margin:4px 0;color:#b45309'><strong>Draf — belum disetujui Ramdan (Owner), bukan pesanan sah.</strong></p>";
+		} elseif ( $status_raw === 'batal' ) {
+			$stamp_html = "<div style='display:inline-block;padding:6px 22px;border:3px double #b91c1c;border-radius:6px;font-size:26px;font-weight:bold;letter-spacing:4px;color:#b91c1c;margin:14px 0 4px'>BATAL</div>";
+			$cancel_reason = trim( (string) ( $po['cancel_reason'] ?? '' ) );
+			if ( $cancel_reason !== '' ) {
+				$stamp_html .= "<p style='margin:4px 0;color:#b91c1c'><strong>Dibatalkan:</strong> " . esc_html( $cancel_reason ) . '</p>';
+			}
+		}
 		$expected = ! empty( $po['expected_date'] )
 			? esc_html( date( 'd/m/Y', strtotime( (string) $po['expected_date'] ) ) )
 			: '';
@@ -269,6 +290,7 @@ class PoPrintService {
 </div>
 
 <hr>
+{$stamp_html}
 <p style='margin-bottom:2px'><strong>Supplier:</strong></p>
 <p style='margin:2px 0'><strong>{$supp_name}</strong></p>
 " . ( $supp_addr ? "<p style='margin:2px 0'>{$supp_addr}</p>" : '' ) .

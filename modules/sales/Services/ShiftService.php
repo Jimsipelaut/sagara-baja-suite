@@ -314,6 +314,63 @@ class ShiftService {
 				}
 			}
 		}
+		// Audit B: penerimaan meja kasir (/kasir/) atas penjualan
+		// Marketing ber-shift_id NULL — uang tunainya masuk laci
+		// kasir penerima tetapi dulu tidak terhitung ringkasan
+		// shift mana pun. Hitung pembayaran tunai yang diterima
+		// kasir pemilik shift ini di dalam jendela shift
+		// [opened_at, closed_at] khusus penjualan shift_id NULL,
+		// supaya tidak dobel dengan penjualan ber-shift_id yang
+		// sudah terhitung di atas (dan tidak mencuri penerimaan
+		// shift lain). Refund tunai retur atas penjualan
+		// shift_id NULL yang dicatat kasir ini di jendela yang
+		// sama dikurangkan dengan aturan yang sama.
+		$cashier_id = (int) ( $shift['cashier_user_id'] ?? 0 );
+		$opened_at  = (string) ( $shift['opened_at'] ?? '' );
+		$closed_at  = (string) ( $shift['closed_at'] ?? '' );
+		if ( $cashier_id > 0 && $opened_at !== '' ) {
+			$until = $closed_at !== '' ? $closed_at : SbTime::now();
+			$null_sales = (array) $this->wpdb->get_results(
+				"SELECT * FROM {$this->wpdb->prefix}sb_sales WHERE shift_id IS NULL",
+				ARRAY_A
+			);
+			foreach ( $null_sales as $sale ) {
+				if ( ( $sale['status'] ?? '' ) === 'batal' ) {
+					continue;
+				}
+				$payments = (array) $this->wpdb->get_results(
+					$this->wpdb->prepare(
+						"SELECT * FROM {$this->wpdb->prefix}sb_payments WHERE sale_id = %d",
+						(int) $sale['id']
+					),
+					ARRAY_A
+				);
+				foreach ( $payments as $payment ) {
+					$paid_at = (string) ( $payment['payment_date'] ?? '' );
+					if ( ( $payment['method'] ?? '' ) === 'tunai'
+						&& (int) ( $payment['created_by'] ?? 0 ) === $cashier_id
+						&& $paid_at >= $opened_at && $paid_at <= $until ) {
+						$cash_sales += (int) $payment['amount'];
+					}
+				}
+				$returns = (array) $this->wpdb->get_results(
+					$this->wpdb->prepare(
+						"SELECT * FROM {$this->wpdb->prefix}sb_sale_returns WHERE sale_id = %d ORDER BY id DESC",
+						(int) $sale['id']
+					),
+					ARRAY_A
+				);
+				foreach ( $returns as $return ) {
+					$returned_at = (string) ( $return['created_at'] ?? '' );
+					if ( ( $return['status'] ?? '' ) === 'selesai'
+						&& ( $return['refund_method'] ?? '' ) === 'tunai'
+						&& (int) ( $return['created_by'] ?? 0 ) === $cashier_id
+						&& $returned_at >= $opened_at && $returned_at <= $until ) {
+						$cash_refunds += (int) $return['refund_cash_amount'];
+					}
+				}
+			}
+		}
 		$opening  = (int) ( $shift['opening_cash'] ?? 0 );
 		$expected = $opening + $cash_sales - $cash_refunds;
 		return [

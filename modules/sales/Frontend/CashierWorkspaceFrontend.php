@@ -7,6 +7,7 @@ use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\StatusLabel;
 use SagaraBaja\Core\Helpers\PaymentMethod;
 use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Core\Settings\SettingsRepository;
@@ -161,7 +162,7 @@ class CashierWorkspaceFrontend {
 		if ( $sale_id > 0 ) {
 			echo self::render_detail_inner( $sale_id );
 		} elseif ( $tab === 'dokumen' ) {
-			echo self::render_documents_inner();
+			echo self::render_documents_inner( max( 1, (int) ( $params['halaman'] ?? 1 ) ) );
 		} elseif ( $tab === 'laba' ) {
 			echo self::render_laba_inner( $date );
 		} elseif ( $tab === 'absensi' ) {
@@ -182,6 +183,7 @@ class CashierWorkspaceFrontend {
 			'tab'     => $tab,
 			'sale_id' => (int) ( $_GET['sale_id'] ?? 0 ),
 			'tanggal' => sanitize_text_field( wp_unslash( $_GET['tanggal'] ?? '' ) ),
+			'halaman' => max( 1, (int) ( $_GET['halaman'] ?? 1 ) ),
 		];
 	}
 
@@ -260,7 +262,7 @@ class CashierWorkspaceFrontend {
 		?>
 		<p style="margin:0 0 14px;font-size:13px;"><a href="<?php echo $back_url; ?>" style="color:#2563eb;text-decoration:none;">← Antrean Tagihan</a></p>
 		<h3 style="margin:0 0 6px;"><?php echo esc_html( $sale['doc_number'] ); ?> — <?php echo esc_html( $sale['invoice_type'] === 'resmi' ? 'Invoice Resmi' : 'Nota Non-Resmi' ); ?></h3>
-		<p class="sb-card-sub" style="margin-bottom:16px;"><?php echo esc_html( $sale['sale_date'] ); ?> · Pelanggan: <strong><?php echo esc_html( $customer['name'] ?? 'Umum' ); ?></strong> · Marketing: <strong><?php echo esc_html( self::user_label( SalesFrontend::sale_owner_id( $sale ), 'Marketing' ) ); ?></strong> · Status: <strong><?php echo esc_html( $sale['status'] ); ?></strong></p>
+		<p class="sb-card-sub" style="margin-bottom:16px;"><?php echo esc_html( $sale['sale_date'] ); ?> · Pelanggan: <strong><?php echo esc_html( $customer['name'] ?? 'Umum' ); ?></strong> · Marketing: <strong><?php echo esc_html( self::user_label( SalesFrontend::sale_owner_id( $sale ), 'Marketing' ) ); ?></strong> · Status: <strong><?php echo esc_html( StatusLabel::label( (string) $sale['status'] ) ); ?></strong></p>
 		<?php if ( isset( $_GET['paid'] ) ) : ?><div class="sb-notice sb-notice-success">Pembayaran lunas diterima. <?php echo $receipt ? 'Bukti bayar resmi: <strong>' . esc_html( (string) $receipt['receipt_number'] ) . '</strong>.' : ''; ?> Surat jalan kini bisa diterbitkan di bawah.</div><?php endif; ?>
 		<?php if ( isset( $_GET['sj_created'] ) ) : ?><div class="sb-notice sb-notice-success">Surat jalan berhasil diterbitkan.</div><?php endif; ?>
 
@@ -270,7 +272,7 @@ class CashierWorkspaceFrontend {
 			<?php foreach ( $items as $it ) : ?>
 				<tr>
 					<td><?php echo esc_html( $it['product_name'] ?? ( '#' . $it['product_id'] ) ); ?></td>
-					<td><?php echo esc_html( rtrim( rtrim( number_format( (float) $it['qty'], 2, ',', '.' ), '0' ), ',' ) ); ?></td>
+					<td><?php echo esc_html( MoneyFormat::qty( (float) $it['qty'] ) ); ?></td>
 					<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $it['unit_price'], 0, ',', '.' ) ); ?></td>
 					<td class="sb-num">Rp <?php echo esc_html( number_format( (int) ( $it['discount_amount'] ?? 0 ), 0, ',', '.' ) ); ?></td>
 					<td class="sb-num">Rp <?php echo esc_html( number_format( (int) $it['line_total'], 0, ',', '.' ) ); ?></td>
@@ -378,9 +380,16 @@ class CashierWorkspaceFrontend {
 
 	// ── 2. Kumpulan dokumen ─────────────────────────────────────────────────
 
-	private static function render_documents_inner(): string {
-		$sales  = SalesFrontend::list_sales( 100 );
-		$notes  = self::notes()->list( 100 );
+	private static function render_documents_inner( int $page = 1 ): string {
+		// Audit sisa: daftar dokumen tidak lagi mentok 100 —
+		// halaman 50 dokumen, ambil 51 untuk tahu ada berikutnya.
+		$per_page = 50;
+		$page     = max( 1, $page );
+		$offset   = ( $page - 1 ) * $per_page;
+		$sales    = SalesFrontend::list_sales( $per_page + 1, false, '', $offset );
+		$has_next = count( $sales ) > $per_page;
+		$sales    = array_slice( $sales, 0, $per_page );
+		$notes    = self::notes()->list( $per_page, $offset );
 		$customer = [];
 		foreach ( self::customers()->list( '', 200 ) as $c ) {
 			$customer[ (int) $c['id'] ] = $c['name'];
@@ -401,15 +410,21 @@ class CashierWorkspaceFrontend {
 		?>
 		<h3 style="margin:0 0 10px;">Invoice / Nota</h3>
 		<div class="sb-table-wrap sb-section"><table>
-			<thead><tr><th>No. Dokumen</th><th>Tanggal</th><th>Pelanggan</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead>
+			<thead><tr><th>No. Dokumen</th><th>Jenis Dokumen</th><th>Tanggal</th><th>Pelanggan</th><th>Total</th><th>Status</th><th>Aksi</th></tr></thead>
 			<tbody>
 			<?php foreach ( $sales as $s ) : ?>
 				<?php $print_url = admin_url( 'admin-post.php?action=sb_fe_print_invoice&id=' . $s['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_' . $s['id'] ) ); ?>
-				<tr><td><strong><?php echo esc_html( $s['doc_number'] ); ?></strong></td><td><?php echo esc_html( $s['sale_date'] ); ?></td><td><?php echo esc_html( $s['customer_id'] ? ( $customer[ (int) $s['customer_id'] ] ?? ( 'ID#' . $s['customer_id'] ) ) : 'Umum' ); ?></td><td class="sb-num">Rp <?php echo esc_html( number_format( (int) $s['grand_total'], 0, ',', '.' ) ); ?></td><td><?php echo esc_html( $s['status'] ); ?></td><td><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak</a></td></tr>
+				<tr><td><strong><?php echo esc_html( $s['doc_number'] ); ?></strong></td><td><?php echo esc_html( ( $s['invoice_type'] ?? '' ) === 'resmi' ? 'Invoice Resmi' : 'Nota Non-Resmi' ); ?></td><td><?php echo esc_html( $s['sale_date'] ); ?></td><td><?php echo esc_html( $s['customer_id'] ? ( $customer[ (int) $s['customer_id'] ] ?? ( 'ID#' . $s['customer_id'] ) ) : 'Umum' ); ?></td><td class="sb-num">Rp <?php echo esc_html( number_format( (int) $s['grand_total'], 0, ',', '.' ) ); ?></td><td><?php echo esc_html( StatusLabel::label( (string) $s['status'] ) ); ?></td><td><a href="<?php echo esc_url( $print_url ); ?>" target="_blank">Cetak</a></td></tr>
 			<?php endforeach; ?>
-			<?php if ( ! $sales ) : ?><tr><td colspan="6" style="padding:20px;text-align:center;color:#64748b;">Belum ada dokumen penjualan.</td></tr><?php endif; ?>
+			<?php if ( ! $sales ) : ?><tr><td colspan="7" style="padding:20px;text-align:center;color:#64748b;">Belum ada dokumen penjualan.</td></tr><?php endif; ?>
 			</tbody>
 		</table></div>
+
+		<p style="margin:0 0 18px;font-size:13px;">
+			Halaman <?php echo (int) $page; ?>
+			<?php if ( $page > 1 ) : ?>· <a href="<?php echo esc_url( add_query_arg( [ 'tab' => 'dokumen', 'halaman' => $page - 1 ], self::page_url() ) ); ?>">← Sebelumnya</a><?php endif; ?>
+			<?php if ( $has_next ) : ?>· <a href="<?php echo esc_url( add_query_arg( [ 'tab' => 'dokumen', 'halaman' => $page + 1 ], self::page_url() ) ); ?>">Berikutnya →</a><?php endif; ?>
+		</p>
 
 		<h3 style="margin:0 0 10px;">Surat Jalan</h3>
 		<div class="sb-table-wrap sb-section"><table>
@@ -437,13 +452,13 @@ class CashierWorkspaceFrontend {
 
 		<h3 style="margin:0 0 10px;">Retur Tukar Barang</h3>
 		<div class="sb-table-wrap sb-section"><table>
-			<thead><tr><th>No. Retur</th><th>Penjualan</th><th>Tanggal</th><th>Status</th></tr></thead>
+			<thead><tr><th>No. Retur</th><th>Penjualan</th><th>Tanggal</th><th>Status</th><th>Aksi</th></tr></thead>
 			<tbody>
 			<?php foreach ( $returns as $row ) : ?>
-				<?php $r = $row['return']; ?>
-				<tr><td><strong><?php echo esc_html( (string) ( $r['doc_number'] ?? ( '#' . $r['id'] ) ) ); ?></strong></td><td><?php echo esc_html( $row['sale']['doc_number'] ); ?></td><td><?php echo esc_html( (string) ( $r['return_date'] ?? $r['created_at'] ?? '' ) ); ?></td><td><?php echo esc_html( (string) ( $r['status'] ?? '' ) ); ?></td></tr>
+				<?php $r = $row['return']; $rt_print = admin_url( 'admin-post.php?action=sb_fe_print_sale_return&id=' . (int) $r['id'] . '&_wpnonce=' . wp_create_nonce( 'sb_print_rt_' . (int) $r['id'] ) ); ?>
+				<tr><td><strong><?php echo esc_html( (string) ( $r['doc_number'] ?? ( '#' . $r['id'] ) ) ); ?></strong></td><td><?php echo esc_html( $row['sale']['doc_number'] ); ?></td><td><?php echo esc_html( (string) ( $r['return_date'] ?? $r['created_at'] ?? '' ) ); ?></td><td><?php echo esc_html( StatusLabel::label( (string) ( $r['status'] ?? '' ) ) ); ?></td><td><a href="<?php echo esc_url( $rt_print ); ?>" target="_blank">Cetak</a></td></tr>
 			<?php endforeach; ?>
-			<?php if ( ! $returns ) : ?><tr><td colspan="4" style="padding:20px;text-align:center;color:#64748b;">Belum ada retur.</td></tr><?php endif; ?>
+			<?php if ( ! $returns ) : ?><tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b;">Belum ada retur.</td></tr><?php endif; ?>
 			</tbody>
 		</table></div>
 		<?php
@@ -543,12 +558,19 @@ class CashierWorkspaceFrontend {
 		$cashier   = self::user_label( (int) ( $payment['created_by'] ?? 0 ), 'Kasir' );
 		$amount    = (int) $payment['amount'];
 		$date      = (string) ( $payment['payment_date'] ?? '' );
+		// Audit sisa: bukti bayar penjualan yang sudah di-void
+		// tidak tampil lunas bersih — cap BATAL + alasan.
+		$is_void   = ( $sale['status'] ?? '' ) === 'batal';
 		ob_start();
 		?>
 		<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Bukti Bayar <?php echo esc_html( (string) $payment['receipt_number'] ); ?></title>
 		<style>body{font-family:sans-serif;color:#0f172a;max-width:640px;margin:40px auto;padding:0 20px;}h1{font-size:20px;}table{width:100%;border-collapse:collapse;margin:16px 0;}td{padding:6px 0;border-bottom:1px solid #e2e8f0;vertical-align:top;}td:first-child{color:#64748b;width:180px;}</style></head>
 		<body>
 			<h1>Bukti Terima Uang — <?php echo esc_html( (string) ( $store['store_name'] ?? 'Sagara Baja' ) ); ?></h1>
+			<?php if ( $is_void ) : ?>
+			<div style="display:inline-block;padding:6px 22px;border:3px double #b91c1c;border-radius:6px;font-size:26px;font-weight:bold;letter-spacing:4px;color:#b91c1c;margin:10px 0 4px">BATAL</div>
+			<p style="margin:4px 0;color:#b91c1c"><strong>Penjualan asal sudah dibatalkan<?php echo trim( (string) ( $sale['void_reason'] ?? '' ) ) !== '' ? ' — ' . esc_html( (string) $sale['void_reason'] ) : ''; ?>. Bukti bayar ini tidak berlaku.</strong></p>
+			<?php endif; ?>
 			<table>
 				<tr><td>Nomor bukti bayar</td><td><strong><?php echo esc_html( (string) $payment['receipt_number'] ); ?></strong></td></tr>
 				<tr><td>Tanggal</td><td><?php echo esc_html( $date ); ?></td></tr>
@@ -557,7 +579,7 @@ class CashierWorkspaceFrontend {
 				<tr><td>Marketing pembuat</td><td><?php echo esc_html( $marketing ); ?></td></tr>
 				<tr><td>Kasir penerima</td><td><?php echo esc_html( $cashier ); ?></td></tr>
 				<tr><td>Cara bayar</td><td><?php echo esc_html( PaymentMethod::label( (string) $payment['method'] ) ); ?><?php echo ! empty( $payment['reference'] ) ? ' — ref: ' . esc_html( (string) $payment['reference'] ) : ''; ?></td></tr>
-				<tr><td>Jumlah diterima</td><td><strong>Rp <?php echo esc_html( number_format( $amount, 0, ',', '.' ) ); ?></strong> (lunas)</td></tr>
+				<tr><td>Jumlah diterima</td><td><strong>Rp <?php echo esc_html( number_format( $amount, 0, ',', '.' ) ); ?></strong> <?php echo $is_void ? '(penjualan dibatalkan)' : '(lunas)'; ?></td></tr>
 			</table>
 			<p style="font-size:13px;color:#475569;">Dokumen ini diterbitkan kasir saat pembayaran melunasi penjualan. Surat jalan diterbitkan sesudah bukti ini.</p>
 			<script>window.print();</script>

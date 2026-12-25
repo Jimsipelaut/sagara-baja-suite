@@ -61,6 +61,23 @@ class EmployeeAccountProvisioning {
 	}
 
 	/**
+	 * Peran yang boleh diberikan aktor ini ke akun baru (audit B):
+	 * sb_owner hanya oleh Owner sendiri — administrator yang
+	 * membuatkan akun tidak boleh menciptakan Owner baru dengan
+	 * kata sandi yang ia ketahui.
+	 *
+	 * @param string[] $actor_roles
+	 * @param string[] $assignable
+	 * @return string[]
+	 */
+	public static function allowed_roles_for( array $actor_roles, array $assignable ): array {
+		if ( in_array( Roles::ROLE_OWNER, $actor_roles, true ) ) {
+			return array_values( $assignable );
+		}
+		return array_values( array_diff( $assignable, [ Roles::ROLE_OWNER ] ) );
+	}
+
+	/**
 	 * Normalisasi username isian: huruf kecil, tanpa spasi tepi.
 	 * Karakter di luar a-z 0-9 . _ - ditolak oleh validasi, bukan
 	 * diam-diam dibuang, agar Owner tahu username yang tersimpan

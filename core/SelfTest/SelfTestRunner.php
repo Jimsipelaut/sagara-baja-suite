@@ -7,6 +7,7 @@ use SagaraBaja\Core\Auth\Roles;
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Accounting\Services\PeriodService;
 use SagaraBaja\Modules\Accounting\Services\ReportService;
@@ -88,7 +89,7 @@ class SelfTestRunner {
 		$this->actor_id  = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
 		// Label pendek: kode karyawan maksimal 20 karakter
 		// (sb_employees.employee_code VARCHAR(20)).
-		$this->run_label = date( 'mdHis' ) . random_int( 100, 999 );
+		$this->run_label = SbTime::format( 'mdHis' ) . random_int( 100, 999 );
 	}
 
 	/**
@@ -110,7 +111,7 @@ class SelfTestRunner {
 		}
 
 		$started = microtime( true );
-		$started_at = date( 'Y-m-d H:i:s' );
+		$started_at = SbTime::now();
 		try {
 			$this->group_sales_flow();
 			$this->group_below_cost();
@@ -131,7 +132,7 @@ class SelfTestRunner {
 		$result = [
 			'run_label'   => $this->run_label,
 			'started_at'  => $started_at,
-			'finished_at' => date( 'Y-m-d H:i:s' ),
+			'finished_at' => SbTime::now(),
 			'duration_ms' => (int) round( ( microtime( true ) - $started ) * 1000 ),
 			'passed'      => $passed,
 			'total'       => count( $this->checks ),
@@ -198,7 +199,7 @@ class SelfTestRunner {
 	private function check_marketing_sale( \stdClass $ctx ): string {
 		$ctx->sale_id = $ctx->sales->checkout( [
 			'invoice_type'       => 'non_resmi',
-			'sale_date'          => date( 'Y-m-d' ),
+			'sale_date'          => SbTime::today(),
 			'warehouse_id'       => $ctx->warehouse_id,
 			'customer_id'        => $ctx->customer_id,
 			'cashier_user_id'    => self::MARKETING_ACTOR_ID,
@@ -285,7 +286,7 @@ class SelfTestRunner {
 		$this->assert( ! empty( $defs[ Roles::ROLE_OWNER ]['caps'][ Capabilities::MANAGE_SALES_TARGET ] ), 'Ramdan (Owner) tidak memegang hak mengatur target.' );
 		$this->assert( empty( $defs[ Roles::ROLE_MARKETING ]['caps'][ Capabilities::MANAGE_SALES_TARGET ] ), 'Marketing bisa mengatur targetnya sendiri.' );
 
-		$period = date( 'Y-m' );
+		$period = SbTime::format( 'Y-m' );
 		$progress = ( new SalesTargetService( $this->wpdb ) )->setTarget(
 			self::MARKETING_ACTOR_ID,
 			$period,
@@ -328,7 +329,7 @@ class SelfTestRunner {
 				try {
 					$ctx->sales->checkout( [
 						'invoice_type'       => 'non_resmi',
-						'sale_date'          => date( 'Y-m-d' ),
+						'sale_date'          => SbTime::today(),
 						'warehouse_id'       => $ctx->warehouse_id,
 						'customer_id'        => $ctx->customer_id,
 						'cashier_user_id'    => self::MARKETING_ACTOR_ID,
@@ -361,7 +362,7 @@ class SelfTestRunner {
 				try {
 					$ctx->sales->checkout( [
 						'invoice_type'       => 'non_resmi',
-						'sale_date'          => date( 'Y-m-d' ),
+						'sale_date'          => SbTime::today(),
 						'warehouse_id'       => $ctx->warehouse_id,
 						'customer_id'        => $ctx->customer_id,
 						'cashier_user_id'    => self::MARKETING_ACTOR_ID,
@@ -406,8 +407,8 @@ class SelfTestRunner {
 		return $ctx->pos->createDraft( [
 			'supplier_id'     => $ctx->supplier_id,
 			'warehouse_id'    => $ctx->warehouse_id,
-			'po_date'         => date( 'Y-m-d' ),
-			'expected_date'   => date( 'Y-m-d', strtotime( '+7 days' ) ),
+			'po_date'         => SbTime::today(),
+			'expected_date'   => ( new \DateTimeImmutable( SbTime::today(), SbTime::timezone() ) )->modify( '+7 days' )->format( 'Y-m-d' ),
 			'discount_amount' => 0,
 			'notes'           => 'UJI OTOMATIS ' . $this->run_label . ' — PO uji, dibersihkan otomatis.',
 			'created_by'      => self::MARKETING_ACTOR_ID,
@@ -454,7 +455,7 @@ class SelfTestRunner {
 
 				$scan = new ScanService( $this->wpdb );
 				$open = $scan->openTime();
-				$when = date( 'Y-m-d H:i:s', strtotime( date( 'Y-m-d' ) . ' ' . $open . ' +30 minutes' ) );
+				$when = ( new \DateTimeImmutable( SbTime::today() . ' ' . $open . ':00', SbTime::timezone() ) )->modify( '+30 minutes' )->format( 'Y-m-d H:i:s' );
 				$result = $scan->adminScanQr( $ctx->qr_code, $when );
 				$this->assert( ( $result['action'] ?? '' ) === 'check_in', 'Scan QR karyawan uji tidak tercatat sebagai absen masuk.' );
 				$this->assert( (int) ( $result['employee']['id'] ?? 0 ) === (int) $ctx->employee_id, 'Scan QR mengenali karyawan yang salah.' );
@@ -657,7 +658,7 @@ class SelfTestRunner {
 		$numbering = new NumberingService( $this->wpdb );
 		$journal = new JournalService( $this->wpdb, $numbering );
 		$report = new ReportService( $this->wpdb, $journal, new PeriodService( $this->wpdb, $journal ) );
-		$pl = $report->incomeStatement( date( 'Y-m-01' ), date( 'Y-m-d' ) );
+		$pl = $report->incomeStatement( SbTime::format( 'Y-m-01' ), SbTime::today() );
 		return (int) $pl['gross_profit'];
 	}
 }

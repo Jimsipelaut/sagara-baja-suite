@@ -129,8 +129,11 @@ final class Capabilities {
     public const PROCESS_PAYROLL      = 'sb_process_payroll';
     public const LOCK_PAYROLL         = 'sb_lock_payroll';
     // 0.17.73: dipakai resolver tampilan untuk tile Profil Saya
-    // Karyawan saja. JANGAN dipakai sebagai filter absensi
-    // (temuan F4 dibatalkan user 2026-12-07 — rekap/daftar izin
-    // sengaja terlihat semua peran).
+    // Karyawan saja. Filter rekap/daftar izin absensi TIDAK
+    // memakai cap ini: karyawan biasa hanya melihat miliknya,
+    // semua baris hanya untuk VIEW_EMPLOYEES/MANAGE_EMPLOYEES/
+    // APPROVE_LEAVE (instruksi audit 25 Des 2026, membalik
+    // keputusan F4 2026-12-07 yang membiarkan rekap terlihat
+    // semua peran).
     public const VIEW_OWN_DATA        = 'sb_view_own_data';
 }

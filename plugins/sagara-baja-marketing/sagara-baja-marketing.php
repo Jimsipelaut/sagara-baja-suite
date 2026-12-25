@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sagara Baja Marketing
  * Description:       PO, pembelian, penjualan, stok, pelanggan, dan absensi sendiri untuk Marketing Sagara Baja.
- * Version:           0.17.95
+ * Version:           0.17.96
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Requires Plugins:  sagara-baja-core
@@ -19,6 +19,9 @@ $sagara_baja_marketing_components = [
         'admin_dashboard_menu',
         'dashboard_frontend',
         'sales_frontend',
+        // Audit B: Marketing yang berjualan di POS — tanpa ini
+        // Owner+Admin nonaktif mematikan penjualan Marketing.
+        'pos_frontend',
         'stock_frontend',
         'purchasing_frontend',
         'hr_frontend',

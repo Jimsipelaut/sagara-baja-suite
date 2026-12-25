@@ -10,6 +10,7 @@ use SagaraBaja\Core\Database\WriteGuard;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 use SagaraBaja\Modules\Inventory\Services\StockService;
+use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
 use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Core\Helpers\SafeError;
 use SagaraBaja\Core\Helpers\SbTime;
@@ -566,17 +567,41 @@ class SaleReturnService {
 				];
 				$total += $net;
 			}
-			// Nilai pengganti = qty × harga retail master barang.
+			// Audit sisa: celah Rp0 ditutup — retur bernilai 0
+			// (mis. diskon 100%) tidak boleh ditukar barang apa
+			// pun, dan barang pengganti berharga 0 tidak boleh
+			// keluar berapa pun qty-nya.
+			if ( $total <= 0 ) {
+				throw new \InvalidArgumentException( 'Nilai barang yang diretur Rp0 — retur tukar barang tidak bisa dicatat untuk penjualan tanpa nilai. Void nota/invoice-nya bila batal.' );
+			}
+			// Nilai pengganti = qty × harga retail master PER
+			// SATUAN PENGGANTI (harga master per satuan dasar ×
+			// faktor isi satuan itu), produk wajib aktif.
 			$repl_total = 0;
 			foreach ( $replacements as &$repl ) {
 				$product = $this->products->find_by_id( $repl['product_id'] );
 				if ( ! $product ) {
 					throw new \InvalidArgumentException( 'Barang pengganti tidak ditemukan.' );
 				}
+				if ( (int) ( $product['is_active'] ?? 1 ) !== 1 ) {
+					throw new \InvalidArgumentException( 'Barang pengganti "' . (string) ( $product['name'] ?? '' ) . '" sudah tidak aktif dan tidak bisa dikeluarkan sebagai pengganti.' );
+				}
 				if ( $repl['unit_id'] <= 0 ) {
 					$repl['unit_id'] = (int) $product['base_unit_id'];
 				}
-				$repl['unit_price'] = (int) $product['sell_price_retail'];
+				$factor = 1.0;
+				$base_id = (int) ( $product['base_unit_id'] ?? 0 );
+				if ( $repl['unit_id'] > 0 && $base_id > 0 && $repl['unit_id'] !== $base_id ) {
+					try {
+						$factor = ( new UnitConversionService( $this->wpdb ) )->convert( 1, $repl['unit_id'], $base_id, $repl['product_id'] );
+					} catch ( \InvalidArgumentException $e ) {
+						throw new \InvalidArgumentException( 'Satuan barang pengganti "' . (string) ( $product['name'] ?? '' ) . '" tidak punya konversi ke satuan dasarnya — daftarkan konversi satuan dulu atau pakai satuan dasar.' );
+					}
+				}
+				$repl['unit_price'] = (int) round( (int) $product['sell_price_retail'] * $factor );
+				if ( $repl['unit_price'] <= 0 ) {
+					throw new \InvalidArgumentException( 'Harga barang pengganti "' . (string) ( $product['name'] ?? '' ) . '" masih Rp0 di master — minta Ramdan (Owner) mengisi harga jualnya dulu.' );
+				}
 				$repl['line_total'] = (int) round( $repl['qty'] * $repl['unit_price'] );
 				$repl_total += $repl['line_total'];
 			}
@@ -669,7 +694,7 @@ class SaleReturnService {
 	 * @throws \InvalidArgumentException jika alasan kosong.
 	 * @throws \RuntimeException jika status bukan 'selesai'.
 	 */
-	public function void( int $return_id, string $reason, int $voided_by ): void {
+	public function void( int $return_id, string $reason, int $voided_by, bool $can_void_others = false ): void {
 		if ( trim( $reason ) === '' ) {
 			throw new \InvalidArgumentException( 'Alasan pembatalan retur wajib diisi.' );
 		}
@@ -687,6 +712,14 @@ class SaleReturnService {
 			}
 			if ( $retur['status'] !== 'selesai' ) {
 				throw new \RuntimeException( "Hanya retur berstatus 'selesai' yang bisa dibatalkan. Status saat ini: {$retur['status']}." );
+			}
+			// Audit sisa (handler laten): void retur hanya
+			// pembuat retur itu sendiri atau Owner/Admin —
+			// kasir tidak membatalkan retur orang lain.
+			if ( ! $can_void_others && $voided_by > 0
+				&& (int) ( $retur['created_by'] ?? 0 ) > 0
+				&& (int) $retur['created_by'] !== $voided_by ) {
+				throw new \RuntimeException( 'Retur ini dicatat orang lain — hanya pembuatnya atau Ramdan (Owner) yang bisa membatalkannya.' );
 			}
 
 			$sale = $this->wpdb->get_row(

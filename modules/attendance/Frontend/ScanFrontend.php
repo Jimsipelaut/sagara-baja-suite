@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Attendance\Frontend;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Frontend\AppShell;
 use SagaraBaja\Core\Frontend\PageManager;
+use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Attendance\Admin\AttendanceAdmin;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
@@ -78,6 +79,9 @@ class ScanFrontend {
 	// ── Render ───────────────────────────────────────────────────────────────
 
 	public static function render_shortcode(): string {
+		// Audit B (RENDAH): scan ikut jaring pengaman CSS/sync
+		// seperti shortcode lain.
+		SyncEngine::enqueue();
 		if ( ! is_user_logged_in() ) {
 			return self::render_login_view();
 		}

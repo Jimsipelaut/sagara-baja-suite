@@ -456,7 +456,8 @@ class FaseBTest {
 		$root = SB_PLUGIN_DIR;
 		$pos = (string) file_get_contents( $root . 'modules/sales/Frontend/PosFrontend.php' );
 		assert( str_contains( $pos, 'data-special="1"' ), 'Opsi khusus harus bertanda data-special="1".' );
-		assert( str_contains( $pos, 'data-discount-pct' ), 'Opsi harus membawa persentase diskon.' );
+		assert( ! str_contains( $pos, 'data-discount-pct' ) && ! str_contains( $pos, 'data-limit' ), 'Opsi tidak boleh dump persen diskon/batas kredit semua pelanggan.' );
+		assert( str_contains( $pos, 'sb_pos_customer_terms' ), 'Persen Mitra diambil per pelanggan terpilih.' );
 		assert( str_contains( $pos, 'selectedSpecialPct' ), 'JS POS harus membaca persentase pelanggan terpilih.' );
 		assert( str_contains( $pos, 'specialDiscountFor' ), 'JS POS harus menghitung diskon khusus.' );
 		assert( str_contains( $pos, "getElementById('pos-group-regular')" ), 'Daftar cepat harus menambahkan opsi ke grup Biasa.' );

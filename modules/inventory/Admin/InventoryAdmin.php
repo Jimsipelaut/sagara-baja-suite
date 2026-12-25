@@ -618,9 +618,9 @@ class InventoryAdmin {
 
             <table class="widefat striped" style="max-width:760px;">
                 <tbody>
-                    <tr><th><?php esc_html_e( 'Total baris barang', 'sagara-baja-suite' ); ?></th><td><strong><?php echo esc_html( number_format( $summary['total_rows'] ) ); ?></strong></td></tr>
-                    <tr><th><?php esc_html_e( 'Siap diimpor', 'sagara-baja-suite' ); ?></th><td><strong><?php echo esc_html( number_format( $summary['ready_rows'] ) ); ?></strong></td></tr>
-                    <tr><th><?php esc_html_e( 'Akan dilewati (bermasalah/sudah ada)', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( number_format( count( $summary['problems'] ) ) ); ?></td></tr>
+                    <tr><th><?php esc_html_e( 'Total baris barang', 'sagara-baja-suite' ); ?></th><td><strong><?php echo esc_html( number_format( (float) $summary['total_rows'], 0, ',', '.' ) ); ?></strong></td></tr>
+                    <tr><th><?php esc_html_e( 'Siap diimpor', 'sagara-baja-suite' ); ?></th><td><strong><?php echo esc_html( number_format( (float) $summary['ready_rows'], 0, ',', '.' ) ); ?></strong></td></tr>
+                    <tr><th><?php esc_html_e( 'Akan dilewati (bermasalah/sudah ada)', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( number_format( (float) count( $summary['problems'] ), 0, ',', '.' ) ); ?></td></tr>
                     <tr><th><?php esc_html_e( 'Total stok awal (qty)', 'sagara-baja-suite' ); ?></th><td><?php echo esc_html( MoneyFormat::qty( (float) $summary['total_qty'] ) ); ?></td></tr>
                     <tr><th><?php esc_html_e( 'Nilai modal stok awal', 'sagara-baja-suite' ); ?></th><td>Rp <?php echo esc_html( number_format( (float) $summary['total_value'], 0, ',', '.' ) ); ?></td></tr>
                 </tbody>

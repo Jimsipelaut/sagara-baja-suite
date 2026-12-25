@@ -63,7 +63,7 @@ class DashboardFrontend {
 			throw new \RuntimeException( 'Hanya Ramdan (Owner) yang mengatur target penjualan Marketing.' );
 		}
 		$user_id = (int) ( $post['marketing_user_id'] ?? 0 );
-		$period  = isset( $post['period'] ) ? sanitize_text_field( wp_unslash( $post['period'] ) ) : date( 'Y-m' );
+		$period  = isset( $post['period'] ) ? sanitize_text_field( wp_unslash( $post['period'] ) ) : SbTime::format( 'Y-m' );
 		return ( new SalesTargetService() )->setTarget(
 			$user_id,
 			$period,
@@ -94,10 +94,19 @@ class DashboardFrontend {
 	 * target/bonus per bulan.
 	 */
 	public static function render_sales_target_section( ?string $period = null ): string {
-		$period   = $period !== null && preg_match( '/^\d{4}-(0[1-9]|1[0-2])$/', $period ) ? $period : date( 'Y-m' );
+		$period   = $period !== null && preg_match( '/^\d{4}-(0[1-9]|1[0-2])$/', $period ) ? $period : SbTime::format( 'Y-m' );
 		$service  = new SalesTargetService();
 		$is_ramdan = current_user_can( Capabilities::MANAGE_SALES_TARGET );
-		$marketing = current_user_can( Capabilities::CREATE_SALES ) && ! current_user_can( Capabilities::PROCESS_SALE ) && ! current_user_can( 'manage_options' );
+		// Audit B: Marketing yang merangkap Kasir (punya
+		// sb_process_sale) tetap melihat Target Saya — penentu
+		// adalah peran sb_marketing, bukan ketiadaan cap kasir.
+		// Cadangan cap lama untuk akun tanpa peran terbaca.
+		$actor = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+		$actor_roles = $actor && is_array( $actor->roles ?? null ) ? $actor->roles : [];
+		$marketing = in_array( 'sb_marketing', $actor_roles, true )
+			|| ( $actor_roles === [] && current_user_can( Capabilities::CREATE_SALES )
+				&& ! current_user_can( Capabilities::PROCESS_SALE )
+				&& ! current_user_can( 'manage_options' ) );
 		if ( ! $is_ramdan && ! $marketing ) {
 			return '';
 		}
@@ -201,14 +210,39 @@ class DashboardFrontend {
 	// ── Ringkasan ────────────────────────────────────────────────────────────
 
 	/**
+	 * Pengguna ini Marketing yang kartu penjualannya hanya boleh
+	 * menghitung penjualan MILIKNYA? Penentu utamanya peran
+	 * sb_marketing — Marketing yang merangkap cap kasir/proses
+	 * tetap hanya melihat miliknya (sebelumnya cap kasir membuat
+	 * ia melihat total semua penjualan). Owner/Admin melihat
+	 * total toko; kasir murni (tanpa peran Marketing) juga total
+	 * toko karena itu kebutuhan meja kasir. Bila peran tidak
+	 * terbaca, cadangan definisi cap lama dipakai.
+	 */
+	public static function is_marketing_sales_scope(): bool {
+		$user  = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+		$roles = is_object( $user ) && isset( $user->roles ) && is_array( $user->roles ) ? $user->roles : [];
+		if ( array_intersect( $roles, [ 'sb_owner', 'sb_admin', 'administrator' ] ) !== [] ) {
+			return false;
+		}
+		if ( in_array( 'sb_marketing', $roles, true ) ) {
+			return true;
+		}
+		if ( $roles !== [] ) {
+			return false;
+		}
+		return current_user_can( 'sb_create_sales' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' );
+	}
+
+	/**
 	 * Penjualan hari ini (status terbit/lunas): jumlah dokumen + total.
+	 * Marketing hanya penjualan miliknya sendiri.
 	 *
 	 * @return array{count:int,total:int}
 	 */
 	public static function sales_today_summary(): array {
 		global $wpdb;
-		$marketing = current_user_can( 'sb_create_sales' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( 'manage_options' );
-		$own = $marketing ? ' AND COALESCE(created_by, cashier_user_id) = ' . (int) get_current_user_id() : '';
+		$own = self::is_marketing_sales_scope() ? ' AND COALESCE(created_by, cashier_user_id) = ' . (int) get_current_user_id() : '';
 		$row = $wpdb->get_row(
 			$wpdb->prepare(
 				"SELECT COUNT(*) AS cnt, COALESCE(SUM(grand_total), 0) AS total FROM {$wpdb->prefix}sb_sales WHERE sale_date = %s AND status IN ('terbit', 'lunas'){$own}",
@@ -377,7 +411,7 @@ class DashboardFrontend {
 		if ( $show_sales && ( current_user_can( 'sb_view_sales' ) || current_user_can( 'sb_access_dashboard' ) ) ) {
 			$sum = self::sales_today_summary();
 			$cards .= '<div class="sb-card">'
-				. '<div class="sb-card-label">Penjualan Hari Ini</div>'
+				. '<div class="sb-card-label">' . ( self::is_marketing_sales_scope() ? 'Penjualan Saya Hari Ini' : 'Penjualan Hari Ini' ) . '</div>'
 				. '<div class="sb-card-value">' . esc_html( MoneyFormat::rupiah( $sum['total'] ) ) . '</div>'
 				. '<div class="sb-card-sub">' . esc_html( MoneyFormat::decimal( (float) $sum['count'], 0 ) ) . ' dokumen terbit/lunas</div></div>';
 		}
@@ -390,7 +424,7 @@ class DashboardFrontend {
 				// diam-diam di catch di bawah (temuan Uji Otomatis).
 				$journal = new JournalService( $wpdb, new NumberingService( $wpdb ) );
 				$report = new ReportService( $wpdb, $journal, new PeriodService( $wpdb, $journal ) );
-				$pl = $report->incomeStatement( date( 'Y-m-01' ), date( 'Y-m-d' ) );
+				$pl = $report->incomeStatement( SbTime::format( 'Y-m-01' ), SbTime::today() );
 				$cards .= '<div class="sb-card">'
 					. '<div class="sb-card-label">Laba Kotor Bulan Ini</div>'
 					. '<div class="sb-card-value">' . esc_html( MoneyFormat::rupiah( (int) $pl['gross_profit'] ) ) . '</div>'
@@ -414,7 +448,7 @@ class DashboardFrontend {
 			$cards .= '<div class="sb-card">'
 				. '<div class="sb-card-label">Shift Kasir Saya</div>'
 				. ( $shift
-					? '<div class="sb-card-value" style="color:#059669;">Terbuka</div><div class="sb-card-sub">' . esc_html( (string) ( $shift['warehouse_name'] ?? '' ) ) . ' — sejak ' . esc_html( date( 'H:i', strtotime( (string) $shift['opened_at'] ) ) ) . '</div>'
+					? '<div class="sb-card-value" style="color:#059669;">Terbuka</div><div class="sb-card-sub">' . esc_html( (string) ( $shift['warehouse_name'] ?? '' ) ) . ' — sejak ' . esc_html( substr( (string) $shift['opened_at'], 11, 5 ) ) . '</div>'
 					: '<div class="sb-card-value" style="color:#94a3b8;">Tanpa Shift</div><div class="sb-card-sub">Kasir langsung terima uang — shift tidak wajib.</div>' )
 				. '</div>';
 		}

@@ -115,7 +115,8 @@ class AuditT01T02T03Test {
 	private function test_t01_capability_di_peran(): void {
 		$defs = Roles::get_role_definitions();
 		assert( ! empty( $defs[ Roles::ROLE_ADMIN ]['caps'][ Capabilities::VIEW_STOCK_VALUE ] ), 'T-01: Admin memegang sb_view_stock_value' );
-		assert( ! empty( $defs[ Roles::ROLE_FINANCE ]['caps'][ Capabilities::VIEW_STOCK_VALUE ] ), 'T-01: Keuangan memegang sb_view_stock_value' );
+		assert( empty( $defs[ Roles::ROLE_FINANCE ]['caps'][ Capabilities::VIEW_STOCK_VALUE ] ), 'Audit B: Keuangan legacy tidak lagi melihat nilai stok/HPP.' );
+		assert( empty( $defs[ Roles::ROLE_FINANCE ]['caps'][ Capabilities::VIEW_FINANCIAL_REPORTS ] ), 'Audit B: Keuangan legacy tidak lagi melihat laporan keuangan/laba.' );
 		assert( ! empty( $defs[ Roles::ROLE_FINANCE ]['caps'][ Capabilities::VIEW_INVENTORY ] ), 'T-01: Keuangan bisa membuka halaman Stok baca-saja' );
 		foreach ( [ Roles::ROLE_CASHIER, Roles::ROLE_MARKETING, Roles::ROLE_WAREHOUSE ] as $role ) {
 			assert( empty( $defs[ $role ]['caps'][ Capabilities::VIEW_STOCK_VALUE ] ), "T-01: {$role} TIDAK memegang sb_view_stock_value" );

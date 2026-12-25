@@ -230,7 +230,7 @@ class HrAdmin {
 				$account_input['account_username'],
 				$account_input['account_email'],
 				$account_input['account_roles'],
-				Roles::assignable_role_keys(),
+				EmployeeAccountProvisioning::allowed_roles_for( $actor_roles, Roles::assignable_role_keys() ),
 				function_exists( 'username_exists' ) && (bool) username_exists( EmployeeAccountProvisioning::normalize_username( $account_input['account_username'] ) ),
 				function_exists( 'email_exists' ) && (bool) email_exists( $account_input['account_email'] )
 			);
@@ -1143,7 +1143,7 @@ class HrAdmin {
 									<input type="email" id="sb-emp-account-email" name="account_email" value="<?php echo esc_attr( $val( 'account_email' ) ); ?>" class="regular-text" autocomplete="off">
 								</p>
 								<p style="margin-bottom:4px;"><?php esc_html_e( 'Peran Sagara (boleh lebih dari satu):', 'sagara-baja-suite' ); ?></p>
-								<?php foreach ( Roles::assignable_role_keys() as $role_key ) : ?>
+								<?php foreach ( EmployeeAccountProvisioning::allowed_roles_for( $actor ? (array) ( $actor->roles ?? [] ) : [], Roles::assignable_role_keys() ) as $role_key ) : ?>
 									<label style="display:inline-block;margin:0 14px 6px 0;">
 										<input type="checkbox" name="account_roles[]" value="<?php echo esc_attr( $role_key ); ?>" <?php checked( in_array( $role_key, $checked_roles, true ) ); ?>>
 										<?php echo esc_html( Roles::role_label( $role_key ) ); ?>

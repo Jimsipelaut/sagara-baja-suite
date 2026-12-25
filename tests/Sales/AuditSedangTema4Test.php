@@ -120,6 +120,8 @@ class AuditSedangTema4Test {
 	}
 
 	public function test_tunai_sebagian_dan_kasbon_tetap_boleh(): void {
+		// Audit sisa T1: tunai sebagian/kasbon langsung hanya Owner.
+		$GLOBALS['_mock_caps'] = [ 'sb_manage_cost_price' => true ];
 		$id   = $this->svc->checkout( $this->checkout_data(), [ 'method' => 'tunai', 'amount' => 40000, 'created_by' => 1 ] );
 		$sale = $this->svc->find( $id );
 		assert( $sale['status'] === 'terbit' && (int) $sale['paid_amount'] === 40000, 'Tunai sebagian (piutang berkonfirmasi) tetap boleh.' );
@@ -127,10 +129,13 @@ class AuditSedangTema4Test {
 		$id2   = $this->svc->checkout( $this->checkout_data(), [ 'method' => 'kasbon', 'amount' => 0, 'created_by' => 1 ] );
 		$sale2 = $this->svc->find( $id2 );
 		assert( $sale2['status'] === 'terbit' && (int) $sale2['paid_amount'] === 0, 'Kasbon penuh tetap boleh (piutang eksplisit).' );
+		$GLOBALS['_mock_caps'] = [];
 		echo "  [PASS] test_tunai_sebagian_dan_kasbon_tetap_boleh\n";
 	}
 
 	public function test_pelunasan_piutang_sebagian_via_addpayment_tetap_boleh(): void {
+		// Audit sisa T1: tunai sebagian/kasbon langsung hanya Owner.
+		$GLOBALS['_mock_caps'] = [ 'sb_manage_cost_price' => true ];
 		// Piutang dari kasbon dilunasi bertahap transfer + QRIS:
 		// addPayment() bukan checkout awal, sebagian tetap sah.
 		$id = $this->svc->checkout( $this->checkout_data(), [ 'method' => 'kasbon', 'amount' => 0, 'created_by' => 1 ] );
@@ -140,6 +145,7 @@ class AuditSedangTema4Test {
 		$this->svc->addPayment( $id, [ 'method' => 'qris', 'amount' => 70000, 'created_by' => 1 ] );
 		$sale = $this->svc->find( $id );
 		assert( $sale['status'] === 'lunas' && (int) $sale['paid_amount'] === 100000, 'Pelunasan sisa via QRIS harus melunasi dokumen.' );
+		$GLOBALS['_mock_caps'] = [];
 		echo "  [PASS] test_pelunasan_piutang_sebagian_via_addpayment_tetap_boleh\n";
 	}
 }

@@ -331,6 +331,8 @@ class Gelombang4Test {
 
 	/** 10) Checkout POS kasbon mencatat baris kasbon (jejak gerbang). */
 	private function test_checkout_kasbon_pos_mencatat_baris_kasbon(): void {
+		// Audit sisa T1: kasbon POS langsung hanya Owner.
+		$GLOBALS['_mock_caps'] = [ 'sb_manage_cost_price' => true ];
 		$data = [
 			'invoice_type'    => 'non_resmi',
 			'sale_date'       => date( 'Y-m-d' ),
@@ -358,6 +360,7 @@ class Gelombang4Test {
 			$thrown = true;
 		}
 		assert( $thrown, 'SJ atas checkout kasbon POS (belum lunas) harus ditolak.' );
+		$GLOBALS['_mock_caps'] = [];
 		echo "  [PASS] test_checkout_kasbon_pos_mencatat_baris_kasbon\n";
 	}
 

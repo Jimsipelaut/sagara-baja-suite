@@ -46,7 +46,7 @@ class ScanFrontendTest {
 		$this->linked_id = $this->employees->create( [ 'name' => 'Budi Santoso', 'position' => 'Kenek', 'user_id' => 1 ] );
 		$this->other_id  = $this->employees->create( [ 'name' => 'Sari Wulandari', 'position' => 'Petugas Gudang' ] );
 		$this->third_id  = $this->employees->create( [ 'name' => 'Agus Wijaya', 'position' => 'Driver' ] );
-		$this->barcodes->create( 'Toko Utama', 'BC-TOKO-01' );
+		$this->barcodes->create( 'Toko Utama', 'SBTOKO-9F3A7C1E8B2D4056' );
 
 		// Jam buka 00:00 supaya scan tidak bergantung jam dinding.
 		update_option( 'sb_settings', [ 'sb_attendance_open_time' => '00:00' ] );
@@ -98,7 +98,7 @@ class ScanFrontendTest {
 
 	private function post_scan( array $overrides = [] ): string {
 		$_POST = array_merge( [
-			'barcode_value' => 'BC-TOKO-01',
+			'barcode_value' => 'SBTOKO-9F3A7C1E8B2D4056',
 			'redirect_to'   => ScanFrontend::page_url(),
 		], $overrides );
 		$_REQUEST['sb_scan_attendance_nonce'] = wp_create_nonce( 'sb_scan_attendance_action' );
@@ -237,6 +237,9 @@ class ScanFrontendTest {
 		$this->employees->update( $this->third_id, [ 'user_id' => 1 ] );
 
 		$this->resetRequest();
+		// Agus memakai HP-nya sendiri (token perangkat berbeda dari
+		// Budi) — satu perangkat hanya untuk satu karyawan.
+		$_COOKIE[ ScanService::COOKIE_NAME ] = 'dev-agus-token';
 		$this->loginAsEmployee();
 		$url    = $this->post_scan( [ 'employee_id' => $this->linked_id ] );
 		$params = $this->redirect_params( $url );
@@ -277,6 +280,8 @@ class ScanFrontendTest {
 		$this->employees->update( $this->other_id, [ 'user_id' => 1 ] );
 
 		$this->resetRequest();
+		// Sari memakai HP-nya sendiri (satu perangkat satu karyawan).
+		$_COOKIE[ ScanService::COOKIE_NAME ] = 'dev-sari-token';
 		$this->loginAsEmployee();
 		$url    = $this->post_scan( [ 'redirect_to' => 'https://evil.example/x', 'employee_id' => $this->third_id ] );
 		$params = $this->redirect_params( $url );

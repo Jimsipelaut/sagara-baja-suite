@@ -46,23 +46,23 @@ class BarcodeScanTest {
 	}
 
 	public function test_barcode_crud(): void {
-		$this->barcode_id = $this->barcodes->create( 'Toko Utama', 'BC-TOKO-01' );
+		$this->barcode_id = $this->barcodes->create( 'Toko Utama', 'SBTOKO-9F3A7C1E8B2D4056' );
 		assert( $this->barcode_id > 0, 'ID barcode harus > 0.' );
 
-		$found = $this->barcodes->findByValue( 'BC-TOKO-01' );
+		$found = $this->barcodes->findByValue( 'SBTOKO-9F3A7C1E8B2D4056' );
 		assert( $found !== null && (int) $found['id'] === $this->barcode_id, 'findByValue harus menemukan barcode.' );
 		assert( $this->barcodes->findByValue( 'BC-TIDAK-ADA' ) === null, 'findByValue barcode yang tidak ada harus null.' );
 
 		try {
-			$this->barcodes->create( 'Titik Lain', 'BC-TOKO-01' );
+			$this->barcodes->create( 'Titik Lain', 'SBTOKO-9F3A7C1E8B2D4056' );
 			assert( false, 'Nilai barcode duplikat harus ditolak.' );
 		} catch ( \InvalidArgumentException $e ) {
 			assert( true );
 		}
 
-		$upd = $this->barcodes->create( 'Titik Ubah', 'BC-UPD' );
+		$upd = $this->barcodes->create( 'Titik Ubah', 'SBTOKO-F60718293A4B5C6D' );
 		try {
-			$this->barcodes->update( $upd, [ 'value' => 'BC-TOKO-01' ] );
+			$this->barcodes->update( $upd, [ 'value' => 'SBTOKO-9F3A7C1E8B2D4056' ] );
 			assert( false, 'Ubah nilai barcode menjadi duplikat harus ditolak.' );
 		} catch ( \InvalidArgumentException $e ) {
 			assert( true );
@@ -71,7 +71,7 @@ class BarcodeScanTest {
 		assert( $this->barcodes->find( $upd )['name'] === 'Barcode Toko Baru', 'Nama barcode harus berubah.' );
 		assert( $found['latitude'] === null && $found['longitude'] === null && (int) $found['radius'] === 0, 'Barcode baru tidak boleh menyimpan koordinat/radius aktif.' );
 
-		$del = $this->barcodes->create( 'Titik Hapus', 'BC-HAPUS' );
+		$del = $this->barcodes->create( 'Titik Hapus', 'SBTOKO-0718293A4B5C6D7E' );
 		$this->barcodes->delete( $del );
 		assert( $this->barcodes->find( $del ) === null, 'Barcode yang dihapus harus tidak ditemukan.' );
 
@@ -109,7 +109,7 @@ class BarcodeScanTest {
 		}
 
 		try {
-			$this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', 'dev-A', '2026-12-03 06:59:00' );
+			$this->scan->scanCheckIn( $this->a, 'SBTOKO-9F3A7C1E8B2D4056', 'dev-A', '2026-12-03 06:59:00' );
 			assert( false, 'Scan sebelum jam buka 07:00 harus ditolak.' );
 		} catch ( \RuntimeException $e ) {
 			assert( str_contains( $e->getMessage(), '07:00' ), "Pesan penolakan jam buka harus menyebut 07:00. Didapat: {$e->getMessage()}" );
@@ -119,7 +119,7 @@ class BarcodeScanTest {
 	}
 
 	public function test_scan_checkin_present(): void {
-		$result = $this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', 'dev-A', '2026-12-02 07:30:00' );
+		$result = $this->scan->scanCheckIn( $this->a, 'SBTOKO-9F3A7C1E8B2D4056', 'dev-A', '2026-12-02 07:30:00' );
 		assert( $result['action'] === 'check_in', "Aksi scan pertama harus check_in. Didapat: {$result['action']}" );
 		assert( $result['status'] === 'present', "Masuk 07:30 harus berstatus present. Didapat: {$result['status']}" );
 		assert( ! isset( $result['distance_m'] ), 'Hasil scan tidak boleh lagi membawa jarak.' );
@@ -134,14 +134,14 @@ class BarcodeScanTest {
 	}
 
 	public function test_scan_late(): void {
-		$result = $this->scan->scanCheckIn( $this->b, 'BC-TOKO-01', 'dev-B', '2026-12-02 08:05:00' );
+		$result = $this->scan->scanCheckIn( $this->b, 'SBTOKO-9F3A7C1E8B2D4056', 'dev-B', '2026-12-02 08:05:00' );
 		assert( $result['action'] === 'check_in', 'Aksi scan harus check_in.' );
 		assert( $result['status'] === 'late', "Masuk 08:05 harus berstatus late. Didapat: {$result['status']}" );
 		echo "  [PASS] test_scan_late\n";
 	}
 
 	public function test_scan_checkout(): void {
-		$result = $this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', 'dev-A', '2026-12-02 17:00:00' );
+		$result = $this->scan->scanCheckIn( $this->a, 'SBTOKO-9F3A7C1E8B2D4056', 'dev-A', '2026-12-02 17:00:00' );
 		assert( $result['action'] === 'check_out', "Scan kedua di hari yang sama harus check_out. Didapat: {$result['action']}" );
 
 		$row = $this->service->getDay( $this->a, '2026-12-02' );
@@ -149,7 +149,7 @@ class BarcodeScanTest {
 		assert( $row['check_in'] === '2026-12-02 07:30:00', 'Jam masuk harus tetap utuh setelah scan pulang.' );
 
 		try {
-			$this->scan->scanCheckIn( $this->a, 'BC-TOKO-01', 'dev-A', '2026-12-02 17:30:00' );
+			$this->scan->scanCheckIn( $this->a, 'SBTOKO-9F3A7C1E8B2D4056', 'dev-A', '2026-12-02 17:30:00' );
 			assert( false, 'Scan ketiga di hari yang sama harus ditolak.' );
 		} catch ( \RuntimeException $e ) {
 			assert( true );
@@ -158,18 +158,18 @@ class BarcodeScanTest {
 	}
 
 	public function test_device_binding(): void {
-		$result = $this->scan->scanCheckIn( $this->c, 'BC-TOKO-01', 'dev-C1', '2026-12-04 07:30:00' );
+		$result = $this->scan->scanCheckIn( $this->c, 'SBTOKO-9F3A7C1E8B2D4056', 'dev-C1', '2026-12-04 07:30:00' );
 		assert( $result['action'] === 'check_in', 'Scan pertama perangkat baru harus mengikat dan berhasil.' );
 		assert( $this->scan->hasDevice( $this->c ), 'Karyawan C harus sudah terikat ke perangkat setelah scan pertama.' );
 
 		try {
-			$this->scan->scanCheckIn( $this->c, 'BC-TOKO-01', 'dev-C2', '2026-12-04 17:00:00' );
+			$this->scan->scanCheckIn( $this->c, 'SBTOKO-9F3A7C1E8B2D4056', 'dev-C2', '2026-12-04 17:00:00' );
 			assert( false, 'Scan dari perangkat lain harus ditolak.' );
 		} catch ( \RuntimeException $e ) {
 			assert( str_contains( $e->getMessage(), 'Dilarang titip absen' ), "Penolakan titip absen harus menyebut larangan. Didapat: {$e->getMessage()}" );
 		}
 
-		$out = $this->scan->scanCheckIn( $this->c, 'BC-TOKO-01', 'dev-C1', '2026-12-04 17:00:00' );
+		$out = $this->scan->scanCheckIn( $this->c, 'SBTOKO-9F3A7C1E8B2D4056', 'dev-C1', '2026-12-04 17:00:00' );
 		assert( $out['action'] === 'check_out', 'Scan dari perangkat yang sama harus tetap boleh pulang.' );
 
 		$this->scan->resetDevice( $this->c );
@@ -182,7 +182,7 @@ class BarcodeScanTest {
 		update_option( 'sb_settings', [ 'sb_attendance_open_time' => '06:30', 'sb_attendance_start_time' => '08:00' ] );
 		assert( $this->scan->openTime() === '06:30', 'Jam buka harus mengikuti pengaturan 06:30.' );
 
-		$result = $this->scan->scanCheckIn( $this->b, 'BC-TOKO-01', 'dev-B', '2026-12-05 06:45:00' );
+		$result = $this->scan->scanCheckIn( $this->b, 'SBTOKO-9F3A7C1E8B2D4056', 'dev-B', '2026-12-05 06:45:00' );
 		assert( $result['action'] === 'check_in' && $result['status'] === 'present', 'Scan 06:45 harus berhasil bila jam buka diubah ke 06:30.' );
 
 		update_option( 'sb_settings', [] );

@@ -8,6 +8,9 @@ use SagaraBaja\Core\Frontend\PageManager;
 use SagaraBaja\Core\Frontend\SyncEngine;
 use SagaraBaja\Core\Helpers\MoneyFormat;
 use SagaraBaja\Core\Helpers\ProtectedUpload;
+use SagaraBaja\Core\Helpers\SbTime;
+use SagaraBaja\Core\Helpers\StatusLabel;
+use SagaraBaja\Modules\Attendance\Admin\AttendanceAdmin;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Attendance\Frontend\ScanFrontend;
 use SagaraBaja\Modules\Attendance\Services\AttendanceService;
@@ -34,9 +37,12 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Seksi mengikuti capability back office (HrAdmin + AttendanceAdmin):
  *   - Daftar karyawan (sb_view_employees) — EmployeeRepository,
  *   - Rekap absensi bulanan (sb_record_attendance) —
- *     AttendanceService::monthlyRecap,
+ *     AttendanceService::monthlyRecap, tersaring: karyawan biasa
+ *     hanya baris miliknya, semua baris hanya pihak berhak
+ *     (VIEW_EMPLOYEES/MANAGE_EMPLOYEES/APPROVE_LEAVE),
  *   - Izin & cuti (sb_record_attendance): daftar pengajuan dari
- *     AttendanceService::listLeaves; tombol Setujui/Tolak hanya untuk
+ *     AttendanceService::listLeaves dengan saringan yang sama;
+ *     tombol Setujui/Tolak hanya untuk
  *     sb_approve_leave, lewat handler front-end dengan nonce yang sama
  *     seperti AttendanceAdmin (sb_leave_decide_action).
  *
@@ -107,7 +113,7 @@ class HrFrontend {
 	 * @return array<int, array>
 	 */
 	public static function monthly_recap( int $year, int $month ): array {
-		return ( new AttendanceService() )->monthlyRecap( $year, $month );
+		return AttendanceAdmin::filter_rows_own( ( new AttendanceService() )->monthlyRecap( $year, $month ) );
 	}
 
 	/**
@@ -116,7 +122,7 @@ class HrFrontend {
 	 * @return array<int, array>
 	 */
 	public static function list_leaves(): array {
-		return ( new AttendanceService() )->listLeaves();
+		return AttendanceAdmin::filter_rows_own( ( new AttendanceService() )->listLeaves() );
 	}
 
 	public static function leave_status_label( string $status ): string {
@@ -124,7 +130,7 @@ class HrFrontend {
 			'diajukan'  => 'Menunggu Keputusan',
 			'disetujui' => 'Disetujui',
 			'ditolak'   => 'Ditolak',
-		][ $status ] ?? $status;
+		][ $status ] ?? StatusLabel::label( $status );
 	}
 
 	public static function leave_type_label( string $type ): string {
@@ -132,7 +138,7 @@ class HrFrontend {
 			'izin'  => 'Izin',
 			'cuti'  => 'Cuti',
 			'sakit' => 'Sakit',
-		][ $type ] ?? $type;
+		][ $type ] ?? StatusLabel::label( $type );
 	}
 
 	// ── Render ───────────────────────────────────────────────────────────────
@@ -325,7 +331,7 @@ class HrFrontend {
 	private static function render_attendance_section( array $params = [] ): string {
 		$month_param = (string) ( $params['month'] ?? '' );
 		if ( ! preg_match( '/^\d{4}-\d{2}$/', $month_param ) ) {
-			$month_param = date( 'Y-m' );
+			$month_param = SbTime::format( 'Y-m' );
 		}
 		[ $year, $month ] = array_map( 'intval', explode( '-', $month_param ) );
 		$recap = self::monthly_recap( $year, $month );
@@ -386,7 +392,10 @@ class HrFrontend {
 			$leave_employees[] = $linked;
 		}
 		$names       = [];
-		foreach ( ( new EmployeeRepository() )->list( '', 1000, 0 ) as $emp ) {
+		$name_source = AttendanceAdmin::can_view_all_attendance()
+			? ( new EmployeeRepository() )->list( '', 1000, 0 )
+			: AttendanceAdmin::filter_employees_own( ( new EmployeeRepository() )->list( '', 1000, 0 ) );
+		foreach ( $name_source as $emp ) {
 			$names[ (int) $emp['id'] ] = $emp['name'];
 		}
 

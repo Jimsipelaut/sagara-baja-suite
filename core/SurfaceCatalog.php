@@ -128,6 +128,64 @@ class SurfaceCatalog {
         }
     }
 
+    /**
+     * Peta shortcode => komponen pemiliknya. Audit B: bila plugin
+     * peran pemiliknya belum aktif (termasuk Core aktif sendiri),
+     * shortcode tidak boleh tampil mentah di halaman — Core
+     * mendaftarkan penjelasan singkat sebagai pengganti.
+     *
+     * @return array<string,string>
+     */
+    public static function shortcode_components(): array {
+        return [
+            'sb_dashboard'       => 'dashboard_frontend',
+            'sb_sales'           => 'sales_frontend',
+            'sb_pos'             => 'pos_frontend',
+            'sb_kasir'           => 'cashier_workspace_frontend',
+            'sb_stock'           => 'stock_frontend',
+            'sb_purchasing'      => 'purchasing_frontend',
+            'sb_reports'         => 'reports_frontend',
+            'sb_hr'              => 'hr_frontend',
+            'sb_payroll'         => 'payroll_frontend',
+            'sb_scan_attendance' => 'scan_frontend',
+            'sb_settings'        => 'settings_frontend',
+            'sb_self_test'       => 'self_test_frontend',
+            'sb_flow_map'        => 'flow_map_frontend',
+        ];
+    }
+
+    /** Teks penjelasan permukaan yang plugin perannya belum aktif. */
+    public static function inactive_surface_message(): string {
+        return 'Fitur Sagara Baja ini belum aktif. Plugin peran pemilik halaman ini belum diaktifkan — aktifkan plugin peran Sagara Baja yang sesuai di wp-admin > Plugin, atau hubungi Admin toko.';
+    }
+
+    /**
+     * Daftarkan shortcode penjelasan untuk komponen yang TIDAK
+     * terdeklarasi plugin peran mana pun. Komponen terdeklarasi
+     * sudah didaftarkan register_components() dan tidak ditimpa.
+     *
+     * @return string[] tag shortcode penjelasan yang didaftarkan
+     */
+    public static function register_inactive_shortcodes(): array {
+        if ( ! function_exists( 'add_shortcode' ) ) {
+            return [];
+        }
+        $registered = [];
+        foreach ( self::shortcode_components() as $tag => $component ) {
+            if ( SurfaceRegistry::is_declared( $component ) ) {
+                continue;
+            }
+            if ( function_exists( 'shortcode_exists' ) && shortcode_exists( $tag ) ) {
+                continue;
+            }
+            add_shortcode( $tag, static fn(): string => '<div class="sb-notice sb-notice-error" style="margin:20px;padding:16px;border:1px solid #fecaca;border-radius:8px;background:#fef2f2;color:#7f1d1d;">'
+                . ( function_exists( 'esc_html' ) ? esc_html( self::inactive_surface_message() ) : self::inactive_surface_message() )
+                . '</div>' );
+            $registered[] = $tag;
+        }
+        return $registered;
+    }
+
     /** @return string[] Urutan registrasi Plugin::init() monolit 0.17.69. */
     public static function all_components(): array {
         return [

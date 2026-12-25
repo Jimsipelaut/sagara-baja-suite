@@ -340,7 +340,7 @@ class MarketingPoPrintTest {
 		assert( ! str_contains( $html, 'Pembukuan' ), 'Marketing TIDAK boleh melihat tile Pembukuan.' );
 		assert( ! str_contains( $html, 'Penggajian' ), 'Marketing TIDAK boleh melihat tile Penggajian.' );
 		assert( ! str_contains( $html, 'Pengaturan' ), 'Marketing TIDAK boleh melihat tile Pengaturan.' );
-		assert( str_contains( $html, 'Penjualan Hari Ini' ), 'Ringkasan penjualan hari ini tampil untuk sb_view_sales.' );
+		assert( str_contains( $html, 'Penjualan Saya Hari Ini' ), 'Ringkasan penjualan Marketing hanya miliknya.' );
 		assert( str_contains( $html, 'Stok Menipis' ), 'Ringkasan stok tampil untuk sb_view_inventory (0.17.20).' );
 		assert( ! str_contains( $html, 'Shift Kasir Saya' ), 'Ringkasan shift TIDAK tampil tanpa sb_manage_shifts.' );
 		echo "  [PASS] test_marketing_tiles_and_nav\n";

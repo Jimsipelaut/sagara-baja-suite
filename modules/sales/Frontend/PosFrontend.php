@@ -41,6 +41,7 @@ class PosFrontend {
 		add_action( 'wp_ajax_sb_pos_close_shift',  [ self::class, 'ajaxCloseShift' ] );
 		add_action( 'wp_ajax_sb_pos_checkout',     [ self::class, 'ajaxCheckout' ] );
 		add_action( 'wp_ajax_sb_pos_customer_quick', [ self::class, 'ajaxCustomerQuick' ] );
+		add_action( 'wp_ajax_sb_pos_customer_terms', [ self::class, 'ajaxCustomerTerms' ] );
 		add_action( 'wp_ajax_sb_pos_print',        [ self::class, 'ajaxPrint' ] );
 	}
 
@@ -48,39 +49,17 @@ class PosFrontend {
 	 * Pastikan laman /pos/ telah dibuat di tabel wp_posts dan diset sebagai Beranda jika dikehendaki.
 	 */
 	public static function ensure_pos_page( bool $set_as_front = true ): int {
-		global $wpdb;
+		// Audit B: lewat PageManager — halaman asing berslug 'pos'
+		// tanpa [sb_pos] tidak diadopsi/ditimpa judulnya; halaman
+		// POS draft/trash dipulihkan ke publish.
+		$page_id = \SagaraBaja\Core\Frontend\PageManager::ensure_page( 'pos', 'Kasir POS', '[sb_pos]', 'sb_pos_page_id' );
 
-		$page_id = (int) $wpdb->get_var(
-			$wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_name = %s AND post_type = 'page' AND post_status != 'trash' LIMIT 1", 'pos' )
-		);
-
-		if ( ! $page_id ) {
-			$page_id = wp_insert_post( [
-				'post_title'     => 'Kasir POS',
-				'post_name'      => 'pos',
-				'post_content'    => '[sb_pos]',
-				'post_status'    => 'publish',
-				'post_type'      => 'page',
-				'comment_status' => 'closed',
-				'ping_status'    => 'closed',
-			] );
-		} elseif ( function_exists( 'wp_update_post' ) ) {
-			// Migrasi judul idempoten (0.15.1): halaman lama yang masih
-			// berjudul "Kasir POS — Sagara Baja" dibersihkan.
-			$current_title = $wpdb->get_var(
-				$wpdb->prepare( "SELECT post_title FROM {$wpdb->posts} WHERE ID = %d", $page_id )
-			);
-			if ( is_string( $current_title ) && $current_title !== 'Kasir POS' ) {
-				wp_update_post( [ 'ID' => (int) $page_id, 'post_title' => 'Kasir POS' ] );
-			}
-		}
-
-		if ( $set_as_front && $page_id && ! is_wp_error( $page_id ) ) {
+		if ( $set_as_front && $page_id > 0 ) {
 			update_option( 'show_on_front', 'page' );
 			update_option( 'page_on_front', $page_id );
 		}
 
-		return (int) $page_id;
+		return $page_id;
 	}
 
 	/**
@@ -162,6 +141,10 @@ class PosFrontend {
 	}
 
 	public static function render_shortcode(): string {
+		// Audit B (RENDAH): POS ikut jaring pengaman CSS/sync
+		// seperti shortcode lain (tercetak di footer bila head
+		// fullscreen sudah lewat).
+		\SagaraBaja\Core\Frontend\SyncEngine::enqueue();
 		// Gerbang shift bergantung user + data terbaru: jangan sajikan
 		// halaman POS dari cache (shift baru dibuka harus langsung
 		// dikenali, bukan tertahan tampilan "buka shift" lama).
@@ -410,10 +393,13 @@ class PosFrontend {
 			ARRAY_A
 		);
 
-		// Ambil Pelanggan (0.17.2: is_special + discount_pct untuk
-		// pemilih pelanggan khusus — opsi khusus dikelompokkan terpisah
-		// dan diskonnya diterapkan otomatis di JS + server).
-		$customers = $wpdb->get_results( "SELECT id, code, name, credit_limit, is_special, discount_pct FROM {$wpdb->prefix}sb_customers WHERE is_active = 1 ORDER BY name ASC", ARRAY_A );
+		// Ambil Pelanggan: HANYA id/kode/nama + penanda Mitra.
+		// credit_limit tidak pernah dipakai JS dan tidak boleh
+		// bocor ke HTML; persen diskon Mitra semua pelanggan juga
+		// tidak di-dump ke data-attribute — persen pelanggan yang
+		// TERPILIH diambil per pelanggan lewat sb_pos_customer_terms
+		// agar total layar tetap sama dengan server.
+		$customers = $wpdb->get_results( "SELECT id, code, name, is_special FROM {$wpdb->prefix}sb_customers WHERE is_active = 1 ORDER BY name ASC", ARRAY_A );
 
 		// Kategori
 		$categories = $wpdb->get_results( "SELECT id, name FROM {$wpdb->prefix}sb_categories ORDER BY name ASC", ARRAY_A );
@@ -454,7 +440,7 @@ class PosFrontend {
 					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">Kasir — langsung terima uang (tanpa shift)</div>
 					<?php else : ?>
 					<div style="background:#0b1120;padding:6px 14px;border-radius:20px;border:1px solid #334155;font-size:12px;color:#cbd5e1;">
-						Shift #<?php echo esc_html( $shift['id'] ); ?> (Buka: <?php echo esc_html( date( 'H:i', strtotime( $shift['opened_at'] ) ) ); ?> | Kas Awal: Rp <?php echo number_format( (int) $shift['opening_cash'], 0, ',', '.' ); ?>)
+						Shift #<?php echo esc_html( $shift['id'] ); ?> (Buka: <?php echo esc_html( substr( (string) $shift['opened_at'], 11, 5 ) ); ?> | Kas Awal: Rp <?php echo number_format( (int) $shift['opening_cash'], 0, ',', '.' ); ?>)
 					</div>
 
 					<button onclick="openCloseShiftModal()" style="background:#dc2626;color:#fff;border:none;padding:8px 14px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;">Tutup Shift</button>
@@ -518,7 +504,7 @@ class PosFrontend {
 										<?php // 0.17.94: tampilkan stok TERSEDIA (fisik − reservasi antrean kasir) agar sama dengan validasi server. ?>
 										<?php $sb_available = max( 0.0, (float) $prod['stock_qty'] - (float) ( $prod['reserved_qty'] ?? 0 ) ); ?>
 										<span style="font-size:11px;padding:2px 8px;border-radius:10px;background:<?php echo $sb_available > 0 ? '#064e3b' : '#7f1d1d'; ?>;color:<?php echo $sb_available > 0 ? '#34d399' : '#f87171'; ?>;">
-											Tersedia: <?php echo number_format( $sb_available, 0 ); ?> <?php echo esc_html( $prod['unit_name'] ); ?><?php if ( (float) ( $prod['reserved_qty'] ?? 0 ) > 0 ) : ?> (gudang <?php echo number_format( (float) $prod['stock_qty'], 0 ); ?>)<?php endif; ?>
+											Tersedia: <?php echo esc_html( MoneyFormat::qty( $sb_available ) ); ?> <?php echo esc_html( $prod['unit_name'] ); ?><?php if ( (float) ( $prod['reserved_qty'] ?? 0 ) > 0 ) : ?> (gudang <?php echo esc_html( MoneyFormat::qty( (float) $prod['stock_qty'] ) ); ?>)<?php endif; ?>
 										</span>
 									</div>
 									<h4 style="font-size:14px;color:#f8fafc;font-weight:600;line-height:1.3;margin-bottom:6px;"><?php echo esc_html( $prod['name'] ); ?></h4>
@@ -567,16 +553,15 @@ class PosFrontend {
 										<?php if ( $special_customers ) : ?>
 										<optgroup label="Pelanggan Mitra — diskon otomatis" id="pos-group-special">
 											<?php foreach ( $special_customers as $c ) : ?>
-											<?php $pct_label = rtrim( rtrim( number_format( (float) ( $c['discount_pct'] ?? 0 ), 2, ',', '.' ), '0' ), ',' ); ?>
-											<option value="<?php echo esc_attr( $c['id'] ); ?>" data-limit="<?php echo esc_attr( $c['credit_limit'] ); ?>" data-special="1" data-discount-pct="<?php echo esc_attr( (string) ( $c['discount_pct'] ?? 0 ) ); ?>">
-												<?php echo esc_html( $c['name'] ); ?> (<?php echo esc_html( $c['code'] ); ?>) — Mitra, diskon <?php echo esc_html( $pct_label ); ?>%
+											<option value="<?php echo esc_attr( $c['id'] ); ?>" data-special="1">
+												<?php echo esc_html( $c['name'] ); ?> (<?php echo esc_html( $c['code'] ); ?>) — Mitra, diskon otomatis
 											</option>
 											<?php endforeach; ?>
 										</optgroup>
 										<?php endif; ?>
 										<optgroup label="Pelanggan Biasa" id="pos-group-regular">
 											<?php foreach ( $regular_customers as $c ) : ?>
-											<option value="<?php echo esc_attr( $c['id'] ); ?>" data-limit="<?php echo esc_attr( $c['credit_limit'] ); ?>" data-special="0" data-discount-pct="0">
+											<option value="<?php echo esc_attr( $c['id'] ); ?>" data-special="0">
 												<?php echo esc_html( $c['name'] ); ?> (<?php echo esc_html( $c['code'] ); ?>)
 											</option>
 											<?php endforeach; ?>
@@ -957,16 +942,63 @@ class PosFrontend {
 		}
 
 		// ── Pelanggan Mitra (0.17.2) ──────────────────────────────────────
-		// Persentase diskon pelanggan khusus yang sedang terpilih (0 bila
-		// pelanggan biasa / belum pilih). Server menghitung ulang nilai
-		// yang sama — tampilan di sini hanya cermin agar total di layar
-		// sama dengan total yang disimpan.
-		function selectedSpecialPct() {
+		// Persentase diskon pelanggan Mitra yang sedang terpilih.
+		// Persen TIDAK lagi di-dump untuk semua pelanggan di HTML:
+		// diambil per pelanggan terpilih lewat sb_pos_customer_terms
+		// lalu di-cache selama halaman terbuka. Server menghitung
+		// ulang nilai yang sama — tampilan di sini hanya cermin agar
+		// total di layar sama dengan total yang disimpan.
+		const posCustomerTerms = {};
+		let posTermsRequestSeq = 0;
+		function selectedCustomerOption() {
 			const sel = document.getElementById('pos-customer');
-			if (!sel || sel.selectedIndex < 0) { return 0; }
-			const opt = sel.options[sel.selectedIndex];
+			if (!sel || sel.selectedIndex < 0) { return null; }
+			return sel.options[sel.selectedIndex] || null;
+		}
+		function selectedSpecialPct() {
+			const opt = selectedCustomerOption();
 			if (!opt || opt.getAttribute('data-special') !== '1') { return 0; }
-			return parseFloat(opt.getAttribute('data-discount-pct')) || 0;
+			const pct = posCustomerTerms[opt.value];
+			return typeof pct === 'number' ? pct : 0;
+		}
+		function selectedSpecialTermsLoaded() {
+			const opt = selectedCustomerOption();
+			if (!opt || opt.getAttribute('data-special') !== '1') { return true; }
+			return typeof posCustomerTerms[opt.value] === 'number';
+		}
+		function loadSelectedCustomerTerms() {
+			const opt = selectedCustomerOption();
+			const note = document.getElementById('pos-special-note');
+			if (!opt || opt.getAttribute('data-special') !== '1' || typeof posCustomerTerms[opt.value] === 'number') {
+				return;
+			}
+			const customerId = opt.value;
+			const seq = ++posTermsRequestSeq;
+			note.textContent = 'Pelanggan Mitra — memuat diskon otomatis…';
+			note.style.display = 'block';
+			const form = new FormData();
+			form.append('action', 'sb_pos_customer_terms');
+			form.append('_nonce', customerNonce);
+			form.append('customer_id', customerId);
+			fetch(ajaxUrl, { method: 'POST', body: form })
+				.then(r => r.json())
+				.then(res => {
+					if (res && res.success) {
+						posCustomerTerms[customerId] = parseFloat(res.data.discount_pct) || 0;
+					} else if (seq === posTermsRequestSeq) {
+						note.textContent = 'Diskon Mitra gagal dimuat. Pilih ulang pelanggan ini sebelum transaksi.';
+						note.style.display = 'block';
+					}
+					// Hanya segarkan layar bila pelanggan ini masih terpilih.
+					const current = selectedCustomerOption();
+					if (current && current.value === customerId) { onCustomerChange(); }
+				})
+				.catch(() => {
+					if (seq === posTermsRequestSeq) {
+						note.textContent = 'Diskon Mitra gagal dimuat (jaringan). Pilih ulang pelanggan ini sebelum transaksi.';
+						note.style.display = 'block';
+					}
+				});
 		}
 
 		function specialDiscountFor(subtotal) {
@@ -977,9 +1009,17 @@ class PosFrontend {
 		}
 
 		function onCustomerChange() {
+			loadSelectedCustomerTerms();
 			const pct = selectedSpecialPct();
 			const note = document.getElementById('pos-special-note');
-			if (pct > 0) {
+			if (!selectedSpecialTermsLoaded()) {
+				// Catatan "memuat/gagal" dari loadSelectedCustomerTerms
+				// jangan ditimpa; total belum final sampai persen tiba.
+				if (!note.textContent) {
+					note.textContent = 'Pelanggan Mitra — memuat diskon otomatis…';
+					note.style.display = 'block';
+				}
+			} else if (pct > 0) {
 				note.textContent = 'Pelanggan Mitra — diskon otomatis ' + pct.toLocaleString('id-ID') + '% dari subtotal.';
 				note.style.display = 'block';
 			} else {
@@ -1230,11 +1270,9 @@ class PosFrontend {
 					const opt = document.createElement('option');
 					opt.value = res.data.id;
 					opt.textContent = res.data.name + ' (' + res.data.code + ')';
-					opt.setAttribute('data-limit', '0');
 					// 0.17.2: daftar cepat SELALU pelanggan biasa — opsi baru
 					// masuk grup Biasa, tidak pernah ke suggestion khusus.
 					opt.setAttribute('data-special', '0');
-					opt.setAttribute('data-discount-pct', '0');
 					const regularGroup = document.getElementById('pos-group-regular');
 					if (regularGroup) { regularGroup.appendChild(opt); } else { sel.appendChild(opt); }
 					// Masukkan pelanggan baru ke daftar picker lalu pilih:
@@ -1266,6 +1304,12 @@ class PosFrontend {
 			// 0.17.0: pelanggan WAJIB — tidak ada penjualan umum.
 			if (!document.getElementById('pos-customer').value) {
 				SbNotify.show('Pilih pelanggan dulu, atau daftarkan pelanggan baru lewat tombol "+ Pelanggan Baru" — penjualan umum tidak tersedia.', { variant: 'error', title: 'Pelanggan Belum Dipilih' });
+				return;
+			}
+
+			if (!selectedSpecialTermsLoaded()) {
+				SbNotify.show('Diskon Mitra pelanggan terpilih belum termuat. Tunggu sebentar atau pilih ulang pelanggan, supaya total tidak salah.', { variant: 'error', title: 'Diskon Mitra Belum Siap' });
+				loadSelectedCustomerTerms();
 				return;
 			}
 
@@ -1587,6 +1631,47 @@ class PosFrontend {
 			'code' => (string) ( $customer['code'] ?? '' ),
 			'name' => (string) ( $customer['name'] ?? '' ),
 		] );
+	}
+
+	/**
+	 * Syarat pelanggan TERPILIH untuk POS: hanya persen diskon
+	 * Mitra satu pelanggan itu (tanpa credit_limit, tanpa daftar
+	 * semua pelanggan). User POS sah memang perlu persen ini agar
+	 * total layar sama dengan server/dokumen; yang dibatasi
+	 * adalah dump massal di HTML.
+	 *
+	 * @param array<string,mixed> $post
+	 * @return array{customer_id:int,is_special:bool,discount_pct:float}
+	 */
+	public static function processCustomerTerms( array $post ): array {
+		if ( ! current_user_can( 'sb_access_pos' ) && ! current_user_can( 'sb_process_sale' ) && ! current_user_can( Capabilities::CREATE_SALES ) && ! current_user_can( 'manage_options' ) ) {
+			throw new \RuntimeException( 'Akses ditolak.' );
+		}
+		global $wpdb;
+		$customer_id = (int) ( $post['customer_id'] ?? 0 );
+		$row = $customer_id > 0 ? $wpdb->get_row(
+			$wpdb->prepare( "SELECT is_special, discount_pct, is_active FROM {$wpdb->prefix}sb_customers WHERE id = %d", $customer_id ),
+			ARRAY_A
+		) : null;
+		if ( ! $row || (int) ( $row['is_active'] ?? 1 ) !== 1 ) {
+			throw new \RuntimeException( 'Pelanggan tidak ditemukan.' );
+		}
+		$is_special = ! empty( $row['is_special'] );
+		return [
+			'customer_id'  => $customer_id,
+			'is_special'   => $is_special,
+			'discount_pct' => $is_special ? (float) ( $row['discount_pct'] ?? 0 ) : 0.0,
+		];
+	}
+
+	public static function ajaxCustomerTerms(): void {
+		check_ajax_referer( 'sb_pos_customer_nonce', '_nonce' );
+		try {
+			$terms = self::processCustomerTerms( $_POST );
+		} catch ( \Throwable $e ) {
+			wp_send_json_error( [ 'message' => $e->getMessage() ] );
+		}
+		wp_send_json_success( $terms );
 	}
 
 	public static function ajaxCheckout(): void {

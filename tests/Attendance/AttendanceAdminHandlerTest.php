@@ -53,7 +53,7 @@ class AttendanceAdminHandlerTest {
 		$this->linked_id = $this->employees->create( [ 'name' => 'Budi Santoso', 'position' => 'Kenek', 'user_id' => 1 ] );
 		$this->other_id  = $this->employees->create( [ 'name' => 'Sari Wulandari', 'position' => 'Petugas Gudang' ] );
 		$this->third_id  = $this->employees->create( [ 'name' => 'Agus Wijaya', 'position' => 'Driver' ] );
-		( new BarcodeService() )->create( 'Toko Utama', 'BC-TOKO-01' );
+		( new BarcodeService() )->create( 'Toko Utama', 'SBTOKO-9F3A7C1E8B2D4056' );
 
 		update_option( 'sb_settings', [ 'sb_attendance_open_time' => '00:00' ] );
 
@@ -135,7 +135,7 @@ class AttendanceAdminHandlerTest {
 
 	private function post_scan( array $overrides = [] ): array {
 		$_POST = array_merge( [
-			'barcode_value' => 'BC-TOKO-01',
+			'barcode_value' => 'SBTOKO-9F3A7C1E8B2D4056',
 		], $overrides );
 		$_REQUEST['sb_scan_attendance_nonce'] = wp_create_nonce( 'sb_scan_attendance_action' );
 		return $this->callHandler( [ AttendanceAdmin::class, 'handle_scan' ] );
@@ -223,6 +223,9 @@ class AttendanceAdminHandlerTest {
 		$this->employees->update( $this->third_id, [ 'user_id' => 1 ] );
 
 		$this->resetRequest();
+		// Agus memakai HP-nya sendiri (token perangkat berbeda dari
+		// Budi) — satu perangkat hanya untuk satu karyawan.
+		$_COOKIE[ ScanService::COOKIE_NAME ] = 'dev-agus-token';
 		$this->loginAsEmployee();
 		$out = $this->post_scan( [ 'redirect_to' => ScanFrontend::page_url() ] );
 		assert( isset( $out['redirect'] ), 'Scan front-end harus redirect, bukan wp_die.' );

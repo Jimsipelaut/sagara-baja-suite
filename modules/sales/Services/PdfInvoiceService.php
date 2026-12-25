@@ -237,6 +237,10 @@ class PdfInvoiceService {
 		// alasannya bila tercatat. Cap status bayar tetap dari uang
 		// nyata (kasbon diabaikan, Gel.1) dan tidak diubah.
 		$void_stamp_html = '';
+		if ( ( $sale['status'] ?? '' ) === 'draft' ) {
+			$void_stamp_html = "<div class='stamp' style='border-color:#b45309;color:#b45309'>DRAF</div>"
+				. "<p style='margin:4px 0;color:#b45309'><strong>Draf — belum diterbitkan, bukan dokumen sah.</strong></p>";
+		}
 		if ( ( $sale['status'] ?? '' ) === 'batal' ) {
 			$void_stamp_html = "<div class='stamp' style='border-color:#b91c1c;color:#b91c1c'>BATAL</div>";
 			$void_reason = trim( (string) ( $sale['void_reason'] ?? '' ) );
@@ -435,9 +439,25 @@ class PdfInvoiceService {
 			? "<tr><td class='label'>Diskon Dokumen</td><td style='text-align:right'>- {$discount}</td></tr>"
 			: '';
 		$grand_total = 'Rp ' . number_format( (int) $sale['grand_total'],     0, ',', '.' );
-		$paid        = 'Rp ' . number_format( (int) $sale['paid_amount'],     0, ',', '.' );
-		$sisa        = 'Rp ' . number_format( max( 0, (int) $sale['grand_total'] - (int) $sale['paid_amount'] ), 0, ',', '.' );
-		$status_lbl  = esc_html( strtoupper( $sale['status'] ) );
+		// Audit sisa: label + angka nota konsisten dengan
+		// invoice resmi — dari uang nyata (kasbon diabaikan),
+		// bukan status mentah/paid_amount.
+		$pay_status  = self::paymentStatus( $sale, $payments );
+		$paid        = 'Rp ' . number_format( (int) $pay_status['paid'], 0, ',', '.' );
+		$sisa        = 'Rp ' . number_format( (int) $pay_status['outstanding'], 0, ',', '.' );
+		$status_lbl  = esc_html( $pay_status['label'] );
+		// Cap BATAL/DRAF + alasan, sama seperti invoice resmi.
+		$void_stamp_html = '';
+		if ( ( $sale['status'] ?? '' ) === 'batal' ) {
+			$void_stamp_html = "<div style='display:inline-block;padding:6px 22px;border:3px double #b91c1c;border-radius:6px;font-size:26px;font-weight:bold;letter-spacing:4px;color:#b91c1c;margin:14px 0 4px'>BATAL</div>";
+			$void_reason = trim( (string) ( $sale['void_reason'] ?? '' ) );
+			if ( $void_reason !== '' ) {
+				$void_stamp_html .= "<p style='margin:4px 0;color:#b91c1c'><strong>Dibatalkan:</strong> " . esc_html( $void_reason ) . '</p>';
+			}
+		} elseif ( ( $sale['status'] ?? '' ) === 'draft' ) {
+			$void_stamp_html = "<div style='display:inline-block;padding:6px 22px;border:3px double #b45309;border-radius:6px;font-size:26px;font-weight:bold;letter-spacing:4px;color:#b45309;margin:14px 0 4px'>DRAF</div>"
+				. "<p style='margin:4px 0;color:#b45309'><strong>Draf — belum diterbitkan, bukan dokumen sah.</strong></p>";
+		}
 
 		// ── Blok Tanda Tangan (kasir sesuai shift; 0.17.2) ─────────────────
 		$signer = $cashier_name !== null && trim( $cashier_name ) !== ''
@@ -502,6 +522,7 @@ class PdfInvoiceService {
 </div>
 
 <hr>
+{$void_stamp_html}
 <p><strong>Pelanggan:</strong> {$cust_name}</p>
 " . ( $cust_addr ? "<p style='margin-top:-8px'>{$cust_addr}</p>" : '' ) . "
 

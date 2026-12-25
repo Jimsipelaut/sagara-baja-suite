@@ -135,7 +135,7 @@ PHP );
 		Plugin::schema_guard_notice();
 		$banner = (string) ob_get_clean();
 		assert( str_contains( $banner, 'skema database tertinggal' ), 'Banner harus tampil saat ada migrasi tertunda. Dapat: ' . $banner );
-		assert( str_contains( $banner, 'Nonaktifkan lalu aktifkan lagi' ), 'Banner harus menyebut cara memperbaikinya.' );
+		assert( str_contains( $banner, 'nonaktifkan semua plugin peran' ) && str_contains( $banner, 'aktifkan Sagara Baja Core' ), 'Banner harus menyebut urutan peran dulu, baru Core (audit B).' );
 		assert( str_contains( $banner, 'Migration_001_Initial_Core' ), 'Banner harus mendaftar migrasi tertunda.' );
 
 		// Catat semua migrasi asli sebagai terpasang → banner hilang.

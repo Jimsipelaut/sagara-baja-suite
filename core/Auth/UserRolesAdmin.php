@@ -86,6 +86,13 @@ class UserRolesAdmin {
         if ( ! in_array( $cap, self::USER_META_CAPS, true ) ) {
             return $caps;
         }
+        // Audit B: akun sb_owner tidak boleh diedit/dihapus/
+        // dipromosikan/dikeluarkan oleh aktor bukan sb_owner —
+        // termasuk administrator WP (cabut Owner lewat wp-admin).
+        if ( in_array( Roles::ROLE_OWNER, $target_roles, true )
+            && ! in_array( Roles::ROLE_OWNER, $actor_roles, true ) ) {
+            return [ 'do_not_allow' ];
+        }
         if ( in_array( 'administrator', $actor_roles, true ) ) {
             return $caps;
         }
@@ -145,11 +152,37 @@ class UserRolesAdmin {
         }
     }
 
+    /**
+     * Aktor semasa adalah Owner? Peran sb_owner menentukan;
+     * administrator tanpa sb_owner BUKAN Owner walau cap lama
+     * sb_manage_settings masih tersimpan sebelum reaktivasi.
+     * Konteks tanpa peran terbaca (harness) memakai cap
+     * sb_manage_settings sebagai penanda Owner.
+     */
+    public static function actor_is_owner(): bool {
+        $actor = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
+        $roles = $actor && is_array( $actor->roles ?? null ) ? $actor->roles : [];
+        if ( in_array( Roles::ROLE_OWNER, $roles, true ) ) {
+            return true;
+        }
+        if ( in_array( 'administrator', $roles, true ) ) {
+            return false;
+        }
+        return function_exists( 'current_user_can' )
+            && current_user_can( Capabilities::MANAGE_SETTINGS );
+    }
+
     protected static function build_editable_roles( array $roles ): array {
         $definitions = Roles::get_role_definitions();
         $out         = [];
 
         foreach ( Roles::assignable_role_keys() as $key ) {
+            // Audit B: sb_owner hanya boleh diberikan Owner —
+            // administrator tidak bisa mengangkat dirinya (atau
+            // akun lain) menjadi Owner lewat dropdown inti.
+            if ( $key === Roles::ROLE_OWNER && ! self::actor_is_owner() ) {
+                continue;
+            }
             if ( isset( $definitions[ $key ] ) ) {
                 $out[ $key ] = [
                     'name'         => $definitions[ $key ]['label'],
@@ -204,6 +237,9 @@ class UserRolesAdmin {
         wp_nonce_field( self::NONCE_ACTION, self::NONCE_FIELD );
 
         foreach ( $assignable as $key ) {
+            if ( $key === Roles::ROLE_OWNER && ! self::actor_is_owner() ) {
+                continue;
+            }
             $checked = in_array( $key, $held, true ) ? ' checked' : '';
             echo '<label><input type="checkbox" name="' . esc_attr( self::FIELD ) . '[]" value="' . esc_attr( $key ) . '"' . $checked . ' /> ' . esc_html( Roles::role_label( $key ) ) . '</label><br />';
         }
@@ -280,6 +316,19 @@ class UserRolesAdmin {
         }
 
         $held = is_array( $user->roles ) ? $user->roles : [];
+
+        // Audit B: aktor bukan Owner tidak bisa menambah maupun
+        // mencabut sb_owner — status Owner sasaran dipertahankan
+        // apa adanya walau centang/kiriman POST berkata lain.
+        if ( ! self::actor_is_owner() ) {
+            $selected = array_values( array_diff( $selected, [ Roles::ROLE_OWNER ] ) );
+            if ( in_array( Roles::ROLE_OWNER, $held, true ) ) {
+                $selected[] = Roles::ROLE_OWNER;
+            }
+            if ( empty( $selected ) ) {
+                wp_die( 'Pengguna harus memegang minimal satu peran. Perubahan peran dibatalkan.' );
+            }
+        }
 
         if ( $user_id === get_current_user_id() && in_array( Roles::ROLE_OWNER, $held, true ) && ! in_array( Roles::ROLE_OWNER, $selected, true ) ) {
             wp_die( 'Anda tidak dapat menghapus peran Owner dari akun Anda sendiri. Perubahan peran dibatalkan.' );

@@ -4,6 +4,7 @@ namespace SagaraBaja\Modules\Payroll\Admin;
 use SagaraBaja\Core\Audit\AuditLogger;
 use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\StatusLabel;
 use SagaraBaja\Core\Settings\SettingsRepository;
 use SagaraBaja\Modules\Hr\Repositories\EmployeeRepository;
 use SagaraBaja\Modules\Payroll\Services\PayrollComponentService;
@@ -27,9 +28,10 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * halaman + slip memakai sb_view_payroll; proses + ubah item draft
  * memakai sb_process_payroll; kunci memakai sb_lock_payroll;
  * putusan lembur memakai sb_approve_overtime; gaji pokok memakai
- * sb_manage_employees. Peran yang memegang sb_view_payroll /
- * sb_process_payroll / sb_lock_payroll saat ini hanya Owner dan
- * Keuangan — Admin belum punya akses payroll.
+ * sb_process_payroll (hanya Ramdan/Owner — lebih ketat dari
+ * sb_manage_employees yang juga dipegang Admin). Peran yang
+ * memegang sb_view_payroll / sb_process_payroll / sb_lock_payroll
+ * saat ini hanya Owner — Admin/Keuangan tidak punya akses payroll.
  */
 class PayrollAdmin {
 	public static function register(): void {
@@ -134,7 +136,7 @@ class PayrollAdmin {
 	}
 
 	public static function handle_set_salary(): void {
-		if ( ! current_user_can( Capabilities::MANAGE_EMPLOYEES ) ) {
+		if ( ! current_user_can( Capabilities::PROCESS_PAYROLL ) ) {
 			wp_die( esc_html__( 'Anda tidak memiliki wewenang untuk tindakan ini.', 'sagara-baja-suite' ) );
 		}
 
@@ -373,7 +375,7 @@ class PayrollAdmin {
 					<?php foreach ( $periods as $p ) : ?>
 						<tr>
 							<td><strong><?php echo esc_html( PayslipService::periodLabel( (string) $p['period'] ) ); ?></strong></td>
-							<td><?php echo esc_html( (string) $p['status'] ); ?></td>
+							<td><?php echo esc_html( StatusLabel::label( (string) $p['status'] ) ); ?></td>
 							<td><?php echo esc_html( self::rupiah( (int) $p['total_gross'] ) ); ?></td>
 							<td><?php echo esc_html( self::rupiah( (int) $p['total_deductions'] ) ); ?></td>
 							<td><?php echo esc_html( self::rupiah( (int) $p['total_net'] ) ); ?></td>
@@ -581,7 +583,7 @@ class PayrollAdmin {
 							<td><?php echo esc_html( PayslipService::minutesLabel( (int) $req['minutes'] ) ); ?></td>
 							<td><?php echo esc_html( ! empty( $req['component_id'] ) ? ( $type_names[ (int) $req['component_id'] ] ?? ( '#' . (int) $req['component_id'] ) ) : 'Lembur biasa' ); ?></td>
 							<td><?php echo esc_html( (string) ( $req['reason'] ?? '-' ) ); ?></td>
-							<td><?php echo esc_html( (string) $req['status'] ); ?></td>
+							<td><?php echo esc_html( StatusLabel::label( (string) $req['status'] ) ); ?></td>
 							<td>
 								<?php if ( $req['status'] === 'diajukan' && $can_decide ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
@@ -676,7 +678,7 @@ class PayrollAdmin {
 							<td><?php echo esc_html( self::rupiah( (int) $adv['deducted_amount'] ) ); ?></td>
 							<td><?php echo esc_html( (string) $adv['request_date'] ); ?></td>
 							<td><?php echo esc_html( (string) ( $adv['reason'] ?? '-' ) ); ?></td>
-							<td><?php echo esc_html( (string) $adv['status'] ); ?></td>
+							<td><?php echo esc_html( StatusLabel::label( (string) $adv['status'] ) ); ?></td>
 							<td>
 								<?php if ( $adv['status'] === 'diajukan' && $can_decide ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline;">
@@ -708,7 +710,8 @@ class PayrollAdmin {
 	private static function render_salaries_view(): void {
 		$repo      = new EmployeeRepository();
 		$employees = $repo->list( '', 1000, 0 );
-		$can_edit  = current_user_can( Capabilities::MANAGE_EMPLOYEES );
+		// Gaji pokok hanya Ramdan: cap penggajian, bukan MANAGE_EMPLOYEES (Admin).
+		$can_edit  = current_user_can( Capabilities::PROCESS_PAYROLL );
 		?>
 		<h2 style="margin-top:15px;"><?php esc_html_e( 'Gaji Pokok Bulanan', 'sagara-baja-suite' ); ?></h2>
 		<p><?php esc_html_e( 'Gaji pokok dipakai sebagai dasar hitung gaji dan tarif lembur (gaji pokok / 173 per jam). Perubahan berlaku untuk periode berikutnya, bukan periode yang sudah dikunci.', 'sagara-baja-suite' ); ?></p>
@@ -865,7 +868,7 @@ class PayrollAdmin {
 							<td><?php echo esc_html( self::rupiah( (int) $adv['deducted_amount'] ) ); ?></td>
 							<td><strong><?php echo esc_html( self::rupiah( (int) $adv['remaining'] ) ); ?></strong></td>
 							<td><?php echo esc_html( (string) $adv['request_date'] ); ?></td>
-							<td><?php echo esc_html( (string) $adv['status'] ); ?></td>
+							<td><?php echo esc_html( StatusLabel::label( (string) $adv['status'] ) ); ?></td>
 							<td><?php echo ! empty( $adv['deducted_period'] ) ? esc_html( PayslipService::periodLabel( (string) $adv['deducted_period'] ) ) : '-'; ?></td>
 						</tr>
 					<?php endforeach; ?>

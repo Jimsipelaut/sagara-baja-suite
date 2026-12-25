@@ -80,6 +80,8 @@ class BugStagingB1B2B7Test {
 	/** B1: kasbon Rp100.000 uang muka Rp40.000 → piutang sisa Rp60.000. */
 	private function test_b1_kasbon_uang_muka(): void {
 		global $wpdb;
+		// Audit sisa T1: kasbon ber-uang-muka langsung hanya Owner.
+		$GLOBALS['_mock_caps'] = [ 'sb_manage_cost_price' => true ];
 		$shift_id = $this->shifts->open( 1, 1, 500000 );
 		$data     = $this->base_data();
 		$data['shift_id']     = $shift_id;
@@ -130,6 +132,7 @@ class BugStagingB1B2B7Test {
 			$threw = true;
 		}
 		assert( $threw, 'B1: kasbon uang muka = total harus ditolak, arahkan ke Tunai.' );
+		$GLOBALS['_mock_caps'] = [];
 	}
 
 	/** B2: retur penjualan transfer tanpa metode → refund dari Bank. */

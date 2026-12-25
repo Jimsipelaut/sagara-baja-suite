@@ -43,6 +43,7 @@ class Plugin {
             AdminMenu::register_parent();
             UserRolesAdmin::register_guards();
             add_action( 'admin_notices', [ self::class, 'schema_guard_notice' ] );
+            add_action( 'admin_notices', [ self::class, 'version_mismatch_notice' ] );
             add_action( 'admin_enqueue_scripts', function() {
                 wp_enqueue_script( 'sb-confirm', SB_PLUGIN_URL . 'assets/js/sb-confirm.js', [], SB_VERSION, true );
                 wp_enqueue_style( 'sb-confirm', SB_PLUGIN_URL . 'assets/css/sb-confirm.css', [], SB_VERSION );
@@ -58,6 +59,10 @@ class Plugin {
         \SagaraBaja\Core\Frontend\AppCanvas::register();
         self::maybe_purge_cache_on_version_change();
         \SagaraBaja\Core\Auth\AccessControl::register();
+        // Audit B: banner skema juga tampil di frontend khusus
+        // Owner (Ramdan jarang membuka wp-admin), bukan hanya
+        // admin_notices.
+        add_action( 'wp_footer', [ self::class, 'schema_guard_frontend_notice' ] );
         \SagaraBaja\Core\Frontend\SyncEngine::register();
 
         // Retensi kunci idempotensi (RENDAH Batch C, 0.17.40):
@@ -139,8 +144,89 @@ class Plugin {
         echo '<div class="notice notice-error"><p><strong>'
             . esc_html__( 'Sagara Baja: skema database tertinggal.', 'sagara-baja-suite' )
             . '</strong> '
-            . esc_html__( 'Nonaktifkan lalu aktifkan lagi plugin Sagara Baja Core agar migrasi berjalan. Migrasi tertunda:', 'sagara-baja-suite' )
-            . ' <code>' . esc_html( implode( ', ', $pending ) ) . '</code></p></div>';
+            . esc_html__( self::schema_fix_instruction(), 'sagara-baja-suite' )
+            . ' Migrasi tertunda: <code>' . esc_html( implode( ', ', $pending ) ) . '</code></p></div>';
+    }
+
+    /**
+     * Urutan perbaikan skema yang benar (audit B): plugin peran
+     * bergantung pada Core, jadi peran dinonaktifkan dulu, baru
+     * Core, lalu Core diaktifkan (migrasi berjalan), terakhir
+     * plugin peran diaktifkan lagi.
+     */
+    public static function schema_fix_instruction(): string {
+        return 'Perbaiki dengan urutan ini: (1) nonaktifkan semua plugin peran Sagara Baja (Owner/Admin/Marketing/Kasir/Karyawan), (2) nonaktifkan Sagara Baja Core, (3) aktifkan Sagara Baja Core agar migrasi berjalan, (4) aktifkan lagi plugin peran yang dipakai.';
+    }
+
+    /** @return string[] migrasi tertunda (atau penanda gagal baca) */
+    private static function pending_migrations_safe(): array {
+        try {
+            return ( new Migrator() )->pending_migrations();
+        } catch ( \Throwable $e ) {
+            SafeError::logThrowable( $e, 'Gagal membaca status migrasi untuk banner penjaga skema' );
+            return [ '(gagal membaca status migrasi — detail di log server)' ];
+        }
+    }
+
+    /**
+     * Banner skema di frontend, hanya Owner (pemegang
+     * sb_manage_sales_target — cap khusus Ramdan; administrator
+     * WP tidak memegangnya). Pengguna lain tidak melihatnya.
+     */
+    public static function schema_guard_frontend_notice(): void {
+        if ( function_exists( 'is_admin' ) && is_admin() ) {
+            return;
+        }
+        if ( ! function_exists( 'current_user_can' )
+            || ! current_user_can( \SagaraBaja\Core\Auth\Capabilities::MANAGE_SALES_TARGET ) ) {
+            return;
+        }
+        $pending = self::pending_migrations_safe();
+        if ( $pending === [] ) {
+            return;
+        }
+        echo '<div class="sb-schema-guard" role="alert" style="margin:16px;padding:14px 16px;border:1px solid #fecaca;border-radius:8px;background:#fef2f2;color:#7f1d1d;font-size:14px;"><strong>Sagara Baja: skema database tertinggal.</strong> '
+            . esc_html( self::schema_fix_instruction() )
+            . ' Migrasi tertunda: <code>' . esc_html( implode( ', ', $pending ) ) . '</code></div>';
+    }
+
+    /**
+     * Peringatan beda versi antar-plugin (RENDAH audit B): keenam
+     * plugin dirilis satu paket versi sama; plugin peran yang
+     * versinya beda dari Core berarti update ZIP belum lengkap.
+     *
+     * @param array<string,string>|null $versions slug => versi (null = registry)
+     * @return array<string,string> slug => versi yang beda dari Core
+     */
+    public static function mismatched_role_versions( ?array $versions = null ): array {
+        $versions = $versions ?? SurfaceRegistry::role_plugin_versions();
+        $core = defined( 'SB_VERSION' ) ? (string) SB_VERSION : '';
+        if ( $core === '' ) {
+            return [];
+        }
+        return array_filter(
+            $versions,
+            static fn( string $version ): bool => $version !== '' && $version !== $core
+        );
+    }
+
+    public static function version_mismatch_notice(): void {
+        if ( ! function_exists( 'current_user_can' )
+            || ( ! current_user_can( 'activate_plugins' ) && ! current_user_can( 'manage_options' ) ) ) {
+            return;
+        }
+        $mismatched = self::mismatched_role_versions();
+        if ( $mismatched === [] ) {
+            return;
+        }
+        $parts = [];
+        foreach ( $mismatched as $slug => $version ) {
+            $parts[] = $slug . ' ' . $version;
+        }
+        echo '<div class="notice notice-warning"><p><strong>Sagara Baja: versi plugin tidak sama.</strong> '
+            . 'Core versi ' . esc_html( (string) SB_VERSION ) . ', tetapi plugin peran berikut beda versi: <code>'
+            . esc_html( implode( ', ', $parts ) ) . '</code>. '
+            . 'Pasang ZIP keenam plugin dari rilis yang sama agar permukaan dan aturan bisnis tidak campur versi.</p></div>';
     }
 
     /**
@@ -151,6 +237,10 @@ class Plugin {
             return;
         }
         SurfaceCatalog::register_components( SurfaceRegistry::declared_components() );
+        // Audit B: Core aktif sendiri / plugin peran belum aktif —
+        // shortcode permukaan yang belum terdeklarasi menampilkan
+        // penjelasan, bukan teks shortcode mentah.
+        SurfaceCatalog::register_inactive_shortcodes();
         SurfaceRegistry::mark_finalized();
         do_action( 'sb_suite_loaded' );
     }

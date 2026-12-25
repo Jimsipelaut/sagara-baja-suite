@@ -15,7 +15,7 @@ use SagaraBaja\Modules\Inventory\Services\UnitConversionService;
 use SagaraBaja\Modules\Sales\Services\SaleService;
 
 /**
- * 0.17.95 — perbaikan audit 25 Des 2026 K1+K2+T2+T3+T4:
+ * 0.17.96 — perbaikan audit 25 Des 2026 K1+K2+T2+T3+T4:
  * K1 publish semua jalur menegakkan lantai modal (kecuali Owner)
  *    + kasbon menunggu tidak bisa publish biasa.
  * K2 laba per barang/HPP hanya Owner; HPP satuan non-dasar benar.

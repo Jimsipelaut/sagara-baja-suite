@@ -106,7 +106,37 @@ class AppCanvas {
 	 * tetap boleh di-cache.
 	 */
 	public static function should_no_cache( object $post, string $elementor_data = '' ): bool {
+		// Audit B: shortcode aplikasi yang DISISIPKAN di halaman/
+		// pos jenis apa pun tetap konten per-pengguna — no-cache
+		// walau slug-nya bukan slug aplikasi dan jenis posnya
+		// bukan page. Slug aplikasi saja tetap khusus page.
+		$content = isset( $post->post_content ) ? (string) $post->post_content : '';
+		if ( ( $content !== '' && FrontendAssets::text_has_plugin_shortcode( $content ) )
+			|| ( $elementor_data !== '' && FrontendAssets::text_has_plugin_shortcode( $elementor_data ) ) ) {
+			return true;
+		}
 		return self::should_hide_admin_bar( $post, $elementor_data );
+	}
+
+	/**
+	 * Tandai respons semasa no-cache. Dipanggil template_redirect
+	 * halaman aplikasi dan render shortcode (SyncEngine::enqueue)
+	 * agar sisipan shortcode di halaman publik pun tidak masuk
+	 * cache halaman per-peran.
+	 */
+	public static function mark_no_cache(): void {
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+		if ( function_exists( 'nocache_headers' ) ) {
+			nocache_headers();
+		}
+		if ( function_exists( 'do_action' ) ) {
+			do_action( 'litespeed_control_set_nocache', 'halaman aplikasi Sagara Baja' );
+		}
+		if ( ! headers_sent() ) {
+			header( 'X-LiteSpeed-Cache-Control: no-cache' );
+		}
 	}
 
 	/** Apakah halaman yang sedang diminta adalah halaman aplikasi? */
@@ -170,19 +200,7 @@ class AppCanvas {
 		if ( ! $is_app ) {
 			return;
 		}
-		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-			define( 'DONOTCACHEPAGE', true );
-		}
-		if ( function_exists( 'nocache_headers' ) ) {
-			nocache_headers();
-		}
-		if ( function_exists( 'do_action' ) ) {
-			// API resmi LiteSpeed Cache: jangan simpan respons ini.
-			do_action( 'litespeed_control_set_nocache', 'halaman aplikasi Sagara Baja' );
-		}
-		if ( ! headers_sent() ) {
-			header( 'X-LiteSpeed-Cache-Control: no-cache' );
-		}
+		self::mark_no_cache();
 	}
 
 	/**

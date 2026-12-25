@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sagara Baja Owner
  * Description:       Pengaturan, persetujuan, payroll, laporan penuh, audit, dan seluruh permukaan operasional Sagara Baja.
- * Version:           0.17.95
+ * Version:           0.17.96
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Requires Plugins:  sagara-baja-core
@@ -33,6 +33,10 @@ $sagara_baja_owner_components = [
         'dashboard_frontend',
         'sales_frontend',
         'pos_frontend',
+        // Audit B: Owner/Admin memegang sb_process_sale — meja
+        // kasir tetap bisa dipakai terima uang walau plugin
+        // Kasir nonaktif.
+        'cashier_workspace_frontend',
         'stock_frontend',
         'purchasing_frontend',
         'reports_frontend',

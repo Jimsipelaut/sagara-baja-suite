@@ -76,7 +76,9 @@ class UserRolesAdminTest {
             'sb_kenek'      => [ 'name' => 'Kenek', 'capabilities' => [] ],
         ];
 
+        $GLOBALS['_mock_current_roles'] = [ 'sb_owner' ];
         $out = UserRolesAdmin::editable_roles( $input );
+        unset( $GLOBALS['_mock_current_roles'] );
 
         assert( array_keys( $out ) === [ 'sb_owner', 'sb_admin', 'sb_cashier', 'sb_marketing', 'sb_employee' ], 'Gagal: editable_roles harus mengembalikan 5 peran assignable baru.' );
         assert( $out['sb_owner']['name'] === 'Owner', "Gagal: label sb_owner harus 'Owner'." );

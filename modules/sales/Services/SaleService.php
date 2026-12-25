@@ -615,7 +615,12 @@ class SaleService {
 			// Surat jalan otomatis penjualan Marketing terbit
 			// bersama stok keluar (supir kosong, tulis tangan) —
 			// kasir mencetaknya bersama nota/invoice sesudah lunas.
-			if ( $create_auto_sj && ! empty( $sale['auto_delivery_note'] ) ) {
+			// T5: kasbon yang sudah disetujui ikut menerbitkan
+			// surat jalan sesudah lunas, termasuk dokumen lama
+			// yang flag auto_delivery_note-nya hilang karena
+			// publish lewat approve kasbon.
+			if ( $create_auto_sj && ( ! empty( $sale['auto_delivery_note'] )
+				|| ( $sale['kasbon_approval_status'] ?? '' ) === 'disetujui' ) ) {
 				( new DeliveryNoteService( $this->wpdb, $this->numbering ) )
 					->createAutoForInvoice( $sale_id, $actor_user_id > 0 ? $actor_user_id : (int) ( $sale['created_by'] ?? $sale['cashier_user_id'] ) );
 			}
@@ -652,13 +657,19 @@ class SaleService {
 			$subtotal += $net;
 		}
 		$total_disc = max( 0, $doc_discount ) + max( 0, $special_discount );
-		foreach ( $lines as $line ) {
+		// Audit sisa (kelompok A): alokasi diskon dokumen harus
+		// EKSAK (largest remainder, jumlah jatah = total diskon).
+		// Pembulatan per baris yang lama bisa menyisakan Rp1
+		// diskon tak teralokasi dan bersama toleransi 0,5 membuat
+		// harga bersih Rp1 di bawah modal tetap lolos.
+		$shares = self::allocateDiscountShares( $lines, $subtotal, $total_disc );
+		foreach ( $lines as $idx => $line ) {
 			$item = $line['item'];
 			$product_id = (int) ( $item['product_id'] ?? 0 );
 			if ( $product_id <= 0 || $line['qty'] <= 0 ) {
 				continue;
 			}
-			$share = $subtotal > 0 ? (int) round( $total_disc * $line['net'] / $subtotal ) : 0;
+			$share = $shares[ $idx ] ?? 0;
 			$net_after = $line['net'] - $share;
 			// Faktor satuan baris ke satuan dasar.
 			$factor = 1.0;
@@ -672,7 +683,8 @@ class SaleService {
 				$factor = ( new UnitConversionService( $this->wpdb ) )->convert( 1, $unit_id, $base_id, $product_id );
 			}
 			$modal = $this->products->unitCostForCogs( $product_id ) * $factor * $line['qty'];
-			if ( $modal > 0 && $net_after + 0.5 < $modal ) {
+			// Toleransi hanya epsilon float — bukan 0,5 rupiah.
+			if ( $modal > 0 && $net_after + 0.000001 < $modal ) {
 				// 0.17.79 (UAT 24 Des): bedakan penyebabnya. Harga jual
 				// master sendiri di bawah modal tanpa diskon bukan salah
 				// Marketing — pesan harus menyebut harga master salah dan
@@ -692,7 +704,7 @@ class SaleService {
 				$modal_part = $show_modal
 					? 'modal (Rp ' . number_format( $unit_modal, 0, ',', '.' ) . ')'
 					: 'batas minimum';
-				if ( ! $has_disc && $line['gross'] + 0.5 < $modal ) {
+				if ( ! $has_disc && $line['gross'] + 0.000001 < $modal ) {
 					throw new \InvalidArgumentException(
 						'Harga jual barang ' . $name
 						. ' (Rp ' . number_format( $unit_net, 0, ',', '.' )
@@ -707,6 +719,96 @@ class SaleService {
 					. '. Kurangi diskonnya — jual di bawah modal hanya boleh Owner.'
 				);
 			}
+		}
+	}
+
+	/**
+	 * Alokasi diskon dokumen ke baris secara eksak (largest
+	 * remainder): jumlah jatah selalu = min(total diskon,
+	 * subtotal), tidak ada rupiah yang hilang karena pembulatan.
+	 *
+	 * @param array<int,array{net:int}> $lines
+	 * @return array<int,int> jatah per indeks baris
+	 */
+	private static function allocateDiscountShares( array $lines, int $subtotal, int $total_disc ): array {
+		$shares = array_fill( 0, count( $lines ), 0 );
+		$disc = min( max( 0, $total_disc ), max( 0, $subtotal ) );
+		if ( $disc <= 0 || $subtotal <= 0 ) {
+			return $shares;
+		}
+		$remainders = [];
+		$allocated = 0;
+		foreach ( $lines as $idx => $line ) {
+			$exact_num = $disc * max( 0, (int) $line['net'] );
+			$shares[ $idx ] = intdiv( $exact_num, $subtotal );
+			$remainders[ $idx ] = $exact_num % $subtotal;
+			$allocated += $shares[ $idx ];
+		}
+		$order = array_keys( $remainders );
+		usort( $order, static fn( $a, $b ) => $remainders[ $b ] <=> $remainders[ $a ] );
+		foreach ( $order as $idx ) {
+			if ( $allocated >= $disc ) {
+				break;
+			}
+			// Jatah tidak boleh melebihi nilai bersih barisnya.
+			if ( $shares[ $idx ] < max( 0, (int) $lines[ $idx ]['net'] ) ) {
+				$shares[ $idx ]++;
+				$allocated++;
+			}
+		}
+		return $shares;
+	}
+
+	/** Owner = pemegang sb_manage_cost_price (Ramdan). Admin bukan Owner. */
+	public static function isOwnerActor(): bool {
+		return function_exists( 'current_user_can' )
+			&& current_user_can( Capabilities::MANAGE_COST_PRICE );
+	}
+
+	/**
+	 * Batas kredit pelanggan (audit sisa T5): piutang terbit yang
+	 * belum lunas + kasbon baru tidak boleh melewati credit_limit
+	 * pelanggan. credit_limit 0 = belum diatur Ramdan (tidak
+	 * dibatasi angka) — kasbon tetap digerbangi kasbonEnabled +
+	 * approve Ramdan; begitu limit diisi > 0, limit itu mengikat
+	 * di checkout maupun approve.
+	 *
+	 * @throws \InvalidArgumentException bila melewati batas.
+	 */
+	public function assertCreditLimit( int $customer_id, int $additional, int $exclude_sale_id = 0 ): void {
+		if ( $customer_id <= 0 || $additional <= 0 ) {
+			return;
+		}
+		$customer = $this->wpdb->get_row(
+			$this->wpdb->prepare( "SELECT name, credit_limit FROM {$this->t_customers} WHERE id = %d", $customer_id ),
+			ARRAY_A
+		);
+		$limit = max( 0, (int) ( $customer['credit_limit'] ?? 0 ) );
+		if ( $limit <= 0 ) {
+			return;
+		}
+		$outstanding = 0;
+		$rows = (array) $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT id, grand_total, paid_amount FROM {$this->t_sales} WHERE customer_id = %d AND status = 'terbit'",
+				$customer_id
+			),
+			ARRAY_A
+		);
+		foreach ( $rows as $row ) {
+			if ( (int) $row['id'] === $exclude_sale_id ) {
+				continue;
+			}
+			$outstanding += max( 0, (int) $row['grand_total'] - (int) $row['paid_amount'] );
+		}
+		if ( $outstanding + $additional > $limit ) {
+			throw new \InvalidArgumentException(
+				'Kasbon melewati batas kredit pelanggan ' . (string) ( $customer['name'] ?? '' )
+				. ': batas Rp ' . number_format( $limit, 0, ',', '.' )
+				. ', piutang berjalan Rp ' . number_format( $outstanding, 0, ',', '.' )
+				. ', kasbon baru Rp ' . number_format( $additional, 0, ',', '.' )
+				. '. Minta Ramdan (Owner) menaikkan batas kredit atau pelanggan melunasi piutang dulu.'
+			);
 		}
 	}
 
@@ -748,6 +850,11 @@ class SaleService {
 		if ( $checkout_key !== null ) {
 			$data['checkout_idempotency_key'] = $checkout_key;
 			$existing = $this->findByCheckoutKey( $checkout_key );
+			if ( $existing !== null && ( $existing['status'] ?? '' ) === 'batal' ) {
+				// Audit sisa: replay dokumen yang sudah di-void
+				// tidak boleh tampil sukses — transaksi ini batal.
+				throw new \RuntimeException( 'Penjualan ' . (string) ( $existing['doc_number'] ?? '' ) . ' sudah dibatalkan — buat transaksi baru, jangan kirim ulang transaksi ini.' );
+			}
 			if ( $existing !== null && ( $existing['status'] ?? '' ) !== 'draft' ) {
 				return (int) $existing['id'];
 			}
@@ -762,12 +869,21 @@ class SaleService {
 			// ikut terkirim diabaikan server. Kasir menerima lunas
 			// → stok keluar + surat jalan terbit → kasir cetak.
 			$marketing_checkout = ! empty( $data['marketing_checkout'] );
-			$marketing_kasbon   = $marketing_checkout && ( $payment['method'] ?? '' ) === 'kasbon';
-			// 0.17.62: kasbon tidak dianjurkan — selama Ramdan belum
-			// mengaktifkannya di Pengaturan, checkout kasbon
-			// Marketing ditolak server (tombolnya juga disembunyikan).
-			if ( $marketing_kasbon && ! SettingsRepository::kasbonEnabled() ) {
+			// T1 audit sisa: Admin (sb_admin / Administrator WP)
+			// BUKAN Owner. Checkout kasbon non-Owner — Marketing
+			// maupun Admin POS — memakai gerbang yang sama:
+			// kasbon mati = ditolak, kasbon hidup = berhenti di
+			// draf menunggu approve Ramdan, tidak pernah terbit
+			// sendiri. Hanya Owner (sb_manage_cost_price) yang
+			// boleh kasbon langsung (termasuk saat kasbon mati).
+			$is_owner = self::isOwnerActor();
+			$kasbon_checkout = ( $payment['method'] ?? '' ) === 'kasbon';
+			$kasbon_menunggu = $kasbon_checkout && ! $is_owner;
+			if ( $kasbon_menunggu && ! SettingsRepository::kasbonEnabled() ) {
 				throw new \InvalidArgumentException( 'Kasbon/tempo tidak diaktifkan. Penjualan harus dibayar lunas di kasir — minta Ramdan mengaktifkan kasbon di Pengaturan bila memang perlu.' );
+			}
+			if ( $kasbon_menunggu && ! $marketing_checkout && (int) ( $payment['amount'] ?? 0 ) > 0 ) {
+				throw new \InvalidArgumentException( 'Kasbon ber-uang-muka hanya boleh diproses Owner. Buat kasbon tanpa uang muka (menunggu persetujuan Ramdan) atau minta Ramdan memprosesnya.' );
 			}
 			if ( $marketing_checkout ) {
 				// Lantai modal dicek sebelum dokumen dibuat.
@@ -787,12 +903,22 @@ class SaleService {
 				);
 			}
 			$sale_id = $this->createDraft( $data );
-			if ( $marketing_kasbon && ( $this->find( $sale_id )['status'] ?? '' ) === 'draft' ) {
-				// Kasbon Marketing: berhenti di draf menunggu approve
-				// Ramdan — belum terbit, stok belum berkurang, kasir
-				// belum bisa menerima uang.
-				$this->wpdb->update( $this->t_sales, [ 'kasbon_approval_status' => 'menunggu_ramdan' ], [ 'id' => $sale_id ] );
-				ChangeLog::note( 'sales', 'Penjualan kasbon Marketing menunggu persetujuan Ramdan (Owner).' );
+			if ( $kasbon_menunggu && ( $this->find( $sale_id )['status'] ?? '' ) === 'draft' ) {
+				// Kasbon non-Owner: berhenti di draf menunggu
+				// approve Ramdan — belum terbit, stok belum
+				// berkurang, kasir belum bisa menerima uang.
+				// T5: batas kredit dicek sejak checkout (dicek
+				// ulang saat approve); flag surat jalan otomatis
+				// dipasang sekarang agar SJ terbit sesudah kasbon
+				// dilunasi di kasir (dulu flag hilang di jalur
+				// kasbon karena publish-nya lewat approve).
+				$draft = $this->find( $sale_id );
+				$this->assertCreditLimit( (int) ( $draft['customer_id'] ?? 0 ), (int) ( $draft['grand_total'] ?? 0 ), $sale_id );
+				$this->wpdb->update( $this->t_sales, [
+					'kasbon_approval_status' => 'menunggu_ramdan',
+					'auto_delivery_note'     => 1,
+				], [ 'id' => $sale_id ] );
+				ChangeLog::note( 'sales', 'Penjualan kasbon menunggu persetujuan Ramdan (Owner).' );
 				DataVersion::bump( 'sales' );
 				Transaction::commit( $this->wpdb );
 				return $sale_id;
@@ -800,7 +926,11 @@ class SaleService {
 			// Balapan dua pengiriman kunci sama: createDraft bisa
 			// mengembalikan dokumen pemenang yang sudah terbit —
 			// jangan terbitkan/bayar lagi.
-			if ( ( $this->find( $sale_id )['status'] ?? '' ) !== 'draft' ) {
+			$raced_status = (string) ( $this->find( $sale_id )['status'] ?? '' );
+			if ( $raced_status === 'batal' ) {
+				throw new \RuntimeException( 'Penjualan ini sudah dibatalkan — buat transaksi baru, jangan kirim ulang transaksi ini.' );
+			}
+			if ( $raced_status !== 'draft' ) {
 				Transaction::commit( $this->wpdb );
 				return $sale_id;
 			}
@@ -822,6 +952,18 @@ class SaleService {
 			$amount = (int) ( $payment['amount'] ?? 0 );
 			$method = $payment['method'] ?? 'tunai';
 			$grand_total = (int) ( $this->find( $sale_id )['grand_total'] ?? 0 );
+			// T1: bayar sebagian checkout non-Owner ditolak —
+			// kasir/Admin menerima lunas tepat; tempo hanya
+			// kasbon yang sudah di-approve Ramdan. Owner tetap
+			// boleh sebagian. Marketing tidak menerima uang
+			// (pembayarannya sudah dinolkan di atas).
+			if ( ! $is_owner && ! $marketing_checkout && $grand_total > 0
+				&& $method !== 'kasbon' && $amount < $grand_total ) {
+				throw new \InvalidArgumentException(
+					'Pembayaran checkout wajib lunas penuh sebesar Rp ' . number_format( $grand_total, 0, ',', '.' )
+					. ' (diterima Rp ' . number_format( $amount, 0, ',', '.' ) . '). Bayar sebagian hanya boleh Owner; tempo hanya kasbon yang disetujui Ramdan.'
+				);
+			}
 			// SEDANG Tema 4 (0.17.32): "transfer/QRIS otomatis lunas"
 			// dulu hanya aturan JS POS — server menerima nominal
 			// sebagian/nol sehingga piutang tersamar sebagai
@@ -857,6 +999,16 @@ class SaleService {
 				// menolaknya juga) — arahkan ke Tunai agar uang
 				// tercatat masuk kas, bukan janji bayar.
 				throw new \InvalidArgumentException( 'Uang muka sudah menutup total belanja. Pakai cara bayar Tunai saja supaya uangnya tercatat masuk kas.' );
+			}
+			if ( $method === 'kasbon' && $grand_total > 0 ) {
+				// T5: kasbon langsung Owner pun tunduk batas
+				// kredit pelanggan (sisa sesudah uang muka).
+				$sale_row = $this->find( $sale_id );
+				$this->assertCreditLimit(
+					(int) ( $sale_row['customer_id'] ?? 0 ),
+					max( 0, $grand_total - max( 0, $amount ) ),
+					$sale_id
+				);
 			}
 			if ( $method === 'kasbon' && $amount <= 0 && $grand_total > 0 ) {
 				$this->addPayment( $sale_id, array_merge( $payment, [ 'amount' => $grand_total ] ) );

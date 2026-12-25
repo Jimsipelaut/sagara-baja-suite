@@ -41,7 +41,8 @@ class RolePlugin {
         }
         self::$booted[ $slug ] = true;
 
-        add_action( 'plugins_loaded', static function() use ( $slug, $label, $components ): void {
+        $version = self::plugin_version( $plugin_file );
+        add_action( 'plugins_loaded', static function() use ( $slug, $label, $components, $version ): void {
             if ( ! self::core_is_compatible() ) {
                 add_action( 'admin_notices', static function() use ( $label ): void {
                     echo '<div class="notice notice-error"><p>'
@@ -50,10 +51,27 @@ class RolePlugin {
                 } );
                 return;
             }
-            SurfaceRegistry::declare_role_plugin( $slug );
+            SurfaceRegistry::declare_role_plugin( $slug, $version );
             SurfaceRegistry::declare_components( $components );
             do_action( 'sb_role_plugin_loaded', $slug );
         }, self::DECLARE_PRIORITY );
+    }
+
+    /** Versi dari header file plugin role (untuk peringatan beda versi antar-plugin). */
+    public static function plugin_version( string $plugin_file ): string {
+        if ( function_exists( 'get_file_data' ) ) {
+            $data = get_file_data( $plugin_file, [ 'Version' => 'Version' ] );
+            if ( is_array( $data ) && ! empty( $data['Version'] ) ) {
+                return trim( (string) $data['Version'] );
+            }
+        }
+        if ( is_file( $plugin_file ) ) {
+            $head = (string) file_get_contents( $plugin_file, false, null, 0, 8192 );
+            if ( preg_match( '/^\s*\*?\s*Version:\s*(\S+)/m', $head, $m ) ) {
+                return trim( $m[1] );
+            }
+        }
+        return '';
     }
 
     public static function core_is_compatible(): bool {

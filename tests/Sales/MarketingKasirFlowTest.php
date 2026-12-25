@@ -218,7 +218,7 @@ class MarketingKasirFlowTest {
 		try { SalesFrontend::processKasbonApprove( [ 'sale_id' => $id ] ); } catch ( \Throwable $e ) { $thrown = $e; }
 		assert( $thrown !== null, 'Approve kasbon tanpa cap Owner ditolak.' );
 		// Ramdan approve.
-		$this->loginCaps( [ Capabilities::APPROVE_KASBON, Capabilities::VIEW_SALES, Capabilities::MANAGE_SETTINGS ] ); // Ramdan
+		$this->loginCaps( [ Capabilities::APPROVE_KASBON, Capabilities::VIEW_SALES, Capabilities::MANAGE_SETTINGS, Capabilities::MANAGE_COST_PRICE ] ); // Ramdan (Owner)
 		SalesFrontend::processKasbonApprove( [ 'sale_id' => $id ] );
 		$sale = $this->svc->find( $id );
 		assert( $sale['status'] === 'terbit' && ( $sale['kasbon_approval_status'] ?? '' ) === 'disetujui', 'Kasbon disetujui Ramdan lalu terbit.' );

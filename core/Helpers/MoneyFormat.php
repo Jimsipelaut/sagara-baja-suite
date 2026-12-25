@@ -127,7 +127,10 @@ class MoneyFormat {
      *   maupun di tengah angka tetap mulus; paste polos/berformat diterima).
      * - setMoneyInput(el, n) : isi input uang dengan nilai terformat
      *   (dipakai tombol uang cepat di kasir).
-     * - parseDecimal(str) -> float ; formatDecimal(n) -> "1.250,50"
+     * - parseDecimal(str) -> float ; formatDecimal(n) -> "1.250,5"
+     *   (maks 4 desimal seperti MoneyFormat::qty — 2,755 tidak
+     *   dibulatkan diam-diam jadi 2,76; formatDecimalInput menjaga
+     *   koma + nol ekor yang sedang diketik, mis. "2," dan "2,50")
      * - formatDecimalInput(el) : format saat mengetik untuk kuantitas.
      *
      * Auto-binder (tanpa inline oninput): input dengan atribut
@@ -213,15 +216,63 @@ class MoneyFormat {
     window.formatDecimal = function (n) {
         n = parseFloat(n);
         if (isNaN(n)) { return ''; }
-        return n.toLocaleString('id-ID', { maximumFractionDigits: 2 });
+        return n.toLocaleString('id-ID', { maximumFractionDigits: 4 });
     };
 
     window.formatDecimalInput = function (el) {
-        var raw = el.value;
-        var caret = (el.selectionStart === null) ? raw.length : el.selectionStart;
-        var digitsBefore = raw.slice(0, caret).replace(/\D/g, '').length;
-        el.value = raw.trim() === '' ? '' : window.formatDecimal(window.parseDecimal(raw));
-        restoreCaretByDigits(el, digitsBefore);
+        var raw = String(el.value);
+        if (raw.trim() === '') { el.value = ''; return; }
+        var caret = (el.selectionStart === null || el.selectionStart === undefined) ? raw.length : el.selectionStart;
+        var beforeCaret = raw.slice(0, caret);
+        var digitsBefore = beforeCaret.replace(/\D/g, '').length;
+        var commaBeforeCaret = beforeCaret.indexOf(',') !== -1
+            || (beforeCaret.indexOf('.') !== -1 && !/^\d{1,3}(?:\.\d{3})+$/.test(raw.trim().replace(/^-/, '')));
+        var neg = raw.trim().charAt(0) === '-';
+        var body = raw.replace(/\s/g, '').replace(/^-/, '');
+        var intPart;
+        var fracPart = null;
+        if (body.indexOf(',') !== -1) {
+            // Koma desimal Indonesia: bagian pecahan dipertahankan
+            // persis seperti diketik ("2," tetap "2,", "2,50" tetap
+            // "2,50", "2,755" tidak dibulatkan).
+            var pieces = body.split(',');
+            intPart = pieces[0].replace(/\D/g, '');
+            fracPart = pieces.slice(1).join('').replace(/\D/g, '');
+        } else if (/^\d{1,3}(?:\.\d{3})+$/.test(body)) {
+            // "1.250" = ribuan (semantik parseDecimal lama).
+            intPart = body.replace(/\./g, '');
+        } else if (body.indexOf('.') !== -1) {
+            // Titik desimal tak-ambigu ("2.75") dinormalkan ke koma.
+            var dotPieces = body.split('.');
+            intPart = dotPieces[0].replace(/\D/g, '');
+            fracPart = dotPieces.slice(1).join('').replace(/\D/g, '');
+        } else {
+            intPart = body.replace(/\D/g, '');
+        }
+        if (intPart === '' && (fracPart === null || fracPart === '')) {
+            el.value = neg ? '-' : '';
+            return;
+        }
+        var intText = (intPart === '' ? '0' : Number(intPart).toLocaleString('id-ID'));
+        el.value = (neg ? '-' : '') + intText + (fracPart === null ? '' : ',' + fracPart);
+        // Kursor: sesudah digit yang sama seperti sebelum format;
+        // bila kursor tadi sesudah koma, tetap sesudah koma.
+        var intDigits = intPart === '' ? 1 : intPart.replace(/^0+(?=\d)/, '').length;
+        var targetDigits = Math.min(digitsBefore, el.value.replace(/\D/g, '').length);
+        var seen = 0;
+        var pos = el.value.length;
+        for (var i = 0; i < el.value.length; i++) {
+            var ch = el.value[i];
+            if (ch >= '0' && ch <= '9') {
+                seen++;
+                if (seen === targetDigits) { pos = i + 1; break; }
+            }
+        }
+        if (commaBeforeCaret && targetDigits <= intDigits) {
+            var commaPos = el.value.indexOf(',');
+            if (commaPos !== -1 && pos <= commaPos) { pos = commaPos + 1; }
+        }
+        if (el.setSelectionRange) { el.setSelectionRange(pos, pos); }
     };
 
     function formatInitialValues() {

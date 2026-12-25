@@ -534,7 +534,7 @@ class PurchasingFrontend {
 						<?php $remaining = (float) $item['qty_ordered'] - (float) $item['qty_received']; ?>
 						<tr>
 							<td><?php echo esc_html( ( $item['product_sku'] ?? '' ) . ' — ' . ( $item['product_name'] ?? ( 'ID#' . (int) $item['product_id'] ) ) ); ?></td>
-							<td><?php echo esc_html( rtrim( rtrim( number_format( $remaining, 2, ',', '.' ), '0' ), ',' ) ); ?></td>
+							<td><?php echo esc_html( MoneyFormat::qty( (float) $remaining ) ); ?></td>
 							<td><input type="text" inputmode="decimal" autocomplete="off" data-sb-decimal name="qty[<?php echo esc_attr( (int) $item['id'] ); ?>]" value="0" style="width:130px;"></td>
 						</tr>
 					<?php endforeach; ?>

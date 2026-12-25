@@ -52,7 +52,7 @@ class StockOpnameTest {
         assert( $opname_id > 0, "ID Opname draft harus valid." );
 
         // Approve opname
-        // T4 (0.17.95): penyetuju harus beda dari pembuat (user 1).
+        // T4 (0.17.96): penyetuju harus beda dari pembuat (user 1).
         $approved = $this->opname_service->approve( $opname_id, 2 );
         assert( $approved === true, "Approval opname harus berhasil." );
 

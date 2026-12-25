@@ -127,7 +127,8 @@ class ReportService {
 
 	/**
 	 * 0.17.81: laba per barang (qty, penjualan, HPP, laba) dari baris
-	 * penjualan terbit/lunas pada rentang tanggal, opsional disaring
+	 * penjualan lunas pada rentang tanggal, revenue bersih diskon
+	 * dokumen dan retur dikurangkan (audit sisa), opsional disaring
 	 * grade/ketebalan (thickness_mm produk; 'none' = tanpa ketebalan).
 	 * HPP memakai modal produk saat ini (satu modal per barang
 	 * 0.17.90: cost_price, cadangan avg_cost data lama — sama
@@ -142,48 +143,178 @@ class ReportService {
 		$where = ''; $args = [ $from, $to ];
 		if ( $grade === 'none' ) { $where = ' AND p.thickness_mm IS NULL'; }
 		elseif ( $grade !== null && $grade !== '' ) { $where = ' AND p.thickness_mm = %f'; $args[] = round( (float) $grade, 1 ); }
-		// K2 (0.17.95): HPP satuan non-dasar dibetulkan — qty baris
-		// dikonversi ke satuan dasar dulu (1 ikat 25 batang = 25x
-		// modal batang, bukan 1x). Agregasi per baris di PHP karena
-		// faktor konversi per barang/satuan tidak ada di SQL.
+		// Audit sisa HPP per barang:
+		// - hanya penjualan LUNAS (antrean terbit/kasbon belum
+		//   uang masuk tidak dihitung laba),
+		// - revenue sesudah alokasi diskon dokumen (proporsional
+		//   eksak per penjualan, bukan line_total mentah),
+		// - retur selesai atas penjualan lunas itu dikurangkan
+		//   (qty/revenue; HPP hanya berkurang untuk barang baik
+		//   yang kembali ke stok), pengganti retur tukar
+		//   ditambahkan sebagai penjualan barang pengganti.
+		// K2 (0.17.95): HPP satuan non-dasar dikonversi ke satuan
+		// dasar dulu (1 ikat 25 batang = 25x modal batang).
 		$rows = (array) $this->wpdb->get_results( $this->wpdb->prepare(
-			"SELECT p.id AS product_id, p.name AS name, p.sku AS sku, p.thickness_mm AS thickness_mm, "
+			"SELECT s.id AS sale_id, s.subtotal AS doc_subtotal, s.discount_amount AS doc_discount, "
+			. "p.id AS product_id, p.name AS name, p.sku AS sku, p.thickness_mm AS thickness_mm, "
 			. "p.base_unit_id AS base_unit_id, i.unit_id AS unit_id, i.qty AS qty, i.line_total AS revenue, "
 			. "COALESCE(NULLIF(p.cost_price, 0), p.avg_cost, p.last_purchase_cost, 0) AS unit_cost "
 			. "FROM {$this->wpdb->prefix}sb_sale_items i "
 			. "INNER JOIN {$this->wpdb->prefix}sb_sales s ON s.id = i.sale_id "
 			. "INNER JOIN {$this->wpdb->prefix}sb_products p ON p.id = i.product_id "
-			. "WHERE s.status IN ('terbit','lunas') AND s.sale_date >= %s AND s.sale_date <= %s{$where}",
+			. "WHERE s.status = 'lunas' AND s.sale_date >= %s AND s.sale_date <= %s{$where}",
 			...$args ), ARRAY_A );
 		$conversion = new \SagaraBaja\Modules\Inventory\Services\UnitConversionService( $this->wpdb );
-		$grouped = [];
-		foreach ( $rows as $r ) {
-			$pid = (int) $r['product_id'];
-			$qty = (float) $r['qty'];
-			$unit_id = (int) ( $r['unit_id'] ?? 0 );
-			$base_id = (int) ( $r['base_unit_id'] ?? 0 );
-			$base_qty = $qty;
+		$base_qty_of = static function ( float $qty, int $unit_id, int $base_id, int $pid ) use ( $conversion ): float {
 			if ( $qty > 0 && $unit_id > 0 && $base_id > 0 && $unit_id !== $base_id ) {
 				try {
-					$base_qty = $conversion->convert( $qty, $unit_id, $base_id, $pid );
+					return $conversion->convert( $qty, $unit_id, $base_id, $pid );
 				} catch ( \InvalidArgumentException $e ) {
-					// Konversi tidak terdaftar: jangan mengarang faktor;
-					// qty apa adanya (perilaku lama) agar laporan tetap jalan.
-					$base_qty = $qty;
+					return $qty;
 				}
 			}
+			return $qty;
+		};
+		// Alokasi diskon dokumen per penjualan (largest remainder).
+		$by_sale = [];
+		foreach ( $rows as $idx => $r ) {
+			$by_sale[ (int) ( $r['sale_id'] ?? 0 ) ][] = $idx;
+		}
+		$net_revenue = [];
+		foreach ( $by_sale as $idxs ) {
+			$first = $rows[ $idxs[0] ];
+			$subtotal = (int) ( $first['doc_subtotal'] ?? 0 );
+			// Subtotal dokumen bisa sudah berkurang retur sebagian;
+			// basis alokasi adalah jumlah line_total baris ini.
+			$line_sum = 0;
+			foreach ( $idxs as $idx ) {
+				$line_sum += max( 0, (int) round( (float) $rows[ $idx ]['revenue'] ) );
+			}
+			$basis = $line_sum > 0 ? $line_sum : $subtotal;
+			// Header dokumen menyusut sesudah retur sebagian
+			// (subtotal + diskon ikut berkurang), jadi diskon
+			// efektif untuk baris asal adalah RASIO diskon/
+			// subtotal dokumen saat ini — bukan nominalnya,
+			// kalau tidak retur terhitung dua kali. Rasio yang
+			// sama juga benar saat filter grade menyisakan
+			// sebagian baris saja.
+			$doc_disc = max( 0, (int) ( $first['doc_discount'] ?? 0 ) );
+			$disc = $subtotal > 0
+				? min( max( 0, $basis ), (int) round( $basis * $doc_disc / $subtotal ) )
+				: min( $doc_disc, max( 0, $basis ) );
+			$shares = [];
+			$allocated = 0;
+			$remainders = [];
+			foreach ( $idxs as $idx ) {
+				$line = max( 0, (int) round( (float) $rows[ $idx ]['revenue'] ) );
+				$num = $basis > 0 ? $disc * $line : 0;
+				$shares[ $idx ] = $basis > 0 ? intdiv( $num, $basis ) : 0;
+				$remainders[ $idx ] = $basis > 0 ? $num % $basis : 0;
+				$allocated += $shares[ $idx ];
+			}
+			$order = $idxs;
+			usort( $order, static fn( $a, $b ) => $remainders[ $b ] <=> $remainders[ $a ] );
+			foreach ( $order as $idx ) {
+				if ( $allocated >= $disc ) {
+					break;
+				}
+				if ( $shares[ $idx ] < max( 0, (int) round( (float) $rows[ $idx ]['revenue'] ) ) ) {
+					$shares[ $idx ]++;
+					$allocated++;
+				}
+			}
+			foreach ( $idxs as $idx ) {
+				$net_revenue[ $idx ] = (int) round( (float) $rows[ $idx ]['revenue'] ) - ( $shares[ $idx ] ?? 0 );
+			}
+		}
+		$grouped = [];
+		$add = static function ( array $r, float $base_qty, int $revenue, int $sign ) use ( &$grouped ): void {
+			$pid = (int) $r['product_id'];
 			if ( ! isset( $grouped[ $pid ] ) ) {
 				$grouped[ $pid ] = [
 					'product_id' => $pid,
-					'name' => (string) $r['name'],
+					'name' => (string) ( $r['name'] ?? '' ),
 					'sku' => (string) ( $r['sku'] ?? '' ),
-					'thickness_mm' => $r['thickness_mm'] === null || $r['thickness_mm'] === '' ? null : (float) $r['thickness_mm'],
+					'thickness_mm' => ( $r['thickness_mm'] ?? null ) === null || ( $r['thickness_mm'] ?? '' ) === '' ? null : (float) $r['thickness_mm'],
 					'qty' => 0.0, 'revenue' => 0, 'cogs' => 0,
 				];
 			}
-			$grouped[ $pid ]['qty'] += $base_qty;
-			$grouped[ $pid ]['revenue'] += (int) round( (float) $r['revenue'] );
-			$grouped[ $pid ]['cogs'] += (int) round( $base_qty * (float) $r['unit_cost'] );
+			$grouped[ $pid ]['qty'] += $sign * $base_qty;
+			$grouped[ $pid ]['revenue'] += $sign * $revenue;
+			$grouped[ $pid ]['cogs'] += $sign * (int) round( $base_qty * (float) ( $r['unit_cost'] ?? 0 ) );
+		};
+		foreach ( $rows as $idx => $r ) {
+			$base_qty = $base_qty_of( (float) $r['qty'], (int) ( $r['unit_id'] ?? 0 ), (int) ( $r['base_unit_id'] ?? 0 ), (int) $r['product_id'] );
+			$add( $r, $base_qty, $net_revenue[ $idx ] ?? (int) round( (float) $r['revenue'] ), 1 );
+		}
+		// Retur selesai atas penjualan lunas pada rentang yang sama.
+		$return_rows = (array) $this->wpdb->get_results( $this->wpdb->prepare(
+			"SELECT r.id AS return_id, r.return_type AS return_type, r.replacement_json AS replacement_json, "
+			. "p.id AS product_id, p.name AS name, p.sku AS sku, p.thickness_mm AS thickness_mm, "
+			. "p.base_unit_id AS base_unit_id, ri.unit_id AS unit_id, ri.qty AS qty, ri.line_total AS revenue, "
+			. "ri.condition AS condition, "
+			. "COALESCE(NULLIF(p.cost_price, 0), p.avg_cost, p.last_purchase_cost, 0) AS unit_cost "
+			. "FROM {$this->wpdb->prefix}sb_sale_return_items ri "
+			. "INNER JOIN {$this->wpdb->prefix}sb_sale_returns r ON r.id = ri.return_id "
+			. "INNER JOIN {$this->wpdb->prefix}sb_sales s ON s.id = r.sale_id "
+			. "INNER JOIN {$this->wpdb->prefix}sb_products p ON p.id = ri.product_id "
+			. "WHERE r.status = 'selesai' AND s.status = 'lunas' AND s.sale_date >= %s AND s.sale_date <= %s{$where}",
+			...$args ), ARRAY_A );
+		$seen_exchange = [];
+		foreach ( $return_rows as $r ) {
+			$base_qty = $base_qty_of( (float) $r['qty'], (int) ( $r['unit_id'] ?? 0 ), (int) ( $r['base_unit_id'] ?? 0 ), (int) $r['product_id'] );
+			// Qty + revenue selalu berkurang; HPP hanya berkurang
+			// bila barang baik kembali ke stok (rusak tetap beban).
+			$pid = (int) $r['product_id'];
+			if ( ! isset( $grouped[ $pid ] ) ) {
+				$add( $r, 0.0, 0, 1 );
+			}
+			$grouped[ $pid ]['qty'] -= $base_qty;
+			$grouped[ $pid ]['revenue'] -= (int) round( (float) $r['revenue'] );
+			if ( ( $r['condition'] ?? 'baik' ) === 'baik' ) {
+				$grouped[ $pid ]['cogs'] -= (int) round( $base_qty * (float) ( $r['unit_cost'] ?? 0 ) );
+			}
+			// Pengganti retur tukar: barang pengganti terjual
+			// senilai line_total penggantinya (sekali per retur).
+			$return_id = (int) ( $r['return_id'] ?? 0 );
+			if ( ( $r['return_type'] ?? '' ) === 'tukar' && $return_id > 0 && ! isset( $seen_exchange[ $return_id ] ) ) {
+				$seen_exchange[ $return_id ] = true;
+				foreach ( (array) json_decode( (string) ( $r['replacement_json'] ?? '[]' ), true ) as $repl ) {
+					$repl_pid = (int) ( $repl['product_id'] ?? 0 );
+					if ( $repl_pid <= 0 ) {
+						continue;
+					}
+					$product = $this->wpdb->get_row(
+						$this->wpdb->prepare( "SELECT * FROM {$this->wpdb->prefix}sb_products WHERE id = %d", $repl_pid ),
+						ARRAY_A
+					);
+					if ( ! $product ) {
+						continue;
+					}
+					if ( $grade === 'none' && ( $product['thickness_mm'] ?? null ) !== null ) {
+						continue;
+					}
+					if ( $grade !== null && $grade !== '' && $grade !== 'none'
+						&& abs( (float) ( $product['thickness_mm'] ?? -1 ) - round( (float) $grade, 1 ) ) > 0.001 ) {
+						continue;
+					}
+					$repl_row = [
+						'product_id' => $repl_pid,
+						'name' => (string) ( $product['name'] ?? '' ),
+						'sku' => (string) ( $product['sku'] ?? '' ),
+						'thickness_mm' => $product['thickness_mm'] ?? null,
+						'unit_cost' => ! empty( $product['cost_price'] ) ? (float) $product['cost_price']
+							: (float) ( $product['avg_cost'] ?? $product['last_purchase_cost'] ?? 0 ),
+					];
+					$repl_base_qty = $base_qty_of(
+						(float) ( $repl['qty'] ?? 0 ),
+						(int) ( $repl['unit_id'] ?? 0 ),
+						(int) ( $product['base_unit_id'] ?? 0 ),
+						$repl_pid
+					);
+					$add( $repl_row, $repl_base_qty, (int) ( $repl['line_total'] ?? 0 ), 1 );
+				}
+			}
 		}
 		$out = [];
 		foreach ( $grouped as $g ) {

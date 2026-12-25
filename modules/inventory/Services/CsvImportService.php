@@ -3,6 +3,9 @@ namespace SagaraBaja\Modules\Inventory\Services;
 
 use SagaraBaja\Core\Database\Transaction;
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Document\NumberingService;
+use SagaraBaja\Core\Helpers\SbTime;
+use SagaraBaja\Modules\Accounting\Services\JournalService;
 use SagaraBaja\Modules\Inventory\Repositories\ProductRepository;
 
 if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
@@ -81,6 +84,21 @@ class CsvImportService {
                     }
                 }
 
+                // Audit B: kode gudang stok awal yang tidak dikenal
+                // DITOLAK (baris dilewati), bukan diam-diam membuat
+                // gudang baru dari typo. Divalidasi sebelum produk
+                // dibuat agar baris gagal tidak meninggalkan master.
+                $initial_stock = (float) ( $row['initial_stock'] ?? 0 );
+                $warehouse_id  = null;
+                if ( $initial_stock > 0 ) {
+                    $warehouse_code = ! empty( $row['warehouse_code'] ) ? trim( (string) $row['warehouse_code'] ) : 'GD-UTAMA';
+                    $warehouse_id = $this->find_warehouse_id( $warehouse_code );
+                    if ( $warehouse_id === null ) {
+                        $errors[] = "Baris {$line}: kode gudang '{$warehouse_code}' tidak dikenal — buat gudangnya dulu di master Gudang, lalu impor ulang baris ini.";
+                        continue;
+                    }
+                }
+
                 // Dapatkan atau buat unit
                 $unit_id = $this->resolve_or_create_unit( $unit_code );
 
@@ -105,11 +123,7 @@ class CsvImportService {
                 ] );
 
                 // Inisialisasi stok awal jika ada
-                $initial_stock = (float) ( $row['initial_stock'] ?? 0 );
-                if ( $initial_stock > 0 ) {
-                    $warehouse_code = ! empty( $row['warehouse_code'] ) ? trim( $row['warehouse_code'] ) : 'GD-UTAMA';
-                    $warehouse_id = $this->resolve_warehouse_id( $warehouse_code );
-
+                if ( $initial_stock > 0 && $warehouse_id !== null ) {
                     $this->stock_service->add_stock(
                         $product_id,
                         $warehouse_id,
@@ -121,6 +135,29 @@ class CsvImportService {
                         "Saldo stok awal impor master data",
                         get_current_user_id()
                     );
+
+                    // Audit B: stok awal berjurnal seimbang —
+                    // Dr 1104 Persediaan / Cr 3101 Modal Owner
+                    // sebesar qty × modal. Tanpa ini valuasi stok
+                    // tidak pernah sama dengan GL 1104 dan HPP
+                    // penjualan pertama mengkredit persediaan yang
+                    // tidak pernah didebit. Modal Rp0 = tanpa jurnal.
+                    $initial_value = (int) round( $initial_stock * (int) ( $row['cost_price'] ?? 0 ) );
+                    if ( $initial_value > 0 ) {
+                        $journal = new JournalService( $this->wpdb, new NumberingService( $this->wpdb ) );
+                        $journal->assertPeriodOpen( substr( SbTime::now(), 0, 10 ) );
+                        $journal->post(
+                            'initial_stock_import',
+                            $product_id,
+                            substr( SbTime::now(), 0, 10 ),
+                            [
+                                [ 'account_code' => '1104', 'debit' => $initial_value, 'credit' => 0 ],
+                                [ 'account_code' => '3101', 'debit' => 0, 'credit' => $initial_value ],
+                            ],
+                            'Saldo stok awal impor ' . $sku . ' (' . $name . ')',
+                            (int) get_current_user_id()
+                        );
+                    }
                 }
 
                 $imported++;
@@ -349,27 +386,13 @@ class CsvImportService {
         return (int) $this->wpdb->insert_id;
     }
 
-    private function resolve_warehouse_id( string $code ): int {
+    /** ID gudang by kode, atau null bila tidak dikenal (tidak membuat baru). */
+    private function find_warehouse_id( string $code ): ?int {
         $id = $this->wpdb->get_var( $this->wpdb->prepare(
             "SELECT id FROM `{$this->table_warehouses}` WHERE code = %s",
             $code
         ) );
 
-        if ( $id ) {
-            return (int) $id;
-        }
-
-        $this->wpdb->insert(
-            $this->table_warehouses,
-            [
-                'code'       => $code,
-                'name'       => "Gudang " . strtoupper( $code ),
-                'is_active'  => 1,
-                'created_at' => current_time( 'mysql', true ),
-            ],
-            [ '%s', '%s', '%d', '%s' ]
-        );
-
-        return (int) $this->wpdb->insert_id;
+        return $id ? (int) $id : null;
     }
 }

@@ -396,7 +396,7 @@ class ReportsFrontend {
 			<thead><tr><th>Barang</th><th>Grade</th><th>Qty Terjual</th><th>Penjualan</th><th>HPP</th><th>Laba</th></tr></thead>
 			<tbody>
 			<?php if ( ! $rows ) : ?><tr><td colspan="6" style="color:#64748b;">Belum ada penjualan barang pada periode/grade ini.</td></tr><?php endif; ?>
-			<?php foreach ( $rows as $r ) : ?><tr><td><?php echo esc_html( $r['name'] ); ?></td><td><?php echo esc_html( $r['thickness_mm'] === null ? '—' : str_replace( '.', ',', number_format( $r['thickness_mm'], 1, '.', '' ) ) . ' mm' ); ?></td><td><?php echo esc_html( rtrim( rtrim( number_format( $r['qty'], 2, ',', '.' ), '0' ), ',' ) ); ?></td><td><?php echo esc_html( self::rp( $r['revenue'] ) ); ?></td><td><?php echo esc_html( self::rp( $r['cogs'] ) ); ?></td><td><strong><?php echo esc_html( self::rp( $r['profit'] ) ); ?></strong></td></tr><?php endforeach; ?>
+			<?php foreach ( $rows as $r ) : ?><tr><td><?php echo esc_html( $r['name'] ); ?></td><td><?php echo esc_html( $r['thickness_mm'] === null ? '—' : str_replace( '.', ',', number_format( $r['thickness_mm'], 1, '.', '' ) ) . ' mm' ); ?></td><td><?php echo esc_html( MoneyFormat::qty( (float) $r['qty'] ) ); ?></td><td><?php echo esc_html( self::rp( $r['revenue'] ) ); ?></td><td><?php echo esc_html( self::rp( $r['cogs'] ) ); ?></td><td><strong><?php echo esc_html( self::rp( $r['profit'] ) ); ?></strong></td></tr><?php endforeach; ?>
 			</tbody>
 		</table></div>
 		<?php endif; ?>

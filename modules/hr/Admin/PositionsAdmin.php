@@ -27,8 +27,9 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * - Mode 'salin': peran baru mendapat salinan capability peran yang
  *   dipilih; Owner (sb_owner) tidak boleh disalin.
  * - Mode 'kustom': peran baru mendapat read + capability yang
- *   dicentang; sb_manage_settings tidak pernah ditawarkan dan
- *   dipaksa keluar bila ikut terkirim.
+ *   dicentang; capability khusus Owner (pengaturan, modal,
+ *   target, penggajian, retur) tidak pernah ditawarkan dan
+ *   dipaksa keluar bila ikut terkirim (audit B).
  * - Mode 'tanpa peran': jabatan hanya label posisi (role_key NULL).
  * - Jabatan bawaan (is_builtin = 1: Kasir, Marketing, Driver, Kenek)
  *   tidak bisa diubah/dihapus.
@@ -261,7 +262,7 @@ class PositionsAdmin {
 							<?php foreach ( self::custom_cap_choices() as $cap ) : ?>
 								<label style="display:inline-block;margin-right:12px;"><input type="checkbox" name="caps[]" value="<?php echo esc_attr( $cap ); ?>" <?php checked( in_array( $cap, $editing_caps, true ) ); ?>> <?php echo esc_html( $cap ); ?></label>
 							<?php endforeach; ?>
-							<p class="description"><?php esc_html_e( 'Hak akses Pengaturan (sb_manage_settings) tidak pernah diberikan lewat halaman ini — hanya Owner yang memegangnya.', 'sagara-baja-suite' ); ?></p>
+							<p class="description"><?php esc_html_e( 'Hak akses khusus Owner (pengaturan, harga modal, target, penggajian, retur) tidak pernah diberikan lewat halaman ini — hanya Ramdan (Owner) yang memegangnya.', 'sagara-baja-suite' ); ?></p>
 							<label><input type="radio" name="mode" value="none" <?php checked( $editing_mode, 'none' ); ?>> <?php esc_html_e( 'Tanpa peran (hanya label jabatan)', 'sagara-baja-suite' ); ?></label>
 						</td>
 					</tr>
@@ -321,7 +322,7 @@ class PositionsAdmin {
 
 	/**
 	 * Daftar capability yang boleh dipilih di mode kustom: semua cap
-	 * sb_* kecuali sb_manage_settings.
+	 * sb_* kecuali capability khusus Owner.
 	 *
 	 * @return array<int, string>
 	 */
@@ -329,7 +330,8 @@ class PositionsAdmin {
 		$choices = [];
 
 		foreach ( Roles::get_all_capabilities() as $cap ) {
-			if ( str_starts_with( (string) $cap, 'sb_' ) && $cap !== Capabilities::MANAGE_SETTINGS ) {
+			if ( str_starts_with( (string) $cap, 'sb_' )
+				&& ! in_array( (string) $cap, Roles::owner_only_capabilities(), true ) ) {
 				$choices[] = (string) $cap;
 			}
 		}
@@ -370,7 +372,7 @@ class PositionsAdmin {
 				}
 			}
 
-			unset( $caps[ Capabilities::MANAGE_SETTINGS ] );
+			foreach ( Roles::owner_only_capabilities() as $owner_cap ) { unset( $caps[ $owner_cap ] ); }
 
 			return [ 'role_key' => $slug, 'caps' => $caps ];
 		}
@@ -388,7 +390,7 @@ class PositionsAdmin {
 				}
 			}
 
-			unset( $caps[ Capabilities::MANAGE_SETTINGS ] );
+			foreach ( Roles::owner_only_capabilities() as $owner_cap ) { unset( $caps[ $owner_cap ] ); }
 
 			return [ 'role_key' => $slug, 'caps' => $caps ];
 		}
@@ -410,7 +412,7 @@ class PositionsAdmin {
 	 * @throws \RuntimeException Peran gagal dibuat.
 	 */
 	private static function sync_position_role( string $role_key, string $display_name, array $target_caps ): void {
-		unset( $target_caps[ Capabilities::MANAGE_SETTINGS ] );
+		foreach ( Roles::owner_only_capabilities() as $owner_cap ) { unset( $target_caps[ $owner_cap ] ); }
 
 		$role = function_exists( 'get_role' ) ? get_role( $role_key ) : null;
 
@@ -431,7 +433,8 @@ class PositionsAdmin {
 		}
 
 		foreach ( array_keys( (array) $role->capabilities ) as $cap ) {
-			if ( str_starts_with( (string) $cap, 'sb_' ) && $cap !== Capabilities::MANAGE_SETTINGS && empty( $target_caps[ $cap ] ) ) {
+			// Cap khusus Owner terlanjur di peran jabatan lama ikut dicabut.
+			if ( str_starts_with( (string) $cap, 'sb_' ) && empty( $target_caps[ $cap ] ) ) {
 				$role->remove_cap( $cap );
 			}
 		}

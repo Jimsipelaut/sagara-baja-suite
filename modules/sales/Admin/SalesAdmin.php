@@ -13,6 +13,7 @@ use SagaraBaja\Modules\Sales\Repositories\SupplierRepository;
 use SagaraBaja\Core\Document\NumberingService;
 use SagaraBaja\Core\Helpers\ActorName;
 use SagaraBaja\Core\Helpers\MoneyFormat;
+use SagaraBaja\Core\Helpers\StatusLabel;
 use SagaraBaja\Core\Helpers\SbTime;
 use SagaraBaja\Modules\Inventory\Services\StockService;
 use SagaraBaja\Modules\Inventory\Repositories\VehicleRepository;
@@ -173,7 +174,7 @@ class SalesAdmin {
 			echo '<td>' . esc_html( $s['sale_date'] ) . '</td>';
 			echo '<td>' . esc_html( $s['customer_id'] ? "ID#{$s['customer_id']}" : 'Umum' ) . '</td>';
 			echo '<td>Rp ' . esc_html( number_format( (int) $s['grand_total'], 0, ',', '.' ) ) . '</td>';
-			echo '<td>' . esc_html( $s['status'] ) . '</td>';
+			echo '<td>' . esc_html( StatusLabel::label( (string) $s['status'] ) ) . '</td>';
 			echo '<td><a href="' . $print_url . '" target="_blank">Cetak</a>';
 			// 0.17.54: draf (dari Kasir/POS wp-admin "Simpan sebagai
 			// Draft") dulu tidak bisa diterbitkan dari UI mana pun —
@@ -523,7 +524,7 @@ class SalesAdmin {
 			if ( ! $sale ) {
 				echo '<div class="notice notice-error"><p>Dokumen penjualan tidak ditemukan.</p></div>';
 			} else {
-				echo '<h2>Penjualan ' . esc_html( $sale['doc_number'] ) . ' (status: ' . esc_html( $sale['status'] ) . ')</h2>';
+				echo '<h2>Penjualan ' . esc_html( $sale['doc_number'] ) . ' (status: ' . esc_html( StatusLabel::label( (string) $sale['status'] ) ) . ')</h2>';
 				// 0.17.11 Gel.4: satu penjualan boleh punya BANYAK SJ
 				// aktif (pengiriman sebagian) — tampilkan semuanya,
 				// masing-masing dengan tautan cetak + form void.
@@ -640,6 +641,25 @@ class SalesAdmin {
 			echo '</tr>';
 		}
 		echo '</tbody></table></div>';
+	}
+
+	/** Lingkup Marketing (cermin SalesFrontend): hanya dokumen sendiri. */
+	private static function is_marketing_scope(): bool {
+		return current_user_can( Capabilities::CREATE_SALES )
+			&& ! current_user_can( Capabilities::PROCESS_SALE )
+			&& ! current_user_can( 'manage_options' );
+	}
+
+	/** @param array<string,mixed> $sale */
+	private static function can_view_sale( array $sale ): bool {
+		if ( ! self::is_marketing_scope() ) {
+			return true;
+		}
+		$owner = (int) ( $sale['created_by'] ?? 0 );
+		if ( $owner <= 0 ) {
+			$owner = (int) ( $sale['cashier_user_id'] ?? 0 );
+		}
+		return $owner === get_current_user_id();
 	}
 
 	// ── Handler POST ──────────────────────────────────────────────────────────
@@ -771,6 +791,24 @@ class SalesAdmin {
 			}
 		}
 		try {
+			// Audit sisa (handler laten): addPayment wp-admin
+			// memakai aturan yang sama dengan kasir frontend —
+			// non-Owner (termasuk Admin) lunas tepat sisa, tanpa
+			// kasbon/sebagian. Owner tetap boleh sebagian/kasbon.
+			if ( ! current_user_can( Capabilities::MANAGE_COST_PRICE ) ) {
+				$method = sanitize_text_field( $_POST['method'] ?? 'tunai' );
+				if ( $method === 'kasbon' ) {
+					throw new \RuntimeException( 'Kasbon/tempo tidak dicatat di sini — tempo hanya kasbon yang sudah disetujui Ramdan (Owner), atau diproses Owner sendiri.' );
+				}
+				$sale = $this->sale_service->find( $sale_id );
+				if ( ! $sale ) {
+					throw new \RuntimeException( 'Dokumen penjualan tidak ditemukan.' );
+				}
+				$sisa = (int) $sale['grand_total'] - (int) $sale['paid_amount'];
+				if ( MoneyFormat::parse_post_money( $_POST['amount'] ?? 0 ) !== $sisa ) {
+					throw new \RuntimeException( 'Pembayaran harus lunas: bayar tepat sisa tagihan Rp ' . number_format( $sisa, 0, ',', '.' ) . ' (tidak bisa sebagian).' );
+				}
+			}
 			$pid = $this->sale_service->addPayment( $sale_id, [
 				'method'          => sanitize_text_field( $_POST['method'] ?? 'tunai' ),
 				'amount'          => MoneyFormat::parse_post_money( $_POST['amount'] ?? 0 ),
@@ -951,7 +989,7 @@ class SalesAdmin {
 		check_admin_referer( 'sb_print_' . $id );
 
 		$sale = $this->sale_service->find( $id );
-		if ( ! $sale ) wp_die( 'Dokumen tidak ditemukan.' );
+		if ( ! $sale || ! self::can_view_sale( $sale ) ) wp_die( 'Dokumen tidak ditemukan.' );
 
 		$items    = $this->sale_service->getItems( $id );
 		$payments = $this->sale_service->getPayments( $id );
@@ -1019,7 +1057,7 @@ class SalesAdmin {
 		if ( ! $note ) wp_die( 'Surat jalan tidak ditemukan.' );
 
 		$sale = $this->sale_service->find( (int) $note['sale_id'] );
-		if ( ! $sale ) wp_die( 'Dokumen penjualan asal tidak ditemukan.' );
+		if ( ! $sale || ! self::can_view_sale( $sale ) ) wp_die( 'Dokumen penjualan asal tidak ditemukan.' );
 
 		// 0.17.11 Gel.4 (S8): SJ dari penjualan batal tidak boleh
 		// tercetak sebagai dokumen sah. SJ-nya sendiri sudah ikut
@@ -1030,6 +1068,14 @@ class SalesAdmin {
 		// penanda DIBATALKAN.
 		if ( ( $sale['status'] ?? '' ) === 'batal' && ( $note['status'] ?? '' ) !== 'void' ) {
 			wp_die( 'Penjualan asal sudah dibatalkan — surat jalan ini tidak sah dan tidak bisa dicetak.' );
+		}
+
+		// Audit sisa: cetak SJ wp-admin sama dengan frontend —
+		// hanya penjualan lunas (SJ void tetap arsip bercap).
+		// Nonce cetak yang sama namanya dulu bisa dipakai ulang
+		// di endpoint wp-admin untuk melewati gerbang lunas.
+		if ( ( $sale['status'] ?? '' ) !== 'lunas' && ( $note['status'] ?? '' ) !== 'void' ) {
+			wp_die( 'Surat jalan ditahan sampai penjualan lunas — belum bisa dicetak.' );
 		}
 
 		// Baris SJ ini saja (Gel.4); SJ lama tanpa baris memakai
@@ -1079,7 +1125,7 @@ class SalesAdmin {
 			echo '<td>' . esc_html( $sale ? $sale['doc_number'] : 'ID#' . $r['sale_id'] ) . '</td>';
 			echo '<td>Rp ' . esc_html( number_format( (int) $r['total_amount'], 0, ',', '.' ) ) . '</td>';
 			echo '<td>' . esc_html( $refund_label ) . '</td>';
-			echo '<td>' . esc_html( $r['status'] ) . '</td>';
+			echo '<td>' . esc_html( StatusLabel::label( (string) $r['status'] ) ) . '</td>';
 			echo '<td><a href="' . $print_url . '" target="_blank">Cetak</a></td>';
 			echo '</tr>';
 		}
@@ -1105,7 +1151,7 @@ class SalesAdmin {
 		$idem_key  = wp_generate_uuid4();
 
 		echo '<div class="wrap"><h1>Buat Retur — ' . esc_html( $sale['doc_number'] ) . '</h1>';
-		echo '<p>Pelanggan: <strong>' . esc_html( $customer ? $customer['name'] : 'Umum' ) . '</strong> &nbsp;|&nbsp; Total penjualan: <strong>' . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . '</strong> &nbsp;|&nbsp; Sudah dibayar: <strong>' . MoneyFormat::rupiah( (int) $sale['paid_amount'] ) . '</strong> &nbsp;|&nbsp; Status: <strong>' . esc_html( $sale['status'] ) . '</strong></p>';
+		echo '<p>Pelanggan: <strong>' . esc_html( $customer ? $customer['name'] : 'Umum' ) . '</strong> &nbsp;|&nbsp; Total penjualan: <strong>' . MoneyFormat::rupiah( (int) $sale['grand_total'] ) . '</strong> &nbsp;|&nbsp; Sudah dibayar: <strong>' . MoneyFormat::rupiah( (int) $sale['paid_amount'] ) . '</strong> &nbsp;|&nbsp; Status: <strong>' . esc_html( StatusLabel::label( (string) $sale['status'] ) ) . '</strong></p>';
 		echo '<p style="color:#666">Isi qty retur per baris (0 = tidak diretur) dan pilih kondisi barang hasil cek. Hanya barang kondisi <strong>Baik</strong> yang kembali ke stok jual; barang <strong>Rusak</strong> tercatat tapi tidak menambah stok.</p>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
 		echo '<input type="hidden" name="action" value="sb_sale_return_create">';
@@ -1198,7 +1244,7 @@ class SalesAdmin {
 		$id     = (int) ( $_POST['return_id'] ?? 0 );
 		$reason = sanitize_textarea_field( $_POST['void_reason'] ?? '' );
 		try {
-			$this->return_service->void( $id, $reason, get_current_user_id() );
+			$this->return_service->void( $id, $reason, get_current_user_id(), current_user_can( Capabilities::MANAGE_COST_PRICE ) || current_user_can( 'manage_options' ) );
 			$this->audit->log( 'sale_return_void', 'sb_sale_returns', $id, null, [ 'reason' => $reason ] );
 			wp_redirect( admin_url( 'admin.php?page=sb-sale-returns&voided=' . $id ) );
 		} catch ( \Throwable $e ) {
@@ -1216,7 +1262,7 @@ class SalesAdmin {
 		if ( ! $retur ) wp_die( 'Dokumen retur tidak ditemukan.' );
 
 		$sale = $this->sale_service->find( (int) $retur['sale_id'] );
-		if ( ! $sale ) wp_die( 'Dokumen penjualan asal tidak ditemukan.' );
+		if ( ! $sale || ! self::can_view_sale( $sale ) ) wp_die( 'Dokumen penjualan asal tidak ditemukan.' );
 
 		$items    = $this->return_service->getItems( $id );
 		$store    = $this->settings->all();

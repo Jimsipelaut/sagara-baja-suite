@@ -39,6 +39,14 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  *
  * Penyaringan per user memakai capability modul yang sama seperti tile
  * Dashboard: user hanya menerima peristiwa modul yang boleh ia akses.
+ * Peristiwa sensitif boleh dibatasi lebih jauh dengan AUDIENCE
+ * (note()/record() $audience_user_ids + $audience_caps): peristiwa
+ * ber-audience hanya terlihat user yang disebut / pemegang cap
+ * audience, di dalam gerbang modulnya. Contoh: notifikasi target/
+ * bonus Marketing hanya untuk Marketing bersangkutan + Ramdan
+ * (sb_manage_sales_target), bukan semua pemegang cap penjualan
+ * (kasir/Marketing lain). Audience tidak pernah dikirim ke klien
+ * (client_shape whitelist).
  * Status baca (lonceng) disimpan per user di user_meta
  * `sb_notif_last_read` (id peristiwa terakhir yang sudah dibaca).
  */
@@ -48,7 +56,7 @@ class ChangeLog {
 	public const META_LAST_READ = 'sb_notif_last_read';
 	public const MAX_EVENTS     = 100;
 
-	/** @var array<string,string[]> Pesan spesifik menunggu bump (per request). */
+	/** @var array<string,array<int,array{message:string,audience_user_ids:int[],audience_caps:string[]}>> Pesan spesifik menunggu bump (per request). */
 	private static array $pending = [];
 
 	/** @var array<string,bool> Modul yang sudah punya peristiwa pada request ini. */
@@ -168,9 +176,17 @@ class ChangeLog {
 	 * request yang sama. Dipanggil service/repository tepat sebelum
 	 * DataVersion::bump() dengan teks yang menyebut dokumen/angka kunci.
 	 */
-	public static function note( string $module, string $message ): void {
+	/**
+	 * @param int[]    $audience_user_ids Batasi ke user ini saja (kosong = aturan modul).
+	 * @param string[] $audience_caps     Batasi ke pemegang salah satu cap ini.
+	 */
+	public static function note( string $module, string $message, array $audience_user_ids = [], array $audience_caps = [] ): void {
 		if ( in_array( $module, DataVersion::modules(), true ) && trim( $message ) !== '' ) {
-			self::$pending[ $module ][] = $message;
+			self::$pending[ $module ][] = [
+				'message'           => $message,
+				'audience_user_ids' => array_values( array_map( 'intval', $audience_user_ids ) ),
+				'audience_caps'     => array_values( array_map( 'strval', $audience_caps ) ),
+			];
 		}
 	}
 
@@ -179,7 +195,7 @@ class ChangeLog {
 	 * ini. Dipanggil DataVersion::bump() agar pesan ikut antrean
 	 * transaksi bump-nya.
 	 *
-	 * @return string[]
+	 * @return array<int,array{message:string,audience_user_ids:int[],audience_caps:string[]}>
 	 */
 	public static function take_pending_notes( string $module ): array {
 		$notes = self::$pending[ $module ] ?? [];
@@ -199,7 +215,11 @@ class ChangeLog {
 	 * Pelaku + client_id bawaan diambil dari konteks request (user yang
 	 * login + parameter sb_client_id); keduanya boleh diberikan eksplisit.
 	 */
-	public static function record( string $module, string $message, ?int $actor_id = null, ?string $client_id = null ): ?int {
+	/**
+	 * @param int[]    $audience_user_ids Batasi ke user ini saja (kosong = aturan modul).
+	 * @param string[] $audience_caps     Batasi ke pemegang salah satu cap ini.
+	 */
+	public static function record( string $module, string $message, ?int $actor_id = null, ?string $client_id = null, array $audience_user_ids = [], array $audience_caps = [] ): ?int {
 		if ( ! in_array( $module, DataVersion::modules(), true ) ) {
 			return null;
 		}
@@ -222,7 +242,7 @@ class ChangeLog {
 		// sama dengan penerbitan versi (DataVersion::with_store_lock)
 		// dan membaca option melewati cache: dua request bersamaan
 		// tidak saling menimpa peristiwa / memakai next_id yang sama.
-		return DataVersion::with_store_lock( static function () use ( $module, $text, $actor_id, $actor_name, $client_id ): int {
+		return DataVersion::with_store_lock( static function () use ( $module, $text, $actor_id, $actor_name, $client_id, $audience_user_ids, $audience_caps ): int {
 			$store = self::normalize_store( DataVersion::fresh_option( self::OPTION_KEY, [] ) );
 			$id    = $store['next_id'];
 			$store['events'][] = [
@@ -234,6 +254,8 @@ class ChangeLog {
 				'client_id'  => $client_id,
 				'time'       => function_exists( 'current_time' ) ? SbTime::now() : gmdate( 'Y-m-d H:i:s' ),
 				'ts'         => time(),
+				'audience_user_ids' => array_values( array_map( 'intval', $audience_user_ids ) ),
+				'audience_caps'     => array_values( array_map( 'strval', $audience_caps ) ),
 			];
 			$store['next_id'] = $id + 1;
 			if ( count( $store['events'] ) > self::MAX_EVENTS ) {
@@ -251,15 +273,27 @@ class ChangeLog {
 	 * tidak ada dan modul ini belum punya peristiwa pada request
 	 * ini, catat satu pesan generik.
 	 *
-	 * @param string[] $notes Pesan spesifik dari note() untuk bump ini.
+	 * @param array<int,string|array{message:string,audience_user_ids?:int[],audience_caps?:string[]}> $notes
+	 *        Pesan spesifik dari note() untuk bump ini (string lama tetap diterima).
 	 */
 	public static function record_for_bump( string $module, array $notes = [] ): void {
 		if ( $notes === [] ) {
 			$notes = self::take_pending_notes( $module );
 		}
 		if ( $notes !== [] ) {
-			foreach ( $notes as $message ) {
-				self::record( $module, (string) $message );
+			foreach ( $notes as $note ) {
+				if ( is_array( $note ) ) {
+					self::record(
+						$module,
+						(string) ( $note['message'] ?? '' ),
+						null,
+						null,
+						(array) ( $note['audience_user_ids'] ?? [] ),
+						(array) ( $note['audience_caps'] ?? [] )
+					);
+				} else {
+					self::record( $module, (string) $note );
+				}
 			}
 			return;
 		}
@@ -371,11 +405,47 @@ class ChangeLog {
 	public static function visible_since( int $since_id ): array {
 		$out = [];
 		foreach ( self::since( $since_id ) as $event ) {
-			if ( self::current_user_can_module( (string) ( $event['module'] ?? '' ) ) ) {
+			if ( self::current_user_can_module( (string) ( $event['module'] ?? '' ) )
+				&& self::current_user_in_audience( $event ) ) {
 				$out[] = $event;
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * User semasa termasuk audience peristiwa ini? Peristiwa tanpa
+	 * audience mengikuti aturan modul saja. Peristiwa ber-audience
+	 * hanya untuk user yang disebut atau pemegang cap audience.
+	 *
+	 * @param array<string,mixed> $event
+	 */
+	public static function current_user_in_audience( array $event ): bool {
+		$user_ids = array_map( 'intval', (array) ( $event['audience_user_ids'] ?? [] ) );
+		$caps     = array_map( 'strval', (array) ( $event['audience_caps'] ?? [] ) );
+		if ( $user_ids === [] && $caps === [] ) {
+			// Peristiwa target/bonus LAMA (sebelum audience ada)
+			// masih di ring-buffer: jangan terus bocorkan nominal
+			// target/bonus ke semua pemegang cap penjualan —
+			// hanya Ramdan sampai peristiwa lama terputar keluar.
+			$message = (string) ( $event['message'] ?? '' );
+			if ( str_starts_with( $message, 'Target penjualan Marketing periode' ) ) {
+				return function_exists( 'current_user_can' ) && current_user_can( 'sb_manage_sales_target' );
+			}
+			return true;
+		}
+		$uid = function_exists( 'get_current_user_id' ) ? (int) get_current_user_id() : 0;
+		if ( $uid > 0 && in_array( $uid, $user_ids, true ) ) {
+			return true;
+		}
+		if ( function_exists( 'current_user_can' ) ) {
+			foreach ( $caps as $cap ) {
+				if ( $cap !== '' && current_user_can( $cap ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/**

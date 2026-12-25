@@ -410,6 +410,9 @@ class RoleExperience {
 				'pembelian' => [ 'label' => 'Pembelian & Penerimaan' ],
 				'penjualan' => [ 'label' => 'Penjualan', 'desc' => 'Pantau penjualan, invoice, dan surat jalan' ],
 				'peta-alur' => [ 'plugin_role' => self::ADMIN ],
+				// Audit B: Admin mendeklarasikan self_test_frontend
+				// sendiri — tile Uji tidak boleh menunggu plugin Owner.
+				'uji-otomatis' => [ 'plugin_role' => self::ADMIN ],
 			],
 			self::MARKETING => [
 				'pembelian' => [ 'label' => 'PO Saya', 'desc' => 'PO yang Anda buat dan status persetujuannya', 'plugin_role' => self::MARKETING ],
@@ -755,11 +758,12 @@ class RoleExperience {
 	}
 
 	/**
-	 * Plugin role aktif. Registry kosong berarti konteks tes lama /
-	 * self-test yang belum mendeklarasikan plugin; keadaan itu
-	 * diperlakukan semua aktif agar permukaan lama tetap teruji.
-	 * Di WordPress nyata dashboard hanya terdaftar bila minimal satu
-	 * plugin role mendeklarasikannya, jadi registry tidak kosong.
+	 * Plugin role aktif. Audit B: registry yang SUDAH difinalisasi
+	 * (plugins_loaded selesai) tetapi kosong berarti TIDAK ADA
+	 * plugin role aktif (Core aktif sendiri) — bukan semua aktif.
+	 * Sebelum finalisasi (harness/self-test yang belum memuat
+	 * plugin role) permukaan lama tetap dianggap aktif agar bisa
+	 * diuji; di WordPress nyata render selalu sesudah finalisasi.
 	 *
 	 * @param string[]|null $active_plugins
 	 * @return array<string,bool>
@@ -767,7 +771,7 @@ class RoleExperience {
 	private static function active_plugin_set( ?array $active_plugins ): array {
 		if ( $active_plugins === null ) {
 			$active_plugins = SurfaceRegistry::active_role_plugins();
-			if ( $active_plugins === [] ) {
+			if ( $active_plugins === [] && ! SurfaceRegistry::is_finalized() ) {
 				$active_plugins = array_values( self::PLUGIN_BY_ROLE );
 			}
 		}
@@ -788,9 +792,10 @@ class RoleExperience {
 			// komponen per plugin tetap dijaga SurfaceCatalog.
 			return $active_plugins !== [];
 		}
-		if ( SurfaceRegistry::declared_components() === [] ) {
+		if ( ! SurfaceRegistry::is_finalized() ) {
 			return true;
 		}
+		// Finalisasi kosong = Core sendiri: komponen belum terdaftar.
 		return SurfaceRegistry::is_declared( $component );
 	}
 
@@ -803,7 +808,7 @@ class RoleExperience {
 		if ( ! self::plugin_is_active( (string) $tile['plugin_role'], $active ) ) {
 			return false;
 		}
-		if ( $check_registry && SurfaceRegistry::declared_components() !== []
+		if ( $check_registry && SurfaceRegistry::is_finalized()
 			&& ! SurfaceRegistry::is_declared( (string) $tile['component'] ) ) {
 			return false;
 		}

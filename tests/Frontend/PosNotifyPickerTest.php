@@ -86,7 +86,8 @@ class PosNotifyPickerTest {
         assert( str_contains( $pos, 'Pelanggan Mitra — diskon otomatis' ), 'Grup Mitra harus berlabel "Pelanggan Mitra — diskon otomatis".' );
         assert( str_contains( $pos, 'Pelanggan Biasa' ), 'Grup Biasa harus tetap ada.' );
         assert( str_contains( $pos, '— Mitra, diskon ' ), 'Opsi Mitra harus menampilkan kode + label diskon.' );
-        assert( str_contains( $pos, 'data-discount-pct' ), 'Opsi harus membawa persentase diskon tersimpan.' );
+        assert( ! str_contains( $pos, 'data-discount-pct' ) && ! str_contains( $pos, 'data-limit' ), 'Opsi tidak boleh dump persen diskon/batas kredit semua pelanggan.' );
+        assert( str_contains( $pos, 'sb_pos_customer_terms' ), 'Persen Mitra diambil per pelanggan terpilih.' );
         echo "  [PASS] test_pos_customer_picker_markup\n";
     }
 

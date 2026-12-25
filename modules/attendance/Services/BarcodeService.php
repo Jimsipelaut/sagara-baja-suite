@@ -18,6 +18,16 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Kolom lokasi lama di database dipertahankan demi kompatibilitas
  * data lama, tetapi tidak lagi diisi, ditampilkan, atau divalidasi.
  *
+ * Nilai barcode adalah RAHASIA statis toko: siapa pun yang tahu
+ * nilainya + akun/perangkat karyawan terikat bisa scan mandiri
+ * dari mana saja (tanpa lokasi). Karena itu nilai BARU wajib
+ * acak dan cukup panjang (lihat validateStrongValue()); form
+ * menyediakan generateValue(). Barcode lama yang lemah tetap
+ * bisa dipakai scan (findByValue tidak diperketat) supaya
+ * absensi tidak tiba-tiba rusak, tetapi mengganti nilainya
+ * wajib memenuhi syarat baru — disarankan Owner mengganti
+ * barcode lama yang mudah ditebak lalu mencetak ulang.
+ *
  * Hapus barcode DITOLAK bila masih dipakai absensi mana pun:
  * referensi memakai cascade (absensi ikut terhapus), tapi riwayat
  * absensi adalah data aset (SOUL 1.4) — menghapusnya diam-diam
@@ -42,8 +52,9 @@ class BarcodeService {
 	 */
 	public function create( string $name, string $value ): int {
 		$data = $this->validate( $name, $value );
+		$this->validateStrongValue( $data['value'] );
 		if ( $this->findByValue( $data['value'] ) ) {
-			throw new \InvalidArgumentException( "Nilai barcode '{$data['value']}' sudah digunakan." );
+			throw new \InvalidArgumentException( 'Nilai barcode sudah digunakan barcode lain.' );
 		}
 		$now    = $this->now();
 		$result = $this->wpdb->insert( $this->table, [
@@ -79,9 +90,15 @@ class BarcodeService {
 			(string) ( $data['name'] ?? $existing['name'] ),
 			(string) ( $data['value'] ?? $existing['value'] )
 		);
+		// Nilai lama yang sama persis boleh dipertahankan (mis.
+		// hanya ganti nama) agar barcode lama tidak memblokir
+		// suntingan; nilai yang DIGANTI wajib acak aman.
+		if ( $clean['value'] !== (string) $existing['value'] ) {
+			$this->validateStrongValue( $clean['value'] );
+		}
 		$other = $this->findByValue( $clean['value'] );
 		if ( $other && (int) $other['id'] !== $id ) {
-			throw new \InvalidArgumentException( "Nilai barcode '{$clean['value']}' sudah digunakan." );
+			throw new \InvalidArgumentException( 'Nilai barcode sudah digunakan barcode lain.' );
 		}
 		$clean['updated_at'] = $this->now();
 		$result = WriteGuard::mustSucceed(
@@ -144,6 +161,34 @@ class BarcodeService {
 			"SELECT * FROM {$this->table} ORDER BY name ASC",
 			ARRAY_A
 		);
+	}
+
+	/**
+	 * Nilai barcode acak aman untuk barcode baru: 24 hex dari
+	 * random_bytes (96 bit) dengan awalan mudah dikenali.
+	 */
+	public static function generateValue(): string {
+		return 'SBTOKO-' . strtoupper( bin2hex( random_bytes( 12 ) ) );
+	}
+
+	/**
+	 * Syarat nilai barcode baru: minimal 16 karakter aman QR/
+	 * ketik manual, campuran huruf+angka, dan cukup beragam
+	 * (bukan pengulangan satu pola). Nilai pendek/mudah ditebak
+	 * seperti "BC-1" atau kata biasa ditolak.
+	 *
+	 * @throws \InvalidArgumentException
+	 */
+	public function validateStrongValue( string $value ): void {
+		$value = trim( $value );
+		$ok    = strlen( $value ) >= 16
+			&& preg_match( '/^[A-Za-z0-9_-]+$/', $value ) === 1
+			&& preg_match( '/[A-Za-z]/', $value ) === 1
+			&& preg_match( '/[0-9]/', $value ) === 1
+			&& count( array_unique( str_split( $value ) ) ) >= 8;
+		if ( ! $ok ) {
+			throw new \InvalidArgumentException( 'Nilai barcode terlalu lemah/mudah ditebak. Pakai nilai acak yang disediakan sistem (minimal 16 karakter campuran huruf dan angka), jangan kata atau nomor urut biasa.' );
+		}
 	}
 
 	/**

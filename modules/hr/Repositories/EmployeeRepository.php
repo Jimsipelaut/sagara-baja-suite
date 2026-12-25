@@ -649,6 +649,13 @@ class EmployeeRepository {
 		}
 		$held    = is_array( $user->roles ) ? $user->roles : [];
 		$revoked = array_values( array_intersect( $held, array_merge( \SagaraBaja\Core\Auth\Roles::assignable_role_keys(), \SagaraBaja\Core\Auth\Roles::legacy_role_keys() ) ) );
+		// Audit B: menonaktifkan karyawan tidak boleh mencabut
+		// sb_owner kecuali aktornya Owner sendiri.
+		$actor = $this->current_user_id() > 0 && function_exists( 'get_userdata' ) ? get_userdata( $this->current_user_id() ) : null;
+		$actor_roles = $actor ? (array) ( $actor->roles ?? [] ) : [];
+		if ( ! in_array( 'sb_owner', $actor_roles, true ) ) {
+			$revoked = array_values( array_diff( $revoked, [ 'sb_owner' ] ) );
+		}
 		foreach ( $revoked as $role ) {
 			$user->remove_role( $role );
 		}

@@ -46,7 +46,7 @@ class DataVersion {
 	/** @var array<string,bool> Modul yang bump-nya menunggu commit. */
 	private static array $queued_modules = [];
 
-	/** @var array<string,string[]> Pesan spesifik menunggu commit, per modul. */
+	/** @var array<string,array<int,array{message:string,audience_user_ids:int[],audience_caps:string[]}>> Pesan spesifik menunggu commit, per modul. */
 	private static array $queued_notes = [];
 
 	/** Kedalaman with_store_lock() pada request ini (reentransi). */
@@ -218,7 +218,7 @@ class DataVersion {
 	 * terhadap penerbit lain lewat with_store_lock().
 	 *
 	 * @param string[] $modules
-	 * @param array<string,string[]> $notes Pesan spesifik per modul.
+	 * @param array<string,array<int,array{message:string,audience_user_ids:int[],audience_caps:string[]}>> $notes Pesan spesifik per modul.
 	 */
 	private static function publish( array $modules, array $notes ): void {
 		if ( ! function_exists( 'get_option' ) || ! function_exists( 'update_option' ) ) {

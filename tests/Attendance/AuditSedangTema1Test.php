@@ -28,7 +28,7 @@ class AuditSedangTema1Test {
 		$this->employees = new EmployeeRepository();
 		$this->a         = $this->employees->create( [ 'name' => 'Karyawan A', 'position' => 'Kenek', 'user_id' => 41 ] );
 		$this->b         = $this->employees->create( [ 'name' => 'Karyawan B', 'position' => 'Driver' ] );
-		( new BarcodeService() )->create( 'Toko Utama', 'BC-RAHASIA-01' );
+		( new BarcodeService() )->create( 'Toko Utama', 'SBTOKO-A1B2C3D4E5F60718' );
 
 		try {
 			$this->test_scan_ganda_tidak_langsung_pulang();
@@ -55,18 +55,18 @@ class AuditSedangTema1Test {
 
 	public function test_scan_ganda_tidak_langsung_pulang(): void {
 		$scan   = new ScanService();
-		$result = $scan->scanCheckIn( $this->a, 'BC-RAHASIA-01', 'dev-A', '2026-12-07 07:30:00' );
+		$result = $scan->scanCheckIn( $this->a, 'SBTOKO-A1B2C3D4E5F60718', 'dev-A', '2026-12-07 07:30:00' );
 		assert( $result['action'] === 'check_in', 'Scan pertama harus check_in.' );
 
 		$this->expectReject(
-			fn() => $scan->scanCheckIn( $this->a, 'BC-RAHASIA-01', 'dev-A', '2026-12-07 07:32:00' ),
+			fn() => $scan->scanCheckIn( $this->a, 'SBTOKO-A1B2C3D4E5F60718', 'dev-A', '2026-12-07 07:32:00' ),
 			'jeda minimum',
 			'Scan ganda 2 menit sesudah masuk tidak boleh jadi pulang.'
 		);
 		$row = $this->service->getDay( $this->a, '2026-12-07' );
 		assert( $row !== null && empty( $row['check_out'] ), 'Jam pulang harus tetap kosong sesudah scan ganda ditolak.' );
 
-		$out = $scan->scanCheckIn( $this->a, 'BC-RAHASIA-01', 'dev-A', '2026-12-07 17:00:00' );
+		$out = $scan->scanCheckIn( $this->a, 'SBTOKO-A1B2C3D4E5F60718', 'dev-A', '2026-12-07 17:00:00' );
 		assert( $out['action'] === 'check_out', 'Scan pulang sah sesudah jeda harus tetap jalan.' );
 		echo "  [PASS] test_scan_ganda_tidak_langsung_pulang\n";
 	}
@@ -115,7 +115,7 @@ class AuditSedangTema1Test {
 
 	public function test_titik_absen_hanya_owner(): void {
 		$_POST = [
-			'barcode_id' => '0', 'name' => 'Barcode Baru', 'value' => 'BC-BARU-01',
+			'barcode_id' => '0', 'name' => 'Barcode Baru', 'value' => 'SBTOKO-B2C3D4E5F6071829',
 		];
 		$_REQUEST['sb_barcode_save_nonce'] = wp_create_nonce( 'sb_barcode_save_action' );
 
@@ -123,13 +123,13 @@ class AuditSedangTema1Test {
 		$GLOBALS['_mock_caps'] = array_fill_keys( [ 'sb_record_attendance', 'sb_manage_employees' ], true );
 		$out = $this->callHandler( [ AttendanceAdmin::class, 'handle_barcode_save' ] );
 		assert( isset( $out['die'] ), 'Admin tidak boleh mengubah barcode toko.' );
-		assert( ( new BarcodeService() )->findByValue( 'BC-BARU-01' ) === null, 'Barcode baru dari Admin tidak boleh tersimpan.' );
+		assert( ( new BarcodeService() )->findByValue( 'SBTOKO-B2C3D4E5F6071829' ) === null, 'Barcode baru dari Admin tidak boleh tersimpan.' );
 
 		// Owner (sb_manage_settings) boleh.
 		$GLOBALS['_mock_caps'] = array_fill_keys( [ 'sb_record_attendance', 'sb_manage_employees', 'sb_manage_settings' ], true );
 		$out = $this->callHandler( [ AttendanceAdmin::class, 'handle_barcode_save' ] );
 		assert( isset( $out['redirect'] ) && str_contains( $out['redirect'], 'barcodesaved' ), 'Owner harus bisa menyimpan barcode toko. Didapat: ' . ( $out['redirect'] ?? $out['die'] ?? '' ) );
-		assert( ( new BarcodeService() )->findByValue( 'BC-BARU-01' ) !== null, 'Barcode baru dari Owner harus tersimpan.' );
+		assert( ( new BarcodeService() )->findByValue( 'SBTOKO-B2C3D4E5F6071829' ) !== null, 'Barcode baru dari Owner harus tersimpan.' );
 		echo "  [PASS] test_titik_absen_hanya_owner\n";
 	}
 
@@ -168,7 +168,7 @@ class AuditSedangTema1Test {
 		ob_start();
 		AttendanceAdmin::render_attendance_page();
 		$html = (string) ob_get_clean();
-		assert( ! str_contains( $html, 'BC-RAHASIA-01' ), 'Nilai barcode tidak boleh tampil ke staf biasa.' );
+		assert( ! str_contains( $html, 'SBTOKO-A1B2C3D4E5F60718' ), 'Nilai barcode tidak boleh tampil ke staf biasa.' );
 		assert( ! str_contains( $html, 'view=barcode' ) && ! str_contains( $html, 'view%3Dbarcode' ), 'Tab Barcode tidak boleh tampil ke staf biasa.' );
 
 		// Owner melihat tab + nilai.
@@ -176,7 +176,7 @@ class AuditSedangTema1Test {
 		ob_start();
 		AttendanceAdmin::render_attendance_page();
 		$html = (string) ob_get_clean();
-		assert( str_contains( $html, 'BC-RAHASIA-01' ), 'Owner harus tetap melihat nilai barcode.' );
+		assert( str_contains( $html, 'SBTOKO-A1B2C3D4E5F60718' ), 'Owner harus tetap melihat nilai barcode.' );
 		assert( str_contains( $html, 'Nama Barcode Toko' ) && str_contains( $html, 'name="value"' ), 'Form barcode Owner cukup nama dan nilai.' );
 		assert( ! str_contains( $html, 'name="latitude"' ) && ! str_contains( $html, 'name="longitude"' ) && ! str_contains( $html, 'name="radius"' ), 'Form barcode tidak boleh punya field koordinat/radius.' );
 		$_GET = [];

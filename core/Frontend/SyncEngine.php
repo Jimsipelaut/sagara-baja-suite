@@ -411,6 +411,10 @@ class SyncEngine {
 			return;
 		}
 		$done = true;
+		// Audit B: render shortcode aplikasi = konten
+		// per-pengguna, termasuk sisipan di halaman publik —
+		// responsnya tidak boleh masuk cache halaman.
+		AppCanvas::mark_no_cache();
 		// Jaring pengaman CSS aplikasi (regresi staging 24 Des 2026:
 		// dashboard tampil tanpa CSS sesudah pemecahan plugin).
 		// SyncEngine::enqueue() dipanggil setiap render shortcode

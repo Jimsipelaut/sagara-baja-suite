@@ -79,8 +79,12 @@ require_once __DIR__ . '/Sales/ReUatTerbitkanShiftPosTest.php';
 require_once __DIR__ . '/Sales/MarketingKasirFlowTest.php';
 // 0.17.94 perbaikan 5 bug UAT 25 Des
 require_once __DIR__ . '/Sales/Uat25DesFixTest.php';
-// 0.17.95 perbaikan audit K1+K2+T2+T3+T4
+// 0.17.96 perbaikan audit K1+K2+T2+T3+T4
 require_once __DIR__ . '/Sales/AuditK1T4Test.php';
+// Audit sisa kelompok A penjualan/uang (T1/T5/retur/HPP/cetak)
+require_once __DIR__ . '/Sales/AuditFixATest.php';
+// Audit kelompok B: split/Core sendiri/PageManager/admin-finance/shift/impor/target/banner/sync
+require_once __DIR__ . '/Core/AuditPlatformBTest.php';
 // 0.17.89 meja kasir terpisah dari POS (SJ ditahan, bukti BB-SB, rekap harian)
 require_once __DIR__ . '/Sales/CashierWorkspaceTest.php';
 // 0.17.62 target Marketing, kasbon sembunyi, scan kasir, gaji Ramdan
@@ -237,6 +241,8 @@ require_once __DIR__ . '/Frontend/ChangeLogNotifTest.php';
 require_once __DIR__ . '/Frontend/FaseABugfixTest.php';
 require_once __DIR__ . '/Frontend/UiUxTest.php';
 require_once __DIR__ . '/Frontend/PosNotifyPickerTest.php';
+// Audit sisa kelompok C: HR/UX (perangkat, barcode, audience, angka)
+require_once __DIR__ . '/Core/AuditHrUxCTest.php';
 
 echo "=== Menjalankan Test Suite Sagara Baja Suite ===\n\n";
 
@@ -286,6 +292,8 @@ $tests = [
     'MarketingKasirFlow'   => new \SagaraBaja\Tests\Sales\MarketingKasirFlowTest(),
     'Uat25DesFix'          => new \SagaraBaja\Tests\Sales\Uat25DesFixTest(),
     'AuditK1T4'            => new \SagaraBaja\Tests\Sales\AuditK1T4Test(),
+    'AuditFixA'            => new \SagaraBaja\Tests\Sales\AuditFixATest(),
+    'AuditPlatformB'       => new \SagaraBaja\Tests\Core\AuditPlatformBTest(),
     'CashierWorkspace'     => new \SagaraBaja\Tests\Sales\CashierWorkspaceTest(),
     'TargetKasbonScanPayroll' => new \SagaraBaja\Tests\Sales\TargetKasbonScanPayrollTest(),
     'SelfTestRunner'       => new \SagaraBaja\Tests\Core\SelfTestRunnerTest(),
@@ -375,6 +383,7 @@ $tests = [
     'FaseABugfix'          => new \SagaraBaja\Tests\Frontend\FaseABugfixTest(),
     'UiUx'                 => new \SagaraBaja\Tests\Frontend\UiUxTest(),
     'PosNotifyPicker'      => new \SagaraBaja\Tests\Frontend\PosNotifyPickerTest(),
+    'AuditHrUxC'           => new \SagaraBaja\Tests\Core\AuditHrUxCTest(),
 ];
 
 $failed = 0;

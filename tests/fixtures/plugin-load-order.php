@@ -147,9 +147,9 @@ $notice_callbacks = 0;
 foreach ( $GLOBALS['sb_hooks']['admin_notices'] ?? [] as $callbacks ) {
     $notice_callbacks += count( $callbacks );
 }
-// Satu callback sah: schema_guard_notice milik Core.
-if ( $notice_callbacks !== 1 ) {
-    $failures[] = "Callback admin_notices berjumlah {$notice_callbacks}, diharapkan 1 (penjaga skema Core saja).";
+// Dua callback sah: schema_guard_notice + version_mismatch_notice Core.
+if ( $notice_callbacks !== 2 ) {
+    $failures[] = "Callback admin_notices berjumlah {$notice_callbacks}, diharapkan 2 (penjaga skema + beda versi Core).";
 }
 
 // Semua komponen permukaan terdaftar tepat sekali.

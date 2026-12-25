@@ -2,6 +2,7 @@
 namespace SagaraBaja\Modules\Sales\Services;
 
 use SagaraBaja\Core\Audit\AuditLogger;
+use SagaraBaja\Core\Auth\Capabilities;
 use SagaraBaja\Core\Frontend\ChangeLog;
 use SagaraBaja\Core\Frontend\DataVersion;
 use SagaraBaja\Core\Helpers\MoneyFormat;
@@ -18,20 +19,25 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'SB_TEST_SUITE' ) ) {
  * Keputusan user 22 Des 2026: Marketing tidak dapat komisi, hanya
  * gaji + target. Ramdan (sb_manage_sales_target) mengatur target
  * nominal per Marketing per bulan dan bonus bila capaian MELEBIHI
- * target. Capaian = total grand_total penjualan terbit/lunas yang
- * dibuat Marketing itu (created_by) pada bulan sale_date.
+ * target. Capaian = total grand_total penjualan LUNAS yang dibuat
+ * Marketing itu (created_by), dihitung pada bulan LUNASnya
+ * (pembayaran nyata terakhir), bukan bulan sale_date (audit B:
+ * nota akhir bulan yang baru dibayar bulan berikutnya adalah
+ * capaian bulan pembayaran, sejalan bonus masuk gaji bulan itu).
  * Bonus masuk bruto penggajian periode yang sama (PayrollService).
  */
 class SalesTargetService {
 	private \wpdb $wpdb;
 	private string $targets;
 	private string $sales;
+	private string $payments;
 
 	public function __construct( ?\wpdb $wpdb = null ) {
 		global $wpdb;
 		$this->wpdb    = $wpdb ?? $GLOBALS['wpdb'];
 		$this->targets = $this->wpdb->prefix . 'sb_sales_targets';
 		$this->sales   = $this->wpdb->prefix . 'sb_sales';
+		$this->payments = $this->wpdb->prefix . 'sb_payments';
 	}
 
 	public static function normalizePeriod( string $period ): string {
@@ -82,7 +88,15 @@ class SalesTargetService {
 			'user_id' => $userId, 'period' => $period,
 			'target_amount' => $targetAmount, 'bonus_percent' => $bonusPercent,
 		] );
-		ChangeLog::note( 'sales', 'Target penjualan Marketing periode ' . $period . ' diatur Ramdan: ' . MoneyFormat::rupiah( $targetAmount ) . ', bonus ' . rtrim( rtrim( number_format( $bonusPercent, 2, ',', '.' ), '0' ), ',' ) . '% dari kelebihan.' );
+		// Notifikasi target/bonus hanya untuk Marketing
+		// bersangkutan + Ramdan (sb_manage_sales_target) — kasir
+		// dan Marketing lain tidak boleh melihat nominalnya.
+		ChangeLog::note(
+			'sales',
+			'Target penjualan Marketing periode ' . $period . ' diatur Ramdan: ' . MoneyFormat::rupiah( $targetAmount ) . ', bonus ' . rtrim( rtrim( number_format( $bonusPercent, 2, ',', '.' ), '0' ), ',' ) . '% dari kelebihan.',
+			[ $userId ],
+			[ Capabilities::MANAGE_SALES_TARGET ]
+		);
 		DataVersion::bump( 'sales' );
 		return $this->progress( $userId, $period );
 	}
@@ -108,7 +122,12 @@ class SalesTargetService {
 		return $rows;
 	}
 
-	/** Capaian penjualan Marketing satu bulan: LUNAS saja, punya sendiri. */
+	/**
+	 * Capaian penjualan Marketing satu bulan: LUNAS saja, punya
+	 * sendiri, bulan LUNAS (audit B). Tanggal lunas = pembayaran
+	 * nyata (bukan kasbon) terakhir; penjualan Rp0 tanpa baris
+	 * pembayaran memakai sale_date.
+	 */
 	public function achieved( int $userId, string $period ): int {
 		$period = self::normalizePeriod( $period );
 		$from   = $period . '-01';
@@ -116,8 +135,26 @@ class SalesTargetService {
 		$total  = 0;
 		foreach ( (array) $this->wpdb->get_results( "SELECT * FROM {$this->sales}", ARRAY_A ) as $row ) {
 			$creator = (int) ( $row['created_by'] ?? 0 ) ?: (int) ( $row['cashier_user_id'] ?? 0 );
-			$date    = (string) ( $row['sale_date'] ?? '' );
-			if ( $creator === $userId && (string) ( $row['status'] ?? '' ) === 'lunas' && $date >= $from && $date <= $to ) {
+			if ( $creator !== $userId || (string) ( $row['status'] ?? '' ) !== 'lunas' ) {
+				continue;
+			}
+			$paid_date = '';
+			foreach ( (array) $this->wpdb->get_results(
+				$this->wpdb->prepare( "SELECT * FROM {$this->payments} WHERE sale_id = %d", (int) $row['id'] ),
+				ARRAY_A
+			) as $payment ) {
+				if ( (string) ( $payment['method'] ?? '' ) === 'kasbon' ) {
+					continue;
+				}
+				$date = substr( (string) ( $payment['payment_date'] ?? '' ), 0, 10 );
+				if ( $date > $paid_date ) {
+					$paid_date = $date;
+				}
+			}
+			if ( $paid_date === '' ) {
+				$paid_date = substr( (string) ( $row['sale_date'] ?? '' ), 0, 10 );
+			}
+			if ( $paid_date >= $from && $paid_date <= $to ) {
 				$total += (int) ( $row['grand_total'] ?? 0 );
 			}
 		}

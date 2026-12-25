@@ -16,6 +16,9 @@ class CsvImportThicknessTest {
 
         $wpdb->insert( 'wp_sb_units', [ 'id' => 1, 'code' => 'btg', 'name' => 'Batang' ] );
         $wpdb->insert( 'wp_sb_warehouses', [ 'id' => 1, 'code' => 'GD-UTAMA', 'name' => 'Gudang Utama Setu', 'is_active' => 1 ] );
+        // Audit B: stok awal berjurnal 1104/3101 — COA harus ada.
+        $wpdb->insert( 'wp_sb_accounts', [ 'id' => 1, 'code' => '1104', 'name' => 'Persediaan Barang', 'type' => 'asset', 'normal_balance' => 'debit', 'is_active' => 1 ] );
+        $wpdb->insert( 'wp_sb_accounts', [ 'id' => 2, 'code' => '3101', 'name' => 'Modal Owner', 'type' => 'equity', 'normal_balance' => 'credit', 'is_active' => 1 ] );
 
         $result = ( new CsvImportService() )->import_rows( [
             [

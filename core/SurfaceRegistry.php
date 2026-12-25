@@ -29,6 +29,9 @@ class SurfaceRegistry {
     /** @var array<string,bool> */
     private static array $active_role_plugins = [];
 
+    /** @var array<string,string> slug plugin role => versi headernya */
+    private static array $role_plugin_versions = [];
+
     public static function register_once( string $component, callable $registrar ): bool {
         if ( isset( self::$registered[ $component ] ) ) {
             return false;
@@ -63,8 +66,16 @@ class SurfaceRegistry {
         return isset( self::$declared[ $component ] );
     }
 
-    public static function declare_role_plugin( string $slug ): void {
+    public static function declare_role_plugin( string $slug, string $version = '' ): void {
         self::$active_role_plugins[ $slug ] = true;
+        if ( $version !== '' ) {
+            self::$role_plugin_versions[ $slug ] = $version;
+        }
+    }
+
+    /** @return array<string,string> */
+    public static function role_plugin_versions(): array {
+        return self::$role_plugin_versions;
     }
 
     /** @return string[] */
@@ -95,5 +106,6 @@ class SurfaceRegistry {
         self::$declared = [];
         self::$finalized = false;
         self::$active_role_plugins = [];
+        self::$role_plugin_versions = [];
     }
 }

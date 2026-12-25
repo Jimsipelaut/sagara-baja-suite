@@ -558,7 +558,7 @@ class AuditSedangBSyncTest {
 		assert( str_contains( $this->eventsOf( 'sales' )[1]['message'], 'Shift kasir ditutup' ), 'Peristiwa tutup shift harus spesifik.' );
 
 		$barcodes   = new BarcodeService();
-		$barcode_id = $barcodes->create( 'Toko Utama', 'BC-SYNC-01' );
+		$barcode_id = $barcodes->create( 'Toko Utama', 'SBTOKO-E5F60718293A4B5C' );
 		assert( DataVersion::get( 'hr' ) === 1, 'Buat barcode harus menaikkan hr.' );
 		$barcodes->update( $barcode_id, [ 'name' => 'Toko Utama Baru' ] );
 		assert( DataVersion::get( 'hr' ) === 2, 'Ubah barcode harus menaikkan hr.' );

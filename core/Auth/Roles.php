@@ -43,13 +43,36 @@ class Roles {
                 // 0.17.62: target/bonus Marketing + penggajian
                 // hanya Ramdan — administrator WP tidak menerima
                 // cap target dan cap penggajian.
-                if ( in_array( $cap, [ Capabilities::MANAGE_COST_PRICE, Capabilities::CREATE_SALE_RETURN, Capabilities::MANAGE_SALES_TARGET, Capabilities::VIEW_PAYROLL, Capabilities::PROCESS_PAYROLL, Capabilities::LOCK_PAYROLL ], true ) ) {
+                if ( in_array( $cap, self::owner_only_capabilities(), true ) ) {
                     $admin_role->remove_cap( $cap );
                     continue;
                 }
                 $admin_role->add_cap( $cap );
             }
         }
+    }
+
+    /**
+     * Capability khusus Ramdan (sb_owner): modal, retur, target,
+     * penggajian, dan pengaturan toko. Administrator WordPress
+     * TIDAK menerimanya (audit B — dulu sb_manage_settings ikut
+     * diberikan sehingga administrator bisa membuka Pengaturan,
+     * membuat jabatan bercap modal, dan mencentang dirinya
+     * menjadi sb_owner), dan jabatan kustom tidak boleh
+     * menerimanya lewat PositionsAdmin.
+     *
+     * @return string[]
+     */
+    public static function owner_only_capabilities(): array {
+        return [
+            Capabilities::MANAGE_SETTINGS,
+            Capabilities::MANAGE_COST_PRICE,
+            Capabilities::CREATE_SALE_RETURN,
+            Capabilities::MANAGE_SALES_TARGET,
+            Capabilities::VIEW_PAYROLL,
+            Capabilities::PROCESS_PAYROLL,
+            Capabilities::LOCK_PAYROLL,
+        ];
     }
 
     /**
@@ -229,18 +252,20 @@ class Roles {
                 'label' => __( 'Keuangan', 'sagara-baja-suite' ),
                 'caps'  => array_merge( $read_cap, [
                     Capabilities::ACCESS_DASHBOARD       => true,
-                    // 0.17.23 (T-01): Keuangan membuka halaman Stok
-                    // baca-saja + kolom nilai kartu stok untuk
-                    // rekonsiliasi Persediaan vs jurnal — tanpa
-                    // cap ini VIEW_STOCK_VALUE tidak terjangkau
-                    // karena halaman digerbangi VIEW_INVENTORY.
+                    // Audit B: sb_finance legacy TIDAK lagi melihat
+                    // nilai stok/HPP (VIEW_STOCK_VALUE dicabut) —
+                    // modal hanya Ramdan. Halaman Stok tetap bisa
+                    // dibuka baca-saja untuk jumlah saja.
                     Capabilities::VIEW_INVENTORY         => true,
-                    Capabilities::VIEW_STOCK_VALUE       => true,
                     Capabilities::VIEW_AUDIT_LOGS        => true,
                     Capabilities::VIEW_ACCOUNTING        => true,
                     Capabilities::MANAGE_JOURNAL         => true,
                     Capabilities::CLOSE_PERIOD           => true,
-                    Capabilities::VIEW_FINANCIAL_REPORTS => true,
+                    // Audit B: tanpa VIEW_FINANCIAL_REPORTS —
+                    // laba rugi/neraca/HPP bukan hak Keuangan
+                    // legacy (laba hanya Kasir + Owner). Kas &
+                    // jurnal operasional tetap lewat
+                    // VIEW_ACCOUNTING di atas.
                     Capabilities::CREATE_INVOICE_RESMI   => true,
                     Capabilities::CREATE_NOTA_NONRESMI   => true,
                     Capabilities::VIEW_PURCHASING        => true,

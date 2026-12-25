@@ -139,7 +139,7 @@ class Release01752Test {
 		assert( $stock->get_balance( $product_id, 1 ) === 50.0, 'Persetujuan yang ditolak tidak boleh mengubah stok.' );
 
 		// Owner/Admin menyetujui lewat handler: stok jadi 48.
-		// T4 (0.17.95): penyetuju user lain, bukan pembuat draf.
+		// T4 (0.17.96): penyetuju user lain, bukan pembuat draf.
 		$GLOBALS['_mock_current_user_id'] = 2;
 		$this->loginWithCaps( [ Capabilities::VIEW_INVENTORY, Capabilities::APPROVE_STOCK_OPNAME ] );
 		$html = StockFrontend::render_fragment( [ 'view' => '', 'tab' => 'opname', 'warehouse_id' => 0 ] );

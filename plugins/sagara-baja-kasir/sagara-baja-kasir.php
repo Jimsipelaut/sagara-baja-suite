@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Sagara Baja Kasir
  * Description:       Meja kasir, penjualan, pembayaran, persetujuan sementara, dan absensi sendiri untuk Kasir Sagara Baja. Kasir tidak lagi berjualan di POS (0.17.91).
- * Version:           0.17.95
+ * Version:           0.17.96
  * Requires at least: 6.0
  * Requires PHP:      8.1
  * Requires Plugins:  sagara-baja-core
@@ -19,6 +19,10 @@ $sagara_baja_kasir_components = [
         'dashboard_frontend',
         // 0.17.91: kasir memakai meja kasir (/kasir/), bukan POS.
         'cashier_workspace_frontend',
+        // Audit B: tile Shift + handler shift POS milik Kasir;
+        // kasir murni tetap ditolak berjualan di POS (gerbang
+        // is_cashier_only_scope), komponennya saja yang dideklarasi.
+        'pos_frontend',
         'sales_frontend',
         'stock_frontend',
         'hr_frontend',

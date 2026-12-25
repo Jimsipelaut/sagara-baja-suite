@@ -928,10 +928,7 @@ class StockService {
 
     /** Format kuantitas ringkas: 5,00 → "5"; 2,50 → "2,5". */
     private static function fmt_qty( float $qty ): string {
-        $s = MoneyFormat::decimal( $qty );
-        if ( str_contains( $s, ',' ) ) {
-            $s = rtrim( rtrim( $s, '0' ), ',' );
-        }
-        return $s;
+        // Sama persis layar/cetak: 2,5 dan 2,755 tidak dibulatkan.
+        return MoneyFormat::qty( $qty );
     }
 }
