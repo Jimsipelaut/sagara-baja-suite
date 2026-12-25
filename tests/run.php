@@ -251,6 +251,7 @@ require_once __DIR__ . '/Frontend/Fase32CanvasTest.php';
 require_once __DIR__ . '/Frontend/ChangeLogNotifTest.php';
 require_once __DIR__ . '/Frontend/FaseABugfixTest.php';
 require_once __DIR__ . '/Frontend/UiUxTest.php';
+require_once __DIR__ . '/Frontend/Simple01813Test.php';
 require_once __DIR__ . '/Frontend/PosNotifyPickerTest.php';
 // Audit sisa kelompok C: HR/UX (perangkat, barcode, audience, angka)
 require_once __DIR__ . '/Core/AuditHrUxCTest.php';
@@ -397,6 +398,7 @@ $tests = [
     'ChangeLogNotif'       => new \SagaraBaja\Tests\Frontend\ChangeLogNotifTest(),
     'FaseABugfix'          => new \SagaraBaja\Tests\Frontend\FaseABugfixTest(),
     'UiUx'                 => new \SagaraBaja\Tests\Frontend\UiUxTest(),
+    'Simple01813'          => new \SagaraBaja\Tests\Frontend\Simple01813Test(),
     'PosNotifyPicker'      => new \SagaraBaja\Tests\Frontend\PosNotifyPickerTest(),
     'AuditHrUxC'           => new \SagaraBaja\Tests\Core\AuditHrUxCTest(),
 ];

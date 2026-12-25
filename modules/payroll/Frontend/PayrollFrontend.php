@@ -345,8 +345,6 @@ class PayrollFrontend {
 				<input type="hidden" name="period" value="<?php echo esc_attr( $period ); ?>">
 				<p style="margin:0 0 10px;font-size:14px;"><strong><?php echo esc_html( (string) ( $item['name'] ?? '' ) ); ?></strong> <span style="color:#64748b;">(<?php echo esc_html( (string) ( $item['employee_code'] ?? '' ) ); ?>)</span></p>
 				<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
-					<label style="font-size:13px;">BPJS (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="bpjs_amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $item['bpjs_amount'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
-					<label style="font-size:13px;">PPh21 (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="pph21_amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $item['pph21_amount'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<label style="font-size:13px;">Potongan Lain (Rp)<br><input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="other_deduction" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) ( $item['other_deduction'] ?? 0 ) ) ); ?>" style="width:100%;padding:9px;border:1px solid #cbd5e1;border-radius:6px;"></label>
 					<?php foreach ( $item_components as $ic ) : ?>
 						<?php if ( ! empty( $editable[ (int) $ic['component_id'] ] ) ) : ?>
@@ -622,14 +620,13 @@ class PayrollFrontend {
 						<td><?php echo esc_html( StatusLabel::label( (string) $r['status'] ) ); ?></td>
 						<td style="white-space:nowrap;">
 							<?php if ( $can_approve && (string) $r['status'] === 'diajukan' ) : ?>
-								<?php foreach ( [ 'disetujui' => 'Setujui', 'ditolak' => 'Tolak' ] as $decision => $label ) : ?>
+								<?php foreach ( [ 'disetujui' => '✓ Setujui', 'ditolak' => '✕ Tolak' ] as $decision => $label ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;">
 										<input type="hidden" name="action" value="sb_fe_overtime_decide">
 										<?php wp_nonce_field( 'sb_fe_overtime_decide_action' ); ?>
 										<input type="hidden" name="overtime_id" value="<?php echo esc_attr( (int) $r['id'] ); ?>">
 										<input type="hidden" name="decision" value="<?php echo esc_attr( $decision ); ?>">
-										<?php if ( $decision === 'disetujui' ) : ?><label style="font-size:12px;color:#64748b;">dari <select name="source_account"><option value="kas">Kas</option><option value="bank">Bank</option></select></label><?php endif; ?>
-										<button type="submit" class="sb-btn<?php echo $decision === 'disetujui' ? '' : ' sb-btn-danger'; ?>" style="padding:7px 12px;"><?php echo esc_html( $label ); ?></button>
+										<button type="submit" class="sb-btn<?php echo $decision === 'disetujui' ? '' : ' sb-btn-danger'; ?>" style="padding:10px 18px;font-size:15px;font-weight:700;"><?php echo esc_html( $label ); ?></button>
 									</form>
 								<?php endforeach; ?>
 							<?php else : ?>—<?php endif; ?>
@@ -689,14 +686,13 @@ class PayrollFrontend {
 						<td><?php echo esc_html( StatusLabel::label( (string) $r['status'] ) ); ?></td>
 						<td style="white-space:nowrap;">
 							<?php if ( $can_process && (string) $r['status'] === 'diajukan' ) : ?>
-								<?php foreach ( [ 'disetujui' => 'Setujui', 'ditolak' => 'Tolak' ] as $decision => $label ) : ?>
+								<?php foreach ( [ 'disetujui' => '✓ Setujui', 'ditolak' => '✕ Tolak' ] as $decision => $label ) : ?>
 									<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;">
 										<input type="hidden" name="action" value="sb_fe_cash_advance_decide">
 										<?php wp_nonce_field( 'sb_fe_cash_advance_decide_action' ); ?>
 										<input type="hidden" name="advance_id" value="<?php echo esc_attr( (int) $r['id'] ); ?>">
 										<input type="hidden" name="decision" value="<?php echo esc_attr( $decision ); ?>">
-										<?php if ( $decision === 'disetujui' ) : ?><label style="font-size:12px;color:#64748b;">dari <select name="source_account"><option value="kas">Kas</option><option value="bank">Bank</option></select></label><?php endif; ?>
-										<button type="submit" class="sb-btn<?php echo $decision === 'disetujui' ? '' : ' sb-btn-danger'; ?>" style="padding:7px 12px;"><?php echo esc_html( $label ); ?></button>
+										<button type="submit" class="sb-btn<?php echo $decision === 'disetujui' ? '' : ' sb-btn-danger'; ?>" style="padding:10px 18px;font-size:15px;font-weight:700;"><?php echo esc_html( $label ); ?></button>
 									</form>
 								<?php endforeach; ?>
 							<?php else : ?>—<?php endif; ?>

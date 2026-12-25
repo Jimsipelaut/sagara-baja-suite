@@ -199,22 +199,22 @@ class Gelombang5Test {
 			'pph21_amount' => 200000,
 			'components'   => [ (int) $denda['id'] => 25000 ],
 		] );
-		assert( (int) $updated['total_deductions'] === 525000, 'Total potongan D harus 300000 kasbon + 200000 PPh 21 + 25000 denda.' );
-		assert( (int) $updated['net'] === 3475000, 'Neto D harus 4000000 - 525000 = 3475000.' );
+		assert( (int) $updated['total_deductions'] === 325000, 'Total potongan D harus 300000 kasbon + 25000 denda (PPh21 dihapus).' );
+		assert( (int) $updated['net'] === 3675000, 'Neto D harus 4000000 - 325000 = 3675000.' );
 
 		$locked = $this->service->lock( '2026-12', 1 );
 		assert( (string) ( $locked['status'] ?? '' ) === 'terkunci', 'Periode harus terkunci.' );
 		assert( (int) $locked['total_gross'] === 9500000, 'Total bruto periode harus 9500000.' );
-		assert( (int) $locked['total_deductions'] === 925000, 'Total potongan periode harus 925000.' );
-		assert( (int) $locked['total_net'] === 8575000, 'Total neto periode harus 8575000.' );
+		assert( (int) $locked['total_deductions'] === 725000, 'Total potongan periode harus 725000.' );
+		assert( (int) $locked['total_net'] === 8775000, 'Total neto periode harus 8775000.' );
 
 		$journal = $this->journal->findByRef( 'payroll', $period_id );
 		assert( $journal !== null, 'Jurnal gaji harus ditemukan lewat ref payroll.' );
-		assert( count( $journal['lines'] ) === 5, 'Jurnal gaji harus 5 baris.' );
+		assert( count( $journal['lines'] ) === 4, 'Jurnal gaji harus 4 baris (PPh21 dihapus).' );
 		$by_code = $this->linesByCode( $journal );
 		assert( (int) $by_code['5102']['debit'] === 9500000, 'Jurnal harus Dr Beban Gaji 5102 sebesar bruto.' );
-		assert( (int) $by_code['2102']['credit'] === 8575000, 'Jurnal harus Cr Hutang Gaji 2102 sebesar neto.' );
-		assert( (int) $by_code['2104']['credit'] === 200000, 'Jurnal harus Cr Hutang PPh 21 2104 sebesar potongan PPh 21.' );
+		assert( (int) $by_code['2102']['credit'] === 8775000, 'Jurnal harus Cr Hutang Gaji 2102 sebesar neto.' );
+		assert( ! isset( $by_code['2104'] ), 'PPh21 dihapus: tidak ada baris 2104.' );
 		assert( (int) $by_code['1105']['credit'] === 700000, 'Jurnal harus Cr Piutang Karyawan 1105 sebesar potongan kasbon (400000 + 300000).' );
 		assert( (int) $by_code['5102_credit']['credit'] === 25000, 'Jurnal harus Cr Beban Gaji 5102 sebesar denda yang ditahan perusahaan.' );
 		assert( ! isset( $by_code['2103'] ), 'Tanpa potongan BPJS, jurnal tidak boleh punya baris 2103.' );

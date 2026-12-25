@@ -477,8 +477,6 @@ class PayrollAdmin {
 										<?php wp_nonce_field( 'sb_payroll_update_item_action', 'sb_payroll_update_item_nonce' ); ?>
 										<input type="hidden" name="item_id" value="<?php echo esc_attr( (int) $item['id'] ); ?>">
 										<input type="hidden" name="period" value="<?php echo esc_attr( $period ); ?>">
-										<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="bpjs_amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $item['bpjs_amount'] ) ); ?>" style="width:120px;" title="<?php esc_attr_e( 'BPJS', 'sagara-baja-suite' ); ?>">
-										<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="pph21_amount" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $item['pph21_amount'] ) ); ?>" style="width:120px;" title="<?php esc_attr_e( 'PPh 21', 'sagara-baja-suite' ); ?>">
 										<input type="text" inputmode="numeric" autocomplete="off" data-sb-money name="other_deduction" value="<?php echo esc_attr( MoneyFormat::rupiah( (int) $item['other_deduction'] ) ); ?>" style="width:120px;" title="<?php esc_attr_e( 'Potongan lain', 'sagara-baja-suite' ); ?>">
 										<?php foreach ( $manual_components as $component ) : ?>
 											<?php $current = 0; foreach ( $item_components[ (int) $item['id'] ] ?? [] as $ic ) { if ( (int) $ic['component_id'] === (int) $component['id'] ) { $current = (int) $ic['amount']; } } ?>
@@ -494,7 +492,7 @@ class PayrollAdmin {
 			</tbody>
 		</table>
 		<?php if ( $is_draft ) : ?>
-			<p><?php esc_html_e( 'Kolom angka pada tombol Simpan Potongan adalah BPJS, PPh 21, potongan lain-lain, lalu komponen potongan manual yang aktif (rupiah). Keduanya opsional dan default 0 — skema BPJS/PPh 21 belum diputuskan Owner. Komponen potongan tetap/persen dihitung otomatis dari master komponen gaji dan tidak bisa diubah per item.', 'sagara-baja-suite' ); ?></p>
+			<p><?php esc_html_e( 'Kolom angka pada tombol Simpan Potongan adalah potongan lain-lain lalu komponen potongan manual yang aktif (rupiah). Komponen potongan tetap/persen dihitung otomatis dari master komponen gaji.', 'sagara-baja-suite' ); ?></p>
 		<?php endif; ?>
 		<?php
 	}

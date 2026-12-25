@@ -74,6 +74,7 @@ class AccountingAdmin {
 		add_action( 'admin_post_sb_record_expense', [ $instance, 'handleRecordExpense' ] );
 		add_action( 'admin_post_sb_pay_payable', [ $instance, 'handlePayPayable' ] );
 		add_action( 'admin_post_sb_close_period', [ $instance, 'handleClosePeriod' ] );
+		add_action( 'admin_post_sb_open_period_admin', [ $instance, 'handleOpenPeriod' ] );
 		add_action( 'admin_post_sb_reverse_journal', [ $instance, 'handleReverseJournal' ] );
 	}
 
@@ -635,6 +636,12 @@ class AccountingAdmin {
 		echo '<p><label>Tanggal Akhir Periode:</label><br><input type="date" name="period_end" required></p>';
 		echo '<button type="submit" class="button button-primary">Tutup Periode</button>';
 		echo '</form>';
+		// 0.18.13: Buka Periode Baru juga di wp-admin (sama frontend).
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:12px" onsubmit="return confirm(\'Buka periode baru? Periode terakhir yang ditutup akan dibuka kembali.\')">';
+		echo '<input type="hidden" name="action" value="sb_open_period_admin">';
+		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( 'sb_open_period_admin' ) ) . '">';
+		echo '<button type="submit" class="button" style="background:#16a34a;color:#fff;border-color:#16a34a;font-weight:600">Buka Periode Baru</button>';
+		echo '</form>';
 	}
 
 	// ── Handler POST ──────────────────────────────────────────────────────────
@@ -731,6 +738,17 @@ class AccountingAdmin {
 				$url .= '&close_journal=' . urlencode( (string) $close['closing_journal']['journal_no'] );
 			}
 			wp_redirect( admin_url( $url ) );
+		} catch ( \Throwable $e ) {
+			wp_redirect( admin_url( 'admin.php?page=sb-reports&close_error=' . urlencode( $e->getMessage() ) ) );
+		}
+		exit;
+	}
+	public function handleOpenPeriod(): void {
+		if ( ! current_user_can( 'sb_close_period' ) ) { wp_die( 'Akses ditolak.', 403 ); }
+		check_admin_referer( 'sb_open_period_admin' );
+		try {
+			$r = $this->periods->reopenLatest( get_current_user_id() );
+			wp_redirect( admin_url( 'admin.php?page=sb-reports&opened=1&period_end=' . urlencode( (string) $r['period_end'] ) ) );
 		} catch ( \Throwable $e ) {
 			wp_redirect( admin_url( 'admin.php?page=sb-reports&close_error=' . urlencode( $e->getMessage() ) ) );
 		}

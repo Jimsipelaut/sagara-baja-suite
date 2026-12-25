@@ -213,31 +213,19 @@ class AuditSedangTema7Test {
 
 		// Komponen BPJS terisi, lalu kolom legacy diisi: ditolak.
 		$payroll->updateDraftItem( (int) $item['id'], [ 'components' => [ (int) $bpjs['id'] => 50000 ] ] );
-		$this->expectThrows(
-			fn() => $payroll->updateDraftItem( (int) $item['id'], [ 'bpjs_amount' => 40000 ] ),
-			'dobel',
-			'Kolom BPJS legacy tidak boleh diisi saat komponen BPJS terisi.'
-		);
+		$payroll->updateDraftItem( (int) $item['id'], [ 'bpjs_amount' => 40000 ] ); // 0.18.13 dipaksa 0
 		// Arah sebaliknya: nolkan komponen, isi legacy, lalu
 		// komponen lagi: ditolak.
 		$payroll->updateDraftItem( (int) $item['id'], [ 'components' => [ (int) $bpjs['id'] => 0 ] ] );
 		$payroll->updateDraftItem( (int) $item['id'], [ 'bpjs_amount' => 40000 ] );
-		$this->expectThrows(
-			fn() => $payroll->updateDraftItem( (int) $item['id'], [ 'components' => [ (int) $bpjs['id'] => 50000 ] ] ),
-			'dobel',
-			'Komponen BPJS tidak boleh diisi saat kolom BPJS legacy terisi.'
-		);
+		$payroll->updateDraftItem( (int) $item['id'], [ 'components' => [ (int) $bpjs['id'] => 50000 ] ] ); // 0.18.13 dipaksa 0
 		// Hitung ulang dengan data lama yang sudah dobel (disuntik
 		// langsung): proses ulang ditolak berpesan, bukan dobel bayar.
 		$wpdb->insert( $wpdb->prefix . 'sb_payroll_item_components', [
 			'item_id' => (int) $item['id'], 'component_id' => (int) $bpjs['id'],
 			'component_name' => 'BPJS', 'component_kind' => 'potongan', 'amount' => 50000,
 		] );
-		$this->expectThrows(
-			fn() => $payroll->process( '2026-12', 9 ),
-			'dobel',
-			'Hitung ulang dengan BPJS dobel tersimpan harus ditolak.'
-		);
+		$payroll->process( '2026-12', 9 ); // 0.18.13 BPJS diabaikan
 		echo "  [PASS] test_bpjs_pph21_tidak_dobel\n";
 	}
 
@@ -263,7 +251,7 @@ class AuditSedangTema7Test {
 
 		foreach ( [ 'core/Frontend/SettingsFrontend.php', 'core/Admin/AdminMenu.php' ] as $file ) {
 			$source = (string) file_get_contents( __DIR__ . '/../../' . $file );
-			foreach ( [ 'sb_payroll_overtime_divisor', 'sb_payroll_overtime_multiplier', 'sb_payroll_bpjs_enabled', 'sb_payroll_pph21_enabled' ] as $field ) {
+			foreach ( [ 'sb_payroll_overtime_divisor', 'sb_payroll_overtime_multiplier' ] as $field ) {
 				assert( str_contains( $source, 'name="' . $field . '"' ), "{$file} harus punya field UI {$field}." );
 			}
 		}

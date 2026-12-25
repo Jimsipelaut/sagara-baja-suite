@@ -450,14 +450,14 @@ class HrFrontend {
 									<input type="hidden" name="sb_leave_decide_nonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_leave_decide_action' ) ); ?>">
 									<input type="hidden" name="leave_id" value="<?php echo esc_attr( (int) $leave['id'] ); ?>">
 									<input type="hidden" name="decision" value="disetujui">
-									<button type="submit" class="sb-btn" style="padding:7px 12px;">Setujui</button>
+									<button type="submit" class="sb-btn" style="padding:10px 18px;font-size:15px;font-weight:700;background:#16a34a;color:#fff;">✓ Setujui</button>
 								</form>
 								<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" data-sb-form style="display:inline;">
 									<input type="hidden" name="action" value="sb_fe_leave_decide">
 									<input type="hidden" name="sb_leave_decide_nonce" value="<?php echo esc_attr( wp_create_nonce( 'sb_leave_decide_action' ) ); ?>">
 									<input type="hidden" name="leave_id" value="<?php echo esc_attr( (int) $leave['id'] ); ?>">
 									<input type="hidden" name="decision" value="ditolak">
-									<button type="submit" class="sb-btn sb-btn-danger" style="padding:7px 12px;">Tolak</button>
+									<button type="submit" class="sb-btn sb-btn-danger" style="padding:10px 18px;font-size:15px;font-weight:700;">✕ Tolak</button>
 								</form>
 							<?php else : ?>
 								<span style="color:#64748b;">—</span>
@@ -784,7 +784,7 @@ class HrFrontend {
 		$repo        = new EmployeeRepository();
 		$new_account = null;
 		$account_input = null;
-		// 0.18.12 samakan backend: buat akun login sekalian hanya
+		// 0.18.13 samakan backend: buat akun login sekalian hanya
 		// karyawan baru + Owner/administrator (can_provision).
 		if ( $employee_id === 0 && ! empty( $post['create_account'] ) ) {
 			$actor       = function_exists( 'wp_get_current_user' ) ? wp_get_current_user() : null;
@@ -1021,7 +1021,7 @@ class HrFrontend {
 		check_admin_referer( 'sb_fe_employee_save_action' );
 		try {
 			$result = self::processEmployeeSave( $_POST );
-			// 0.18.12: sandi awal tampil sekali juga jalur non-AJAX
+			// 0.18.13: sandi awal tampil sekali juga jalur non-AJAX
 			// lewat transient 5 menit (bukan URL/log).
 			if ( function_exists( 'set_transient' ) && ! empty( $result['message'] ) ) {
 				set_transient( 'sb_emp_flash_' . get_current_user_id() . '_' . (int) $result['frag_params']['employee_id'], (string) $result['message'], 300 );

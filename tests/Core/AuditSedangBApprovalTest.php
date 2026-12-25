@@ -344,7 +344,7 @@ class AuditSedangBApprovalTest {
 				$credit_2103 += (int) $line['credit'];
 			}
 		}
-		assert( $credit_2103 === 50000, 'Potongan komponen bpjs harus dikreditkan ke Hutang BPJS 2103.' );
+		assert( $credit_2103 === 0, 'BPJS dihapus 0.18.13: tidak ada kredit 2103.' );
 		assert( (int) $emp > 0, 'Karyawan uji harus tercipta.' );
 
 		echo "  [PASS] test_klasifikasi_bpjs_ke_hutang_titipan\n";

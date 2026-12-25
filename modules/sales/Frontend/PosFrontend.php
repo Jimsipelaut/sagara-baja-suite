@@ -588,7 +588,7 @@ class PosFrontend {
 								<div class="sb-pos-customer-row">
 									<div id="pos-customer-picker" style="position:relative;flex:1;min-width:0;">
 										<input type="text" id="pos-customer-search" placeholder="Ketik nama / kode pelanggan…" autocomplete="off" style="width:100%;padding:8px 12px;background:#0b1120;border:1px solid #334155;border-radius:6px;color:#fff;font-size:13px;">
-										<div id="pos-customer-list" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:260px;overflow-y:auto;background:#131c2e;border:1px solid #334155;border-radius:8px;z-index:50;box-shadow:0 12px 30px rgba(0,0,0,0.5);"></div>
+										<div id="pos-customer-list" style="display:none;position:fixed;max-height:320px;overflow-y:auto;background:#131c2e;border:1px solid #334155;border-radius:8px;z-index:99999;box-shadow:0 12px 30px rgba(0,0,0,0.5);"></div>
 										<select id="pos-customer" onchange="onCustomerChange()" style="display:none;">
 										<option value="">— Pilih Pelanggan —</option>
 										<?php
@@ -1125,6 +1125,10 @@ class PosFrontend {
 			});
 			const empty = list.querySelector('.pos-customer-empty');
 			if (empty) { empty.style.display = (q !== '' && !anyVisible) ? 'block' : 'none'; }
+			// 0.18.13: fixed agar tidak kepotong overflow panel kanan.
+			var r = input.getBoundingClientRect();
+			list.style.left = r.left + 'px'; list.style.width = r.width + 'px';
+			list.style.top = (r.bottom + 4) + 'px'; list.style.maxHeight = Math.max(160, window.innerHeight - r.bottom - 16) + 'px';
 			list.style.display = 'block';
 		}
 
@@ -1151,6 +1155,7 @@ class PosFrontend {
 			input.addEventListener('keydown', function (e) {
 				if (e.key === 'Escape') { list.style.display = 'none'; }
 			});
+			window.addEventListener('resize', function(){ if(list.style.display==='block') filterCustomerPicker(); });
 			document.addEventListener('click', function (e) {
 				const picker = document.getElementById('pos-customer-picker');
 				if (picker && !picker.contains(e.target)) { list.style.display = 'none'; }

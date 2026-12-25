@@ -179,20 +179,6 @@ class SettingsFrontend {
 						<input type="text" inputmode="decimal" name="sb_payroll_overtime_multiplier" value="<?php echo esc_attr( rtrim( rtrim( number_format( (float) ( $s['sb_payroll_overtime_multiplier'] ?? 1 ), 4, ',', '.' ), '0' ), ',' ) ); ?>" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
 						<span style="color:#64748b;font-size:12px;">Untuk lembur tanpa jenis; jenis lembur memakai pengalinya sendiri. Tarif dibekukan saat lembur disetujui.</span>
 					</label>
-					<label style="display:grid;gap:6px;font-size:14px;">Potongan BPJS Aktif
-						<select name="sb_payroll_bpjs_enabled" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
-							<option value="0" <?php selected( (int) ( $s['sb_payroll_bpjs_enabled'] ?? 0 ), 0 ); ?>>Tidak</option>
-							<option value="1" <?php selected( (int) ( $s['sb_payroll_bpjs_enabled'] ?? 0 ), 1 ); ?>>Ya</option>
-						</select>
-					</label>
-					<label style="display:grid;gap:6px;font-size:14px;">Potongan PPh 21 Aktif
-						<select name="sb_payroll_pph21_enabled" style="padding:10px;border:1px solid #cbd5e1;border-radius:8px;">
-							<option value="0" <?php selected( (int) ( $s['sb_payroll_pph21_enabled'] ?? 0 ), 0 ); ?>>Tidak</option>
-							<option value="1" <?php selected( (int) ( $s['sb_payroll_pph21_enabled'] ?? 0 ), 1 ); ?>>Ya</option>
-						</select>
-					</label>
-				</div>
-				<span style="color:#64748b;font-size:12px;">Nilai BPJS/PPh 21 tetap diisi manual per item gaji (skema tarif menunggu Owner) — saklar ini hanya menandai potongannya dipakai. Jangan isi BPJS/PPh 21 di kolom dan komponen sekaligus; sistem menolak yang dobel.</span>
 			</fieldset>
 			<fieldset style="border:1px solid #e2e8f0;border-radius:8px;padding:14px;display:grid;gap:12px;">
 				<legend style="font-size:14px;font-weight:600;padding:0 6px;">Kasir / Shift</legend>

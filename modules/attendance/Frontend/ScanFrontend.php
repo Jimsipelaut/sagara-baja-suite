@@ -46,6 +46,35 @@ class ScanFrontend {
 	public static function register(): void {
 		add_shortcode( 'sb_scan_attendance', [ self::class, 'render_shortcode' ] );
 		add_action( 'init', [ self::class, 'maybe_ensure_page' ] );
+		add_action( 'init', [ self::class, 'maybe_serve_pwa' ] ); // 0.18.13
+		add_action( 'wp_head', [ self::class, 'pwa_head' ] );
+	}
+
+	// 0.18.13 PWA Absen: manifest + service worker + tombol unduh.
+	public static function maybe_serve_pwa(): void {
+		if ( isset( $_GET['sb_pwa_manifest'] ) ) {
+			header( 'Content-Type: application/manifest+json' );
+			$icon = ( defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL : '' ) . 'assets/images/';
+			echo wp_json_encode( [ 'name' => 'Absen Sagara Baja', 'short_name' => 'Absen SB', 'start_url' => self::page_url(), 'scope' => self::page_url(), 'display' => 'standalone', 'background_color' => '#ffffff', 'theme_color' => '#2563eb', 'icons' => [ [ 'src' => $icon . 'icon-192.png', 'sizes' => '192x192', 'type' => 'image/png' ], [ 'src' => $icon . 'icon-512.png', 'sizes' => '512x512', 'type' => 'image/png' ] ] ] );
+			exit;
+		}
+		if ( isset( $_GET['sb_pwa_sw'] ) ) {
+			header( 'Content-Type: application/javascript' );
+			echo "self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('fetch',e=>{});";
+			exit;
+		}
+	}
+	public static function pwa_head(): void {
+		if ( ! is_page( self::PAGE_SLUG ) ) { return; }
+		echo '<link rel="manifest" href="' . esc_url( home_url( '/?sb_pwa_manifest=1' ) ) . '">';
+		echo '<meta name="theme-color" content="#2563eb"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Absen SB">';
+		echo '<link rel="apple-touch-icon" href="' . esc_url( ( defined( 'SB_PLUGIN_URL' ) ? SB_PLUGIN_URL : '' ) . 'assets/images/icon-192.png' ) . '">';
+	}
+	public static function pwa_install_button(): string {
+		$sw = home_url( '/?sb_pwa_sw=1' ); $scope = self::page_url();
+		return '<div style="margin:16px 0;text-align:center"><button type="button" id="sb-pwa-install" style="padding:14px 22px;background:#2563eb;color:#fff;border:none;border-radius:10px;font-size:16px;font-weight:700;cursor:pointer">📱 Unduh Aplikasi Absen</button>'
+		. '<p style="font-size:13px;color:#64748b;margin:8px 0 0">Pasang di HP, buka langsung tanpa cari link. Tampilannya tetap seperti website ini.</p></div>'
+		. '<script>(function(){var d=null;if("serviceWorker" in navigator){navigator.serviceWorker.register(' . wp_json_encode( $sw ) . ',{scope:' . wp_json_encode( $scope ) . '}).catch(function(){});}window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();d=e;});var b=document.getElementById("sb-pwa-install");if(b){b.addEventListener("click",function(){if(d){d.prompt();}else{alert("Di Chrome HP: menu ⋮ → Tambahkan ke layar utama / Instal aplikasi. Di iPhone Safari: Bagikan → Tambah ke Layar Utama.");}});}})();</script>';
 	}
 
 	public static function ensure_page(): int {
@@ -83,7 +112,7 @@ class ScanFrontend {
 		// seperti shortcode lain.
 		SyncEngine::enqueue();
 		if ( ! is_user_logged_in() ) {
-			return self::render_login_view();
+			return self::pwa_install_button() . self::render_login_view();
 		}
 		if ( ! current_user_can( 'sb_record_attendance' ) ) {
 			return self::render_denied_view( 'Akun Anda tidak memiliki wewenang absensi.' );
@@ -93,7 +122,7 @@ class ScanFrontend {
 		// 0.17.62: kasir yang men-scan (sb_scan_employee_qr).
 		$mode = isset( $_GET['mode'] ) ? sanitize_text_field( wp_unslash( $_GET['mode'] ) ) : '';
 		if ( self::can_scan_others() && $mode !== 'self' ) {
-			return self::render_admin_scan_view();
+			return self::pwa_install_button() . self::render_admin_scan_view();
 		}
 
 		$employee = self::employee_for_current_user();
@@ -104,7 +133,7 @@ class ScanFrontend {
 			return self::render_denied_view( 'Akun Anda terhubung ke data karyawan yang sudah nonaktif. Hubungi admin.' );
 		}
 
-		return self::render_scan_view( $employee );
+		return self::pwa_install_button() . self::render_scan_view( $employee );
 	}
 
 	/** Boleh men-scan QR karyawan lain: kasir, Ramdan/Owner, pengelola karyawan. */

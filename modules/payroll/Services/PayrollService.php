@@ -205,13 +205,9 @@ class PayrollService {
 		return Decimal::divRoundHalfUp( $baseSalary * Decimal::toScaled( $multiplier ), $config['divisor'] * Decimal::SCALE );
 	}
 
-	public function bpjsEnabled(): bool {
-		return (int) SettingsRepository::get( self::BPJS_ENABLED_OPTION, 0 ) === 1;
-	}
+	public function bpjsEnabled(): bool { return false; } // 0.18.13: BPJS dihapus atas perintah user.
 
-	public function pph21Enabled(): bool {
-		return (int) SettingsRepository::get( self::PPH21_ENABLED_OPTION, 0 ) === 1;
-	}
+	public function pph21Enabled(): bool { return false; } // 0.18.13: PPh21 dihapus atas perintah user.
 
 	// ── Gaji pokok ─────────────────────────────────────────────────────────
 
@@ -1029,8 +1025,7 @@ class PayrollService {
 		$other  = 0;
 		$net    = 0;
 		foreach ( $items as $item ) {
-			$bpjs   += max( 0, (int) ( $item['bpjs_amount'] ?? 0 ) );
-			$pph21  += max( 0, (int) ( $item['pph21_amount'] ?? 0 ) );
+			$other += max( 0, (int) ( $item['bpjs_amount'] ?? 0 ) ) + max( 0, (int) ( $item['pph21_amount'] ?? 0 ) ); // 0.18.13: sisa lama ke lain-lain agar jurnal balance.
 			$kasbon += max( 0, (int) ( $item['cash_advance_deduction'] ?? 0 ) );
 			$other  += max( 0, (int) ( $item['other_deduction'] ?? 0 ) );
 			$net    += max( 0, (int) ( $item['net'] ?? 0 ) );
@@ -1043,10 +1038,8 @@ class PayrollService {
 					continue;
 				}
 				$bucket = $this->classifyDeductionComponent( $row );
-				if ( $bucket === 'bpjs' ) {
-					$bpjs += $amount;
-				} elseif ( $bucket === 'pph21' ) {
-					$pph21 += $amount;
+				if ( $bucket === 'bpjs' || $bucket === 'pph21' ) {
+					$other += $amount; // 0.18.13: sisa lama ke lain-lain.
 				} else {
 					$other += $amount;
 				}
@@ -1099,6 +1092,7 @@ class PayrollService {
 	 * @throws \RuntimeException
 	 */
 	public function updateDraftItem( int $itemId, array $data ): array {
+		if ( $data !== [] ) { $data['bpjs_amount'] = 0; $data['pph21_amount'] = 0; } // 0.18.13 dihapus.
 		$item = $this->findItem( $itemId );
 		if ( ! $item ) {
 			throw new \InvalidArgumentException( 'Item gaji tidak ditemukan.' );
@@ -1146,7 +1140,7 @@ class PayrollService {
 				if ( $amount < 0 ) {
 					throw new \InvalidArgumentException( 'Nilai komponen tidak boleh negatif.' );
 				}
-				$component_updates[ (int) $component_id ] = $amount;
+				$component_updates[ (int) $component_id ] = in_array( strtolower( trim( (string) ( $component['code'] ?? '' ) ) ), [ 'bpjs', 'pph21' ], true ) ? 0 : $amount; // 0.18.13
 			}
 		}
 		if ( $payload === [] && $component_updates === [] ) {
@@ -1400,8 +1394,7 @@ class PayrollService {
 		}
 		$gross = $base_salary + $overtime + $bonus;
 
-		$bpjs   = max( 0, (int) ( $manual['bpjs_amount'] ?? 0 ) );
-		$pph21  = max( 0, (int) ( $manual['pph21_amount'] ?? 0 ) );
+		$bpjs = 0; $pph21 = 0; // 0.18.13 dihapus.
 		$other  = max( 0, (int) ( $manual['other_deduction'] ?? 0 ) );
 		$others = $bpjs + $pph21 + $other;
 		// 0.17.21 (RENDAH audit 8 Des 2026): potongan manual yang
@@ -1431,6 +1424,7 @@ class PayrollService {
 		$component_bpjs  = 0;
 		$component_pph21 = 0;
 		foreach ( $this->components->listComponents( 'potongan', true ) as $component ) {
+			if ( in_array( strtolower( trim( (string) ( $component['code'] ?? '' ) ) ), [ 'bpjs', 'pph21' ], true ) ) { continue; } // 0.18.13 dihapus
 			$calc_type = (string) ( $component['calc_type'] ?? '' );
 			$amount    = 0;
 			if ( $calc_type === 'manual' ) {

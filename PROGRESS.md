@@ -1,6 +1,6 @@
 # PROGRESS
 
-**0.18.12: form karyawan frontend sama backend (25 Des)** — dropdown Akun Login nama+peran menggantikan kolom angka user_id; opsi Buat akun login sekalian (username/email/peran) untuk karyawan baru bila Owner/administrator, sandi awal tampil sekali.
+**0.18.13: form karyawan frontend sama backend (25 Des)** — dropdown Akun Login nama+peran menggantikan kolom angka user_id; opsi Buat akun login sekalian (username/email/peran) untuk karyawan baru bila Owner/administrator, sandi awal tampil sekali.
 
 
 **0.18.7: cetak dot matrix 1 lembar (25 Des)** — faktur/nota/surat jalan/nota retur kini ukuran continuous form 9,5×11 inci (`@page`, karena Paper size browser hanya Letter/A4) + panduan Custom Size printer di halaman cetak, layout dipadatkan (font 10px, padding tabel kecil, cap status + blok tanda tangan ringkas) agar muat 1 lembar dan tidak melebar ke lembar berikutnya seperti foto cetakan user.
@@ -1446,3 +1446,7 @@ Paket perbaikan cacat logika C-05, C-12, C-13, C-01 (disetujui user 27 Nov 2026 
 - Perbarui setiap selesai satu butir, bukan menunggu akhir sprint.
 - Butir hanya boleh `[x]` jika kode, tes, dan dokumentasinya selesai (lihat Definition of Done di SOUL.md).
 - Setiap keputusan arsitektur atau bisnis dicatat di Log Keputusan beserta alasannya.
+
+
+## 0.18.13
+- Buka Periode Baru juga di wp-admin Laporan. PPh21+BPJS dihapus (paksa 0, kolom/slip disembunyikan). Acc kasbon/cuti/lembur satu klik Setujui/Tolak besar tanpa pilih kas/bank. Dropdown pelanggan POS fixed tidak kepotong. PWA Absen: manifest+SW+meta+tombol Unduh Aplikasi Absen di /scan-absensi/, icon 192/512.

@@ -279,18 +279,18 @@ class PayrollServiceTest {
 		}
 
 		$updated = $this->service->updateDraftItem( (int) $by_id[ $this->a ]['id'], [ 'bpjs_amount' => 50000 ] );
-		assert( (int) $updated['bpjs_amount'] === 50000, 'BPJS A harus tersimpan 50000.' );
-		assert( (int) $updated['total_deductions'] === 550000, 'Total potongan A harus 500000 kasbon + 50000 BPJS.' );
-		assert( (int) $updated['net'] === 2484682, 'Neto A harus 3034682 - 550000 = 2484682.' );
+		assert( (int) $updated['bpjs_amount'] === 0, 'BPJS dihapus 0.18.13 harus 0.' );
+		assert( (int) $updated['total_deductions'] === 500000, 'Total potongan A harus 500000 kasbon saja.' );
+		assert( (int) $updated['net'] === 2534682, 'Neto A harus 3034682 - 500000 = 2534682.' );
 
 		try {
-			$this->service->updateDraftItem( (int) $by_id[ $this->a ]['id'], [ 'bpjs_amount' => -1 ] );
+			$this->service->updateDraftItem( (int) $by_id[ $this->a ]['id'], [ 'other_deduction' => -1 ] );
 			assert( false, 'Potongan negatif harus ditolak.' );
 		} catch ( \InvalidArgumentException $e ) {
 			assert( true );
 		}
 		try {
-			$this->service->updateDraftItem( (int) $by_id[ $this->b ]['id'], [ 'bpjs_amount' => 100000 ] );
+			$this->service->updateDraftItem( (int) $by_id[ $this->b ]['id'], [ 'other_deduction' => 99999999 ] );
 			assert( false, 'Total potongan melebihi bruto harus ditolak.' );
 		} catch ( \InvalidArgumentException $e ) {
 			assert( true );
@@ -314,9 +314,9 @@ class PayrollServiceTest {
 		foreach ( $result['items'] as $item ) {
 			$by_id[ (int) $item['employee_id'] ] = $item;
 		}
-		assert( (int) $by_id[ $this->a ]['bpjs_amount'] === 50000, 'Hitung ulang harus mempertahankan BPJS manual A 50000.' );
+		assert( (int) $by_id[ $this->a ]['bpjs_amount'] === 0, 'BPJS dihapus 0.18.13.' );
 		assert( (int) $by_id[ $this->a ]['cash_advance_deduction'] === 500000, 'Kasbon A harus dipotong lagi 500000 setelah dibalik.' );
-		assert( (int) $by_id[ $this->a ]['net'] === 2484682, 'Neto A setelah hitung ulang harus tetap 2484682.' );
+		assert( (int) $by_id[ $this->a ]['net'] === 2534682, 'Neto A setelah hitung ulang 2534682.' );
 
 		// T12 (0.17.17): hitung ulang draft mengganti rencana saja;
 		// kasbon sendiri belum tersentuh sama sekali.

@@ -68,11 +68,11 @@ class PayslipService {
 		$ot_label = self::minutesLabel( $minutes );
 
 		$bpjs_row = '';
-		if ( (int) ( $item['bpjs_amount'] ?? 0 ) > 0 ) {
+		if ( false ) { // 0.18.13 BPJS dihapus
 			$bpjs_row = "<tr><td>BPJS</td><td style='text-align:right'>{$bpjs}</td></tr>";
 		}
 		$pph21_row = '';
-		if ( (int) ( $item['pph21_amount'] ?? 0 ) > 0 ) {
+		if ( false ) { // 0.18.13 PPh21 dihapus
 			$pph21_row = "<tr><td>PPh 21</td><td style='text-align:right'>{$pph21}</td></tr>";
 		}
 		$other_row = '';
