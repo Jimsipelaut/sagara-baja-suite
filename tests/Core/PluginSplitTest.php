@@ -55,7 +55,7 @@ class PluginSplitTest {
             $file = $root . '/plugins/sagara-baja-' . $role . '/sagara-baja-' . $role . '.php';
             assert( is_file( $file ), "Plugin role {$role} belum ada." );
             $source = (string) file_get_contents( $file );
-            assert( str_contains( $source, 'Version:           0.18.3' ), "Versi plugin {$role} harus 0.18.3." );
+            assert( str_contains( $source, 'Version:           0.18.4' ), "Versi plugin {$role} harus 0.18.4." );
             assert( str_contains( $source, 'Requires Plugins:  sagara-baja-core' ), "Plugin {$role} wajib menyatakan dependensi Core." );
             preg_match_all( "/'([a-z_]+_frontend|[a-z_]+_admin|admin_[a-z_]+_menu|user_roles_admin)'/", $source, $matches );
             $union = array_merge( $union, $matches[1] );

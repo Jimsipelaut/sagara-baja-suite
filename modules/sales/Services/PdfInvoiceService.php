@@ -273,16 +273,16 @@ class PdfInvoiceService {
 			? esc_html( trim( (string) $customer['name'] ) )
 			: '____________________';
 		$ttd_block = "
-			<div style='display:flex;justify-content:space-between;margin-top:40px'>
+			<div style='display:flex;justify-content:space-between;margin-top:14px'>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Penerima,</p>
-					<div style='height:60px'></div>
+					<div style='height:28px'></div>
 					<p style='margin:0;border-top:1px solid #000'>( {$recipient_signer} )</p>
 				</div>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Hormat Kami,</p>
 					<p style='margin:0'>{$store_name}</p>
-					<div style='height:60px'></div>
+					<div style='height:28px'></div>
 					<p style='margin:0;border-top:1px solid #000'>( {$signer} )</p>
 				</div>
 			</div>";
@@ -295,18 +295,26 @@ class PdfInvoiceService {
 <meta charset='UTF-8'>
 <title>FAKTUR PENJUALAN {$doc_no}</title>
 <style>
-  body { font-family: Arial, sans-serif; font-size: 12px; color: #111; margin: 30px; }
-  h1   { font-size: 20px; margin: 0; }
-  h2   { font-size: 16px; margin: 0 0 4px; letter-spacing: 1px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-  th, td { padding: 6px 8px; border: 1px solid #ccc; vertical-align: top; }
+  body { font-family: Arial, sans-serif; font-size: 10px; color: #111; margin: 12px; line-height: 1.25; }
+  h1   { font-size: 15px; margin: 0; }
+  h2   { font-size: 13px; margin: 0 0 4px; letter-spacing: 1px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th, td { padding: 3px 5px; border: 1px solid #ccc; vertical-align: top; }
   th { background: #f4f4f4; }
   .summary td { border: none; }
   .label { font-weight: bold; }
-  .stamp { display: inline-block; padding: 6px 22px; border: 3px double currentColor;
-           border-radius: 6px; font-size: 26px; font-weight: bold; letter-spacing: 4px;
-           margin: 14px 0 4px; }
-  @media print { body { margin: 10px; } button { display: none; } }
+  .stamp { display: inline-block; padding: 3px 12px; border: 3px double currentColor;
+           border-radius: 6px; font-size: 16px; font-weight: bold; letter-spacing: 3px;
+           margin: 6px 0 2px; }
+  /* 0.18.4 dot matrix: continuous form setengah lembar 9,5x5,5 inci
+     landscape (foto cetakan user 25 Des) — faktur/nota/SJ/retur harus
+     muat 1 lembar, tidak melebar ke lembar berikutnya. */
+  @page { size: 9.5in 5.5in; margin: 0.22in 0.4in; }
+  @media print {
+    body { margin: 0; }
+    button { display: none; }
+    table, .stamp { page-break-inside: avoid; }
+  }
 </style>
 </head>
 <body>
@@ -315,7 +323,7 @@ class PdfInvoiceService {
 <!-- Blok 1: kop toko + nomor FAKTUR PENJUALAN -->
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
   <div>
-" . ( $store_logo ? "    <img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:60px;max-width:180px;object-fit:contain;margin-bottom:8px'><br>\n" : '' ) .
+" . ( $store_logo ? "    <img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:28px;max-width:180px;object-fit:contain;margin-bottom:8px'><br>\n" : '' ) .
 "    <h1>{$store_name}</h1>
 " . ( $store_tagline ? "    <p style='margin:4px 0'>{$store_tagline}</p>\n" : '' ) .
 "    <p style='margin:4px 0'>{$store_address}</p>
@@ -367,7 +375,7 @@ class PdfInvoiceService {
   </table>
 </div>
 
-<p style='margin-top:20px'><strong>Syarat Pembayaran:</strong> Pembayaran paling lambat {$tempo_days} hari sejak tanggal faktur (jatuh tempo {$due}), tunai atau transfer sesuai kesepakatan.</p>
+<p style='margin-top:8px'><strong>Syarat Pembayaran:</strong> Pembayaran paling lambat {$tempo_days} hari sejak tanggal faktur (jatuh tempo {$due}), tunai atau transfer sesuai kesepakatan.</p>
 
 <!-- Blok 5: tanda tangan kasir sesuai shift -->
 {$ttd_block}
@@ -466,13 +474,13 @@ class PdfInvoiceService {
 		// Cap BATAL/DRAF + alasan, sama seperti invoice resmi.
 		$void_stamp_html = '';
 		if ( ( $sale['status'] ?? '' ) === 'batal' ) {
-			$void_stamp_html = "<div style='display:inline-block;padding:6px 22px;border:3px double #b91c1c;border-radius:6px;font-size:26px;font-weight:bold;letter-spacing:4px;color:#b91c1c;margin:14px 0 4px'>BATAL</div>";
+			$void_stamp_html = "<div style='display:inline-block;padding:3px 12px;border:3px double #b91c1c;border-radius:6px;font-size:16px;font-weight:bold;letter-spacing:3px;color:#b91c1c;margin:6px 0 2px'>BATAL</div>";
 			$void_reason = trim( (string) ( $sale['void_reason'] ?? '' ) );
 			if ( $void_reason !== '' ) {
 				$void_stamp_html .= "<p style='margin:4px 0;color:#b91c1c'><strong>Dibatalkan:</strong> " . esc_html( $void_reason ) . '</p>';
 			}
 		} elseif ( ( $sale['status'] ?? '' ) === 'draft' ) {
-			$void_stamp_html = "<div style='display:inline-block;padding:6px 22px;border:3px double #b45309;border-radius:6px;font-size:26px;font-weight:bold;letter-spacing:4px;color:#b45309;margin:14px 0 4px'>DRAF</div>"
+			$void_stamp_html = "<div style='display:inline-block;padding:3px 12px;border:3px double #b45309;border-radius:6px;font-size:16px;font-weight:bold;letter-spacing:3px;color:#b45309;margin:6px 0 2px'>DRAF</div>"
 				. "<p style='margin:4px 0;color:#b45309'><strong>Draf — belum diterbitkan, bukan dokumen sah.</strong></p>";
 		}
 
@@ -486,16 +494,16 @@ class PdfInvoiceService {
 			? esc_html( trim( (string) $customer['name'] ) )
 			: '____________________';
 		$ttd_block = "
-			<div style='display:flex;justify-content:space-between;margin-top:40px'>
+			<div style='display:flex;justify-content:space-between;margin-top:14px'>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Penerima,</p>
-					<div style='height:60px'></div>
+					<div style='height:28px'></div>
 					<p style='margin:0;border-top:1px solid #000'>( {$recipient_signer} )</p>
 				</div>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Hormat Kami,</p>
 					<p style='margin:0'>{$store_name}</p>
-					<div style='height:60px'></div>
+					<div style='height:28px'></div>
 					<p style='margin:0;border-top:1px solid #000'>( {$signer} )</p>
 				</div>
 			</div>";
@@ -507,17 +515,25 @@ class PdfInvoiceService {
 <meta charset='UTF-8'>
 <title>{$title} {$doc_no}</title>
 <style>
-  body { font-family: Arial, sans-serif; font-size: 12px; color: #111; margin: 30px; }
-  h1   { font-size: 20px; margin: 0; }
-  h2   { font-size: 14px; margin: 0 0 4px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-  th, td { padding: 6px 8px; border: 1px solid #ccc; vertical-align: top; }
+  body { font-family: Arial, sans-serif; font-size: 10px; color: #111; margin: 12px; line-height: 1.25; }
+  h1   { font-size: 15px; margin: 0; }
+  h2   { font-size: 13px; margin: 0 0 4px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th, td { padding: 3px 5px; border: 1px solid #ccc; vertical-align: top; }
   th { background: #f4f4f4; }
   .summary td { border: none; }
   .label { font-weight: bold; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 4px;
            background: #e0f0e0; color: #165016; font-size: 11px; }
-  @media print { body { margin: 10px; } button { display: none; } }
+  /* 0.18.4 dot matrix: continuous form setengah lembar 9,5x5,5 inci
+     landscape (foto cetakan user 25 Des) — faktur/nota/SJ/retur harus
+     muat 1 lembar, tidak melebar ke lembar berikutnya. */
+  @page { size: 9.5in 5.5in; margin: 0.22in 0.4in; }
+  @media print {
+    body { margin: 0; }
+    button { display: none; }
+    table, .stamp { page-break-inside: avoid; }
+  }
 </style>
 </head>
 <body>
@@ -525,7 +541,7 @@ class PdfInvoiceService {
 
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
   <div>
-" . ( $store_logo ? "    <img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:60px;max-width:180px;object-fit:contain;margin-bottom:8px'><br>\n" : '' ) .
+" . ( $store_logo ? "    <img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:28px;max-width:180px;object-fit:contain;margin-bottom:8px'><br>\n" : '' ) .
 "    <h1>{$store_name}</h1>
     <p style='margin:4px 0'>{$store_address}</p>
     <p style='margin:4px 0'>Telp: {$store_phone}</p>

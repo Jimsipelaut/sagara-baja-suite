@@ -72,7 +72,7 @@ class SaleReturnPrintService {
 
 		$logo_html = '';
 		if ( $store_logo !== '' ) {
-			$logo_html = "<img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:60px;max-width:180px;object-fit:contain'><br>";
+			$logo_html = "<img src='" . esc_html( $store_logo ) . "' alt='' style='max-height:28px;max-width:180px;object-fit:contain'><br>";
 		}
 
 		if ( $customer ) {
@@ -194,21 +194,21 @@ class SaleReturnPrintService {
 			? esc_html( $issuer_name )
 			: '____________________';
 		$ttd_block = "
-			<div style='display:flex;justify-content:space-between;margin-top:40px'>
+			<div style='display:flex;justify-content:space-between;margin-top:14px'>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Penerima,</p>
-					<div style='height:60px'></div>
+					<div style='height:28px'></div>
 					<p style='margin:0;border-top:1px solid #000'>(____________________)</p>
 				</div>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Petugas,</p>
-					<div style='height:60px'></div>
+					<div style='height:28px'></div>
 					<p style='margin:0;border-top:1px solid #000'>( {$signer} )</p>
 				</div>
 				<div style='text-align:center;width:200px'>
 					<p style='margin:0'>Hormat Kami,</p>
 					<p style='margin:0'>{$store_name}</p>
-					<div style='height:60px'></div>
+					<div style='height:28px'></div>
 					<p style='margin:0;border-top:1px solid #000'>( {$signer} )</p>
 				</div>
 			</div>";
@@ -224,13 +224,21 @@ class SaleReturnPrintService {
 <meta charset='UTF-8'>
 <title>NOTA RETUR {$doc_no}</title>
 <style>
-  body { font-family: Arial, sans-serif; font-size: 12px; color: #111; margin: 30px; }
-  h1   { font-size: 20px; margin: 0; }
-  h2   { font-size: 16px; margin: 0 0 4px; letter-spacing: 1px; }
-  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-  th, td { padding: 6px 8px; border: 1px solid #ccc; vertical-align: top; }
+  body { font-family: Arial, sans-serif; font-size: 10px; color: #111; margin: 12px; line-height: 1.25; }
+  h1   { font-size: 15px; margin: 0; }
+  h2   { font-size: 13px; margin: 0 0 4px; letter-spacing: 1px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th, td { padding: 3px 5px; border: 1px solid #ccc; vertical-align: top; }
   th { background: #f4f4f4; }
-  @media print { body { margin: 10px; } button { display: none; } }
+  /* 0.18.4 dot matrix: continuous form setengah lembar 9,5x5,5 inci
+     landscape (foto cetakan user 25 Des) — faktur/nota/SJ/retur harus
+     muat 1 lembar, tidak melebar ke lembar berikutnya. */
+  @page { size: 9.5in 5.5in; margin: 0.22in 0.4in; }
+  @media print {
+    body { margin: 0; }
+    button { display: none; }
+    table, .stamp { page-break-inside: avoid; }
+  }
 </style>
 </head>
 <body>

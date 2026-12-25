@@ -17,7 +17,7 @@ class KasirUiUxTest {
 		assert( str_contains( $sales, 'pelanggan belum bayar' ) && str_contains( $sales, 'Terima Uang Rp' ), 'Antrean jelas 1 klik.' );
 		assert( str_contains( $sales, 'name="method" value="tunai" checked' ) && str_contains( $sales, 'Terima Uang — Lunas Rp' ), 'Terima uang 2 klik: cara bayar + tombol lunas.' );
 		assert( str_contains( $css, 'max-width:1600px' ) && str_contains( $css, '.sb-pos-options-grid' ), 'Katalog lebar + opsi tidak kepotong.' );
-		assert( str_contains( $pos, 'pos-category' ), 'Kategori dropdown POS (0.18.3).' );
+		assert( str_contains( $pos, 'pos-category' ), 'Kategori dropdown POS (0.18.4).' );
 		// 0.17.86 regresi scroll POS: kategori pill scroll-x satu baris,
 		// halaman tidak terkunci 100dvh, produk tidak terjepit, bayar sticky.
 		assert( str_contains( $css, '0.17.86 POS bisa scroll lagi' ), 'Blok perbaikan scroll POS 0.17.86 ada.' );
