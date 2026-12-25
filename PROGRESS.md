@@ -1,6 +1,6 @@
 # PROGRESS
 
-**0.18.4: cetak dot matrix 1 lembar (25 Des)** — faktur/nota/surat jalan/nota retur kini ukuran continuous form setengah lembar 9,5×5,5 inci landscape (`@page`), layout dipadatkan (font 10px, padding tabel kecil, cap status + blok tanda tangan ringkas) agar muat 1 lembar dan tidak melebar ke lembar berikutnya seperti foto cetakan user.
+**0.18.4: cetak dot matrix 1 lembar (25 Des)** — faktur/nota/surat jalan/nota retur kini ukuran continuous form 9,5×11 inci (`@page`, karena Paper size browser hanya Letter/A4) + panduan Custom Size printer di halaman cetak, layout dipadatkan (font 10px, padding tabel kecil, cap status + blok tanda tangan ringkas) agar muat 1 lembar dan tidak melebar ke lembar berikutnya seperti foto cetakan user.
 
 **0.18.3: perbaikan POS marketing (25 Des)** — keranjang kanan terlihat penuh (panel flex, ringkasan tidak menutup opsi/item), subtotal+Grand Total label+angka benar terang, kategori jadi dropdown bersih (sampah/uji dibuang, ejaan mirip digabung), satuan tampil sesuai barang (kg/pcs/lembar/dll, bukan semua Batang), stok habis/harga belum diisi tidak bisa ditambah, filter grade highlight biru jelas, layout padat tanpa ruang kosong besar, tombol Lihat Pratinjau impor terlihat. Grade resmi hanya 0,8 kuning, 1 merah, 1,2 biru, 1,6 orange, 2 putih — ketebalan lain (0,7/1,5/3/4) bukan chip/filter grade. Modern no AI slop.
 

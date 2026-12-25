@@ -306,19 +306,21 @@ class PdfInvoiceService {
   .stamp { display: inline-block; padding: 3px 12px; border: 3px double currentColor;
            border-radius: 6px; font-size: 16px; font-weight: bold; letter-spacing: 3px;
            margin: 6px 0 2px; }
-  /* 0.18.4 dot matrix: continuous form setengah lembar 9,5x5,5 inci
-     landscape (foto cetakan user 25 Des) — faktur/nota/SJ/retur harus
+  /* 0.18.4 dot matrix: continuous form 9,5x11 inci
+     (foto cetakan user 25 Des; Paper size browser hanya Letter/A4
+     sehingga ukuran ini harus dideklarasikan lewat @page) — faktur/nota/SJ/retur harus
      muat 1 lembar, tidak melebar ke lembar berikutnya. */
-  @page { size: 9.5in 5.5in; margin: 0.22in 0.4in; }
+  @page { size: 9.5in 11in; margin: 0.3in 0.4in; }
   @media print {
     body { margin: 0; }
-    button { display: none; }
+    button, .sb-print-guide { display: none; }
     table, .stamp { page-break-inside: avoid; }
   }
 </style>
 </head>
 <body>
 <button onclick='window.print()' style='margin-bottom:12px;padding:6px 16px;cursor:pointer'>🖨 Cetak</button>
+<p class='sb-print-guide' style='margin:0 0 12px;color:#475569'>Printer dot matrix: bila Paper size hanya Letter/A4, buat Custom Size <strong>9,5 x 11 inci</strong> (241 x 279 mm) di pengaturan printer/driver, pilih ukuran itu, skala 100%, margin None/Minimum. Ukuran kertas sudah dideklarasikan halaman ini agar muat 1 lembar continuous form.</p>
 
 <!-- Blok 1: kop toko + nomor FAKTUR PENJUALAN -->
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
@@ -525,19 +527,21 @@ class PdfInvoiceService {
   .label { font-weight: bold; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 4px;
            background: #e0f0e0; color: #165016; font-size: 11px; }
-  /* 0.18.4 dot matrix: continuous form setengah lembar 9,5x5,5 inci
-     landscape (foto cetakan user 25 Des) — faktur/nota/SJ/retur harus
+  /* 0.18.4 dot matrix: continuous form 9,5x11 inci
+     (foto cetakan user 25 Des; Paper size browser hanya Letter/A4
+     sehingga ukuran ini harus dideklarasikan lewat @page) — faktur/nota/SJ/retur harus
      muat 1 lembar, tidak melebar ke lembar berikutnya. */
-  @page { size: 9.5in 5.5in; margin: 0.22in 0.4in; }
+  @page { size: 9.5in 11in; margin: 0.3in 0.4in; }
   @media print {
     body { margin: 0; }
-    button { display: none; }
+    button, .sb-print-guide { display: none; }
     table, .stamp { page-break-inside: avoid; }
   }
 </style>
 </head>
 <body>
 <button onclick='window.print()' style='margin-bottom:12px;padding:6px 16px;cursor:pointer'>🖨 Cetak</button>
+<p class='sb-print-guide' style='margin:0 0 12px;color:#475569'>Printer dot matrix: bila Paper size hanya Letter/A4, buat Custom Size <strong>9,5 x 11 inci</strong> (241 x 279 mm) di pengaturan printer/driver, pilih ukuran itu, skala 100%, margin None/Minimum. Ukuran kertas sudah dideklarasikan halaman ini agar muat 1 lembar continuous form.</p>
 
 <div style='display:flex;justify-content:space-between;align-items:flex-start'>
   <div>

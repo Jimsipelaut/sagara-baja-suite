@@ -258,13 +258,14 @@ class DeliveryNotePrintService {
   th, td { padding: 3px 5px; border: 1px solid #ccc; vertical-align: top; }
   th { background: #f4f4f4; }
   .vehicle-box { border: 1px solid #111; padding: 8px 12px; margin-top: 12px; font-weight: bold; }
-  /* 0.18.4 dot matrix: continuous form setengah lembar 9,5x5,5 inci
-     landscape (foto cetakan user 25 Des) — faktur/nota/SJ/retur harus
+  /* 0.18.4 dot matrix: continuous form 9,5x11 inci
+     (foto cetakan user 25 Des; Paper size browser hanya Letter/A4
+     sehingga ukuran ini harus dideklarasikan lewat @page) — faktur/nota/SJ/retur harus
      muat 1 lembar, tidak melebar ke lembar berikutnya. */
-  @page { size: 9.5in 5.5in; margin: 0.22in 0.4in; }
+  @page { size: 9.5in 11in; margin: 0.3in 0.4in; }
   @media print {
     body { margin: 0; }
-    button { display: none; }
+    button, .sb-print-guide { display: none; }
     table, .stamp { page-break-inside: avoid; }
   }
 </style>
